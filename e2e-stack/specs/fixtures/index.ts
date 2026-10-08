@@ -12,6 +12,7 @@ export * from './paused';
 export * from './pii';
 export * from './routes';
 export * from './screen-sync';
+export * from './shadow-root';
 export * from './test-data';
 export { expect };
 
