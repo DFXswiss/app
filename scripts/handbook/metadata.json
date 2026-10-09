@@ -267,6 +267,10 @@
     "title": "Mitarbeiterbereich: Debug Query",
     "description": "Die interne Seite /support/debug (Debug, Support, Compliance, Admin) schickt eine strukturierte Abfrage als JSON an POST /v1/support/debug und zeigt das Ergebnis als Tabelle. Gezeigt werden die Seite mit der Beispielabfrage, das Ergebnis, ein Text, der kein JSON ist, eine Abfrage, die die API ablehnt, und der in der API abgeschaltete Endpunkt."
   },
+  "widget-navigation-menu": {
+    "title": "Navigationsmenü (eingebettet)",
+    "description": "Eingebettete App als Web Component auf einer Host-Seite, Startseite als Gast mit geöffnetem Navigationsmenü. Das Widget sitzt mit Abstand zum oberen und linken Rand zwischen Host-Inhalten; das Menü öffnet direkt unter der eigenen Navigationsleiste des Widgets und bleibt innerhalb des Widgets, nicht in der rechten oberen Ecke des Browserfensters."
+  },
   "widget-mail-code-login": {
     "title": "Mail-Login mit Code (eingebettet)",
     "description": "Eingebettete App als Web Component: Menü → Login → E-Mail. Zusätzlich zum Login-Link enthält die Mail einen 6-stelligen Code, den der Kunde im Widget eingibt. Varianten: Mail-Eingabe, Code-Eingabe, falscher Code, abgelaufener Code, zu viele Fehlversuche und neuer Code gesendet. Der erfolgreiche Login ist nicht abgebildet, weil die lokale API den Code weder speichert noch protokolliert."
