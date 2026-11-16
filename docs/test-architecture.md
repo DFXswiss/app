@@ -2365,14 +2365,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   answers Ethereum (`0x1`) as the chain, fixed fee data (`eth_gasPrice`, `eth_maxPriorityFeePerGas`,
   `eth_estimateGas`, `eth_getTransactionCount`, `eth_getBlockByNumber`) instead of a chain node, answers
   `wallet_switchEthereumChain`, `wallet_addEthereumChain` and `eth_sendTransaction` as the test decides, and
-  signs the login message with the dedicated test wallet's key. `e2e-stack/specs/auth.spec.ts` uses it for four
-  MetaMask cases on `/login`, one of them rejecting the account request with
-  `Already processing unlock. Please wait.`, and installs in-page objects for Phantom (`window.phantom.solana`), Trust
+  signs the login message with the dedicated test wallet's key. `e2e-stack/specs/auth.spec.ts` uses it for five
+  MetaMask cases on `/login`, two of them rejecting the account request as still pending (code -32603 with
+  `Already processing unlock. Please wait.`, and code -32002 with
+  `Already processing eth_requestAccounts. Please wait.`), and installs in-page objects for Phantom
+  (`window.phantom.solana`), Trust
   (`window.trustwallet.solana` and `window.trustwallet.tronLink`) and TronLink (`window.tronLink`, older
   protocol, and `window.tron`, newer protocol) that reject the connection with code 4001, or with another code
   for the failure cases, including a Phantom connect rejected with `Already processing connect. Please wait.`.
-  `e2e-stack/specs/sell-swap.spec.ts` logs in through the injected MetaMask and lets it reject the chain switch, the request to add an unknown chain (after code 4902 for the switch), or the
-  transaction of "Complete transaction in your wallet" on `/sell`; in one case it accepts the transaction with a
+  `e2e-stack/specs/sell-swap.spec.ts` logs in through the injected MetaMask and lets it reject the chain switch,
+  the request to add an unknown chain (after code 4902 for the switch), or the transaction of "Complete transaction
+  in your wallet" on `/sell`; in one case it accepts the transaction with a
   fixed hash and answers `eth_getTransactionReceipt` with a mined, successful receipt instead of a chain node.
   A green run proves, through the real
   frontend, API and Postgres, that a cancelled connection in each of those wallets and a cancelled MetaMask
@@ -2383,7 +2386,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   failing wallet still shows its error and is reported to the API. It does not prove that a real wallet extension or
   app rejects with exactly those shapes, codes and messages, including the `Already processing … Please wait.` text,
   or answers an unknown chain with 4902 before the add-chain request, that a transaction reaches a chain, a signature
-  or transaction cancel in the Solana and Tron wallets, or the swap screen; WalletConnect has its own suite (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
+  or transaction cancel in the Solana and Tron wallets, or the swap screen; WalletConnect has its own suite
+  (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
 - **The WalletConnect full-stack cases replace the relay, the wallet app and the chain node.**
   `e2e-stack/specs/fixtures/wallet-connect.ts` answers every WebSocket the page opens to
   `wss://relay.walletconnect.org` with `page.routeWebSocket`, a relay in the test process that keeps the
@@ -2493,14 +2497,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The wallet cancel visual spec answers the wallet and the API itself.** `e2e/wallet-cancel.spec.ts`
   installs an in-page injected wallet and fulfils the bootstrap GETs; `POST /v1/log/clientError` is answered
   with 201 and recorded. For the login page the wallet rejects the account request (code 4001 with data, code
-  -32603, and code -32603 with `Already processing unlock. Please wait.`). For the sell form it signs any message with a fixed signature, the sign message and the sign-in
+  -32603, and code -32603 with `Already processing unlock. Please wait.`). For the sell form it signs any message
+  with a fixed signature, the sign message and the sign-in
   are answered with a synthetic message and an unsigned JWT, the address check, the quote, the payment
   information, the bank-account update and `GET /v2/user` are answered with synthetic data, and the wallet
   accepts the chain switch, answers fixed fee data and rejects `eth_sendTransaction` (code 4001 with data, and
   code -32603). Unmatched `/v1/**` and `/v2/**` calls get `501`. A green run proves how the login page renders
   the cancelled connection (back at the wallet selection, no report), the failed one ("Connection failed!"
   with the wallet's message, one report) and the one the wallet is still processing (the hint to confirm or close
-  the pending request instead of the wallet's text, one report), and how the sell form renders a cancelled transaction (form kept, no
+  the pending request instead of the wallet's text, one report), and how the sell form renders a cancelled
+  transaction (form kept, no
   error, no report) and a failed one ("Transaction failed"). It does not prove that a real wallet rejects that
   way, production auth, that the API returns real bootstrap data or that quote, or that the real client-error
   endpoint receives the report.

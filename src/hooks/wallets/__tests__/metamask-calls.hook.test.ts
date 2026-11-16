@@ -733,9 +733,7 @@ describe('sendTransaction', () => {
 
     const sending = setup().sendTransaction(transaction);
     await expect(sending).rejects.toBeInstanceOf(TranslatedError);
-    await expect(sending).rejects.toThrow(
-      'There is already a request pending. Please confirm it in your MetaMask and retry.',
-    );
+    await expect(sending).rejects.toThrow('Please confirm or close the pending request in your wallet.');
   });
 
   it('passes on another wallet error as the wallet gave it', async () => {
@@ -776,9 +774,7 @@ describe('a wallet that throws right away', () => {
 
     const requesting = setup().requestAccount();
     await expect(requesting).rejects.toBeInstanceOf(TranslatedError);
-    await expect(requesting).rejects.toThrow(
-      'There is already a request pending. Please confirm it in your MetaMask and retry.',
-    );
+    await expect(requesting).rejects.toThrow('Please confirm or close the pending request in your wallet.');
   });
 
   it('turns undefined in requestAccount into the generic error', async () => {
