@@ -1673,13 +1673,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `wallet_addEthereumChain` and `eth_sendTransaction` as the test decides, and signs the login message with the
   dedicated test wallet's key. `e2e-stack/specs/auth.spec.ts` uses it for five MetaMask cases on `/login`, two of
   them rejecting the account request as still pending (code -32603 with `Already processing unlock. Please wait.`,
-  and code -32002 with `Already processing eth_requestAccounts. Please wait.`), and installs in-page objects for
-  Phantom (`window.phantom.solana`), Trust (`window.trustwallet.solana` and `window.trustwallet.tronLink`) and
-  TronLink (`window.tronLink`, older protocol, and `window.tron`, newer protocol) that reject the connection with
-  code 4001, or with another code for the failure cases, including a Phantom connect rejected with
-  `Already processing connect. Please wait.`. `e2e-stack/specs/sell-swap.spec.ts` logs in through the injected
-  MetaMask and lets it reject the chain switch, the request to add an unknown chain (after code 4902 for the
-  switch), or the transaction of "Complete transaction in your wallet" on `/sell`; in one case it accepts the
+  and code -32002 with `Already processing eth_requestAccounts. Please wait.` and data), and installs in-page
+  objects for Phantom (`window.phantom.solana`), Trust (`window.trustwallet.solana` and
+  `window.trustwallet.tronLink`) and TronLink (`window.tronLink`, older protocol, and `window.tron`, newer protocol)
+  that reject the connection with code 4001, or with another code for the failure cases, including a Phantom connect
+  rejected with `Already processing connect. Please wait.`. `e2e-stack/specs/sell-swap.spec.ts` logs in through the
+  injected MetaMask and lets it reject the chain switch, the request to add an unknown chain (after code 4902 for
+  the switch), or the transaction of "Complete transaction in your wallet" on `/sell`; in one case it accepts the
   transaction with a fixed hash and answers `eth_getTransactionReceipt` with a mined, successful receipt instead of
   a chain node. A green run proves, through the real frontend, API and Postgres, that a cancelled connection in each
   of those wallets and a cancelled MetaMask
