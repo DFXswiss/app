@@ -982,9 +982,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the session store, polling, the countdown, navigation, the LNURL and EVM helpers and MetaMask. A
   green run proves how the provider reacts to those answers: the merchant page reads merchant info
   and creates no payment, invoice and lightning links load and poll, identifiers and MetaMask
-  payments are requested as built. It does not prove that the API returns merchant info for a
-  route or answers `404` and `400` as assumed, that the payment endpoints return those payloads, or
-  that a real MetaMask signs and sends the transaction.
+  payments are requested as built, and a MetaMask account request or payment the wallet rejects with
+  `Already processing … Please wait.` leaves the pending-request key as the MetaMask error. It does not
+  prove that the API returns merchant info for a route or answers `404` and `400` as assumed, that the
+  payment endpoints return those payloads, that a real MetaMask signs and sends the transaction, or that it
+  rejects a pending request with that text.
 - **The rejected address switch visual spec answers the user and the switch itself.**
   `e2e/connect-address-switch.spec.ts` authenticates with a synthetic unsigned JWT without an address, fulfils
   `GET /v2/user` with one synthetic address (and with none in the custody case) and the bootstrap GETs,
@@ -2526,8 +2528,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `injected-rpc.ts` and viem against an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that
   answers or rejects each method, and replaces the app's web3 hook with a fixed chain mapping, device detection,
   and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that a
-  rejection by the user keeps its EIP-1193 code although it is not an Error, while other failures keep the
-  message web3 built for them. It does not prove that a real wallet rejects with that shape, the chain mapping,
+  rejection by the user keeps its EIP-1193 code although it is not an Error, that a pending request rejected with
+  code -32002 ends in the pending-request key, that a plain rejection with the pending-request text and data keeps
+  that text, while other failures keep the message web3 built for them. It does not prove that a real wallet rejects with that shape, the chain mapping,
   the SDK's enum values, or that a transaction reaches a chain.
 - **The MetaMask calls hook test replaces the injected provider.**
   `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` with the real `injected-rpc.ts`
