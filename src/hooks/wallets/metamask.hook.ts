@@ -100,6 +100,9 @@ export interface MetaMaskInterface {
   signEip7702Authorization: (authData: Eip7702AuthorizationData) => Promise<SignedEip7702Authorization>;
 }
 
+// JSON-RPC 'resource unavailable', which MetaMask sends while a request of the same page is still open
+const PENDING_REQUEST_CODE = -32002;
+
 interface MetaMaskError {
   code: number;
   message: string;
@@ -479,7 +482,7 @@ export function useMetaMask(): MetaMaskInterface {
         throw new UserRejectedError();
 
       // a request of the same page is still open in the wallet
-      case -32002:
+      case PENDING_REQUEST_CODE:
         throw new TranslatedError(PENDING_WALLET_REQUEST_HINT);
     }
 
