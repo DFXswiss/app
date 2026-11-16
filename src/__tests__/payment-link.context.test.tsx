@@ -856,6 +856,18 @@ describe('PaymentLinkProvider', () => {
       expect(walletRequests()).toEqual([]);
     });
 
+    it('shows the pending-request hint when the wallet is still processing the account request', async () => {
+      inAppBrowser();
+      mockMetaMask.requestAccount.mockRejectedValue(new Error('Already processing unlock. Please wait.'));
+
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+
+      await waitFor(() =>
+        expect(context.current().metaMaskError).toBe('Please confirm or close the pending request in your wallet.'),
+      );
+      expect(walletRequests()).toEqual([]);
+    });
+
     it('asks again for the new quote when the pay request changes and stops listening to the wallet for the old one', async () => {
       inAppBrowser();
       const context = await renderWithPayRequest(quoted(), walletRoutes);
@@ -1077,6 +1089,19 @@ describe('PaymentLinkProvider', () => {
         await waitFor(() => expect(walletRequests()).toHaveLength(3));
         expect(context.current().metaMaskError).toBeUndefined();
         expect(context.current().metaMaskPayment).toEqual(payable);
+      });
+
+      it('shows the pending-request hint when the wallet is still processing the payment', async () => {
+        const context = await readyToPay();
+        mockMetaMask.sendTransaction.mockRejectedValue(
+          new Error('Already processing eth_sendTransaction. Please wait.'),
+        );
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBe('Please confirm or close the pending request in your wallet.');
+        expect(reports()).toEqual([]);
+        expect(context.current().isMetaMaskPaying).toBe(false);
       });
 
       it('shows the message of a refused report with the answer after it, and drops it on the next tap', async () => {

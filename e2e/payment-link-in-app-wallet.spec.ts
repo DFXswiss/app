@@ -3,8 +3,9 @@ import { expect, test, type Page, type Route } from './visual/fixtures';
 /**
  * Handbook baselines of the payment-link page in the in-app wallet browser (MetaMask mobile), one per visual variant
  * of the in-app payment: payable with Pay, sent, unsupported blockchain, insufficient balance, a wallet error of a
- * payment attempt with Pay, a refused report's message with Pay, and a lost report with "Report the payment again"
- * instead of Pay. Each picture is the whole page.
+ * payment attempt with Pay, a refused report's message with Pay, a lost report with "Report the payment again"
+ * instead of Pay, and the hint to confirm or close the pending request in the wallet when the wallet rejects the
+ * account request with "Already processing … Please wait.". Each picture is the whole page.
  * The page opens an invoice (/pl?routeId=…), whose payment request, the API's answer for the wallet
  * (GET /v1/lnurlp/wallet/…) and the report (GET /v1/lnurlp/tx/…) these specs answer themselves; the wallet is an
  * in-page EIP-1193 object installed with addInitScript, and the user agent is the one of MetaMask mobile.
@@ -92,16 +93,25 @@ async function stubApi(page: Page, answers: Answers): Promise<void> {
   );
 }
 
-/** The wallet of MetaMask mobile on Ethereum with one account; `sendAnswer` answers eth_sendTransaction. */
-async function injectInAppWallet(page: Page, sendAnswer: { result: string } | { error: object }): Promise<void> {
+/**
+ * The wallet of MetaMask mobile on Ethereum with one account; `sendAnswer` answers eth_sendTransaction, and
+ * `accountError`, when given, rejects the account request.
+ */
+async function injectInAppWallet(
+  page: Page,
+  sendAnswer: { result: string } | { error: object },
+  accountError?: object,
+): Promise<void> {
   await page.addInitScript(
-    ({ account, answer }) => {
+    ({ account, answer, accountRejection }) => {
       (window as unknown as { ethereum: unknown }).ethereum = {
         isMetaMask: true,
         request: async ({ method }: { method: string }) => {
           switch (method) {
             case 'eth_accounts':
+              return [account];
             case 'eth_requestAccounts':
+              if (accountRejection) throw accountRejection;
               return [account];
             case 'eth_chainId':
               return '0x1';
@@ -118,7 +128,7 @@ async function injectInAppWallet(page: Page, sendAnswer: { result: string } | { 
         removeListener: () => undefined,
       };
     },
-    { account: ACCOUNT, answer: sendAnswer },
+    { account: ACCOUNT, answer: sendAnswer, accountRejection: accountError },
   );
 }
 
@@ -126,10 +136,11 @@ async function openPayPage(
   page: Page,
   answers: Answers,
   sendAnswer: { result: string } | { error: object } = { result: `0x${'5e'.repeat(32)}` },
+  accountError?: object,
 ): Promise<void> {
   await page.clock.setFixedTime(NOW);
   await stubApi(page, answers);
-  await injectInAppWallet(page, sendAnswer);
+  await injectInAppWallet(page, sendAnswer, accountError);
   await page.goto('/pl?routeId=shop-route&externalId=handbook-1&amount=10&lang=en');
 }
 
@@ -189,6 +200,21 @@ test.describe('Payment link in the in-app wallet browser', () => {
     await expect(page.getByText('insufficient funds for gas', { exact: true })).toBeVisible();
     await expect(pay(page)).toBeEnabled();
     await expect(page).toHaveScreenshot('payment-link-in-app-wallet-wallet-error.png', { fullPage: true });
+  });
+
+  test('visual regression - pending wallet request', async ({ page }) => {
+    // the wallet rejects the account request while an earlier request is still open in it
+    await openPayPage(page, { check: PAYABLE }, undefined, {
+      code: -32603,
+      message: 'Already processing unlock. Please wait.',
+    });
+
+    await expect(
+      page.getByText('Please confirm or close the pending request in your wallet.', { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Already processing unlock. Please wait.')).toHaveCount(0);
+    await expect(pay(page)).toHaveCount(0);
+    await expect(page).toHaveScreenshot('payment-link-in-app-wallet-pending-request.png', { fullPage: true });
   });
 
   test("visual regression - refused report's message with Pay", async ({ page }) => {
