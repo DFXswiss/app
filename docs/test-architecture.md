@@ -811,6 +811,22 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   with the `feature` parameter kept and the idle passkey card. It does not prove a real API,
   a real session, a real browser passkey report, a passkey ceremony, or that the image host
   keeps serving the same bytes.
+- **`src/__tests__/navigation.test.tsx`: replaced menu modules and a rewritten address.**
+  The file replaces `@dfx.swiss/react`, `@dfx.swiss/react-components`, `isWebComponent`,
+  `SUPPORT_DASHBOARD_ROLES`, `useAppHandlingContext`, `useSettingsContext` (the key is the
+  label), `useNavigation` and `NavigationLink` with stubs, and fakes `getBoundingClientRect`.
+  The feature-flag hook is the real one; the tests set `?feature=` with
+  `window.history.replaceState` because the menu reads `window.location.search`, not the
+  `MemoryRouter` entry. A green run proves which entries the menu lists for a role, a custody
+  user and the passkey flag — including «Wallet» to `/wallet` with the wallet icon right after
+  Swap only with `?feature=Passkey`, and never in the small menu. It does not prove the real
+  link component, the real router, the translated labels or the published icons.
+- **`src/__tests__/navigation-link.test.tsx`: stubbed link component and app-handling context.**
+  The file replaces `DfxIcon` and `StyledLink` from `@dfx.swiss/react-components` and
+  `useAppHandlingContext` with stubs, and runs the real `NavigationLink` and `useNavigation`
+  inside a `MemoryRouter`. A green run proves that a menu click on `/wallet` keeps the current
+  query string (e.g. `?feature=Passkey`) and that an absolute URL only closes the menu. It does
+  not prove the published link component, a browser address bar or the `/wallet` screen.
 - **`src/__tests__/wallet-entry.test.tsx`: link tile.**
   The Wallet link tile is a literal in the mocked page tree and `navigate` is a `jest.fn`; a
   green run proves only that a tile with `link` calls `navigate` with that route, carries its

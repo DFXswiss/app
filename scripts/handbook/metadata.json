@@ -191,6 +191,10 @@
     "title": "Startseite: Wallet-Kachel",
     "description": "Die Toolbox der Startseite zeigt ohne ?feature=Passkey nur Kaufen, Verkaufen und Swap. Mit ?feature=Passkey steht nach Swap eine vierte Kachel «Wallet»; sie zeigt das eigene Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Geräte-Anmeldung. Auf /wallet selbst erscheint die Kachel nicht."
   },
+  "menu-wallet": {
+    "title": "Menü: Eintrag Wallet",
+    "description": "Das Hauptmenü (Hamburger) zeigt ohne ?feature=Passkey Kaufen, Verkaufen, Swap, Konto und die übrigen Einträge wie bisher. Mit ?feature=Passkey steht direkt nach Swap der Eintrag «Wallet» mit dem Wallet-Symbol; er öffnet /wallet, behält den Query-String (also auch ?feature=Passkey) und schliesst das Menü. Das kleine Menü ohne Dienste zeigt den Eintrag nie."
+  },
   "sitemap": {
     "title": "Sitemap",
     "description": "Die Sitemap listet die Seiten. Unter Auth & Account steht der Eintrag Passkey login (/wallet)."
