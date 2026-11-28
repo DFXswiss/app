@@ -395,6 +395,46 @@ test.describe('KYC area e2e', () => {
     expect(codes).not.toContain(firstHash);
   });
 
+  test('/kyc?address of another wallet after a session switch shows the wallet hint and loads nothing', async ({
+    page,
+  }) => {
+    const first = await createUser({ tag: 'kyc-wallet-first', kycLevel: 0, language: 'EN' });
+    const second = await createUser({ tag: 'kyc-wallet-second', kycLevel: -10, language: 'EN' });
+
+    await gotoWithSession(page, '/kyc', first.jwt);
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // the link applies the second account's session and names the first account's wallet
+    const codes = recordKycCodes(page);
+    await gotoWithSession(page, `/kyc?address=${first.address}`, second.jwt);
+
+    await expect(
+      page.getByText(`This page was opened for wallet ${first.address}. Sign out and connect that wallet.`),
+    ).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Terminated', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Level 0', { exact: true })).toHaveCount(0);
+    expect(codes).toEqual([]);
+  });
+
+  test('/kyc?address of the signed-in wallet after a session switch loads that account', async ({ page }) => {
+    const first = await createUser({ tag: 'kyc-wallet-same-first', kycLevel: 0, language: 'EN' });
+    const second = await createUser({ tag: 'kyc-wallet-same-second', kycLevel: -10, language: 'EN' });
+    const firstHash = await kycHashOf(first.userDataId);
+    const secondHash = await kycHashOf(second.userDataId);
+
+    await gotoWithSession(page, '/kyc', first.jwt);
+    await expect(page.getByText('Level 0', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    const codes = recordKycCodes(page);
+    await gotoWithSession(page, `/kyc?address=${second.address}`, second.jwt);
+
+    await expect(page.getByText('Terminated', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/This page was opened for wallet/)).toHaveCount(0);
+    expect(codes).toContain(secondHash);
+    expect(codes).not.toContain(firstHash);
+  });
+
   test('/kyc?code without a session opens the link directly', async ({ page }) => {
     const other = await createUser({ tag: 'kyc-link-mail', kycLevel: -10, language: 'EN' });
     const otherHash = await kycHashOf(other.userDataId);
@@ -479,10 +519,7 @@ test.describe('KYC area e2e', () => {
     const before = await lastKycStepId(user.userDataId, 'PhoneChange');
 
     await openScreen(page, '/account', user.jwt);
-    await page
-      .getByText('+41791234567', { exact: true })
-      .getByRole('button')
-      .click({ timeout: 15000 });
+    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
     await expect(page.getByText('Do you really want to change your phone number?')).toBeVisible();
     await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -504,10 +541,7 @@ test.describe('KYC area e2e', () => {
     const codes = recordKycCodes(page);
 
     await gotoWithSession(page, `/account?code=${otherHash}`, own.jwt);
-    await page
-      .getByText('+41791234567', { exact: true })
-      .getByRole('button')
-      .click({ timeout: 15000 });
+    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
     await page.getByRole('button', { name: 'Continue' }).click();
 
     // the code of the other account does not reach the KYC screen: the own step starts, the other account gets none
@@ -591,14 +625,10 @@ test.describe('KYC area e2e', () => {
     const form = await detectAndSubmitKycForm(page, user.userDataId);
     // Gap or blocked submit means the write path was not exercised — fail loudly rather than
     // pass on "page loaded but nothing happened".
-    expect(
-      form,
-      'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)',
-    ).not.toBe('gap');
-    expect(
-      form,
-      'KYC step submit did not persist (ContactData/PersonalData write must succeed)',
-    ).toMatch(/^(contact|personal)$/);
+    expect(form, 'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)').not.toBe('gap');
+    expect(form, 'KYC step submit did not persist (ContactData/PersonalData write must succeed)').toMatch(
+      /^(contact|personal)$/,
+    );
   });
 
   test('/profile navigates away when kycLevel already meets Sell', async ({ page }) => {
@@ -886,10 +916,7 @@ test.describe('KYC area e2e', () => {
     // Correct product behaviour after the metadata GET completes: stranger must not get the
     // document viewer — ErrorHint, not View file. Today the API still serves the file, so the
     // assertions below fail until access scope is fixed.
-    test.fail(
-      true,
-      'A stranger can currently open another user KYC document; access scope is open with the team.',
-    );
+    test.fail(true, 'A stranger can currently open another user KYC document; access scope is open with the team.');
     await expect(page.getByRole('button', { name: 'View file' })).toHaveCount(0);
     await expect(page.getByText(KYC_FILE_ERROR_TEXT)).toBeVisible();
   });
