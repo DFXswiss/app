@@ -8,6 +8,8 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily } from './passkey-transfer';
+import { defaultPasskeyWalletName } from './passkey-wallet-name';
+import PasskeyWelcome from './passkey-welcome';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
@@ -41,7 +43,8 @@ import { createWalletClient } from './wallet-client';
 
 export { passkeyPlatformBlock, walletEnvForHost };
 
-type SheetView = 'idle' | 'choice' | 'unknown' | 'error';
+type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
+type WelcomeOrigin = 'choice' | 'unknown';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
 const PASSKEY_DID_NOT_UNLOCK =
@@ -103,6 +106,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const [entry, setEntry] = useState<CeremonyEntry>('login');
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [walletName, setWalletName] = useState('');
+  const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
+  const registerNameRef = useRef('');
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -149,6 +155,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
     if (passkeyDismissed(caught)) {
+      // A dismissed passkey prompt for a new wallet goes back to the welcome step with the chosen name.
+      if (nextEntry === 'register') {
+        setView('welcome');
+        return;
+      }
       if (nextEntry === 'login' && unknownOfferedRef.current) {
         setView('unknown');
         return;
@@ -207,16 +218,25 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     });
   }
 
+  // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
+  function openWelcome(origin: WelcomeOrigin): void {
+    welcomeOriginRef.current = origin;
+    setWalletName(defaultPasskeyWalletName(new Date()));
+    setView('welcome');
+  }
+
   // wallet-api registers the passkey without an e-mail. The DFX account asks for it during buy or KYC.
-  function startRegister(): void {
+  // Runs synchronously from the button of the welcome step, so the ceremony keeps the click's activation.
+  function startRegister(name: string): void {
+    registerNameRef.current = name;
     void run('register', async (initialSession) => {
-      remember(await createWalletClient().register(), initialSession);
+      remember(await createWalletClient().register(name), initialSession);
     });
   }
 
   function retryError(): void {
     if (entry === 'register') {
-      startRegister();
+      startRegister(registerNameRef.current);
       return;
     }
     if (entry === 'authenticate') {
@@ -350,9 +370,20 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           width={StyledButtonWidth.FULL}
           color={StyledButtonColor.GRAY}
           label={translate('screens/home', PASSKEY_CREATE)}
-          onClick={() => startRegister()}
+          onClick={() => openWelcome('choice')}
         />
       </StyledVerticalStack>
+    );
+  }
+
+  if (view === 'welcome') {
+    return (
+      <PasskeyWelcome
+        name={walletName}
+        onNameChange={setWalletName}
+        onCreate={startRegister}
+        onBack={() => setView(welcomeOriginRef.current)}
+      />
     );
   }
 
@@ -370,7 +401,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           width={StyledButtonWidth.FULL}
           color={StyledButtonColor.GRAY}
           label={translate('screens/home', PASSKEY_CREATE)}
-          onClick={() => startRegister()}
+          onClick={() => openWelcome('unknown')}
         />
       </StyledVerticalStack>
     );

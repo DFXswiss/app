@@ -71,7 +71,11 @@ export function createWalletClient() {
   return {
     bitcoinNetwork,
     login: async (): Promise<OpenPasskey> => open(await auth.login()),
-    register: async (): Promise<OpenPasskey> => open(await auth.register()),
+    // The welcome step hands over the wallet name the customer chose. WalletApiAuth.register() is still called
+    // without arguments: @dfx.swiss/wallet 0.2.0-beta.0 names the passkey "DFX Wallet <yyyy-mm-dd hh:mm>"
+    // itself and this app has no confirmed way to set the WebAuthn user name and display name. Once the
+    // package accepts the name on register, it is passed on here (DFXswiss/intern#578).
+    register: async (_walletName: string): Promise<OpenPasskey> => open(await auth.register()),
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
     revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),

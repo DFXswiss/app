@@ -672,13 +672,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **`e2e/passkey-desk-authenticator.ts`: forced user activation and optional PRF.**
   The init script sets `navigator.userActivation` so `isActive` and `hasBeenActive` are true. When the authenticator is started without PRF, `getClientExtensionResults` returns `{}`. A green run does not prove a real user activation or a real authenticator without PRF.
 - **`e2e/passkey-login.spec.ts`: fixture coverage.**
-  The shots render the idle, preparing, choice, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
+  The shots render the idle, preparing, choice, welcome, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
   `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/pay`, `/wallet/sell`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and `lang`. A green run does not
   prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
   stack does not start wallet-api.
+- **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
+  The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone. Their baselines (`passkey-login-welcome.png`, `passkey-login-welcome-invalid.png`) are not committed yet and are a declared follow-up.
 - **The passkey ceremony full-stack case is skipped.**
   The passkey wallet now runs against DFXswiss/wallet-api, which the stack does not start, so
   `e2e-stack/specs/auth.spec.ts` skips this case unconditionally. A green full-stack run does not
@@ -773,7 +775,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **`src/__tests__/connect-passkey.test.tsx`: in-app URL substitute.**
   The in-app test uses `history.pushState` because jsdom drops the fragment when assigning `location.href`; a green run does not prove that assignment preserves the fragment in a browser.
 - **`src/__tests__/connect-passkey.test.tsx`: stubbed ceremony and desk.**
-  WebAuthn remains stubbed while tests exercise the idle, choice, unknown and error cards, a late or replaced login result and the revoked notice; a green run does not prove a real ceremony against wallet-api.
+  WebAuthn remains stubbed while tests exercise the idle, choice, unknown, welcome and error cards, a late or replaced login result and the revoked notice; a green run does not prove a real ceremony against wallet-api.
+- **`src/__tests__/connect-passkey.test.tsx`: wallet name reaches only the stubbed client.**
+  The stubbed `createWalletClient().register` records the name the welcome step hands over. A green run proves the trimmed name, the default name and the same name on Try again reach that stub; it does not prove that the passkey the device saves carries that name, which `@dfx.swiss/wallet` 0.2.0-beta.0 does not support (see the wallet-client entry below).
+- **`src/__tests__/passkey-welcome.test.tsx` and `src/__tests__/passkey-wallet-name.test.ts`: welcome step without a ceremony.**
+  `src/__tests__/passkey-welcome.test.tsx` replaces the component library and stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in, and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter; it does not prove a real translation, the published buttons, the rendered card picture, the mountain image being served, or that a real browser keeps the click's user activation through to the passkey prompt. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone.
 - **The history unit test replaces the scroll observer.**
   `src/__tests__/passkey-wallet-history.test.tsx` replaces `IntersectionObserver`; a green run does not prove a real scroll observer. Its settings-context stub is declared above.
 - **`src/__tests__/layout.test.tsx`: replaced shell modules.**
@@ -792,7 +798,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   does not prove the real SDK, a real ceremony, a wallet-api call, the real `window.location`, or the configured API URL.
   One case plants an old backend-passkey app entry in jsdom's `localStorage` and checks it is gone when the replaced
   `CredentialCache` is constructed; it does not prove that the real SDK reads `<prefix>.<rpId>` or that registration
-  then succeeds.
+  then succeeds. `register` gets a wallet name and the case checks that the replaced `WalletApiAuth.register` is still
+  called without arguments; it does not prove what WebAuthn user name and display name the real SDK sets.
 - **The passkey cache cleanup unit test uses hand-written cache entries and storage stubs.**
   `src/__tests__/passkey-cache-legacy.test.ts` runs against jsdom's `localStorage`, injects a fixed clock, and uses
   hand-written `Storage` objects that throw on read, write or delete. The old-app entry keeps the keys and nesting seen

@@ -46,7 +46,7 @@ jest.mock(
 );
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => ({ login: () => mockLogin(), register: () => mockRegister() }),
+  createWalletClient: () => ({ login: () => mockLogin(), register: (name: string) => mockRegister(name) }),
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
@@ -155,6 +155,15 @@ async function click(name: string): Promise<void> {
     fireEvent.click(screen.getByRole('button', { name }));
   });
 }
+
+// "Open a new account" opens the welcome step; its button starts the passkey ceremony.
+async function createWallet(): Promise<void> {
+  await click('Open a new account');
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  await click('Create wallet');
+}
+
+const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 describe('ConnectPasskey', () => {
   beforeEach(() => {
@@ -392,15 +401,60 @@ describe('ConnectPasskey', () => {
     await click('Log in with existing account');
     expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
 
-    mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
     await click('Open a new account');
-    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    expect(mockRegister).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
+    const field = screen.getByLabelText('Wallet name') as HTMLInputElement;
+    expect(field.value).toMatch(DEFAULT_NAME);
+
+    mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: '  My savings  ' } });
+    });
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenLastCalledWith('My savings');
+    // A dismissed passkey prompt returns to the welcome step and keeps the name.
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toBe('  My savings  ');
 
     const opened = session();
     mockRegister.mockResolvedValueOnce(opened);
-    await click('Open a new account');
+    await click('Create wallet');
     expect(mockRegister).toHaveBeenCalledTimes(2);
+    expect(mockRegister).toHaveBeenLastCalledWith('My savings');
     expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('goes back from the welcome step to the account choice without a ceremony', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    await click('Back');
+    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    expect(mockRegister).not.toHaveBeenCalled();
+  });
+
+  it('keeps the welcome step on an invalid name and does not start the ceremony', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: '   ' } });
+    });
+    await click('Create wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a wallet name.');
+    expect(mockRegister).not.toHaveBeenCalled();
+  });
+
+  it('goes back from the welcome step to the unknown card it was opened from', async () => {
+    mockLogin.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    await click('Back');
+    expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
   });
 
   it('shows the unknown card and keeps it after a later dismissed login', async () => {
@@ -412,7 +466,8 @@ describe('ConnectPasskey', () => {
     await click('Try again');
     expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
     mockRegister.mockResolvedValueOnce(session());
-    await click('Open a new account');
+    await createWallet();
+    expect(mockRegister).toHaveBeenCalledWith(expect.stringMatching(DEFAULT_NAME));
     expect(screen.getByTestId('desk')).toBeInTheDocument();
   });
 
@@ -425,7 +480,7 @@ describe('ConnectPasskey', () => {
     expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     const opened = session();
     mockRegister.mockResolvedValueOnce(opened);
-    await click('Open a new account');
+    await createWallet();
     expect(mockRegister).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBe(opened);
   });
@@ -454,6 +509,7 @@ describe('ConnectPasskey', () => {
       if (entry === 'authenticate') mockLogin.mockRejectedValueOnce(prf);
       else mockRegister.mockRejectedValueOnce(prf);
       await click(button);
+      if (entry === 'register') await click('Create wallet');
     }
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
     const opened = session();
@@ -461,7 +517,12 @@ describe('ConnectPasskey', () => {
     mockRegister.mockResolvedValue(opened);
     await click('Try again');
     expect(getOpenPasskey()).toBe(opened);
-    if (entry === 'register') expect(mockRegister).toHaveBeenCalledTimes(2);
+    if (entry === 'register') {
+      expect(mockRegister).toHaveBeenCalledTimes(2);
+      // Try again registers under the same name as the first attempt.
+      expect(mockRegister.mock.calls[1][0]).toBe(mockRegister.mock.calls[0][0]);
+      expect(mockRegister.mock.calls[0][0]).toMatch(DEFAULT_NAME);
+    }
   });
 
   it('shows the generic sentence for any other error and for an unknown credential on register', async () => {
@@ -474,7 +535,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await click('Try again');
     mockRegister.mockRejectedValueOnce({ code: 'UnknownCredential' });
-    await click('Open a new account');
+    await createWallet();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
   });
 });

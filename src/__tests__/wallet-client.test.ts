@@ -146,13 +146,14 @@ describe('createWalletClient', () => {
       keys,
       bitcoinNetwork: 'regtest',
     });
-    await expect(client.register()).resolves.toEqual({
+    await expect(client.register('My wallet')).resolves.toEqual({
       token: 'register-token',
       credentialId: 'cred-2',
       keys: undefined,
       bitcoinNetwork: 'regtest',
     });
     expect(mockAuth.login).toHaveBeenCalledWith();
+    // @dfx.swiss/wallet 0.2.0-beta.0 takes no wallet name on register; the package keeps its default name.
     expect(mockAuth.register).toHaveBeenCalledWith();
   });
 
@@ -165,7 +166,7 @@ describe('createWalletClient', () => {
     const login = await client.login();
     expect(login).toEqual({ token: 'login-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
     expect(login.credentialId).toBeUndefined();
-    const register = await client.register();
+    const register = await client.register('My wallet');
     expect(register).toEqual({ token: 'register-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
     expect(register.credentialId).toBeUndefined();
   });
@@ -181,7 +182,7 @@ describe('createWalletClient', () => {
       keys,
       bitcoinNetwork: 'regtest',
     });
-    await expect(client.register()).resolves.toEqual({
+    await expect(client.register('My wallet')).resolves.toEqual({
       token: 'register-token',
       credentialId: undefined,
       keys: undefined,
