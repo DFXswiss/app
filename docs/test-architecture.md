@@ -586,6 +586,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `src/__tests__/passkey-wallet-dialogs.test.tsx` stubs `scrollIntoView`; a green run does not prove that a real browser scrolls the note clear of the sticky title.
 - **The passkey wallet dialog unit test replaces the settings context.**
   In `src/__tests__/passkey-wallet-dialogs.test.tsx`, `translate` returns the key. A green run does not prove a real translation.
+- **The recovery-phrase sheet unit test checks warnings, order and focus in jsdom only.**
+  `src/__tests__/passkey-wallet-dialogs.test.tsx` renders the words sheet alone with test callbacks for reveal, done and close and asserts the order of the six warnings, the blocked reveal, the focus on the words heading and the reset after unmount in jsdom. A green run does not prove that a real screen reader announces the warnings, the reveal hint or the words, that the passkey is really asked for, or how the sheet looks.
+- **`src/__tests__/passkey-desk.test.tsx`: recovery export substitute.**
+  `exportMnemonic` on the replaced wallet client resolves fixed words or rejects with `PasskeyInvalid`. A green run proves that the desk calls it only after every warning is confirmed and drops the words on Done, Cancel, Escape and a ring change; it does not prove the real passkey prompt, the real seed export of the SDK or a real browser error.
 - **The history unit test replaces the settings context.**
   `src/__tests__/passkey-wallet-history.test.tsx` stubs `useSettingsContext` so `translate` returns the key. A green run does not prove a real translation.
 - **`src/__tests__/connect-passkey.test.tsx` spies on React state.**
@@ -610,6 +614,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The PRF card uses a fixed authenticator without PRF output; a green run does not prove how a real authenticator behaves without PRF output.
 - **`e2e/passkey-login.spec.ts`: in-app and operating-system reports.**
   The in-app, iPhone in-app and old-system shots set user agents for Telegram, iPhone and iOS 16.0; a green run does not prove a real in-app browser, iPhone or running iOS 16.0.
+- **`e2e/passkey-login.spec.ts`: recovery-phrase warnings.**
+  The recovery shots tick the six warnings with Playwright's `check()` and then press «Show recovery phrase»; the words come from the fixed authenticator below. A green run does not prove that a person read the warnings, a real passkey prompt, or that the words were written down. The baselines `passkey-desk-recovery-warnings.png`, `passkey-desk-recovery-confirmed.png` and `passkey-wallet-words-warnings.png` are not committed yet, and `passkey-desk-recovery.png` and `passkey-wallet-words.png` still show the sheet before the warnings; until they are regenerated, these shots do not match the app.
 - **`e2e/passkey-login.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts`: wallet-api fixtures.**

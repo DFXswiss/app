@@ -116,6 +116,19 @@ async function choose(action: 'Receive' | 'Send', option: RegExp): Promise<void>
   await click(option, screen.getByRole('dialog', { name: action }));
 }
 
+function wordsDialog(): HTMLElement {
+  return screen.getByRole('dialog', { name: 'Export recovery phrase' });
+}
+
+// Ticks every warning of the open words sheet, then asks for the words.
+async function confirmWarningsAndReveal(): Promise<void> {
+  const dialog = wordsDialog();
+  within(dialog)
+    .getAllByRole('checkbox')
+    .forEach((box) => fireEvent.click(box));
+  await click('Show recovery phrase', dialog);
+}
+
 describe('PasskeyDesk', () => {
   beforeEach(() => {
     jest.useRealTimers();
@@ -511,8 +524,107 @@ describe('PasskeyDesk', () => {
     );
 
     await click(/Export recovery phrase/, dialog);
+    expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledWith(session);
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+  });
+
+  it('asks the passkey for the words only after every warning is confirmed', async () => {
+    mockClient.exportMnemonic.mockResolvedValue(['alpha', 'beta']);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    const dialog = wordsDialog();
+    const boxes = within(dialog).getAllByRole('checkbox');
+    expect(boxes).toHaveLength(6);
+    boxes.slice(0, 5).forEach((box) => fireEvent.click(box));
+    expect(within(dialog).getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
+    await click('Show recovery phrase', dialog);
+    expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+
+    fireEvent.click(boxes[5]);
+    await click('Show recovery phrase', dialog);
+    expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+    expect(screen.getByTestId('passkey-recovery-reminder')).toBeInTheDocument();
+    await click('Done', wordsDialog());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('forgets confirmations and words when the sheet is cancelled or closed', async () => {
+    mockClient.exportMnemonic.mockResolvedValue(['alpha']);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    within(wordsDialog())
+      .getAllByRole('checkbox')
+      .forEach((box) => fireEvent.click(box));
+    await click('Cancel', wordsDialog());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    within(wordsDialog())
+      .getAllByRole('checkbox')
+      .forEach((box) => expect(box).not.toBeChecked());
+    expect(within(wordsDialog()).getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
+    await confirmWarningsAndReveal();
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+    within(wordsDialog())
+      .getAllByRole('checkbox')
+      .forEach((box) => expect(box).not.toBeChecked());
+    expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the warnings with the error when the export fails and lets the customer retry', async () => {
+    mockClient.exportMnemonic.mockRejectedValueOnce(new Error('PasskeyInvalid')).mockResolvedValueOnce(['alpha']);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    await confirmWarningsAndReveal();
+    const dialog = wordsDialog();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+    within(dialog)
+      .getAllByRole('checkbox')
+      .forEach((box) => expect(box).toBeChecked());
+    await click('Show recovery phrase', dialog);
+    expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens no words sheet for a locked ring and exports nothing once the keys are gone', async () => {
+    open(undefined, { keys: undefined });
+    const first = await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
+    first.unmount();
+
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    await act(async () => {
+      setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined });
+    });
+    await confirmWarningsAndReveal();
+    expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    expect(wordsDialog()).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
   });
 
   it('records prf false, omits a missing os and reads client capabilities', async () => {
@@ -596,6 +708,7 @@ describe('PasskeyDesk', () => {
     expect(within(dialog).getByText('Passkeys on this account: 1.')).toBeInTheDocument();
 
     await click(/Export recovery phrase/, dialog);
+    await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledWith(session);
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
   });
@@ -682,9 +795,12 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     await click(/Export recovery phrase/);
+    await confirmWarningsAndReveal();
+    expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
     await act(async () => {
       setOpenPasskey({ ...session, keys: ring() as never });
     });
+    expect(screen.queryByRole('dialog', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
     await act(async () => finish(['late']));
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
   });

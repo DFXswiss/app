@@ -341,15 +341,15 @@ export default function PasskeyDesk({
     return sent;
   };
 
+  // Runs only from the words sheet once every warning there is confirmed: the passkey is asked for
+  // the words after the confirmations, never before. The words stay in this tab's memory.
   async function showWords(): Promise<void> {
     await run(async (client, session) => {
       if (!canUseKeys(session)) return;
       const generation = ++wordsGeneration.current;
       wordsKeys.current = session.keys;
       setWords(undefined);
-      const exportPromise = client.exportMnemonic(session);
-      if (generation === wordsGeneration.current) openSheet('words');
-      const exported = await exportPromise;
+      const exported = await client.exportMnemonic(session);
       const current = getOpenPasskey();
       if (generation === wordsGeneration.current && current?.keys === session.keys) setWords(exported);
     });
@@ -541,7 +541,9 @@ export default function PasskeyDesk({
           noteKind={
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'
           }
-          onWords={() => void showWords()}
+          onWords={() => {
+            if (canUseKeys(open)) openSheet('words');
+          }}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
               await loadWallet(session);
@@ -581,6 +583,7 @@ export default function PasskeyDesk({
           note={note}
           busy={busy}
           returnFocus={sheetOrigin.current}
+          onReveal={() => void showWords()}
           onClose={requestCloseSheet}
           onDone={closeSheet}
         />
