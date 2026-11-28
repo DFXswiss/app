@@ -492,16 +492,28 @@ test.describe('KYC area e2e', () => {
         )?.n ?? 0,
       );
     const before = await steps();
+    // every KYC request of the page as "METHOD path"
+    const kycRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.headers()['x-kyc-code']) kycRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    });
 
     await gotoWithSession(page, '/kyc?step=PersonalData&auto-start=true', user.jwt);
 
     await expect(page.getByText(STEP_PROMPT)).toBeVisible({ timeout: 15000 });
     await page.waitForLoadState('networkidle');
     expect(await steps()).toBe(before);
+    expect(kycRequests).toEqual([]);
 
     await page.getByRole('button', { name: 'Start' }).click();
 
     await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.waitForLoadState('networkidle');
+    // only the chosen step starts; the automatic continuation (PUT /v2/kyc) does not run after Start
+    expect(
+      kycRequests.filter((request) => request.startsWith('GET ') && request.endsWith('/kyc/PersonalData')),
+    ).toHaveLength(1);
+    expect(kycRequests.filter((request) => request.startsWith('PUT ') && request.endsWith('/kyc'))).toEqual([]);
   });
 
   test('/kyc?code&step without a session starts the step directly', async ({ page }) => {
