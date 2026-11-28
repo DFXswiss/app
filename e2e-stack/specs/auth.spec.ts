@@ -1,6 +1,6 @@
 /**
  * Auth / session area e2e — owns:
- *   /, /login, /login/mail, /login/wallet, /wallet, /connect, /mail-login, /2fa, /account-merge
+ *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/tx/:txid, /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -146,6 +146,19 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+  });
+
+  test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {
+    // A reload drops the in-tab key ring, so a direct visit runs the unlock flow on this same URL.
+    const txid = 'a'.repeat(64);
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/tx/${txid}?lang=en`);
+
+    expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
+    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
   });
 

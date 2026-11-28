@@ -17,6 +17,24 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
+let mockParams: { txid?: string } = {};
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useParams: () => mockParams,
+}));
+
+jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
+  __esModule: true,
+  default: ({ txid, onBack }: { txid: string; onBack: () => void }) => (
+    <div data-testid="tx-detail">
+      {txid}
+      <button type="button" onClick={onBack}>
+        tx-back
+      </button>
+    </div>
+  ),
+}));
+
 jest.mock(
   '@dfx.swiss/wallet',
   () => ({
@@ -141,8 +159,23 @@ async function click(name: string): Promise<void> {
 describe('ConnectPasskey', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockParams = {};
     setOpenPasskey(undefined);
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  it('unlocks on a transaction URL and then shows that transaction, with a way back to the wallet', async () => {
+    mockParams = { txid: 'abc' };
+    const opened = session();
+    mockLogin.mockResolvedValue(opened);
+    await renderReady();
+    expect(screen.getByText('Log in with your device')).toBeInTheDocument();
+    expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+    await click('Log in');
+    expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
   });
 
   it('shows preparing with Close while the platform check is open', () => {

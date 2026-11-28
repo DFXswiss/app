@@ -29,7 +29,7 @@ export default function HomeScreen(): JSX.Element {
   );
 }
 
-enum SpecialMode {
+export enum SpecialMode {
   LOGIN = 'Login',
   LOGIN_MAIL = 'LoginMail',
   LOGIN_WALLET = 'LoginWallet',
@@ -46,7 +46,11 @@ const SpecialModes: { [m in SpecialMode]: string } = {
   [SpecialMode.WALLET]: '',
 };
 
-function getMode(pathName: string): SpecialMode | undefined {
+// /wallet/tx/:txid opens one passkey history entry; it runs the same wallet unlock flow as /wallet.
+const WALLET_TX_PATH = /^\/wallet\/tx\/[^/]+\/?$/;
+
+export function getMode(pathName: string): SpecialMode | undefined {
+  if (WALLET_TX_PATH.test(pathName)) return SpecialMode.WALLET;
   switch (pathName) {
     case '/login':
       return SpecialMode.LOGIN;
@@ -92,6 +96,8 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
+  // A transaction page needs the passkey wallet, so it keeps the unlock form even with a DFX session.
+  const walletTx = WALLET_TX_PATH.test(pathname);
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
 
   useEffect(() => {
@@ -115,7 +121,7 @@ function HomeScreenContent(): JSX.Element {
     } else if (
       specialMode === SpecialMode.WALLET &&
       isSessionInitialized &&
-      (openPasskey || !isLoggedIn) &&
+      (openPasskey || !isLoggedIn || walletTx) &&
       (!openPasskey || !closedPasskey.current || !sameSession(openPasskey, closedPasskey.current))
     ) {
       setConnectTo({ type: WalletType.PASSKEY });

@@ -197,6 +197,39 @@ describe('Passkey wallet history', () => {
     }
   });
 
+  it('opens an entry with a txid as a focusable button and keeps entries without one static', () => {
+    const onOpen = jest.fn();
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], txid: 'abc', pending: true, pendingLabel: 'Unconfirmed' },
+            { ...items[1], title: 'Without id' },
+          ],
+          hasMore: false,
+        }}
+        onOpen={onOpen}
+      />,
+    );
+    const entry = screen.getByRole('button', { name: /Transaction 0/ });
+    expect(entry).toHaveAttribute('type', 'button');
+    // The whole row is the name: title, date, status and amount.
+    expect(entry).toHaveAccessibleName(/Transaction 0.*2026-11-06.*Unconfirmed.*1 BTC/);
+    expect(entry).toHaveClass('w-full', 'text-left', 'focus-visible:outline');
+    expect(entry.querySelector('div')).toBeNull();
+    entry.focus();
+    expect(entry).toHaveFocus();
+    fireEvent.click(entry);
+    expect(onOpen).toHaveBeenCalledWith('abc');
+    expect(screen.queryByRole('button', { name: /Without id/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Without id').parentElement?.parentElement?.tagName).toBe('DIV');
+  });
+
+  it('keeps an entry with a txid static when nobody opens it', () => {
+    render(<PasskeyWalletHistory history={{ items: [{ ...items[0], txid: 'abc' }], hasMore: false }} />);
+    expect(screen.queryByRole('button', { name: /Transaction 0/ })).not.toBeInTheDocument();
+  });
+
   it('says the list is cut instead of complete when the source truncated it', () => {
     render(<PasskeyWalletHistory history={{ items, hasMore: false, truncated: true }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));

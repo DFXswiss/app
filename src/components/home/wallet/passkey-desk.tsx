@@ -4,7 +4,14 @@ import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformRep
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import { bitcoinBlockchain, bitcoinLabel, discoverAccount, formatBtc, historyItems } from './passkey-bitcoin';
+import {
+  bitcoinBlockchain,
+  bitcoinLabel,
+  discoverAccount,
+  formatBtc,
+  historyItems,
+  walletTxPath,
+} from './passkey-bitcoin';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
@@ -524,7 +531,7 @@ export default function PasskeyDesk({
           </div>
         </section>
       )}
-      <PasskeyWalletHistory history={shownHistory} />
+      <PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />
       {toast && (
         <div
           role="status"

@@ -3,6 +3,7 @@ import {
   ADDRESS_GAP,
   MAX_ADDRESSES,
   bitcoinBlockchain,
+  bitcoinExplorerTxUrl,
   bitcoinLabel,
   coveredIndex,
   discoverAccount,
@@ -17,6 +18,7 @@ import {
   receiveAddresses,
   satsFromBtc,
   sendAddresses,
+  walletTxPath,
 } from '../components/home/wallet/passkey-bitcoin';
 
 function ring(): KeyRing & { bitcoinAddress: jest.Mock } {
@@ -154,6 +156,7 @@ describe('passkey bitcoin helpers', () => {
       'en-US',
     );
     expect(items[0]).toEqual({
+      txid: 'a',
       type: 'receive',
       title: 't:Received Bitcoin',
       date: new Date(1764288000 * 1000).toLocaleDateString('en-US'),
@@ -170,6 +173,15 @@ describe('passkey bitcoin helpers', () => {
       direction: 'out',
       pending: true,
     });
-    expect(items[2]).toMatchObject({ type: 'send', title: 't:Sent to yourself', date: 't:Unconfirmed' });
+    expect(items[2]).toMatchObject({ txid: 'c', type: 'send', title: 't:Sent to yourself', date: 't:Unconfirmed' });
+  });
+
+  it('links a transaction to a public explorer only where one exists and builds its wallet route', () => {
+    expect(bitcoinExplorerTxUrl('mainnet', 'abc')).toBe('https://mempool.space/tx/abc');
+    expect(bitcoinExplorerTxUrl('testnet4', 'abc')).toBe('https://mempool.space/testnet4/tx/abc');
+    expect(bitcoinExplorerTxUrl('regtest', 'abc')).toBeUndefined();
+    expect(bitcoinExplorerTxUrl('mainnet', 'a/b')).toBe('https://mempool.space/tx/a%2Fb');
+    expect(walletTxPath('abc')).toBe('/wallet/tx/abc');
+    expect(walletTxPath('a/b?c')).toBe('/wallet/tx/a%2Fb%3Fc');
   });
 });

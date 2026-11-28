@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { CustodyAssets } from '../components/home/wallet/connect-address';
-import HomeScreen from '../screens/home.screen';
+import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const mockNavigate = jest.fn();
@@ -278,6 +278,29 @@ describe('/wallet passkey entry', () => {
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
     fireEvent.click(screen.getByRole('button', { name: 'Use another passkey' }));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+  });
+
+  it('treats a transaction URL as the wallet entry and nothing else', () => {
+    expect(getMode('/wallet/tx/abc')).toBe(SpecialMode.WALLET);
+    expect(getMode('/wallet/tx/abc/')).toBe(SpecialMode.WALLET);
+    expect(getMode('/wallet/tx/')).toBeUndefined();
+    expect(getMode('/wallet/tx/abc/more')).toBeUndefined();
+    expect(getMode('/wallet')).toBe(SpecialMode.WALLET);
+  });
+
+  it('opens the unlock form on a transaction URL, also with a DFX session and after a sign-in', () => {
+    const view = renderAt('/wallet/tx/abc');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    // A DFX sign-in on the way does not close the form; only the passkey opens the transaction.
+    mockSessionState.isLoggedIn = true;
+    view.rerender(<Harness path="/wallet/tx/abc" />);
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    view.unmount();
+
+    // /wallet shows the tiles to a signed-in user, a transaction URL still asks for the passkey.
+    renderAt('/wallet/tx/def');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(mockLayoutOptions).toMatchObject({ noHeader: false });
   });
 
   it('shows the home tiles when the session is already logged in', () => {

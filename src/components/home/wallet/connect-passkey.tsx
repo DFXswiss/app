@@ -1,10 +1,12 @@
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
+import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily } from './passkey-transfer';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
@@ -92,6 +94,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const { onCancel }: ConnectProps = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
+  const { txid } = useParams();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
@@ -249,6 +252,15 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           {translate('screens/home', PASSKEY_PREPARING)}
         </p>
         {closeButton()}
+      </StyledVerticalStack>
+    );
+  }
+
+  // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
+  if (open && txid) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyTxDetail txid={txid} onBack={() => navigate('/wallet')} />
       </StyledVerticalStack>
     );
   }

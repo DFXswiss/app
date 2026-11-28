@@ -129,12 +129,32 @@ export function formatSignedBtc(sats: number): string {
 export interface PasskeyBitcoinHistoryRow {
   txid: string;
   confirmed: boolean;
+  height?: number | null;
   time?: number | null;
+  confirmations?: number | null;
   netAmount: number;
+  fee?: number | null;
   direction: 'incoming' | 'outgoing' | 'self';
 }
 
-const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], string> = {
+// Public explorers know mainnet and testnet4. A regtest chain is local, so it gets no link.
+const EXPLORER_TX: Record<PasskeyBitcoinNetwork, string | undefined> = {
+  mainnet: 'https://mempool.space/tx/',
+  testnet4: 'https://mempool.space/testnet4/tx/',
+  regtest: undefined,
+};
+
+export function bitcoinExplorerTxUrl(network: PasskeyBitcoinNetwork, txid: string): string | undefined {
+  const base = EXPLORER_TX[network];
+  return base === undefined ? undefined : `${base}${encodeURIComponent(txid)}`;
+}
+
+// Route of one history entry; HomeScreen opens the wallet unlock flow on it.
+export function walletTxPath(txid: string): string {
+  return `/wallet/tx/${encodeURIComponent(txid)}`;
+}
+
+export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], string> = {
   incoming: 'Received Bitcoin',
   outgoing: 'Sent Bitcoin',
   self: 'Sent to yourself',
@@ -147,6 +167,7 @@ export function historyItems(
   locale: string,
 ): PasskeyTx[] {
   return rows.map((row) => ({
+    txid: row.txid,
     type: row.direction === 'incoming' ? 'receive' : 'send',
     title: translate(HISTORY_TITLES[row.direction]),
     date:
