@@ -26,6 +26,7 @@ type ShownReceive =
 
 export interface PasskeyDeskProps {
   opening?: boolean;
+  actionsLocked?: boolean;
   onOpenApp?: (path: '/buy' | '/sell' | '/swap') => void;
   balance?: { chf: number; eur: number };
   assets?: { name: string; amount: string; chf: number; eur: number; network?: string }[];
@@ -92,6 +93,7 @@ export default function PasskeyDesk({
   onRevoked,
   onOpenApp,
   opening = false,
+  actionsLocked = false,
   balance,
   assets,
   history,
@@ -386,7 +388,7 @@ export default function PasskeyDesk({
         onExpandedChange={setExpanded}
         onSettings={() => openSheet('settings')}
       />
-      <PasskeyWalletActions busy={busy} onAction={onAction} />
+      <PasskeyWalletActions busy={busy || actionsLocked} onAction={onAction} />
       {expanded && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-xl font-bold">{t('Your wallet')}</h2>

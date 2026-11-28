@@ -5,6 +5,7 @@ jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
 const mockLogout = jest.fn(() => Promise.resolve());
 const mockGetAuthToken = jest.fn((): string | undefined => undefined);
 const mockReloadUser = jest.fn();
+const mockIsUserLoading = jest.fn(() => false);
 let mockCurrency: { name: string } | undefined;
 let mockLocale = 'en-US';
 const mockChangeCurrency = jest.fn();
@@ -27,7 +28,7 @@ jest.mock('@dfx.swiss/react', () => ({
     authenticate: () => undefined,
   }),
   useAuthContext: () => ({ getAuthToken: () => mockGetAuthToken() }),
-  useUserContext: () => ({ reloadUser: () => mockReloadUser() }),
+  useUserContext: () => ({ reloadUser: () => mockReloadUser(), isUserLoading: mockIsUserLoading() }),
 }));
 
 const mockNavigate = jest.fn();
@@ -307,6 +308,7 @@ describe('ConnectPasskey', () => {
     };
     jest.clearAllMocks();
     mockReloadUser.mockReset();
+    mockIsUserLoading.mockReturnValue(false);
     mockPasskeyDiagnosticCalls.length = 0;
     mockTranslate.mockImplementation((_key, text, values) => interpolate(text, values));
     mockCurrency = undefined;
@@ -3949,6 +3951,7 @@ describe('ConnectPasskey opt-in', () => {
     };
     jest.clearAllMocks();
     mockReloadUser.mockReset();
+    mockIsUserLoading.mockReturnValue(false);
     mockPasskeyDiagnosticCalls.length = 0;
     mockLoginSignerConstructed.length = 0;
     mockLoginSignerSigns.length = 0;
@@ -4151,6 +4154,46 @@ describe('ConnectPasskey opt-in', () => {
     for (const name of DESK_ACTIONS) expect(screen.getByRole('button', { name })).toBeEnabled();
     expect(mockWalletLogin).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('disables all six actions while the DFX user is loading', async () => {
+    mockIsUserLoading.mockReturnValue(true);
+    await openDesk();
+    for (const name of DESK_ACTIONS) expect(screen.getByRole('button', { name })).toBeDisabled();
+  });
+
+  it('keeps Settings enabled and lets its dialog open and close while the DFX user is loading', async () => {
+    mockIsUserLoading.mockReturnValue(true);
+    await openDesk();
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    expect(settings).toBeEnabled();
+    fireEvent.click(settings);
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+
+  it('enables Buy after the DFX user finishes loading and completes the opt-in', async () => {
+    mockGetAuthToken.mockReturnValue(accountToken(7));
+    mockIsUserLoading.mockReturnValue(true);
+    const view = await openDesk();
+    expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+    mockIsUserLoading.mockReturnValue(false);
+    view.rerender(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={WalletType.PASSKEY}
+        isConnect={false}
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+    const buy = screen.getByRole('button', { name: 'Buy' });
+    expect(buy).toBeEnabled();
+    fireEvent.click(buy);
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/buy'));
+    expect(mockWalletLogin).toHaveBeenCalledTimes(3);
   });
 
   it('logs out after a Bitcoin login for another account, alerts, and does not start the second Ethereum login', async () => {

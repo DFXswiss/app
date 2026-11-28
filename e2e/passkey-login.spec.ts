@@ -210,6 +210,11 @@ function unsignedAccountToken(account: number, address: string): string {
   return ['e30', payload, 'sig'].join('.');
 }
 
+function unsignedTokenWithoutAccount(address: string): string {
+  const payload = Buffer.from(JSON.stringify({ address, exp: 4102444800 })).toString('base64url');
+  return ['e30', payload, 'sig'].join('.');
+}
+
 async function installDeskRoutes(page: Page, seedCheckAddress: string): Promise<void> {
   function listedWallet(): Record<string, unknown> {
     return deskWallet('', [DESK_EVM, DESK_SPARK, DIFFER_BITCOIN]);
@@ -873,7 +878,13 @@ test.describe('Passkey wallet design', () => {
   // the loc login text of the requested address, so the sign-message fixture cannot be arbitrary text.
   async function installOptInRoutes(
     page: Page,
-    options: { holdFirstAuth: boolean; evmAccount: number; bitcoinAccount: number; lastEvmAccount?: number },
+    options: {
+      holdFirstAuth: boolean;
+      evmAccount: number;
+      bitcoinAccount: number;
+      lastEvmAccount?: number;
+      firstEvmWithoutAccount?: boolean;
+    },
   ): Promise<{ releaseAuth: () => void; authHeld: () => boolean }> {
     let releaseAuth = (): void => undefined;
     const authGate = new Promise<void>((resolve) => {
@@ -897,7 +908,11 @@ test.describe('Passkey wallet design', () => {
         account = options.evmAccount;
         if (evmAuthCount === 2 && options.lastEvmAccount !== undefined) account = options.lastEvmAccount;
       }
-      await fulfillJson(route, { accessToken: unsignedAccountToken(account, address) });
+      const accessToken =
+        options.firstEvmWithoutAccount && address.startsWith('0x') && evmAuthCount === 1
+          ? unsignedTokenWithoutAccount(address)
+          : unsignedAccountToken(account, address);
+      await fulfillJson(route, { accessToken });
     });
     await page.route('**/v1/auth/signMessage**', async (route) => {
       const request = route.request();
@@ -1206,6 +1221,22 @@ test.describe('Passkey wallet design', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(page).toHaveURL(/\/login\?feature=Passkey/);
     await expect(page).toHaveScreenshot('passkey-wallet-opt-in-ethereum-other-account.png');
+  });
+
+  test('shows the generic error on the wallet when the first Ethereum login returns no account', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await installOptInRoutes(page, {
+      holdFirstAuth: false,
+      evmAccount: 1,
+      bitcoinAccount: 1,
+      firstEvmWithoutAccount: true,
+    });
+    await page.getByRole('button', { name: 'Buy', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.');
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?feature=Passkey/);
+    await expect(page).toHaveScreenshot('passkey-wallet-opt-in-generic-error.png');
   });
 
   test('shows the language row in settings', async ({ page }) => {

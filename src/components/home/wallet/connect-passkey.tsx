@@ -127,7 +127,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const { login } = useWalletContext();
   const { logout } = useSessionContext();
   const { getAuthToken } = useAuthContext();
-  const { reloadUser } = useUserContext();
+  const { reloadUser, isUserLoading } = useUserContext();
   const { navigate } = useNavigation();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
@@ -412,6 +412,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         ) : null}
         <PasskeyDesk
           opening={opening}
+          actionsLocked={isUserLoading}
           onOpenApp={(path) => void openApp(path)}
           onHome={() => navigate('/')}
           balance={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyBalance}
