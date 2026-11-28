@@ -38,7 +38,7 @@ function credentialBytesOf(session: OpenPasskey): Uint8Array | undefined {
 
 const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
 
-type DiagnosticPayload =Parameters<WalletApi['diagnostics']>[0];
+type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
 export type BitcoinSendConfirm = NonNullable<Parameters<BitcoinSend['send']>[1]>;
 // What BitcoinSend hands to confirm(): the wallet-api prepare response plus the verified summary.
