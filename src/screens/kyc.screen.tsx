@@ -221,7 +221,7 @@ export default function KycScreen(): JSX.Element {
 
   return (
     <KycAccount
-      key={isSignedIn ? ownKycCode : SignedOutKey}
+      key={isSignedIn ? ownKycCode : SIGNED_OUT_KEY}
       paramKycCode={paramKycCode}
       ownKycCode={ownKycCode}
       isSignedIn={isSignedIn}
@@ -229,7 +229,7 @@ export default function KycScreen(): JSX.Element {
   );
 }
 
-const SignedOutKey = 'signed-out';
+const SIGNED_OUT_KEY = 'signed-out';
 
 // the header of the screen while no KYC content is shown
 function KycFrame({ children }: { children: ReactNode }): JSX.Element {
