@@ -181,6 +181,26 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByText('Lightning (Spark)')).not.toBeInTheDocument();
   });
 
+  it('opens a history entry on its own transaction page', async () => {
+    open();
+    await renderDesk();
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Received Bitcoin/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/t1');
+  });
+
+  it('keeps the keyless handbook history static', async () => {
+    open();
+    await renderDesk({
+      history: {
+        items: [{ type: 'buy', title: 'Bought Bitcoin', date: 'today', amount: '1 BTC', direction: 'in', fiatValue: '' }],
+        hasMore: false,
+      },
+    });
+    expect(screen.getByText('Bought Bitcoin')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bought Bitcoin/ })).not.toBeInTheDocument();
+  });
+
   it('keeps the receive address on the last covered index at the 50-address limit and hints at reuse', async () => {
     mockGetAccount.mockImplementation(async (_blockchain: string, body: { addresses: string[] }) => ({
       ...(await account(MAX_ADDRESSES)(body)),

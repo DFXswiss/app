@@ -172,6 +172,22 @@ const addedHomeKeys = [
   'Only your most recent transactions are shown.',
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.',
   'The DFX login request does not match this wallet. Nothing was signed.',
+  'Transaction',
+  'Loading transaction…',
+  'Could not load the transaction.',
+  'Transaction not found',
+  'This transaction is not in the history of this wallet.',
+  'Back to wallet',
+  'Status',
+  'Network',
+  'Block height',
+  'Confirmed',
+  'Confirmed (1 confirmation)',
+  'Confirmed ({{count}} confirmations)',
+  'Not yet in a block',
+  'Copy transaction ID',
+  'Transaction ID copied',
+  'View in block explorer',
 ];
 
 // Network names and the fee unit read the same in every language.
@@ -187,6 +203,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Ethereum & EVM',
     '{{credentialId}}: {{status}}',
     'Normal',
+    'Status',
     ...sameEverywhere,
   ],
   fr: [
@@ -195,6 +212,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Spark',
     'Wallet',
     'Actions',
+    'Transaction',
     'Lightning (Spark)',
     'Ethereum & EVM',
     '{{credentialId}}: {{status}}',

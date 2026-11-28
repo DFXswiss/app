@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 export interface PasskeyTx {
+  // On-chain transaction id; a row with one opens its detail page.
+  txid?: string;
   type: 'buy' | 'sell' | 'swap' | 'send' | 'receive' | 'pay';
   title: string;
   date: string;
@@ -33,7 +35,13 @@ const icons: Record<PasskeyTx['type'] | 'clock', string> = {
   clock: 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z',
 };
 
-export default function PasskeyWalletHistory({ history }: { history?: PasskeyHistory }): JSX.Element {
+export default function PasskeyWalletHistory({
+  history,
+  onOpen,
+}: {
+  history?: PasskeyHistory;
+  onOpen?: (txid: string) => void;
+}): JSX.Element {
   const { translate } = useSettingsContext();
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -80,50 +88,69 @@ export default function PasskeyWalletHistory({ history }: { history?: PasskeyHis
           {history.items.length === 0 && !history.hasMore && (
             <p className="py-5 text-dfxGray-700">{translate('screens/home', 'No transactions yet.')}</p>
           )}
-          {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => (
-            <div
-              key={`${tx.type}:${tx.date}:${i}`}
-              className="grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-300 px-0.5 py-2.5"
-            >
-              <span
-                className={`grid h-10 w-10 place-items-center rounded-[10px] ${tx.pending ? 'bg-[#FFF6E0] text-[#8A5A00]' : 'bg-dfxGray-300 text-dfxBlue-800'}`}
+          {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
+            const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
+            const content = (
+              <>
+                <span
+                  className={`grid h-10 w-10 place-items-center rounded-[10px] ${tx.pending ? 'bg-[#FFF6E0] text-[#8A5A00]' : 'bg-dfxGray-300 text-dfxBlue-800'}`}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="h-5 w-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d={icons[tx.pending ? 'clock' : tx.type]} />
+                  </svg>
+                </span>
+                {/* Spans, not divs: the row may be a button, which only takes phrasing content. */}
+                <span className="block min-w-0">
+                  <span className="block font-semibold">{tx.title}</span>
+                  <span className="block text-sm text-dfxGray-800">
+                    {tx.date}
+                    {tx.pending && (
+                      <span className="block font-medium text-[#8A5A00]">
+                        {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="block text-right">
+                  <span
+                    className={`block text-base font-semibold ${
+                      tx.pending ? 'text-[#8A5A00]' : tx.direction === 'in' ? 'text-dfxGreen-300' : ''
+                    }`}
+                  >
+                    {tx.amount}
+                  </span>
+                  <span className="block text-sm text-dfxGray-800">{tx.fiatValue}</span>
+                </span>
+              </>
+            );
+            const row =
+              'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-300 px-0.5 py-2.5';
+            const txid = tx.txid;
+            // An entry with a transaction id opens its own page; the button carries keyboard and focus.
+            return onOpen && txid ? (
+              <button
+                key={key}
+                type="button"
+                className={`${row} w-full text-left hover:bg-dfxGray-300/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
+                onClick={() => onOpen(txid)}
               >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  className="h-5 w-5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d={icons[tx.pending ? 'clock' : tx.type]} />
-                </svg>
-              </span>
-              <div className="min-w-0">
-                <div className="font-semibold">{tx.title}</div>
-                <div className="text-sm text-dfxGray-800">
-                  {tx.date}
-                  {tx.pending && (
-                    <span className="block font-medium text-[#8A5A00]">
-                      {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
-                    </span>
-                  )}
-                </div>
+                {content}
+              </button>
+            ) : (
+              <div key={key} className={row}>
+                {content}
               </div>
-              <div className="text-right">
-                <div
-                  className={`text-base font-semibold ${
-                    tx.pending ? 'text-[#8A5A00]' : tx.direction === 'in' ? 'text-dfxGreen-300' : ''
-                  }`}
-                >
-                  {tx.amount}
-                </div>
-                <div className="text-sm text-dfxGray-800">{tx.fiatValue}</div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
           {!expanded && (history.items.length > 5 || history.hasMore) && (
             <button
               className="mt-2 min-h-[48px] w-full rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2"

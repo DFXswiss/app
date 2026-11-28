@@ -147,6 +147,13 @@ describe('App routes', () => {
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
   });
 
+  it('opens a passkey transaction page on the same home screen as /wallet', () => {
+    const wallet = findRoute(Routes as RouteObject[], 'wallet');
+    const transaction = findRoute(Routes as RouteObject[], 'wallet/tx/:txid');
+
+    expect((transaction.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+  });
+
   it('shows the loading spinner while a lazy screen is loading', () => {
     const { unmount } = render(<>{findRoute(Routes as RouteObject[], 'sitemap').element}</>);
 

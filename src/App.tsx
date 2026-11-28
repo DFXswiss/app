@@ -185,6 +185,11 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
+        path: 'wallet/tx/:txid',
+        element: <HomeScreen />,
+      },
+      {
         path: 'connect',
         element: <HomeScreen />,
       },
