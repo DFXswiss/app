@@ -135,11 +135,11 @@ export function useKycHelper(): KycHelperInterface {
 
   const isComplete = user && user.kyc.level >= KycLevel.Completed;
 
-  function start() {
+  function start(): void {
     navigate('/kyc');
   }
 
-  function startStep(stepName: KycStepName, stepType?: KycStepType) {
+  function startStep(stepName: KycStepName, stepType?: KycStepType): void {
     const step = stepName + (stepType ? `/${stepType}` : '');
     // the router state marks the step as started inside the app by this account, so the KYC screen does not ask again
     navigate({ pathname: '/kyc', search: `step=${step}` }, { state: { kycStep: step, kycOwner: user?.kyc.hash } });
