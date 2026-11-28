@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyWalletCard from '../components/home/wallet/passkey-wallet-card';
 import PasskeyWalletActions from '../components/home/wallet/passkey-wallet-actions';
 
@@ -90,18 +90,21 @@ it('blocks an unmodified home click while busy but preserves modified clicks', (
   expect(onHome).not.toHaveBeenCalled();
 });
 
-it('enables key actions and disables every action while busy', () => {
+it('offers exactly Receive and Send and disables both while busy', () => {
   const onAction = jest.fn();
   const view = render(<PasskeyWalletActions onAction={onAction} />);
-  for (const name of ['Buy', 'Sell', 'Swap', 'Send', 'Receive', 'Pay']) {
+  const actions = within(screen.getByRole('navigation', { name: 'Actions' })).getAllByRole('button');
+  expect(actions.map((action) => action.textContent)).toEqual(['Receive', 'Send']);
+  for (const name of ['Receive', 'Send']) {
     const action = screen.getByRole('button', { name });
     expect(action).toBeEnabled();
+    expect(action).toHaveAttribute('aria-haspopup', 'dialog');
     expect(action.querySelector('svg rect')).not.toBeInTheDocument();
     fireEvent.click(action);
     expect(onAction).toHaveBeenCalledWith(name);
   }
   view.rerender(<PasskeyWalletActions busy onAction={onAction} />);
-  for (const name of ['Buy', 'Sell', 'Swap', 'Send', 'Receive', 'Pay']) {
+  for (const name of ['Receive', 'Send']) {
     expect(screen.getByRole('button', { name })).toBeDisabled();
   }
 });

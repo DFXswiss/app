@@ -619,11 +619,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **`e2e/passkey-login.spec.ts`: revocation fixtures.**
   The successful-revocation scenes answer `revoke/finish` with `{}`; the revocation-error shot answers it with 400 `PasskeyInvalid`. A green run does not prove what the real wallet-api returns for either case.
 - **`e2e/passkey-login.spec.ts` and `e2e/wallet-entry.spec.ts`: DFX account sign-in is not exercised.**
-  No spec presses Buy or Sell on the desk, so the BIP-322 sign-in of the passkey Bitcoin address to the DFX API is never run in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature.
+  The desk offers two actions, Receive and Send. Each opens a choice sheet. Receive offers the own address and `Buy with a bank transfer`. Send offers an address, `Pay` and `Sell to my bank account`. The choice shots only open the two sheets. No spec presses `Buy with a bank transfer` or `Sell to my bank account`, and no spec opens `Pay`. So the BIP-322 sign-in of the passkey Bitcoin address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature. It does not prove that the buy or sell page opens from the desk, or how the send form looks under the `Pay` title.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
   The spec runs against the local API for the buy and sell routes but fulfils every `**/simulatePayment**` and `**/simulatePayout**` request itself (200 `{}` or a 400 error). A green run shows the buttons, the request body (currency and the per-payment idempotency key) and the three states. It does not prove that the API books a simulated bank payment or payout, the real route path or verb, or that the API rejects the call on PRD.
 - **`src/__tests__/passkey-desk.test.tsx`: wallet-api, SDK send and panel substitutes.**
-  `useWalletApi`, `createWalletClient`, `passkeySend`, `usePasskeyDfxAccount`, `checkPasskeyPlatform` and `passkeyDiagnostic` are stubs, and the send and receive panels are replaced by components that record their props. A green run does not prove a real wallet-api answer, a real `BitcoinSend`, a real DFX sign-in or the real panels inside the desk (those are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`).
+  `useWalletApi`, `createWalletClient`, `passkeySend`, `usePasskeyDfxAccount`, `checkPasskeyPlatform` and `passkeyDiagnostic` are stubs, and the send and receive panels are replaced by components that record their props. The Receive and Send choice sheets are real. Buy and sell are checked only as a `navigate('/buy')` or `navigate('/sell')` call on the stubbed navigation hook. A green run does not prove a real wallet-api answer, a real `BitcoinSend`, a real DFX sign-in, the real buy or sell page, or the real panels inside the desk (those are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`).
+- **`src/__tests__/passkey-choice-sheet.test.tsx`: settings-context substitute.**
+  `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint, note and the title go through `translate`. It does not prove a real translation.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary. A green run proves the review, confirm, back, error and result states of the panel; it does not prove that the SDK verified the summary, signed the PSBT or that wallet-api broadcast it.
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
@@ -674,7 +676,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   for the registered mail at path `m/84'/0'/0'/0/0`, that the titled Bitcoin row on the
   expanded list is a testnet receive
   address (`tb1q`) and is not that login address, that no element has the stored login address
-  as its `title` attribute, that Receive Bitcoin shows the same receive address, and that after
+  as its `title` attribute, that Receive and then `Receive Bitcoin to my address` shows the same receive address, and that after
   Reload data in Settings and after `Use another passkey` plus a second login, the titled
   Bitcoin row is still that receive address. A green run does not prove that visible page text
   omits the stored login address or that the stored `bc1q` address equals an independently

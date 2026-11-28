@@ -55,10 +55,18 @@ const addedHomeKeys = [
   'Ethereum & EVM',
   'Buy',
   'Sell',
-  'Swap',
   'Send',
   'Receive',
   'Pay',
+  'Receive Bitcoin to my address',
+  'Show your address and QR code.',
+  'Buy with a bank transfer',
+  'Transfer francs or euros and receive Bitcoin.',
+  'Send Bitcoin to an address',
+  'Enter, paste or scan the address.',
+  'Scan a payment QR code.',
+  'Sell to my bank account',
+  'Get the amount paid out to your bank account.',
   'History',
   'Show more',
   'That is all your transactions.',
@@ -222,6 +230,23 @@ it('translates each addedHomeKeys entry in German, French and Italian', () => {
     ['it', italian['screens/home']],
   ] as const) {
     checkAddedTranslations(language, messages);
+  }
+});
+
+it('names the two wallet actions as the owner asked and drops the desk Swap label', () => {
+  const expected = {
+    de: { Receive: 'Empfangen', Send: 'Senden' },
+    fr: { Receive: 'Recevoir', Send: 'Envoyer' },
+    it: { Receive: 'Ricevi', Send: 'Invia' },
+  };
+  for (const [language, messages] of [
+    ['de', de['screens/home']],
+    ['fr', fr['screens/home']],
+    ['it', italian['screens/home']],
+  ] as const) {
+    const home = messages as Record<string, string>;
+    expect({ Receive: home.Receive, Send: home.Send }).toEqual(expected[language]);
+    expect(home.Swap).toBeUndefined();
   }
 });
 
