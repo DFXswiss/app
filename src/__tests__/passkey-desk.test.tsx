@@ -110,6 +110,12 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
   });
 }
 
+// Receive and Send open a choice sheet first; the option opens the flow behind it.
+async function choose(action: 'Receive' | 'Send', option: RegExp): Promise<void> {
+  await click(action);
+  await click(option, screen.getByRole('dialog', { name: action }));
+}
+
 describe('PasskeyDesk', () => {
   beforeEach(() => {
     jest.useRealTimers();
@@ -179,7 +185,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTitle(`bcrt1qreceiveaddress${MAX_ADDRESSES - 1}`)).toBeInTheDocument();
     expect(screen.getByTestId('passkey-address-reuse')).toHaveTextContent(ADDRESS_REUSE_HINT);
 
-    await click('Receive');
+    await choose('Receive', /Receive Bitcoin to my address/);
     const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readReceive: (family: string) => string };
     expect(props.readReceive('bitcoin')).toBe(`bcrt1qreceiveaddress${MAX_ADDRESSES - 1}`);
     expect(screen.getByTestId('passkey-receive-reuse')).toHaveTextContent(ADDRESS_REUSE_HINT);
@@ -251,7 +257,7 @@ describe('PasskeyDesk', () => {
     open();
     const first = await renderDesk();
     expect(mockGetAccount).not.toHaveBeenCalled();
-    await click('Send');
+    await choose('Send', /Send Bitcoin to an address/);
     expect(screen.getByText('Sending is not available for this wallet yet.')).toBeInTheDocument();
     first.unmount();
 
@@ -261,7 +267,8 @@ describe('PasskeyDesk', () => {
     expect(mockGetAccount).not.toHaveBeenCalled();
     expect(mockClient.syncAddresses).toHaveBeenCalledTimes(1);
     await click('Send');
-    await click('Buy');
+    await click('Receive');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByTestId('send-panel')).not.toBeInTheDocument();
     expect(mockConnect).not.toHaveBeenCalled();
   });
@@ -321,27 +328,87 @@ describe('PasskeyDesk', () => {
     }
   });
 
-  it('opens buy and sell on the DFX API with the passkey login', async () => {
+  it('offers only Receive and Send, each with its own choice', async () => {
+    open();
+    await renderDesk();
+    const nav = screen.getByRole('navigation', { name: 'Actions' });
+    expect(within(nav).getAllByRole('button').map((action) => action.textContent)).toEqual(['Receive', 'Send']);
+
+    await click('Receive');
+    const receive = screen.getByRole('dialog', { name: 'Receive' });
+    expect(within(receive).getAllByRole('button', { name: /./ }).map((choice) => choice.textContent)).toEqual([
+      '✕',
+      'Receive Bitcoin to my addressShow your address and QR code.',
+      'Buy with a bank transferTransfer francs or euros and receive Bitcoin.',
+    ]);
+    await click('Close', receive);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await click('Send');
+    const send = screen.getByRole('dialog', { name: 'Send' });
+    expect(within(send).getAllByRole('button', { name: /./ }).map((choice) => choice.textContent)).toEqual([
+      '✕',
+      'Send Bitcoin to an addressEnter, paste or scan the address.',
+      'PayScan a payment QR code.',
+      'Sell to my bank accountGet the amount paid out to your bank account.',
+    ]);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('opens buy from Receive and sell from Send on the DFX API with the passkey login', async () => {
     const session = open();
     await renderDesk();
-    await click('Buy');
+    await choose('Receive', /Buy with a bank transfer/);
     expect(mockConnect).toHaveBeenCalledWith(session.keys);
     expect(mockNavigate).toHaveBeenCalledWith('/buy');
-    await click('Sell');
-    expect(mockNavigate).toHaveBeenCalledWith('/sell');
-    await click('Swap');
-    await click('Pay');
+    await choose('Send', /Sell to my bank account/);
+    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
     expect(mockNavigate).toHaveBeenCalledTimes(2);
 
     mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
-    await click('Buy');
-    expect(screen.getByRole('status')).toHaveTextContent('Signature rejected');
+    await choose('Receive', /Buy with a bank transfer/);
+    const receive = screen.getByRole('dialog', { name: 'Receive' });
+    expect(within(receive).getByRole('alert')).toHaveTextContent('Signature rejected');
+    expect(within(receive).getByRole('button', { name: /Buy with a bank transfer/ })).toBeEnabled();
+    expect(mockNavigate).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not open buy or sell for a locked ring or a session replaced during the sign-in', async () => {
+    open();
+    await renderDesk();
+    await click('Receive');
+    act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+    await click(/Buy with a bank transfer/, screen.getByRole('dialog', { name: 'Receive' }));
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Receive' })).toBeInTheDocument();
+
+    open();
+    mockConnect.mockImplementationOnce(async () => {
+      open(ring(), { token: 'replaced' });
+    });
+    await choose('Send', /Sell to my bank account/);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens the existing send panel under the Pay title', async () => {
+    open();
+    await renderDesk();
+    await choose('Send', /^Pay/);
+    expect(screen.getByRole('dialog', { name: 'Pay' })).toBeInTheDocument();
+    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('wires the send panel to wallet-api fees and the SDK send, then reloads the account', async () => {
     open();
     await renderDesk();
-    await click('Send');
+    await choose('Send', /Send Bitcoin to an address/);
+    expect(screen.getByRole('dialog', { name: 'Send' })).toBeInTheDocument();
     const props = mockSendPanel.mock.calls.at(-1)?.[0] as {
       loadFees: () => Promise<unknown>;
       send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<unknown>;
@@ -395,7 +462,9 @@ describe('PasskeyDesk', () => {
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {
     open();
     await renderDesk();
-    await click('Receive');
+    await choose('Receive', /Receive Bitcoin to my address/);
+    expect(screen.getByRole('dialog', { name: 'Receive' })).toBeInTheDocument();
+    expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
     const props = mockReceivePanel.mock.calls.at(-1)?.[0] as {
       families: string[];
       bitcoinLabel: string;

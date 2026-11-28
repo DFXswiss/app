@@ -300,9 +300,20 @@ async function openRevoke(page: Page): Promise<void> {
 }
 
 async function deskControls(page: Page): Promise<Locator[]> {
-  return ['Settings', 'Buy', 'Sell', 'Swap', 'Send', 'Receive', 'Pay'].map((name) =>
-    page.getByRole('button', { name, exact: true }),
-  );
+  return ['Settings', 'Receive', 'Send'].map((name) => page.getByRole('button', { name, exact: true }));
+}
+
+// Receive and Send open a choice first; the option opens the dialog the desk had before.
+async function openReceive(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  const choice = page.getByRole('dialog', { name: 'Receive' });
+  await choice.getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
+}
+
+async function openSend(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const choice = page.getByRole('dialog', { name: 'Send' });
+  await choice.getByRole('button', { name: /Send Bitcoin to an address/ }).click();
 }
 
 // The login layout clips inside overflow-auto. Expanding those nodes and growing the viewport is
@@ -435,9 +446,33 @@ test.describe('Passkey login', () => {
     await shoot(page, 'passkey-desk-unlocked.png', await deskControls(page));
   });
 
+  test('shows the Receive choice with the own address and a bank transfer purchase', async ({ page }) => {
+    await registerUnlockedDesk(page);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Receive' });
+    const own = dialog.getByRole('button', { name: /Receive Bitcoin to my address/ });
+    const buy = dialog.getByRole('button', { name: /Buy with a bank transfer/ });
+    await expect(own).toBeEnabled();
+    await expect(buy).toBeEnabled();
+    await shoot(page, 'passkey-desk-receive-choice.png', [...(await deskControls(page)), own, buy]);
+  });
+
+  test('shows the Send choice with an address, Pay and a sale to the bank account', async ({ page }) => {
+    await registerUnlockedDesk(page);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Send' });
+    const address = dialog.getByRole('button', { name: /Send Bitcoin to an address/ });
+    const pay = dialog.getByRole('button', { name: /^Pay/ });
+    const sell = dialog.getByRole('button', { name: /Sell to my bank account/ });
+    await expect(address).toBeEnabled();
+    await expect(pay).toBeEnabled();
+    await expect(sell).toBeEnabled();
+    await shoot(page, 'passkey-desk-send-choice.png', [...(await deskControls(page)), address, pay, sell]);
+  });
+
   test('shows the Bitcoin Regtest receive address on the unlocked desk', async ({ page }) => {
     await registerUnlockedDesk(page);
-    await page.getByRole('button', { name: 'Receive' }).click();
+    await openReceive(page);
     const dialog = page.getByRole('dialog', { name: 'Receive' });
     // Bitcoin is the only enabled family, so its address shows without a choice.
     await expect(dialog.getByRole('button', { name: 'Bitcoin Regtest', exact: true })).toHaveAttribute(
@@ -460,7 +495,7 @@ test.describe('Passkey login', () => {
 
   test('shows the send form with the wallet-api fee choice', async ({ page }) => {
     await registerUnlockedDesk(page);
-    await page.getByRole('button', { name: 'Send' }).click();
+    await openSend(page);
     const dialog = page.getByRole('dialog', { name: 'Send' });
     const destination = dialog.getByLabel('Destination');
     const amount = dialog.getByLabel('Amount (sats)');
@@ -487,7 +522,7 @@ test.describe('Passkey login', () => {
     await registerUnlockedDesk(page, {
       prepareError: { statusCode: 422, code: 'InsufficientFunds', message: 'Insufficient funds' },
     });
-    await page.getByRole('button', { name: 'Send' }).click();
+    await openSend(page);
     const dialog = page.getByRole('dialog', { name: 'Send' });
     await dialog.getByLabel('Destination').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await dialog.getByLabel('Amount (sats)').fill('900000');
@@ -506,7 +541,7 @@ test.describe('Passkey login', () => {
     });
     await registerUnlockedDesk(page);
 
-    await page.getByRole('button', { name: 'Send' }).click();
+    await openSend(page);
     const dialog = page.getByRole('dialog', { name: 'Send' });
     const destination = dialog.getByLabel('Destination');
     const paste = dialog.getByRole('button', { name: 'Paste' });
@@ -536,7 +571,7 @@ test.describe('Passkey login', () => {
     });
     await registerUnlockedDesk(page);
 
-    await page.getByRole('button', { name: 'Send' }).click();
+    await openSend(page);
     const dialog = page.getByRole('dialog', { name: 'Send' });
     const destination = dialog.getByLabel('Destination');
     const paste = dialog.getByRole('button', { name: 'Paste' });
@@ -573,7 +608,7 @@ test.describe('Passkey login', () => {
     });
     await registerUnlockedDesk(page);
 
-    await page.getByRole('button', { name: 'Send' }).click();
+    await openSend(page);
     const dialog = page.getByRole('dialog', { name: 'Send' });
     const destination = dialog.getByLabel('Destination');
     const paste = dialog.getByRole('button', { name: 'Paste' });

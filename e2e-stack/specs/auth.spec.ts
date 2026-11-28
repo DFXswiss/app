@@ -554,8 +554,10 @@ test.describe('Auth area e2e', () => {
       expect(rows.length).toBe(1);
       await expect(page.locator(`[title="${row.address}"]`)).toHaveCount(0);
 
+      // Receive and Send open a choice first; the first option is the own address or the send form.
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
       const receive = page.getByRole('dialog', { name: 'Receive' });
+      await receive.getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
       await receive.getByRole('button', { name: 'Bitcoin', exact: true }).click();
       const shownReceive = receive.getByTestId('passkey-receive-address');
       await expect(shownReceive).toHaveText(address);
@@ -563,6 +565,7 @@ test.describe('Auth area e2e', () => {
       await receive.getByRole('button', { name: 'Close' }).click();
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const send = page.getByRole('dialog', { name: 'Send' });
+      await send.getByRole('button', { name: /Send Bitcoin to an address/ }).click();
       await expect(send.getByText('Sending is not active yet.', { exact: true })).toBeVisible();
       await expect(send.getByLabel('Destination')).toBeVisible();
       await send.getByRole('button', { name: 'Close' }).click();
@@ -596,6 +599,7 @@ test.describe('Auth area e2e', () => {
       const evmRow = page.locator('li', { has: page.getByText('Ethereum & EVM', { exact: true }) });
       await expect(evmRow).toHaveCount(1, { timeout: 30000 });
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await receive.getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
       await receive.getByRole('button', { name: 'EVM', exact: true }).click();
       const receiveAddress = receive.getByTestId('passkey-receive-address');
       await expect(receiveAddress).toHaveText(/^0x[0-9a-fA-F]{40}$/, { timeout: 30000 });

@@ -9,6 +9,7 @@ import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
 import { sendReview } from './passkey-send-review';
+import PasskeyChoiceSheet, { type PasskeyChoice } from './passkey-choice-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   getOpenPasskey,
@@ -125,7 +126,9 @@ export default function PasskeyDesk({
     }
   });
   const [expanded, setExpanded] = useState(false);
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'receive' | 'send'>();
+  const [sheet, setSheet] = useState<
+    'settings' | 'words' | 'revoke' | 'receive' | 'send' | 'pay' | 'receive-choice' | 'send-choice'
+  >();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -172,15 +175,6 @@ export default function PasskeyDesk({
     noteKindRef.current = kind;
     setNoteValue(message);
     setNoteKind(kind);
-  }
-
-  function showMessage(message: string): void {
-    const current = sheetRef.current;
-    if (current === 'settings' || current === 'words' || current === 'revoke' || current === 'receive') {
-      setNote(message);
-    } else {
-      displayToast(translate('screens/home', message));
-    }
   }
 
   function closeSheet(): void {
@@ -244,8 +238,10 @@ export default function PasskeyDesk({
       generation = sheetGeneration.current;
       await result;
     } catch (caught) {
+      // Every run starts from an open sheet (settings, words, revoke or a Receive/Send choice), and
+      // closing or switching it makes the run stale, so a current failure always has a sheet to show it.
       if (!isCurrent()) return;
-      showMessage(passkeyMessage(caught));
+      setNote(passkeyMessage(caught));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -368,14 +364,46 @@ export default function PasskeyDesk({
   }
 
   function onAction(action: WalletAction): void {
-    if (action === 'Swap' || action === 'Pay') return;
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
-    if (action === 'Buy') void openDfx('/buy');
-    else if (action === 'Sell') void openDfx('/sell');
-    else if (action === 'Send') openSheet('send');
-    else openSheet('receive');
+    openSheet(action === 'Send' ? 'send-choice' : 'receive-choice');
   }
+
+  // The choice only picks the entry; each flow behind it is the one the desk had before.
+  const receiveChoices: PasskeyChoice[] = [
+    {
+      label: 'Receive Bitcoin to my address',
+      hint: 'Show your address and QR code.',
+      icon: 'M17 7L7 17M15 17H7V9',
+      onSelect: () => openSheet('receive'),
+    },
+    {
+      label: 'Buy with a bank transfer',
+      hint: 'Transfer francs or euros and receive Bitcoin.',
+      icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
+      onSelect: () => void openDfx('/buy'),
+    },
+  ];
+  const sendChoices: PasskeyChoice[] = [
+    {
+      label: 'Send Bitcoin to an address',
+      hint: 'Enter, paste or scan the address.',
+      icon: 'M7 17L17 7M9 7h8v8',
+      onSelect: () => openSheet('send'),
+    },
+    {
+      label: 'Pay',
+      hint: 'Scan a payment QR code.',
+      icon: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10',
+      onSelect: () => openSheet('pay'),
+    },
+    {
+      label: 'Sell to my bank account',
+      hint: 'Get the amount paid out to your bank account.',
+      icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
+      onSelect: () => void openDfx('/sell'),
+    },
+  ];
 
   const receiveLabel: Record<ReceiveFamily, string> = {
     evm: t('Ethereum & EVM'),
@@ -593,8 +621,20 @@ export default function PasskeyDesk({
           {reuseHint('passkey-receive-reuse')}
         </PasskeySheet>
       )}
-      {sheet === 'send' && (
-        <PasskeySheet title={t('Send')} busy={busy} onClose={requestCloseSheet}>
+      {sheet === 'receive-choice' && (
+        <PasskeyChoiceSheet
+          title="Receive"
+          choices={receiveChoices}
+          busy={busy}
+          note={note}
+          onClose={requestCloseSheet}
+        />
+      )}
+      {sheet === 'send-choice' && (
+        <PasskeyChoiceSheet title="Send" choices={sendChoices} busy={busy} note={note} onClose={requestCloseSheet} />
+      )}
+      {(sheet === 'send' || sheet === 'pay') && (
+        <PasskeySheet title={t(sheet === 'pay' ? 'Pay' : 'Send')} busy={busy} onClose={requestCloseSheet}>
           {bitcoinEnabled ? (
             <PasskeySendPanel
               loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
