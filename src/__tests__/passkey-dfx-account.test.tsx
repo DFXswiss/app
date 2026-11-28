@@ -49,7 +49,10 @@ import {
   usePasskeyDfxAccount,
 } from '../components/home/wallet/passkey-dfx-account';
 
-const bitcoinAddress = jest.fn((account: number, index: number) => ({ address: `bcrt1qlogin${account}-${index}` }));
+// KeyRing double: bitcoinAddress(chain, index) returns { address }. The implementation is (re)set in
+// beforeEach, because react-scripts sets resetMocks:true, which wipes implementations before each test.
+const loginAddressOf = (chain: number, index: number) => ({ address: `bcrt1qlogin${chain}-${index}` });
+const bitcoinAddress = jest.fn(loginAddressOf);
 const keys = { bitcoinAddress } as never;
 const LOGIN_ADDRESS = 'bcrt1qlogin0-0';
 // Stand-in for the server text; the signer is a stub, so its content is never checked here.
@@ -73,7 +76,8 @@ describe('usePasskeyDfxAccount', () => {
     mockSignerCreated.mockReset();
     mockWalletEnvForHost.mockReset();
     mockWalletEnvForHost.mockReturnValue('stg');
-    bitcoinAddress.mockClear();
+    bitcoinAddress.mockReset();
+    bitcoinAddress.mockImplementation(loginAddressOf);
     mockActiveWallet = undefined;
     mockLoggedIn = false;
     mockSessionAddress = undefined;
@@ -151,7 +155,8 @@ describe('usePasskeyDfxAccount', () => {
     ['another wallet', true, 'MetaMask', LOGIN_ADDRESS],
     ['another address', true, 'Passkey', 'bcrt1qother'],
     ['no session', false, 'Passkey', LOGIN_ADDRESS],
-  ])('signs in again with %s', async (_name, loggedIn, wallet, address) => {
+    ['no session data', true, 'Passkey', undefined],
+  ])('signs in again with %s', async (_name, loggedIn, wallet, address: string | undefined) => {
     mockLoggedIn = loggedIn;
     mockActiveWallet = wallet;
     mockSessionAddress = address;
