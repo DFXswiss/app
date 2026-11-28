@@ -1,5 +1,12 @@
 // Menu links run through the real useNavigation, so the query string carried on the current
 // route (e.g. ?feature=Passkey) survives a click — the same rule the home Wallet tile relies on.
+
+// navigation.hook -> util/utils imports the SDK, whose ESM bundle Jest does not load here even though
+// transformIgnorePatterns already lets @dfx.swiss through. utils only touches the SDK inside helpers
+// this spec never calls (relativeUrl / isAbsoluteUrl stay real), so an empty module is enough — the
+// same stub client-error, lnurl and promo-panel use.
+jest.mock('@dfx.swiss/react', () => ({}));
+
 jest.mock('@dfx.swiss/react-components', () => ({
   DfxIcon: ({ icon }: { icon: string }) => <span data-testid={`icon-${icon}`} />,
   IconColor: { RED: 'red' },
