@@ -760,6 +760,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `WalletApiAuth` gets the environment, its relying party and the credential cache, that the network comes from
   `walletApiBitcoinNetwork`, and that every session call passes the wallet session token and the credential bytes. It
   does not prove the real SDK, a real ceremony, a wallet-api call, the real `window.location`, or the configured API URL.
+  One case plants an old backend-passkey app entry in jsdom's `localStorage` and checks it is gone when the replaced
+  `CredentialCache` is constructed; it does not prove that the real SDK reads `<prefix>.<rpId>` or that registration
+  then succeeds.
+- **The passkey cache cleanup unit test uses hand-written cache entries and storage stubs.**
+  `src/__tests__/passkey-cache-legacy.test.ts` runs against jsdom's `localStorage`, injects a fixed clock, and uses
+  hand-written `Storage` objects that throw on read, write or delete. The old-app entry keeps the keys and nesting seen
+  on stg.app.dfx.swiss with placeholder values; the "current" entry is a guess at what `@dfx.swiss/wallet` writes
+  (credentialId, rpId, state), not a value taken from the SDK. A green run does not prove that the published SDK writes
+  entries the cleanup keeps, nor how a real browser behaves when storage is full or blocked.
 - **The wallet entry unit test replaces the session, the page tree, and the connect form.**
   `src/__tests__/wallet-entry.test.tsx` replaces the service names from `App`, `@dfx.swiss/react`,
   `react-i18next`, `@dfx.swiss/react-components`, the connect wrapper, the custody-asset list, and the layout,

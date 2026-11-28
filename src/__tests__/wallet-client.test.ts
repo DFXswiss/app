@@ -64,12 +64,20 @@ const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
 const session: OpenPasskey = { token: 'wallet-token', credentialId: 'AQID', keys, bitcoinNetwork: 'regtest' };
 
+function storageEntries(): Array<[string, string | null]> {
+  return Array.from({ length: window.localStorage.length }, (_, i) => {
+    const key = window.localStorage.key(i) as string;
+    return [key, window.localStorage.getItem(key)];
+  });
+}
+
 describe('createWalletClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockNetwork.mockReturnValue('regtest');
     mockWalletEnvForHost.mockReturnValue('stg');
     apiConfig.url = originalApiUrl;
+    window.localStorage.clear();
   });
 
   afterAll(() => {
@@ -97,6 +105,34 @@ describe('createWalletClient', () => {
     });
     expect(mockNetwork).toHaveBeenCalledWith('stg');
     expect(client.bitcoinNetwork).toBe('regtest');
+  });
+
+  it('moves the old backend-passkey app entry out of the cache key before the CredentialCache is built', () => {
+    const key = 'dfx.wallet.credentials.v1.stg.app.dfx.swiss';
+    const oldApp = JSON.stringify([
+      {
+        credentialId: 'b2xk',
+        rpId: 'stg.app.dfx.swiss',
+        state: 'active',
+        seedCheckAddress: '0x1',
+        publicData: { seedCheckAddress: '0x1', evm: [{ index: 0, address: '0x1' }], bitcoin: { network: 'testnet4' } },
+      },
+    ]);
+    window.localStorage.setItem(key, oldApp);
+    let seenByCache: string | null = 'not built';
+    mockCacheCreated.mockImplementationOnce(() => {
+      seenByCache = window.localStorage.getItem(key);
+      return undefined;
+    });
+
+    createWalletClient();
+
+    expect(seenByCache).toBeNull();
+    const archived = storageEntries()
+      .map(([stored]) => stored)
+      .filter((stored) => stored.startsWith(`${key}.legacy-`));
+    expect(archived).toHaveLength(1);
+    expect(window.localStorage.getItem(archived[0])).toBe(oldApp);
   });
 
   it('opens a session from login and register with the wallet token, never a customer token', async () => {

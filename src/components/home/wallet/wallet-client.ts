@@ -11,6 +11,7 @@ import {
 import { Api } from '../../../config/api';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
+import { browserStorage, credentialCacheStorageKey, dropLegacyCredentialEntries } from './passkey-cache-legacy';
 import { walletEnvForHost } from './passkey-host';
 import type { OpenPasskey } from './passkey-session';
 
@@ -35,7 +36,9 @@ function credentialBytesOf(session: OpenPasskey): Uint8Array | undefined {
   return session.credentialId ? credentialBytes(session.credentialId) : undefined;
 }
 
-type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
+const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
+
+type DiagnosticPayload =Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
 export type BitcoinSendConfirm = NonNullable<Parameters<BitcoinSend['send']>[1]>;
 // What BitcoinSend hands to confirm(): the wallet-api prepare response plus the verified summary.
@@ -51,7 +54,10 @@ export function createWalletApi(): WalletApi {
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
-  const cache = new CredentialCache(undefined, 'dfx.wallet.credentials.v1', RP_IDS[env]);
+  const rpId = RP_IDS[env];
+  // Entries the earlier backend-passkey app left under the same key break registration; they go first.
+  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(CREDENTIAL_CACHE_PREFIX, rpId));
+  const cache = new CredentialCache(undefined, CREDENTIAL_CACHE_PREFIX, rpId);
   const ceremonies = new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
