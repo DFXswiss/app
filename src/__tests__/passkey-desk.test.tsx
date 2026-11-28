@@ -344,6 +344,8 @@ describe('PasskeyDesk', () => {
     await choose('Send', /Send Bitcoin to an address/);
     expect(screen.getByText('Sending is not available for this wallet yet.')).toBeInTheDocument();
     first.unmount();
+    // Send and its choice are routes now, so the first desk navigated; only the locked desk must not.
+    mockNavigate.mockClear();
 
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
     open(undefined, { keys: undefined });

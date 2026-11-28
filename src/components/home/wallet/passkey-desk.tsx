@@ -350,13 +350,16 @@ export default function PasskeyDesk({
 
   // The hand-off starts once per visit and session: on arrival, after a reload and unlock, and for a
   // session that replaced the one it started with. A failure stays on the page with Try again.
+  // The running sign-in is read from busyRef, not from the busy state: a session replaced during the
+  // sign-in re-renders before busy=true does, and run() would drop an attempt recorded in that render.
+  // busy stays a dependency so the effect runs again once the sign-in ends.
   useEffect(() => {
     if (!handoff) {
       handoffStarted.current = undefined;
       return;
     }
     const attempt = `${handoff}:${token}`;
-    if (!token || busy || handoffStarted.current === attempt) return;
+    if (!token || busyRef.current || handoffStarted.current === attempt) return;
     handoffStarted.current = attempt;
     void openDfx(handoff);
   }, [handoff, token, busy]);
