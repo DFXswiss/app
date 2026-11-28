@@ -98,7 +98,9 @@ it('offers exactly Receive and Send and disables both while busy', () => {
   for (const name of ['Receive', 'Send']) {
     const action = screen.getByRole('button', { name });
     expect(action).toBeEnabled();
-    expect(action).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(action).not.toHaveFocus();
+    // Each action opens a page now, not a dialog.
+    expect(action).not.toHaveAttribute('aria-haspopup');
     expect(action.querySelector('svg rect')).not.toBeInTheDocument();
     fireEvent.click(action);
     expect(onAction).toHaveBeenCalledWith(name);
@@ -107,4 +109,13 @@ it('offers exactly Receive and Send and disables both while busy', () => {
   for (const name of ['Receive', 'Send']) {
     expect(screen.getByRole('button', { name })).toBeDisabled();
   }
+});
+
+it('focuses the action whose page the user came back from', () => {
+  const first = render(<PasskeyWalletActions focused="Send" onAction={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Send' })).toHaveFocus();
+  first.unmount();
+
+  render(<PasskeyWalletActions focused="Receive" onAction={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Receive' })).toHaveFocus();
 });

@@ -67,6 +67,7 @@ const addedHomeKeys = [
   'Scan a payment QR code.',
   'Sell to my bank account',
   'Get the amount paid out to your bank account.',
+  'Connecting to your DFX account…',
   'History',
   'Show more',
   'That is all your transactions.',

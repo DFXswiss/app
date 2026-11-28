@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { CustodyAssets } from '../components/home/wallet/connect-address';
 import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -10,6 +10,7 @@ const mockGoBack = jest.fn();
 const mockCloseServices = jest.fn();
 const mockSetOptions = jest.fn();
 
+let mockConnectMounts = 0;
 let mockResizeCallback: ((element: { offsetHeight: number }) => void) | undefined;
 let mockLayoutOptions: { title?: string; backButton?: boolean; onBack?: () => void } | undefined;
 
@@ -87,28 +88,32 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
-  }) => (
-    <div data-testid="connect">
-      <span>{wallet}</span>
-      <span>{blockchain ?? ''}</span>
-      <span>{String(isConnect)}</span>
-      <button onClick={onLogin}>finish-login</button>
-      <button onClick={onCancel}>cancel-connect</button>
-      <button onClick={() => onSwitch('Mail')}>switch-wallet</button>
-      <button onClick={() => onSwitch('Address')}>switch-address</button>
-      <button
-        onClick={() =>
-          jest
-            .requireActual<typeof import('../components/home/wallet/passkey-session')>(
-              '../components/home/wallet/passkey-session',
-            )
-            .setOpenPasskey(undefined)
-        }
-      >
-        Use another passkey
-      </button>
-    </div>
-  ),
+  }) => {
+    // Numbers each mount, so a test can tell a kept screen from a remounted one.
+    const [mount] = jest.requireActual<typeof import('react')>('react').useState(() => ++mockConnectMounts);
+    return (
+      <div data-testid="connect" data-mount={mount}>
+        <span>{wallet}</span>
+        <span>{blockchain ?? ''}</span>
+        <span>{String(isConnect)}</span>
+        <button onClick={onLogin}>finish-login</button>
+        <button onClick={onCancel}>cancel-connect</button>
+        <button onClick={() => onSwitch('Mail')}>switch-wallet</button>
+        <button onClick={() => onSwitch('Address')}>switch-address</button>
+        <button
+          onClick={() =>
+            jest
+              .requireActual<typeof import('../components/home/wallet/passkey-session')>(
+                '../components/home/wallet/passkey-session',
+              )
+              .setOpenPasskey(undefined)
+          }
+        >
+          Use another passkey
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('../components/home/wallet/connect-address', () => ({
@@ -218,6 +223,27 @@ function renderAt(path: string) {
   return render(<Harness path={path} />);
 }
 
+// Moves the real memory router, the way a link, the browser history or the desk itself does.
+function RouterLinks({ paths }: { paths: string[] }) {
+  const navigate = useNavigate();
+  return (
+    <>
+      {paths.map((path) => (
+        <button key={path} onClick={() => navigate(path)}>{`go ${path}`}</button>
+      ))}
+    </>
+  );
+}
+
+function renderWithLinks(path: string, paths: string[]) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <RouterLinks paths={paths} />
+      <HomeScreen />
+    </MemoryRouter>,
+  );
+}
+
 describe('/wallet passkey entry', () => {
   beforeEach(() => {
     resetWorld();
@@ -226,6 +252,44 @@ describe('/wallet passkey entry', () => {
   it('opens the passkey screen when the session is ready and logged out', () => {
     renderAt('/wallet');
 
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+  });
+
+  it('opens the passkey screen on every wallet subpage, so a reload unlocks and stays on that page', () => {
+    for (const path of ['/wallet/receive', '/wallet/receive/address', '/wallet/buy', '/wallet/send/address']) {
+      const view = renderAt(path);
+      expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+      view.unmount();
+    }
+  });
+
+  it('keeps one passkey screen across the wallet pages and remounts it when leaving them', () => {
+    setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' });
+    renderWithLinks('/wallet', ['/wallet/send', '/wallet', '/login']);
+    const mount = screen.getByTestId('connect').getAttribute('data-mount');
+
+    fireEvent.click(screen.getByText('go /wallet/send'));
+    expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', mount);
+    fireEvent.click(screen.getByText('go /wallet'));
+    expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', mount);
+    expect(mockLayoutOptions).toMatchObject({ noHeader: true });
+
+    fireEvent.click(screen.getByText('go /login'));
+    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+  });
+
+  it('reopens a closed wallet on the next navigation between wallet pages, as a remount did', () => {
+    mockSessionState.isLoggedIn = true;
+    setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' });
+    renderWithLinks('/wallet/send', ['/wallet']);
+    fireEvent.click(screen.getByText('cancel-connect'));
+    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('go /wallet'));
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    fireEvent.click(screen.getByText('cancel-connect'));
+    // The same route again is a new navigation too (for example the Wallet link in the menu).
+    fireEvent.click(screen.getByText('go /wallet'));
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
 

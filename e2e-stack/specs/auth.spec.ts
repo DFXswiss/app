@@ -1,6 +1,8 @@
 /**
  * Auth / session area e2e — owns:
- *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/tx/:txid, /connect, /mail-login, /2fa, /account-merge
+ *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/pay, /wallet/sell, /wallet/tx/:txid,
+ *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -161,6 +163,35 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
   });
+
+  // ---------------------------------------------------------------------------
+  // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
+  // memory only) each one shows the unlock form and keeps its own route and query string, so the
+  // desk opens that same page after the unlock. The unlocked pages are covered by the Jest desk tests
+  // and the e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
+  // ---------------------------------------------------------------------------
+
+  for (const subpage of [
+    '/wallet/receive',
+    '/wallet/receive/address',
+    '/wallet/buy',
+    '/wallet/send',
+    '/wallet/send/address',
+    '/wallet/pay',
+    '/wallet/sell',
+  ]) {
+    test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
+      await ensurePasskeyPage();
+      await installVirtualPasskey(page);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en`);
+
+      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+      const url = new URL(page.url());
+      expect(normPath(url.pathname)).toBe(subpage);
+      expect(url.searchParams.get('lang')).toBe('en');
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // /login/wallet — page id 'wallets' (icon grid, no description text)
@@ -588,21 +619,30 @@ test.describe('Auth area e2e', () => {
       expect(rows.length).toBe(1);
       await expect(page.locator(`[title="${row.address}"]`)).toHaveCount(0);
 
-      // Receive and Send open a choice first; the first option is the own address or the send form.
+      // Receive and Send open their choice page first; the first option is the own address or the send form.
+      // Each is its own page under /wallet, and Back returns to the parent page.
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
-      const receive = page.getByRole('dialog', { name: 'Receive' });
-      await receive.getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
+      await page
+        .getByRole('region', { name: 'Receive' })
+        .getByRole('button', { name: /Receive Bitcoin to my address/ })
+        .click();
+      const receive = page.getByRole('region', { name: 'Receive Bitcoin to my address' });
       await receive.getByRole('button', { name: 'Bitcoin', exact: true }).click();
       const shownReceive = receive.getByTestId('passkey-receive-address');
       await expect(shownReceive).toHaveText(address);
       await expect(shownReceive).not.toHaveText(row.address);
-      await receive.getByRole('button', { name: 'Close' }).click();
+      await receive.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Back' }).click();
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      const send = page.getByRole('dialog', { name: 'Send' });
-      await send.getByRole('button', { name: /Send Bitcoin to an address/ }).click();
+      await page
+        .getByRole('region', { name: 'Send' })
+        .getByRole('button', { name: /Send Bitcoin to an address/ })
+        .click();
+      const send = page.getByRole('region', { name: 'Send Bitcoin to an address' });
       await expect(send.getByText('Sending is not active yet.', { exact: true })).toBeVisible();
       await expect(send.getByLabel('Destination')).toBeVisible();
-      await send.getByRole('button', { name: 'Close' }).click();
+      await send.getByRole('button', { name: 'Back' }).click();
+      await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).click();
 
       await page.getByRole('button', { name: 'Settings' }).click();
       await page.getByRole('button', { name: 'Check passkey status' }).click();
@@ -633,7 +673,10 @@ test.describe('Auth area e2e', () => {
       const evmRow = page.locator('li', { has: page.getByText('Ethereum & EVM', { exact: true }) });
       await expect(evmRow).toHaveCount(1, { timeout: 30000 });
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
-      await receive.getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
+      await page
+        .getByRole('region', { name: 'Receive' })
+        .getByRole('button', { name: /Receive Bitcoin to my address/ })
+        .click();
       await receive.getByRole('button', { name: 'EVM', exact: true }).click();
       const receiveAddress = receive.getByTestId('passkey-receive-address');
       await expect(receiveAddress).toHaveText(/^0x[0-9a-fA-F]{40}$/, { timeout: 30000 });
@@ -641,7 +684,7 @@ test.describe('Auth area e2e', () => {
       if (evmAddress === null || !/^0x[0-9a-fA-F]{40}$/.test(evmAddress)) throw new Error('Missing EVM address');
       const listEvmAddress = await evmRow.locator('[title]').getAttribute('title');
       expect(listEvmAddress?.toLowerCase()).toBe(evmAddress.toLowerCase());
-      await receive.getByRole('button', { name: 'Close' }).click();
+      await receive.getByRole('button', { name: 'Back' }).click();
     } finally {
       await trackPasskeyUser();
     }
