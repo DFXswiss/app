@@ -102,7 +102,7 @@ DFX services can be integrated as a web component. See the [code example](#web-c
 
 For web component integration, a closing callback (`on-close` attribute) should be provided. On cancel or completion, this callback is called. See [below](#close-message) for details on the message format.
 
-Logins that leave the page and return through a link or a redirect — the e-mail login link and the Alby account login — do not return to the embedding page. They continue in the DFX app ([app.dfx.swiss](https://app.dfx.swiss/)), where the user arrives logged in at the selected service. Of the parameters supplied to the widget as attributes, only the personal IBAN provider (`personal-iban`) is carried over to the app; others, such as a preselected asset or amount, are not. Sign-up parameters sent with the login request itself, such as `wallet`, still apply. The login redirect carries the session, so the API only accepts the DFX app itself as its target.
+Logins that leave the page and return through a link — the e-mail login link — do not return to the embedding page. They continue in the DFX app ([app.dfx.swiss](https://app.dfx.swiss/)), where the user arrives logged in at the selected service. Of the parameters supplied to the widget as attributes, only the personal IBAN provider (`personal-iban`) is carried over to the app; others, such as a preselected asset or amount, are not. Sign-up parameters sent with the login request itself, such as `wallet`, still apply. The login redirect carries the session, so the API only accepts the DFX app itself as its target.
 
 #### React Component
 
@@ -126,13 +126,14 @@ For selling or swapping, the integrator should provide the available asset balan
 
 If no credentials are provided during opening, the user will be presented with a guided tour. He will be asked to connect a wallet of his choice, which will be used to log in to DFX. The following wallets are currently supported (depending on the crypto asset the user selects).
 
+- DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
+  dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/)
 - Mobile apps
-  - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc)
+  - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc) (only in integrations that select it via `mode`)
   - All apps compatible with [WalletConnect](https://walletconnect.com/explorer?type=wallet)
 - Browser extensions
   - [MetaMask](https://metamask.io/)
   - [Rabby](https://rabby.io/)
-  - [Alby](https://getalby.com/)
 - Hardware wallets
   - [BitBox](https://bitbox.swiss/)
   - [Ledger](https://www.ledger.com/)

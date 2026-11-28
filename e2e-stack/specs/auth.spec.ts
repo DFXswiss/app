@@ -162,6 +162,27 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
     await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src*="walletconnect"]')).toBeVisible();
+    // Neither the DFX Bitcoin app nor Alby is offered any more.
+    await expect(page.locator('img[src*="bitcoinapp"]')).toHaveCount(0);
+    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    // The DFX Wallet tile is gated like on PRD unless the page host is a DEV/STG/local host.
+    const testHost = ['localhost', '127.0.0.1', 'dev.app.dfx.swiss', 'stg.app.dfx.swiss'].includes(
+      new URL(page.url()).hostname,
+    );
+    await expect(page.getByAltText('DFX Wallet')).toHaveCount(testHost ? 1 : 0);
+  });
+
+  test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+    await page.goto('/login/wallet?feature=Passkey');
+    await page.waitForLoadState('networkidle');
+
+    const dfxWallet = page.getByAltText('DFX Wallet');
+    await expect(dfxWallet).toBeVisible({ timeout: 15000 });
+    await expect(dfxWallet).toHaveAttribute('src', '/images/wallet.jpg');
+
+    await dfxWallet.click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
   });
 
   // ---------------------------------------------------------------------------

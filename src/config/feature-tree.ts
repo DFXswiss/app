@@ -51,7 +51,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'alby', 'cli'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet', 'cli'],
           options: {
             service: 'buy',
             query: { blockchain: Blockchain.BITCOIN, assetOut: 'BTC' },
@@ -857,7 +857,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'alby', 'cli'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet', 'cli'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -1647,9 +1647,13 @@ export const FeatureTree: Page[] = [
     id: 'wallets',
     tiles: [
       {
-        id: 'dfx-wallet',
-        img: 'bitcoinapp',
-        wallet: { type: WalletType.DFX_TARO, blockchain: Blockchain.LIGHTNING },
+        // The passkey wallet: on DEV/STG/localhost always, on PRD only with ?feature=Passkey.
+        id: 'dfx-passkey-wallet',
+        img: '/images/wallet.jpg',
+        title: 'DFX Wallet',
+        feature: 'passkey',
+        openOnTestNetwork: true,
+        link: '/wallet',
       },
       {
         id: 'metamask',
@@ -1662,11 +1666,6 @@ export const FeatureTree: Page[] = [
         next: {
           page: 'hw-wallets',
         },
-      },
-      {
-        id: 'alby',
-        img: 'alby',
-        wallet: { type: WalletType.ALBY, blockchain: Blockchain.LIGHTNING },
       },
       {
         id: 'phantom-sol',
@@ -1905,7 +1904,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'alby'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'buy',
             query: { blockchain: Blockchain.BITCOIN, assetOut: 'BTC' },
@@ -1922,7 +1921,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['alby'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -1959,7 +1958,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'alby'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'buy',
             query: { blockchain: Blockchain.BITCOIN, assetOut: 'BTC' },
@@ -1976,7 +1975,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'alby'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -2038,7 +2037,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'alby'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -3439,51 +3438,11 @@ export const FeatureTree: Page[] = [
         wallet: { type: WalletType.DFX_TARO, blockchain: Blockchain.LIGHTNING },
       },
       {
-        id: 'alby',
-        img: 'alby',
-        wallet: { type: WalletType.ALBY, blockchain: Blockchain.LIGHTNING },
-      },
-      {
         id: 'cli',
         img: 'command',
         wallet: (params) => ({
           type: params.blockchain === Blockchain.BITCOIN ? WalletType.CLI_BTC : WalletType.CLI_ETH,
         }),
-      },
-    ],
-  },
-
-  // --- ALBY ONLY --- //
-  {
-    id: 'albyonly',
-    header: 'Buy and sell with Alby',
-    description: 'Buy and sell Bitcoin directly on your Alby Account!',
-    bottomImage:
-      'https://getalby.com/assets/alby-logo-head-da6c4355b69a3baac3fc306d47741c9394a825e54905ef67c5dd029146b89edf.svg',
-    tiles: [
-      {
-        id: 'albyonly-buy',
-        img: 'kaufen_simple',
-        next: {
-          page: 'wallets',
-          tiles: ['alby'],
-          options: {
-            service: 'buy',
-            query: { blockchain: Blockchain.LIGHTNING, assetOut: 'BTC' },
-          },
-        },
-      },
-      {
-        id: 'albyonly-sell',
-        img: 'verkaufen_simple',
-        next: {
-          page: 'wallets',
-          tiles: ['alby'],
-          options: {
-            service: 'sell',
-            query: { blockchain: Blockchain.LIGHTNING, assetIn: 'BTC' },
-          },
-        },
       },
     ],
   },
@@ -4751,7 +4710,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['alby'],
+          tiles: ['hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },

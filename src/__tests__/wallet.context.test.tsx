@@ -40,7 +40,6 @@ let mockDetectedWallet: string | undefined;
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
   AuthWalletType: {
     METAMASK: 'MetaMask',
-    ALBY: 'Alby',
     LEDGER: 'Ledger',
     BIT_BOX: 'BitBox',
     TREZOR: 'Trezor',
@@ -212,10 +211,19 @@ describe('WalletContextProvider', () => {
   });
 
   it('reads a stored active wallet on mount', async () => {
-    mockWalletGet.mockReturnValue(WalletType.ALBY);
+    mockWalletGet.mockReturnValue(WalletType.DFX_TARO);
     await renderProvider();
-    expect(ctx.activeWallet).toBe(WalletType.ALBY);
+    expect(ctx.activeWallet).toBe(WalletType.DFX_TARO);
     expect(ctx.login).toEqual(expect.any(Function));
+  });
+
+  it('still reads a stored Alby wallet after Alby left the app', async () => {
+    expect(Object.values(WalletType)).not.toContain('Alby');
+    expect(WalletBlockchains).not.toHaveProperty('Alby');
+
+    mockWalletGet.mockReturnValue('Alby');
+    await renderProvider();
+    expect(ctx.activeWallet).toBe('Alby');
   });
 
   it('short-circuits isInitialized on each operand', async () => {
@@ -314,13 +322,13 @@ describe('WalletContextProvider', () => {
     mockParams.current = {
       address: 'addr-a',
       signature: 'sig-1',
-      type: WalletType.ALBY,
+      type: WalletType.DFX_TARO,
       redirect: '/home',
     };
 
     const view = await renderProvider();
     await waitFor(() => expect(mockAuthenticate).toHaveBeenCalledTimes(1));
-    expect(mockWalletSet).toHaveBeenCalledWith(WalletType.ALBY);
+    expect(mockWalletSet).toHaveBeenCalledWith(WalletType.DFX_TARO);
     expect(mockNavigate).toHaveBeenCalledWith('/home');
     expect(mockAuthenticate.mock.calls[0][6]).toBeUndefined();
 
@@ -451,22 +459,22 @@ describe('WalletContextProvider', () => {
     expect(mockUpdateSession).not.toHaveBeenCalled();
   });
 
-  it('logs in with Alby without taking the MetaMask branch', async () => {
+  it('logs in with a non-MetaMask wallet without taking the MetaMask branch', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = false;
     await renderProvider();
 
     await act(async () => {
-      await ctx.login(WalletType.ALBY, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage);
+      await ctx.login(WalletType.DFX_TARO, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage);
     });
 
     expect(mockGetSignMessage).toHaveBeenCalledWith('ln-addr');
     expect(mockOnSignMessage).toHaveBeenCalledWith('ln-addr', 'sign-message');
-    expect(mockWalletSet).toHaveBeenCalledWith(WalletType.ALBY);
+    expect(mockWalletSet).toHaveBeenCalledWith(WalletType.DFX_TARO);
     expect(ctx.blockchain).toBe(Blockchain.LIGHTNING);
     expect(mockReloadUser).toHaveBeenCalled();
-    expect(mockAuthenticate.mock.calls[0][6]).toBe(AuthWalletType.ALBY);
+    expect(mockAuthenticate.mock.calls[0][6]).toBe(AuthWalletType.DFX_TARO);
   });
 
   it('logs out and rethrows when login fails', async () => {
@@ -477,7 +485,7 @@ describe('WalletContextProvider', () => {
     await renderProvider();
 
     await act(async () => {
-      await expect(ctx.login(WalletType.ALBY, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage)).rejects.toThrow(
+      await expect(ctx.login(WalletType.DFX_TARO, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage)).rejects.toThrow(
         'sign fail',
       );
     });
@@ -525,14 +533,14 @@ describe('WalletContextProvider', () => {
 
     mockBrowserLang.mockReturnValue('de');
     await act(async () => {
-      await ctx.login(WalletType.ALBY, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage);
+      await ctx.login(WalletType.DFX_TARO, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage);
     });
     expect(mockAuthenticate.mock.calls[0][8]).toBe('DE');
 
     mockAuthenticate.mockClear();
     mockBrowserLang.mockReturnValue(undefined);
     await act(async () => {
-      await ctx.login(WalletType.ALBY, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage);
+      await ctx.login(WalletType.DFX_TARO, 'ln-addr', Blockchain.LIGHTNING, mockOnSignMessage);
     });
     expect(mockAuthenticate.mock.calls[0][8]).toBeUndefined();
   });
@@ -544,10 +552,10 @@ describe('WalletContextProvider', () => {
     await renderProvider();
 
     await act(async () => {
-      await ctx.setSession('sess', WalletType.ALBY, Blockchain.ETHEREUM);
+      await ctx.setSession('sess', WalletType.DFX_TARO, Blockchain.ETHEREUM);
     });
     expect(mockUpdateSession).toHaveBeenCalledWith('sess');
-    expect(mockWalletSet).toHaveBeenCalledWith(WalletType.ALBY);
+    expect(mockWalletSet).toHaveBeenCalledWith(WalletType.DFX_TARO);
     expect(ctx.blockchain).toBe(Blockchain.ETHEREUM);
 
     mockWalletRemove.mockClear();

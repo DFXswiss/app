@@ -636,6 +636,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The send callback is a test function that calls `confirm` with a fixed summary. A green run proves the review, confirm, back, error and result states of the panel; it does not prove that the SDK verified the summary, signed the PSBT or that wallet-api broadcast it.
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
   `createWalletClient().bitcoinSend` returns a stub whose `send` resolves a fixed txid, and `tx-helper` gets every wallet hook as a stub. A green run proves the request the app builds (blockchain, own addresses, change address, destination, sats, fee choice); it does not prove the SDK checks, the signature or the broadcast.
+- **`src/__tests__/tx-helper.test.ts`: wallet-hook, SDK and context substitutes.**
+  `useMetaMask`, `useWalletConnect`, `usePhantom`, `useTrustSol`, `useTrustTrx`, `useTronLinkTrx`, `useBlockchainBalance`, `useSell().confirmSell`, `useSwap().confirmSwap`, the auth, balance, app-handling and wallet contexts are `jest.fn` stubs, and the active wallet is a plain string (including a stored `Alby` value that no longer exists in `WalletType`). A green run proves which hook `useTxHelper` calls with which amount, asset and addresses, and which error it raises; it does not prove a real wallet extension, a signed or broadcast transaction, an EIP-7702 or EIP-5792 payment the API accepts, or a real balance read.
 - **`src/__tests__/passkey-dfx-account.test.tsx`: sign-in substitutes.**
   `LoginAutoSigner`, `LoginMessageMismatchError`, `walletEnvForHost`, `useWalletContext().login`, `useAuthContext` and `useSessionContext` are stubs, and the login text is a placeholder string. A green run proves which family, address, message and env the app hands to the signer and how it maps a mismatch; it does not prove a valid BIP-137 signature, that the SDK accepts the real DFX login text, or that the DFX API accepts the signature.
 - **`src/__tests__/test-simulation.test.tsx` and `src/__tests__/sell-completion.test.tsx`: SDK and gate substitutes.**
@@ -844,6 +846,26 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   inside a `MemoryRouter`. A green run proves that a menu click on `/wallet` keeps the current
   query string (e.g. `?feature=Passkey`) and that an absolute URL only closes the menu. It does
   not prove the published link component, a browser address bar or the `/wallet` screen.
+- **The login wallet selection visual spec answers the bootstrap itself and runs on a test host.**
+  `e2e/login-wallets.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures
+  and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
+  replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
+  runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
+  MetaMask and hardware-wallet images and the other wallet tiles load from the public image host
+  and are pinned in the baseline. A green run proves that the selection starts with a tile with
+  alt text `DFX Wallet` and the bundled `/images/wallet.jpg`, followed by MetaMask • Rabby Wallet
+  and Hardware Wallets, shows neither the DFX Bitcoin app nor Alby, and that clicking the tile opens
+  `/wallet` with the `feature` parameter kept and the idle passkey card. It does not prove the PRD
+  rule (no tile without `?feature=Passkey` on a production host), a real API, a real session, a
+  real browser passkey report, a passkey ceremony, or that the image host keeps serving the same
+  bytes.
+- **The full-stack wallet selection case runs on the stack hostname.**
+  In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
+  `frontend`), which is not a test network host, so the DFX Wallet tile follows the PRD rule
+  there: absent without `?feature=Passkey`, present with it. A green run proves that rule on that
+  hostname, that neither the DFX Bitcoin app nor Alby is offered, and that the tile opens `/wallet`
+  with `feature` kept. It does not prove the DEV/STG hosts, which only the unit test with a
+  replaced `isTestNetwork` covers, or a passkey ceremony behind `/wallet`.
 - **`src/__tests__/wallet-entry.test.tsx`: link tile.**
   The Wallet link tile is a literal in the mocked page tree and `navigate` is a `jest.fn`; a
   green run proves only that a tile with `link` calls `navigate` with that route, carries its
@@ -866,8 +888,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   It does not prove a real login or the published SDK.
 - **The feature-tree unit tests replace the flag hook and the SDK enum.**
   `src/__tests__/feature-tree.test.tsx` and `src/__tests__/feature-tree-passkey.test.tsx` replace
-  `@dfx.swiss/react`, and the first file also replaces the feature-flag hook. A green run proves the
-  passkey node follows the stubbed flag. It does not prove the real flag service or the published SDK.
+  `@dfx.swiss/react`, and the first file also replaces the feature-flag hook and `isTestNetwork` from
+  `src/util/test-network.ts`. A green run proves the passkey nodes follow the stubbed flag, and that the
+  DFX Wallet tile of the wallet selection also shows when the stubbed host check reports a test network.
+  It does not prove the real flag service, the real page host or the published SDK.
 - **The install-hint unit test replaces device detection and the component library.**
   `src/__tests__/install-hint.test.tsx` replaces `react-device-detect`, `@dfx.swiss/react` and
   `@dfx.swiss/react-components`. A green run proves the hint branch follows the stubbed device flags.

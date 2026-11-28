@@ -1,7 +1,7 @@
 let mockIsMobile = false;
 
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
-  AuthWalletType: { METAMASK: 'MetaMask', ALBY: 'Alby', WALLET_BROWSER: 'WalletBrowser', RABBY: 'Rabby' },
+  AuthWalletType: { METAMASK: 'MetaMask', WALLET_BROWSER: 'WalletBrowser', RABBY: 'Rabby' },
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -81,8 +81,6 @@ function expectedHeading(type: WalletType): string | undefined {
   switch (type) {
     case WalletType.META_MASK:
       return 'Please install MetaMask or Rabby!';
-    case WalletType.ALBY:
-      return 'Please install Alby!';
     case WalletType.LEDGER_BTC:
     case WalletType.LEDGER_ETH:
     case WalletType.BITBOX_BTC:
@@ -126,8 +124,6 @@ function expectedLinks(type: WalletType): string[] {
   switch (type) {
     case WalletType.META_MASK:
       return ['metamask.io', 'rabby.io'];
-    case WalletType.ALBY:
-      return ['getalby.com'];
     case WalletType.LEDGER_BTC:
     case WalletType.LEDGER_ETH:
     case WalletType.BITBOX_BTC:
@@ -172,6 +168,13 @@ describe('InstallHint', () => {
 
       unmount();
     }
+  });
+
+  it('shows no Alby install hint any more', () => {
+    const { container } = render(<InstallHint type={'Alby' as WalletType} onConfirm={mockOnConfirm} />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('getalby.com')).toBeNull();
   });
 
   it('uses the mobile heading when WebHID is opened on a phone', () => {

@@ -1,7 +1,6 @@
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
   AuthWalletType: {
     METAMASK: 'MetaMask',
-    ALBY: 'Alby',
     LEDGER: 'Ledger',
     BIT_BOX: 'BitBox',
     TREZOR: 'Trezor',
@@ -58,10 +57,15 @@ jest.mock('@dfx.swiss/react', () => ({
 const mockSetParams = jest.fn();
 const mockSetRedirectPath = jest.fn();
 
-const mockState: { language: { symbol: string } | undefined; enabled: Set<string> } = {
+const mockState: { language: { symbol: string } | undefined; enabled: Set<string>; testNetwork: boolean } = {
   language: { symbol: 'DE' },
   enabled: new Set<string>(),
+  testNetwork: false,
 };
+
+jest.mock('../util/test-network', () => ({
+  isTestNetwork: () => mockState.testNetwork,
+}));
 
 jest.mock('../hooks/wallets/metamask.hook', () => ({
   WalletType: { META_MASK: 'MetaMask', RABBY: 'Rabby', IN_APP_BROWSER: 'InAppBrowser' },
@@ -139,6 +143,55 @@ describe('FeatureTree', () => {
     });
   });
 
+  it('opens the wallet selection with a DFX Wallet tile that links to /wallet', () => {
+    const wallets = FeatureTree.find((page) => page.id === 'wallets');
+    expect(wallets?.tiles[0]).toEqual({
+      id: 'dfx-passkey-wallet',
+      img: '/images/wallet.jpg',
+      title: 'DFX Wallet',
+      feature: 'passkey',
+      openOnTestNetwork: true,
+      link: '/wallet',
+    });
+    expect(wallets?.tiles.slice(1, 3).map((tile) => tile.id)).toEqual(['metamask', 'hw-wallet']);
+  });
+
+  it('no longer offers the DFX Bitcoin app in the shared wallet selection', () => {
+    const wallets = FeatureTree.find((page) => page.id === 'wallets');
+    expect(wallets?.tiles.map((tile) => tile.id)).not.toContain('dfx-wallet');
+    expect(wallets?.tiles.map((tile) => tile.img)).not.toContain('bitcoinapp');
+  });
+
+  it('resolves every tile list that points at the wallet selection', () => {
+    const walletIds = FeatureTree.find((page) => page.id === 'wallets')?.tiles.map((tile) => tile.id) ?? [];
+    const lists = FeatureTree.flatMap((page) => page.tiles)
+      .filter((tile) => tile.next?.page === 'wallets' && tile.next.tiles)
+      .map((tile) => tile.next?.tiles ?? []);
+
+    expect(lists.length).toBeGreaterThan(0);
+    for (const list of lists) {
+      expect(list.length).toBeGreaterThan(0);
+      for (const id of list) expect(walletIds).toContain(id);
+    }
+  });
+
+  it('puts the DFX Wallet first in the Bitcoin buy and sell wallet lists', () => {
+    for (const pageId of ['buy', 'sell']) {
+      const bitcoin = FeatureTree.find((page) => page.id === pageId)?.tiles.find((tile) => tile.id === 'bitcoin');
+      expect(bitcoin?.next?.tiles).toEqual(['dfx-passkey-wallet', 'hw-wallet', 'cli']);
+    }
+  });
+
+  it('has no Alby tile, page, image or wallet anywhere', () => {
+    expect(FeatureTree.map((page) => page.id)).not.toContain('albyonly');
+    for (const page of FeatureTree) {
+      expect(JSON.stringify(page).toLowerCase()).not.toContain('alby');
+      for (const tile of page.tiles) {
+        if (tile.wallet && typeof tile.wallet !== 'function') expect(tile.wallet.type).not.toBe('Alby');
+      }
+    }
+  });
+
   it('resolves every functional wallet selector for each blockchain and for undefined', () => {
     for (const page of FeatureTree) {
       for (const tile of page.tiles) {
@@ -171,6 +224,43 @@ describe('useFeatureTree', () => {
     mockSetRedirectPath.mockClear();
     mockState.language = { symbol: 'DE' };
     mockState.enabled = new Set<string>();
+    mockState.testNetwork = false;
+  });
+
+  it('shows the DFX Wallet on PRD only with the passkey flag', () => {
+    const { result } = renderHook(() => useFeatureTree());
+
+    const withoutFlag = definedPage(result.current.getPage('wallets')).tiles.map((tile) => tile.id);
+    expect(withoutFlag).not.toContain('dfx-passkey-wallet');
+    expect(withoutFlag.slice(0, 2)).toEqual(['metamask', 'hw-wallet']);
+
+    mockState.enabled.add('passkey');
+    const withFlag = definedPage(result.current.getPage('wallets'));
+    expect(withFlag.tiles[0]).toEqual(
+      expect.objectContaining({ id: 'dfx-passkey-wallet', img: '/images/wallet.jpg', link: '/wallet' }),
+    );
+  });
+
+  it('always shows the DFX Wallet on a test network host, also in a restricted list', () => {
+    mockState.testNetwork = true;
+    const { result } = renderHook(() => useFeatureTree());
+
+    const page = definedPage(result.current.getPage('wallets'));
+    expect(page.tiles[0].id).toBe('dfx-passkey-wallet');
+    expect(page.tiles[1].img).toBe('https://dfx.swiss/images/app/metamaskrabby_de.jpg');
+
+    const bitcoin = definedPage(result.current.getPage('wallets', ['dfx-passkey-wallet', 'hw-wallet', 'cli']));
+    expect(bitcoin.tiles.map((tile) => tile.id)).toEqual(['dfx-passkey-wallet', 'hw-wallet', 'cli']);
+  });
+
+  it('keeps flag-only tiles hidden on a test network host without the flag', () => {
+    mockState.testNetwork = true;
+    const { result } = renderHook(() => useFeatureTree());
+
+    expect(definedPage(result.current.getPage('home')).tiles.map((tile) => tile.id)).toEqual(['buy', 'sell', 'swap']);
+    expect(definedPage(result.current.getPage('login')).tiles.map((tile) => tile.id)).not.toContain(
+      'login-with-passkey',
+    );
   });
 
   it('returns undefined from getPage when language is missing', () => {

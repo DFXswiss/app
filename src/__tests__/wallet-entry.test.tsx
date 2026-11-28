@@ -464,7 +464,7 @@ describe('/wallet passkey entry', () => {
 
     mockSupports = true;
     mockParamsState.blockchain = undefined;
-    mockParamsState.wallets = 'Alby';
+    mockParamsState.wallets = 'LedgerBtc';
     const listed = renderAt('/');
     expect(document.querySelector('img[src="/meta.jpg"]')).toBeNull();
     listed.unmount();

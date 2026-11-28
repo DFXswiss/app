@@ -11,7 +11,6 @@ import { useBalanceContext } from './balance.context';
 
 export enum WalletType {
   META_MASK = 'MetaMask',
-  ALBY = 'Alby',
   LEDGER_BTC = 'LedgerBtc',
   LEDGER_ETH = 'LedgerEth',
   BITBOX_BTC = 'BitBoxBtc',
@@ -58,7 +57,6 @@ export const WalletBlockchains: { [w in WalletType]?: Blockchain[] } = {
     Blockchain.CITREA_TESTNET,
     Blockchain.SEPOLIA,
   ],
-  [WalletType.ALBY]: [Blockchain.LIGHTNING],
   [WalletType.LEDGER_BTC]: [Blockchain.BITCOIN],
   [WalletType.LEDGER_ETH]: [Blockchain.ETHEREUM, Blockchain.ARBITRUM, Blockchain.OPTIMISM, Blockchain.POLYGON],
   [WalletType.BITBOX_BTC]: [Blockchain.BITCOIN],
@@ -119,7 +117,6 @@ export function supportsBlockchain(wallet: WalletType, blockchain: Blockchain): 
 
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.META_MASK]: AuthWalletType.METAMASK,
-  [WalletType.ALBY]: AuthWalletType.ALBY,
   [WalletType.LEDGER_BTC]: AuthWalletType.LEDGER,
   [WalletType.LEDGER_ETH]: AuthWalletType.LEDGER,
   [WalletType.BITBOX_BTC]: AuthWalletType.BIT_BOX,
