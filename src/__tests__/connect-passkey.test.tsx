@@ -4545,6 +4545,95 @@ describe('ConnectPasskey opt-in', () => {
     }
   });
 
+  it('does not navigate while reloadUser is pending after three logins and navigates once to /buy after it resolves', async () => {
+    let releaseReload: () => void = () => undefined;
+    mockReloadUser.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseReload = resolve;
+        }),
+    );
+    mockGetAuthToken.mockReturnValue(accountToken(7));
+    await openDesk();
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    await waitFor(() => expect(mockWalletLogin).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockReloadUser).toHaveBeenCalledTimes(1));
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await act(async () => {
+      releaseReload();
+    });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+    expect(mockNavigate).toHaveBeenCalledWith('/buy');
+  });
+
+  it('logs out after reloadUser resolves when the page unmounted while it was pending, without navigating, calling onLogin, or a state update warning', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    let releaseReload: () => void = () => undefined;
+    mockReloadUser.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseReload = resolve;
+        }),
+    );
+    mockGetAuthToken.mockReturnValue(accountToken(7));
+    try {
+      const view = await openDesk();
+      fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+      await waitFor(() => expect(mockReloadUser).toHaveBeenCalledTimes(1));
+      view.unmount();
+      await act(async () => {
+        releaseReload();
+      });
+      await waitFor(() =>
+        expect(
+          mockLogout.mock.invocationCallOrder.some((order) => order > mockReloadUser.mock.invocationCallOrder[0]),
+        ).toBe(true),
+      );
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockOnLogin).not.toHaveBeenCalled();
+      expect(stateUpdateWarnings(spy)).toBe('');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('logs out without navigating when the open session is replaced while reloadUser is pending', async () => {
+    let releaseReload: () => void = () => undefined;
+    mockReloadUser.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseReload = resolve;
+        }),
+    );
+    mockGetAuthToken.mockReturnValue(accountToken(7));
+    await openDesk();
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    await waitFor(() => expect(mockReloadUser).toHaveBeenCalledTimes(1));
+    act(() => setOpenPasskey(replacedSession()));
+    await act(async () => {
+      releaseReload();
+    });
+    await waitFor(() =>
+      expect(
+        mockLogout.mock.invocationCallOrder.some((order) => order > mockReloadUser.mock.invocationCallOrder[0]),
+      ).toBe(true),
+    );
+    expect(mockWalletLogin).toHaveBeenCalledTimes(3);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+  });
+
+  it('logs out after the third login and shows reload failed without navigating when reloadUser rejects', async () => {
+    mockGetAuthToken.mockReturnValue(accountToken(7));
+    mockReloadUser.mockRejectedValueOnce(new Error('reload failed'));
+    await openDesk();
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('reload failed');
+    expect(mockWalletLogin).toHaveBeenCalledTimes(3);
+    expect(loggedOutAfter(2)).toBe(true);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('logs out without navigating when the open session is replaced during the second Ethereum login', async () => {
     let releaseThird: () => void = () => undefined;
     mockWalletLogin
@@ -4736,6 +4825,40 @@ describe('ConnectPasskey opt-in', () => {
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the generic error in connect mode without a prior token and does not log in, reload, call onLogin or onCancel, or navigate', async () => {
+    mockGetAuthToken.mockReturnValueOnce(undefined);
+    await openDesk(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PASSKEY_GENERIC_ERROR);
+    expect(mockWalletLogin).not.toHaveBeenCalled();
+    expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(mockOnCancel).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('shows the generic error in connect mode when the prior token has a non-numeric account claim and does not log in, reload, call onLogin or onCancel, or navigate', async () => {
+    mockGetAuthToken.mockReturnValueOnce(claimToken({ account: '1' }));
+    await openDesk(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PASSKEY_GENERIC_ERROR);
+    expect(mockWalletLogin).not.toHaveBeenCalled();
+    expect(mockReloadUser).not.toHaveBeenCalled();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(mockOnCancel).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('shows reload failed and does not call onLogin or onCancel when reloadUser rejects in connect mode', async () => {
+    mockGetAuthToken.mockReturnValue(accountToken(1));
+    mockReloadUser.mockRejectedValueOnce(new Error('reload failed'));
+    await openDesk(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Buy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('reload failed');
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(mockOnCancel).not.toHaveBeenCalled();
   });
 
   it('opens the payment camera for Pay when the session has keys and toasts Coming soon on paste', async () => {

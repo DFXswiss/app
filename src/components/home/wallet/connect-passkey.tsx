@@ -254,8 +254,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         await logout();
         if (abandonedRef.current || !sameSession(getOpenPasskey(), session)) return;
       }
-      const priorToken = isConnect ? getAuthToken() : undefined;
-      const priorAccount = priorToken ? accountClaim(priorToken) : undefined;
+      const priorAccount = isConnect ? accountClaim(getAuthToken()) : undefined;
       const env = walletEnvForHost(window.location.hostname);
       signingRef.current = true;
       setPasskeySigningIn(true);
@@ -304,7 +303,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         await logout();
         return;
       }
-      reloadUser();
+      await reloadUser();
+      if (abandonedRef.current || !sameSession(getOpenPasskey(), session)) {
+        await logout();
+        return;
+      }
       if (isConnect) {
         onLogin();
         onCancel();
