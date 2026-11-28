@@ -34,6 +34,8 @@ export interface BaseTile {
   wallet?: Wallet | WalletSelector;
   /** App route the tile navigates to (e.g. '/wallet'); the current query string is kept */
   link?: string;
+  /** Wallet a non-wallet tile stands for (e.g. a link tile); the integrator's `wallets` allowlist filters it by this type */
+  walletType?: WalletType;
 }
 
 export interface DefaultTile extends BaseTile {

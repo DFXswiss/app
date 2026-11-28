@@ -476,6 +476,59 @@ describe('/wallet passkey entry', () => {
     allowed.unmount();
   });
 
+  describe('the DFX Wallet link tile and the wallets allowlist', () => {
+    beforeEach(() => {
+      mockHomePage = {
+        id: 'wallets',
+        description: 'Wallets',
+        tiles: [
+          {
+            id: 'dfx-passkey-wallet',
+            img: '/images/wallet.jpg',
+            title: 'DFX Wallet',
+            feature: 'passkey',
+            openOnTestNetwork: true,
+            link: '/wallet',
+            walletType: 'Passkey',
+          },
+          { id: 'meta', img: '/meta.jpg', wallet: { type: 'MetaMask' } },
+          { id: 'plain', img: '/plain.jpg', link: '/somewhere' },
+        ],
+      };
+    });
+
+    it('hides the tile when the allowlist does not contain the passkey wallet', () => {
+      mockParamsState.wallets = 'MetaMask';
+      renderAt('/');
+      expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+      expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
+      expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
+    });
+
+    it('hides the tile for another allowlist without the passkey wallet', () => {
+      mockParamsState.wallets = 'BitBoxBtc';
+      renderAt('/');
+      expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+      expect(document.querySelector('img[src="/meta.jpg"]')).toBeNull();
+    });
+
+    it('shows the tile when the allowlist contains the passkey wallet', () => {
+      mockParamsState.wallets = 'MetaMask,Passkey';
+      renderAt('/');
+      const tile = screen.getByAltText('DFX Wallet');
+      expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
+      fireEvent.click(tile);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    });
+
+    it('shows the tile without an allowlist', () => {
+      renderAt('/');
+      expect(screen.getByAltText('DFX Wallet')).toBeInTheDocument();
+      expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
+      expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
+    });
+  });
+
   it('opens a wallet tile, follows a single child, and marks a disabled tile', () => {
     mockPages.child = {
       id: 'child',

@@ -1654,6 +1654,8 @@ export const FeatureTree: Page[] = [
         feature: 'passkey',
         openOnTestNetwork: true,
         link: '/wallet',
+        // Lets the integrator's `wallets` allowlist hide this tile like a wallet tile.
+        walletType: WalletType.PASSKEY,
       },
       {
         id: 'metamask',

@@ -152,6 +152,7 @@ describe('FeatureTree', () => {
       feature: 'passkey',
       openOnTestNetwork: true,
       link: '/wallet',
+      walletType: WalletType.PASSKEY,
     });
     expect(wallets?.tiles.slice(1, 3).map((tile) => tile.id)).toEqual(['metamask', 'hw-wallet']);
   });
