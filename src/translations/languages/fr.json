@@ -777,7 +777,8 @@
     "Too many incorrect attempts. Please request a new code.": "Trop de tentatives incorrectes. Demandez un nouveau code.",
     "We have sent you a new code.": "Nous vous avons envoyé un nouveau code.",
     "Too many attempts. Please wait a moment and try again.": "Trop de tentatives. Attendez un instant et réessayez.",
-    "Something went wrong. Please try again.": "Une erreur s'est produite. Réessayez."
+    "Something went wrong. Please try again.": "Une erreur s'est produite. Réessayez.",
+    "The DFX login request does not match this wallet. Nothing was signed.": "La demande de connexion DFX ne correspond pas à ce wallet. Rien n'a été signé."
   },
   "screens/buy": {
     "You spend": "Vous dépensez",

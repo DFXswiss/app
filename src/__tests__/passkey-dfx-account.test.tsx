@@ -1,6 +1,8 @@
 const mockLogin = jest.fn();
 const mockLogout = jest.fn();
 const mockSign = jest.fn();
+const mockSignerCreated = jest.fn();
+const mockWalletEnvForHost = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockLoggedIn = false;
 let mockSessionAddress: string | undefined;
@@ -11,8 +13,26 @@ jest.mock('@dfx.swiss/react', () => ({
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
 }));
 
-jest.mock('@dfx.swiss/wallet', () => ({
-  signBitcoinMessageBip322: (...args: unknown[]) => mockSign(...args),
+jest.mock('@dfx.swiss/wallet', () => {
+  class LoginMessageMismatchError extends Error {
+    constructor(message?: string) {
+      super(message);
+      this.name = 'LoginMessageMismatchError';
+    }
+  }
+  class LoginAutoSigner {
+    constructor(keys: unknown, env: unknown) {
+      mockSignerCreated(keys, env);
+    }
+    sign(...args: unknown[]): Promise<string> {
+      return mockSign(...args);
+    }
+  }
+  return { LoginAutoSigner, LoginMessageMismatchError };
+});
+
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  walletEnvForHost: (hostname: unknown) => mockWalletEnvForHost(hostname),
 }));
 
 jest.mock('../contexts/wallet.context', () => ({
@@ -20,53 +40,123 @@ jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({ login: mockLogin, activeWallet: mockActiveWallet }),
 }));
 
+import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
-import { DFX_LOGIN_INDEX, usePasskeyDfxAccount } from '../components/home/wallet/passkey-dfx-account';
+import {
+  DFX_LOGIN_INDEX,
+  DFX_LOGIN_MISMATCH,
+  dfxLoginAddress,
+  usePasskeyDfxAccount,
+} from '../components/home/wallet/passkey-dfx-account';
 
-const keys = { bitcoinAddress: (_account: number, index: number) => ({ address: `bcrt1qlogin${index}` }) } as never;
+// KeyRing double: bitcoinAddress(chain, index) returns { address }. The implementation is (re)set in
+// beforeEach, because react-scripts sets resetMocks:true, which wipes implementations before each test.
+const loginAddressOf = (chain: number, index: number) => ({ address: `bcrt1qlogin${chain}-${index}` });
+const bitcoinAddress = jest.fn(loginAddressOf);
+const keys = { bitcoinAddress } as never;
+const LOGIN_ADDRESS = 'bcrt1qlogin0-0';
+// Stand-in for the server text; the signer is a stub, so its content is never checked here.
+const LOGIN_TEXT = 'login text from the DFX API';
+// The mocked class; the cast keeps the test independent of the SDK's constructor signature.
+const MismatchError = LoginMessageMismatchError as unknown as new (message: string) => Error;
+
+// Makes login() run the hook's sign callback with the given server text.
+function loginSigning(message: string): void {
+  mockLogin.mockImplementation(
+    async (_wallet: string, address: string, _chain: string, sign: (a: string, m: string) => Promise<string>) =>
+      sign(address, message),
+  );
+}
 
 describe('usePasskeyDfxAccount', () => {
   beforeEach(() => {
     mockLogin.mockReset();
     mockLogout.mockReset();
     mockSign.mockReset();
+    mockSignerCreated.mockReset();
+    mockWalletEnvForHost.mockReset();
+    mockWalletEnvForHost.mockReturnValue('stg');
+    bitcoinAddress.mockReset();
+    bitcoinAddress.mockImplementation(loginAddressOf);
     mockActiveWallet = undefined;
     mockLoggedIn = false;
     mockSessionAddress = undefined;
   });
 
-  it('signs in to DFX with receive address 0 and signs the message on the device', async () => {
-    mockSign.mockReturnValue('bip322-signature');
+  it('uses receive chain 0 index 0 of the ring as the DFX login address', () => {
+    expect(DFX_LOGIN_INDEX).toBe(0);
+    expect(dfxLoginAddress(keys)).toBe(LOGIN_ADDRESS);
+    expect(bitcoinAddress).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('signs the DFX login text with LoginAutoSigner for the bitcoin login address of the host env', async () => {
+    mockSign.mockResolvedValue('bip137-signature');
+    let signature: string | undefined;
     mockLogin.mockImplementation(
       async (_wallet: string, address: string, _chain: string, sign: (a: string, m: string) => Promise<string>) => {
-        expect(await sign(address, 'message to sign')).toBe('bip322-signature');
+        signature = await sign(address, LOGIN_TEXT);
       },
     );
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
     await result.current.connect(keys);
 
-    expect(mockLogin).toHaveBeenCalledWith('Passkey', 'bcrt1qlogin0', 'Bitcoin', expect.any(Function));
-    expect(DFX_LOGIN_INDEX).toBe(0);
-    expect(mockSign).toHaveBeenCalledWith(keys, 'bcrt1qlogin0', 'message to sign');
+    expect(mockLogin).toHaveBeenCalledWith('Passkey', LOGIN_ADDRESS, 'Bitcoin', expect.any(Function));
+    expect(mockWalletEnvForHost).toHaveBeenCalledWith(window.location.hostname);
+    expect(mockSignerCreated).toHaveBeenCalledWith(keys, 'stg');
+    expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
+    expect(signature).toBe('bip137-signature');
+  });
+
+  it('signs for the login address even when the callback names another address', async () => {
+    mockSign.mockResolvedValue('bip137-signature');
+    mockLogin.mockImplementation(
+      async (_wallet: string, _address: string, _chain: string, sign: (a: string, m: string) => Promise<string>) =>
+        sign('bcrt1qother', LOGIN_TEXT),
+    );
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await result.current.connect(keys);
+
+    expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
+  });
+
+  it('maps a LoginMessageMismatchError to a clear message', async () => {
+    mockSign.mockRejectedValue(new MismatchError('not the login text'));
+    loginSigning('some other text');
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await expect(result.current.connect(keys)).rejects.toThrow(DFX_LOGIN_MISMATCH);
+    expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, 'some other text');
+  });
+
+  it('passes any other signer error through unchanged', async () => {
+    const other = new Error('ring wiped');
+    mockSign.mockRejectedValue(other);
+    loginSigning(LOGIN_TEXT);
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await expect(result.current.connect(keys)).rejects.toBe(other);
   });
 
   it('keeps an open DFX session of the same passkey address', async () => {
     mockLoggedIn = true;
     mockActiveWallet = 'Passkey';
-    mockSessionAddress = 'bcrt1qlogin0';
+    mockSessionAddress = LOGIN_ADDRESS;
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
     await result.current.connect(keys);
 
     expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockSignerCreated).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['another wallet', true, 'MetaMask', 'bcrt1qlogin0'],
+    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS],
     ['another address', true, 'Passkey', 'bcrt1qother'],
-    ['no session', false, 'Passkey', 'bcrt1qlogin0'],
-  ])('signs in again with %s', async (_name, loggedIn, wallet, address) => {
+    ['no session', false, 'Passkey', LOGIN_ADDRESS],
+    ['no session data', true, 'Passkey', undefined],
+  ])('signs in again with %s', async (_name, loggedIn, wallet, address: string | undefined) => {
     mockLoggedIn = loggedIn;
     mockActiveWallet = wallet;
     mockSessionAddress = address;
