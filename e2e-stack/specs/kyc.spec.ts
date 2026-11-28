@@ -519,7 +519,10 @@ test.describe('KYC area e2e', () => {
     const before = await lastKycStepId(user.userDataId, 'PhoneChange');
 
     await openScreen(page, '/account', user.jwt);
-    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
+    await page
+      .getByText('+41791234567', { exact: true })
+      .getByRole('button')
+      .click({ timeout: 15000 });
     await expect(page.getByText('Do you really want to change your phone number?')).toBeVisible();
     await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -541,7 +544,10 @@ test.describe('KYC area e2e', () => {
     const codes = recordKycCodes(page);
 
     await gotoWithSession(page, `/account?code=${otherHash}`, own.jwt);
-    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
+    await page
+      .getByText('+41791234567', { exact: true })
+      .getByRole('button')
+      .click({ timeout: 15000 });
     await page.getByRole('button', { name: 'Continue' }).click();
 
     // the code of the other account does not reach the KYC screen: the own step starts, the other account gets none
@@ -625,10 +631,14 @@ test.describe('KYC area e2e', () => {
     const form = await detectAndSubmitKycForm(page, user.userDataId);
     // Gap or blocked submit means the write path was not exercised — fail loudly rather than
     // pass on "page loaded but nothing happened".
-    expect(form, 'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)').not.toBe('gap');
-    expect(form, 'KYC step submit did not persist (ContactData/PersonalData write must succeed)').toMatch(
-      /^(contact|personal)$/,
-    );
+    expect(
+      form,
+      'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)',
+    ).not.toBe('gap');
+    expect(
+      form,
+      'KYC step submit did not persist (ContactData/PersonalData write must succeed)',
+    ).toMatch(/^(contact|personal)$/);
   });
 
   test('/profile navigates away when kycLevel already meets Sell', async ({ page }) => {
@@ -916,7 +926,10 @@ test.describe('KYC area e2e', () => {
     // Correct product behaviour after the metadata GET completes: stranger must not get the
     // document viewer — ErrorHint, not View file. Today the API still serves the file, so the
     // assertions below fail until access scope is fixed.
-    test.fail(true, 'A stranger can currently open another user KYC document; access scope is open with the team.');
+    test.fail(
+      true,
+      'A stranger can currently open another user KYC document; access scope is open with the team.',
+    );
     await expect(page.getByRole('button', { name: 'View file' })).toHaveCount(0);
     await expect(page.getByText(KYC_FILE_ERROR_TEXT)).toBeVisible();
   });
