@@ -16,6 +16,7 @@ import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -126,6 +127,7 @@ function NavigationMenu({ setIsNavigationOpen, small }: NavigationMenuContentPro
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
   const { session } = useAuthContext();
   const { rootRef } = useLayoutContext();
+  const { isEnabled } = useFeatureFlags();
   const menuRef = useRef<HTMLDivElement>(null);
   const webComponent = isWebComponent();
 
@@ -181,6 +183,16 @@ function NavigationMenu({ setIsNavigationOpen, small }: NavigationMenuContentPro
                 target="_self"
                 onClose={() => setIsNavigationOpen(false)}
               />
+              {/* Same gate as the home Wallet tile (feature-tree.ts): only with ?feature=Passkey */}
+              {isEnabled(PASSKEY_FLAG) && (
+                <NavigationLink
+                  icon={IconVariant.WALLET}
+                  label={translate('screens/home', 'Wallet')}
+                  url="/wallet"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
 
               <NavigationLink
                 icon={IconVariant.ACCOUNT}
