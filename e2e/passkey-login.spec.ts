@@ -670,7 +670,21 @@ test.describe('Passkey login', () => {
     await registerUnlockedDesk(page);
     await openSettings(page);
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+    // Six warnings, each confirmed on its own; the passkey is asked for the words only after that.
+    const dialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
+    const reveal = dialog.getByRole('button', { name: 'Show recovery phrase' });
+    await expect(dialog.getByTestId('passkey-recovery-warnings')).toBeVisible();
+    await expect(reveal).toBeDisabled();
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-warnings.png', { fullPage: true });
+    const boxes = dialog.getByRole('checkbox');
+    await expect(boxes).toHaveCount(6);
+    for (let index = 0; index < 6; index++) await boxes.nth(index).check();
+    await expect(reveal).toBeEnabled();
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-confirmed.png', { fullPage: true });
+    await reveal.click();
     await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
+    await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true });
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
@@ -1077,6 +1091,12 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+    const wordsDialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
+    await expect(page).toHaveScreenshot('passkey-wallet-words-warnings.png');
+    const boxes = wordsDialog.getByRole('checkbox');
+    await expect(boxes).toHaveCount(6);
+    for (let index = 0; index < 6; index++) await boxes.nth(index).check();
+    await wordsDialog.getByRole('button', { name: 'Show recovery phrase' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-words.png');
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();

@@ -40,29 +40,129 @@ describe('Passkey wallet dialogs', () => {
     }
   });
 
-  it('shows the recovery phrase and forwards actions', () => {
-    const onDone = jest.fn();
-    const onClose = jest.fn();
-    const props = { words: ['one', 'two'], busy: false, onDone, onClose };
-    const view = render(<PasskeyWordsSheet {...props} />);
-    expect(screen.getByRole('heading', { name: 'Export recovery phrase' })).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('one');
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
-    view.rerender(<PasskeyWordsSheet {...props} note="export failed" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('export failed');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(onDone).toHaveBeenCalledTimes(1);
-    view.rerender(<PasskeyWordsSheet {...props} words={undefined} />);
-    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
-    view.rerender(<PasskeyWordsSheet {...props} busy />);
-    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onClose).not.toHaveBeenCalled();
-    view.rerender(<PasskeyWordsSheet {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
+  describe('recovery phrase sheet', () => {
+    const warningLabels = [
+      'I understand: whoever has these words controls my funds.',
+      'I will never give the words to anyone, not even to DFX.',
+      'I will never enter the words on a website or in a message.',
+      'I will write the words down on paper and keep them in a safe place.',
+      'Nobody is watching and my screen is not being shared or recorded.',
+      'I understand: if I lose both my passkey and these words, my funds are lost.',
+    ];
+    const reminder =
+      'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.';
+
+    function sheetProps() {
+      return { busy: false, onReveal: jest.fn(), onDone: jest.fn(), onClose: jest.fn() };
+    }
+
+    function revealButton(): HTMLElement {
+      return screen.getByRole('button', { name: 'Show recovery phrase' });
+    }
+
+    it('lists the warnings in a fixed order and drops the wrong Safe key sentence', () => {
+      render(<PasskeyWordsSheet {...sheetProps()} />);
+      expect(screen.getByRole('heading', { name: 'Export recovery phrase' })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Before you continue' })).toBeInTheDocument();
+      const labels = screen.getAllByRole('checkbox').map((box) => (box.closest('label') as HTMLElement).textContent);
+      expect(labels).toHaveLength(warningLabels.length);
+      labels.forEach((label, index) => expect(label).toContain(warningLabels[index]));
+      expect(labels[1]).toContain('DFX never asks for your words');
+      expect(labels[5]).toContain('DFX cannot restore either of them.');
+      expect(screen.queryByText(/Safe key/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+      expect(revealButton()).toHaveAttribute('aria-describedby', 'passkey-words-reveal-hint');
+      expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
+        'Next, you confirm with your passkey. The words then appear on this screen.',
+      );
+    });
+
+    it('keeps the reveal blocked until every warning is confirmed', () => {
+      const props = sheetProps();
+      render(<PasskeyWordsSheet {...props} />);
+      const boxes = screen.getAllByRole('checkbox');
+      boxes.forEach((box) => {
+        expect(revealButton()).toBeDisabled();
+        fireEvent.click(box);
+        expect(box).toBeChecked();
+      });
+      expect(revealButton()).toBeEnabled();
+      fireEvent.click(boxes[2]);
+      expect(boxes[2]).not.toBeChecked();
+      expect(boxes[1]).toBeChecked();
+      expect(revealButton()).toBeDisabled();
+      fireEvent.click(revealButton());
+      expect(props.onReveal).not.toHaveBeenCalled();
+      fireEvent.click(boxes[2]);
+      expect(revealButton()).toBeEnabled();
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledTimes(1);
+      boxes.forEach((box) => expect(box).toBeDisabled());
+    });
+
+    it('shows the words only after the reveal, focuses them and ends with the reminder', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} words={['one', 'two']} />);
+      // Words that arrive before the confirmed reveal stay hidden.
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('2 two');
+      expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      const note = screen.getByRole('note');
+      expect(note).toHaveTextContent('Before you close this window');
+      expect(note).toHaveTextContent(reminder);
+      expect(
+        screen.getByTestId('passkey-recovery-words').compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(props.onDone).toHaveBeenCalledTimes(1);
+
+      // The desk drops the words: the confirmed warnings come back for a retry, still locked.
+      view.rerender(<PasskeyWordsSheet {...props} words={undefined} note="export failed" />);
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('export failed');
+      screen.getAllByRole('checkbox').forEach((box) => {
+        expect(box).toBeChecked();
+        expect(box).toBeDisabled();
+      });
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledTimes(2);
+    });
+
+    it('locks every control while busy and closes through Cancel and the close button', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} busy />);
+      screen.getAllByRole('checkbox').forEach((box) => expect(box).toBeDisabled());
+      expect(revealButton()).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(props.onClose).not.toHaveBeenCalled();
+      view.rerender(<PasskeyWordsSheet {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(props.onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts again with no confirmation after the sheet was closed', () => {
+      const props = sheetProps();
+      const first = render(<PasskeyWordsSheet {...props} />);
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+      first.unmount();
+      render(<PasskeyWordsSheet {...props} words={['one']} />);
+      screen.getAllByRole('checkbox').forEach((box) => {
+        expect(box).not.toBeChecked();
+        expect(box).toBeEnabled();
+      });
+      expect(revealButton()).toBeDisabled();
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+    });
   });
 
   it('confirms the revocation without a reason choice', () => {

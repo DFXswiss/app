@@ -97,7 +97,25 @@ const addedHomeKeys = [
   'I understand that this cannot be undone.',
   'Cancel',
   'Block',
-  'These 12 words restore the native wallet; they do not contain the Safe key. Anyone who knows them can access your funds. DFX will never ask for them.',
+  'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
+  'Before you continue',
+  'I understand: whoever has these words controls my funds.',
+  'With the 12 words, anyone can take everything in this wallet, even without your passkey.',
+  'I will never give the words to anyone, not even to DFX.',
+  'DFX never asks for your words – not by phone, e-mail, chat or support – and cannot restore them for you. Anyone who asks for them wants to steal from you.',
+  'I will never enter the words on a website or in a message.',
+  'Do not type them into a website, app, chat or e-mail, and do not keep them as a screenshot, photo or in a cloud. Fake pages and stolen backups are the most common way funds are lost.',
+  'I will write the words down on paper and keep them in a safe place.',
+  'Write them down offline and in the right order. Keep the paper where only you can reach it and where it is protected from loss and damage.',
+  'Nobody is watching and my screen is not being shared or recorded.',
+  'Check that no person and no camera can see your screen, and that screen sharing, remote access and screen recording are switched off.',
+  'I understand: if I lose both my passkey and these words, my funds are lost.',
+  'The passkey and the 12 words are the only two ways into this wallet. DFX cannot restore either of them.',
+  'Next, you confirm with your passkey. The words then appear on this screen.',
+  'Show recovery phrase',
+  'Your 12 recovery words',
+  'Before you close this window',
+  'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.',
   'Done',
   'Address copied',
   'DFX home',
@@ -248,6 +266,15 @@ it('names the two wallet actions as the owner asked and drops the desk Swap labe
     const home = messages as Record<string, string>;
     expect({ Receive: home.Receive, Send: home.Send }).toEqual(expected[language]);
     expect(home.Swap).toBeUndefined();
+  }
+});
+
+it('no longer mentions a Safe key the Bitcoin-only passkey wallet does not have', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    for (const [key, value] of Object.entries(messages)) {
+      expect(key).not.toMatch(/Safe key/);
+      expect(value).not.toMatch(/Safe-Schlüssel|clé du Safe|chiave del Safe/);
+    }
   }
 });
 
