@@ -289,6 +289,10 @@ function HomeScreenContent(): JSX.Element {
                         (appParams.wallets && !appParams.wallets.split(',').includes(getWallet(t, appParams).type))
                       ),
                   )
+                  // A link tile that stands for a wallet obeys the integrator's wallets allowlist too.
+                  .filter(
+                    (t) => !t.walletType || !appParams.wallets || appParams.wallets.split(',').includes(t.walletType),
+                  )
                   .map((t) => (
                     <TileComponent key={t.id} tile={t} onClick={handleNext} />
                   ))}

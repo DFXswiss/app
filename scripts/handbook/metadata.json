@@ -199,6 +199,10 @@
     "title": "Menü: Eintrag Wallet",
     "description": "Das Hauptmenü (Hamburger) zeigt ohne ?feature=Passkey Kaufen, Verkaufen, Swap, Konto und die übrigen Einträge wie bisher. Mit ?feature=Passkey steht direkt nach Swap der Eintrag «Wallet» mit dem Wallet-Symbol; er öffnet /wallet, behält den Query-String (also auch ?feature=Passkey) und schliesst das Menü. Das kleine Menü ohne Dienste zeigt den Eintrag nie."
   },
+  "login-wallets": {
+    "title": "Login: Wallet-Auswahl",
+    "description": "Die Wallet-Auswahl (/login/wallet, auch über «Krypto-Wallet» auf /login) beginnt mit der Kachel «DFX Wallet» an der Stelle der früheren DFX-Bitcoin-App; danach folgen MetaMask • Rabby Wallet und Hardware Wallets. Die Kachel zeigt das Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Geräte-Anmeldung, die Query bleibt erhalten. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey. Alby wird nicht mehr angeboten."
+  },
   "sitemap": {
     "title": "Sitemap",
     "description": "Die Sitemap listet die Seiten. Unter Auth & Account steht der Eintrag Passkey login (/wallet)."

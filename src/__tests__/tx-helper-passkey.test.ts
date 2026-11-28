@@ -20,7 +20,6 @@ jest.mock('../contexts/balance.context', () => ({ useBalanceContext: () => ({ ge
 jest.mock('../contexts/wallet.context', () => ({
   WalletType: {
     META_MASK: 'MetaMask',
-    ALBY: 'Alby',
     WALLET_CONNECT: 'WalletConnect',
     PHANTOM_SOL: 'PhantomSol',
     TRUST_SOL: 'TrustSol',
@@ -37,7 +36,6 @@ jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
 }));
 jest.mock('../hooks/blockchain-balance.hook', () => ({ useBlockchainBalance: () => ({ getAddressBalances: jest.fn() }) }));
-jest.mock('../hooks/wallets/alby.hook', () => ({ useAlby: () => ({ sendPayment: jest.fn() }) }));
 jest.mock('../hooks/wallets/metamask.hook', () => ({
   useMetaMask: () => ({
     createTransaction: jest.fn(),

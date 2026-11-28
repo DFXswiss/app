@@ -5,6 +5,7 @@ import { AppParams, useAppHandlingContext } from '../contexts/app-handling.conte
 import { useFeatureFlags } from './feature-flag.hook';
 import { useSettingsContext } from '../contexts/settings.context';
 import { WalletType } from '../contexts/wallet.context';
+import { isTestNetwork } from '../util/test-network';
 import { useAppParams } from './app-params.hook';
 
 // --- INTERFACES --- //
@@ -27,10 +28,14 @@ export interface BaseTile {
   disabled?: boolean;
   /** URL feature flag that unlocks this tile (e.g. 'passkey' for ?feature=Passkey) */
   feature?: string;
+  /** Shows a feature-gated tile without the flag on DEV/STG/localhost hosts (see util/test-network) */
+  openOnTestNetwork?: boolean;
   next?: Next;
   wallet?: Wallet | WalletSelector;
   /** App route the tile navigates to (e.g. '/wallet'); the current query string is kept */
   link?: string;
+  /** Wallet a non-wallet tile stands for (e.g. a link tile); the integrator's `wallets` allowlist filters it by this type */
+  walletType?: WalletType;
 }
 
 export interface DefaultTile extends BaseTile {
@@ -95,7 +100,7 @@ export function useFeatureTree(): FeatureTreeInterface {
     const nextPage = FeatureTree.find((p) => p.id === pageId) ?? FeatureTree[0];
     const tiles = nextPage.tiles
       .map((t) => ({ ...t, img: getImgUrl(t, language) }))
-      .filter((t) => !t.feature || isEnabled(t.feature))
+      .filter((t) => !t.feature || isEnabled(t.feature) || (t.openOnTestNetwork === true && isTestNetwork()))
       .filter((t) => !allowedTiles || allowedTiles.includes(t.id));
     return { ...nextPage, tiles };
   }

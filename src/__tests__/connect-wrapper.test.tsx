@@ -1,5 +1,5 @@
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
-  AuthWalletType: { METAMASK: 'MetaMask', ALBY: 'Alby', WALLET_BROWSER: 'WalletBrowser', RABBY: 'Rabby' },
+  AuthWalletType: { METAMASK: 'MetaMask', WALLET_BROWSER: 'WalletBrowser', RABBY: 'Rabby' },
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -44,10 +44,6 @@ jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({ isInitialized: true, params: {}, setRedirectPath: () => undefined }),
 }));
 
-jest.mock('../components/home/wallet/connect-alby', () => ({
-  __esModule: true,
-  default: (props: { wallet: string }) => <div data-testid="connect-alby">{props.wallet}</div>,
-}));
 jest.mock('../components/home/wallet/connect-bitbox', () => ({
   __esModule: true,
   default: (props: { wallet: string }) => <div data-testid="connect-bitbox">{props.wallet}</div>,
@@ -116,7 +112,6 @@ import { WalletType } from '../contexts/wallet.context';
 
 const CONNECT_TEST_ID: Record<WalletType, string> = {
   [WalletType.META_MASK]: 'connect-metamask',
-  [WalletType.ALBY]: 'connect-alby',
   [WalletType.LEDGER_BTC]: 'connect-ledger',
   [WalletType.LEDGER_ETH]: 'connect-ledger',
   [WalletType.BITBOX_BTC]: 'connect-bitbox',
@@ -177,5 +172,24 @@ describe('ConnectWrapper', () => {
       expect(screen.getByTestId(testId)).toHaveTextContent(wallet);
       unmount();
     }
+  });
+
+  it('has no connector for the removed Alby wallet', () => {
+    expect(Object.values(WalletType)).not.toContain('Alby');
+
+    const { container } = render(
+      <Suspense fallback={null}>
+        <ConnectWrapper
+          rootRef={createRef<HTMLDivElement>()}
+          wallet={'Alby' as WalletType}
+          isConnect={false}
+          onLogin={jest.fn()}
+          onCancel={jest.fn()}
+          onSwitch={jest.fn()}
+        />
+      </Suspense>,
+    );
+
+    expect(container).toBeEmptyDOMElement();
   });
 });
