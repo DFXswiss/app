@@ -5,6 +5,7 @@ import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { isWalletPath, isWalletTxPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
@@ -19,11 +20,12 @@ import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
-  const { key } = useLocation();
+  const { key, pathname } = useLocation();
 
   return (
-    // reload home on navigation
-    <Fragment key={key}>
+    // Reload home on navigation. The passkey wallet pages share one desk, so its loaded account and the
+    // unlocked session view survive moving between /wallet and its subpages.
+    <Fragment key={isWalletPath(pathname) ? 'wallet' : key}>
       <HomeScreenContent />
     </Fragment>
   );
@@ -46,11 +48,9 @@ const SpecialModes: { [m in SpecialMode]: string } = {
   [SpecialMode.WALLET]: '',
 };
 
-// /wallet/tx/:txid opens one passkey history entry; it runs the same wallet unlock flow as /wallet.
-const WALLET_TX_PATH = /^\/wallet\/tx\/[^/]+\/?$/;
-
+// The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
+// the wallet unlock flow; any other /wallet/... path is no special mode.
 export function getMode(pathName: string): SpecialMode | undefined {
-  if (WALLET_TX_PATH.test(pathName)) return SpecialMode.WALLET;
   switch (pathName) {
     case '/login':
       return SpecialMode.LOGIN;
@@ -60,10 +60,8 @@ export function getMode(pathName: string): SpecialMode | undefined {
       return SpecialMode.LOGIN_WALLET;
     case '/connect':
       return SpecialMode.CONNECT;
-    case '/wallet':
-      return SpecialMode.WALLET;
     default:
-      return undefined;
+      return isWalletPath(pathName) ? SpecialMode.WALLET : undefined;
   }
 }
 
@@ -78,7 +76,7 @@ function HomeScreenContent(): JSX.Element {
   const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices } = useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
-  const { pathname } = useLocation();
+  const { pathname, key: locationKey } = useLocation();
   const { getPage, getWallet, setOptions } = useFeatureTree();
   const appParams = useAppParams();
   const { rootRef } = useLayoutContext();
@@ -89,6 +87,7 @@ function HomeScreenContent(): JSX.Element {
   const connectToRef = useRef<Wallet>();
   const previousLogin = useRef(isLoggedIn);
   const closedPasskey = useRef<typeof openPasskey>();
+  const shownLocation = useRef(locationKey);
 
   const currentPageId = pages.current?.page;
   const allowedTiles = pages.current?.allowedTiles;
@@ -97,10 +96,16 @@ function HomeScreenContent(): JSX.Element {
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
   // A transaction page needs the passkey wallet, so it keeps the unlock form even with a DFX session.
-  const walletTx = WALLET_TX_PATH.test(pathname);
+  const walletTx = isWalletTxPath(pathname);
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
 
   useEffect(() => {
+    // The wallet pages keep this screen mounted, so a navigation reopens a closed wallet here the way
+    // the remount on every other route does.
+    if (shownLocation.current !== locationKey) {
+      shownLocation.current = locationKey;
+      closedPasskey.current = undefined;
+    }
     if (closedPasskey.current && !sameSession(openPasskey, closedPasskey.current)) closedPasskey.current = undefined;
     const justLoggedIn = !previousLogin.current && isLoggedIn;
     previousLogin.current = isLoggedIn;
@@ -134,7 +139,7 @@ function HomeScreenContent(): JSX.Element {
       // A newly completed DFX sign-in leaves the form only when no passkey session is open.
       setConnectTo(undefined);
     }
-  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized, openPasskey]);
+  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized, openPasskey, locationKey]);
 
   useEffect(() => {
     if (isInitialized && isLoggedIn && user && loginSuccessful) {

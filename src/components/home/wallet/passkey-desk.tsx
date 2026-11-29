@@ -2,6 +2,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import {
@@ -12,11 +13,11 @@ import {
   historyItems,
   walletTxPath,
 } from './passkey-bitcoin';
+import PasskeyChoiceList, { type PasskeyChoice } from './passkey-choice-list';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
 import { sendReview } from './passkey-send-review';
-import PasskeyChoiceSheet, { type PasskeyChoice } from './passkey-choice-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   getOpenPasskey,
@@ -27,7 +28,6 @@ import {
   type OpenPasskey,
 } from './passkey-session';
 import PasskeySettingsSheet from './passkey-settings-sheet';
-import PasskeySheet from './passkey-sheet';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
@@ -39,8 +39,35 @@ import {
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard, { formatWalletAmount } from './passkey-wallet-card';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
+import PasskeyWalletPage from './passkey-wallet-page';
+import {
+  openedFromParent,
+  walletPage,
+  WALLET_PARENT,
+  WALLET_PATHS,
+  WALLET_TITLES,
+  type WalletNavigationState,
+  type WalletPage,
+  type WalletSubpage,
+} from './passkey-wallet-routes';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
+
+// The desk action each page belongs to; coming back to /wallet focuses that action again.
+const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
+  receive: 'Receive',
+  'receive-address': 'Receive',
+  buy: 'Receive',
+  send: 'Send',
+  'send-address': 'Send',
+  pay: 'Send',
+  sell: 'Send',
+};
+
+// The DFX API screen each hand-off page opens after the passkey sign-in.
+const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/buy', sell: '/sell' };
+
+export const DFX_HANDOFF_PENDING = 'Connecting to your DFX account…';
 
 const TOAST_DURATION_MS = 4000;
 export const ADDRESS_REUSE_HINT =
@@ -122,6 +149,8 @@ export default function PasskeyDesk({
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { navigate } = useNavigation();
+  const location = useLocation();
+  const page = walletPage(location.pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount();
@@ -133,9 +162,8 @@ export default function PasskeyDesk({
     }
   });
   const [expanded, setExpanded] = useState(false);
-  const [sheet, setSheet] = useState<
-    'settings' | 'words' | 'revoke' | 'receive' | 'send' | 'pay' | 'receive-choice' | 'send-choice'
-  >();
+  // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,8 +182,12 @@ export default function PasskeyDesk({
   const wordsKeys = useRef<KeyRing>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const noteKindRef = useRef(noteKind);
+  const shownPage = useRef(page);
+  const handoffStarted = useRef<string>();
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
+  // The page this render leaves, read before the page effect below records the new one.
+  const leftPage = shownPage.current === page ? undefined : shownPage.current;
 
   function clearToastTimer(): void {
     if (toastTimer.current !== undefined) {
@@ -226,6 +258,13 @@ export default function PasskeyDesk({
     };
   }, []);
 
+  useEffect(() => {
+    if (shownPage.current === page) return;
+    shownPage.current = page;
+    // Leaving a page ends what it was doing: an open sheet, its note and the result of a run it started.
+    closeSheet();
+  }, [page]);
+
   function isLive(session: OpenPasskey): boolean {
     return mounted.current && sameSession(getOpenPasskey(), session);
   }
@@ -245,8 +284,9 @@ export default function PasskeyDesk({
       generation = sheetGeneration.current;
       await result;
     } catch (caught) {
-      // Every run starts from an open sheet (settings, words, revoke or a Receive/Send choice), and
-      // closing or switching it makes the run stale, so a current failure always has a sheet to show it.
+      // Every run starts from an open sheet (settings, words, revoke) or the buy/sell hand-off page, and
+      // closing the sheet or leaving the page makes the run stale, so a current failure always has a place
+      // to show it.
       if (!isCurrent()) return;
       setNote(passkeyMessage(caught));
     } finally {
@@ -276,8 +316,19 @@ export default function PasskeyDesk({
     });
   }
 
+  // Buy and sell stay on the DFX API: the hand-off page signs in with the passkey login address and
+  // replaces itself with /buy or /sell, so Back from there returns to the Receive or Send page.
+  async function openDfx(path: '/buy' | '/sell'): Promise<void> {
+    await run(async (_client, session, isCurrent) => {
+      if (!canUseKeys(session)) return;
+      await dfxAccount.connect(session.keys);
+      if (isCurrent()) navigate(path, { replace: true });
+    });
+  }
+
   const token = open?.token;
   const keys = open?.keys;
+  const handoff = HANDOFF_TARGET[page];
 
   useEffect(() => {
     const session = getOpenPasskey();
@@ -296,6 +347,22 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // The hand-off starts once per visit and session: on arrival, after a reload and unlock, and for a
+  // session that replaced the one it started with. A failure stays on the page with Try again.
+  // The running sign-in is read from busyRef, not from the busy state: a session replaced during the
+  // sign-in re-renders before busy=true does, and run() would drop an attempt recorded in that render.
+  // busy stays a dependency so the effect runs again once the sign-in ends.
+  useEffect(() => {
+    if (!handoff) {
+      handoffStarted.current = undefined;
+      return;
+    }
+    const attempt = `${handoff}:${token}`;
+    if (!token || busyRef.current || handoffStarted.current === attempt) return;
+    handoffStarted.current = attempt;
+    void openDfx(handoff);
+  }, [handoff, token, busy]);
 
   if (!open) return <StyledVerticalStack gap={2} center />;
 
@@ -362,18 +429,22 @@ export default function PasskeyDesk({
     });
   }
 
-  async function openDfx(path: '/buy' | '/sell'): Promise<void> {
-    await run(async (_client, session) => {
-      if (!canUseKeys(session)) return;
-      await dfxAccount.connect(session.keys);
-      if (isLive(session)) navigate(path);
-    });
-  }
+  // Each page records where it was opened from. Opened from its parent, Back walks history back instead
+  // of adding an entry. Reached otherwise (reload, deep link, or the desk shown on /login), Back replaces
+  // the page with its parent, so it never returns to a screen outside the wallet.
+  const openPage = (next: WalletSubpage) => {
+    const state: WalletNavigationState = { walletParent: location.pathname };
+    navigate(WALLET_PATHS[next], { state });
+  };
+  const leavePage = (current: WalletSubpage) => {
+    if (openedFromParent(location.state, current)) navigate(-1);
+    else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
+  };
 
   function onAction(action: WalletAction): void {
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
-    openSheet(action === 'Send' ? 'send-choice' : 'receive-choice');
+    openPage(action === 'Send' ? 'send' : 'receive');
   }
 
   // The choice only picks the entry; each flow behind it is the one the desk had before.
@@ -382,13 +453,13 @@ export default function PasskeyDesk({
       label: 'Receive Bitcoin to my address',
       hint: 'Show your address and QR code.',
       icon: 'M17 7L7 17M15 17H7V9',
-      onSelect: () => openSheet('receive'),
+      onSelect: () => openPage('receive-address'),
     },
     {
       label: 'Buy with a bank transfer',
       hint: 'Transfer francs or euros and receive Bitcoin.',
       icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
-      onSelect: () => void openDfx('/buy'),
+      onSelect: () => openPage('buy'),
     },
   ];
   const sendChoices: PasskeyChoice[] = [
@@ -396,21 +467,25 @@ export default function PasskeyDesk({
       label: 'Send Bitcoin to an address',
       hint: 'Enter, paste or scan the address.',
       icon: 'M7 17L17 7M9 7h8v8',
-      onSelect: () => openSheet('send'),
+      onSelect: () => openPage('send-address'),
     },
     {
       label: 'Pay',
       hint: 'Scan a payment QR code.',
       icon: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10',
-      onSelect: () => openSheet('pay'),
+      onSelect: () => openPage('pay'),
     },
     {
       label: 'Sell to my bank account',
       hint: 'Get the amount paid out to your bank account.',
       icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
-      onSelect: () => void openDfx('/sell'),
+      onSelect: () => openPage('sell'),
     },
   ];
+  const handoffHints: Record<'/buy' | '/sell', string> = {
+    '/buy': receiveChoices[1].hint,
+    '/sell': sendChoices[2].hint,
+  };
 
   const receiveLabel: Record<ReceiveFamily, string> = {
     evm: t('Ethereum & EVM'),
@@ -451,6 +526,86 @@ export default function PasskeyDesk({
         {t(ADDRESS_REUSE_HINT)}
       </p>
     ) : null;
+  const toastView = toast && (
+    <div
+      role="status"
+      className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-dfxBlue-800 px-4 py-3 text-white"
+      onClick={dismissToast}
+    >
+      {toast}
+    </div>
+  );
+
+  function subpage(current: WalletSubpage): JSX.Element {
+    if (current === 'receive') return <PasskeyChoiceList choices={receiveChoices} busy={busy} />;
+    if (current === 'send') return <PasskeyChoiceList choices={sendChoices} busy={busy} />;
+    if (current === 'receive-address') {
+      return (
+        <>
+          {note && <p role="alert">{t(note)}</p>}
+          <PasskeyReceivePanel
+            families={shownFamilies}
+            bitcoinLabel={bitcoinLabel(network)}
+            readReceive={readReceive}
+            onReceiveError={(message) => {
+              if (message !== undefined) setNote(message, 'receive');
+              else if (noteKindRef.current === 'receive') setNote(undefined);
+            }}
+          />
+          {reuseHint('passkey-receive-reuse')}
+        </>
+      );
+    }
+    if (current === 'buy' || current === 'sell') {
+      const target = current === 'buy' ? '/buy' : '/sell';
+      return (
+        <>
+          <p className="text-dfxGray-800">{t(handoffHints[target])}</p>
+          {busy && (
+            <p role="status" className="pt-4">
+              {t(DFX_HANDOFF_PENDING)}
+            </p>
+          )}
+          {note && (
+            <>
+              <p role="alert" className="my-3 break-all text-dfxRed-150">
+                {t(note)}
+              </p>
+              <button className={`${button} bg-dfxBlue-800 text-white`} onClick={() => void openDfx(target)}>
+                {t('Try again')}
+              </button>
+            </>
+          )}
+        </>
+      );
+    }
+    // Send to an address and Pay share the send panel; Pay scans the payment QR code into it.
+    return bitcoinEnabled ? (
+      <PasskeySendPanel
+        loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
+        send={sendPayment}
+      />
+    ) : (
+      <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
+    );
+  }
+
+  if (page !== 'home') {
+    const current = page;
+    return (
+      <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+        <PasskeyWalletPage
+          key={current}
+          title={t(WALLET_TITLES[current])}
+          busy={busy}
+          onBack={() => leavePage(current)}
+        >
+          {subpage(current)}
+        </PasskeyWalletPage>
+        {toastView}
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
@@ -471,7 +626,11 @@ export default function PasskeyDesk({
         onExpandedChange={setExpanded}
         onSettings={() => openSheet('settings')}
       />
-      <PasskeyWalletActions busy={busy} onAction={onAction} />
+      <PasskeyWalletActions
+        busy={busy}
+        focused={leftPage && PAGE_ACTION[leftPage]}
+        onAction={onAction}
+      />
       {expanded && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-xl font-bold">{t('Your wallet')}</h2>
@@ -532,15 +691,7 @@ export default function PasskeyDesk({
         </section>
       )}
       <PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />
-      {toast && (
-        <div
-          role="status"
-          className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-dfxBlue-800 px-4 py-3 text-white"
-          onClick={dismissToast}
-        >
-          {toast}
-        </div>
-      )}
+      {toastView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy}
@@ -615,45 +766,6 @@ export default function PasskeyDesk({
             })
           }
         />
-      )}
-      {sheet === 'receive' && (
-        <PasskeySheet title={t('Receive')} busy={busy} onClose={requestCloseSheet}>
-          {note && <p role="alert">{t(note)}</p>}
-          <PasskeyReceivePanel
-            families={shownFamilies}
-            bitcoinLabel={bitcoinLabel(network)}
-            readReceive={readReceive}
-            onReceiveError={(message) => {
-              if (message !== undefined) setNote(message, 'receive');
-              else if (noteKindRef.current === 'receive') setNote(undefined);
-            }}
-          />
-          {reuseHint('passkey-receive-reuse')}
-        </PasskeySheet>
-      )}
-      {sheet === 'receive-choice' && (
-        <PasskeyChoiceSheet
-          title="Receive"
-          choices={receiveChoices}
-          busy={busy}
-          note={note}
-          onClose={requestCloseSheet}
-        />
-      )}
-      {sheet === 'send-choice' && (
-        <PasskeyChoiceSheet title="Send" choices={sendChoices} busy={busy} note={note} onClose={requestCloseSheet} />
-      )}
-      {(sheet === 'send' || sheet === 'pay') && (
-        <PasskeySheet title={t(sheet === 'pay' ? 'Pay' : 'Send')} busy={busy} onClose={requestCloseSheet}>
-          {bitcoinEnabled ? (
-            <PasskeySendPanel
-              loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
-              send={sendPayment}
-            />
-          ) : (
-            <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
-          )}
-        </PasskeySheet>
       )}
     </main>
   );

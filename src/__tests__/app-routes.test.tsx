@@ -8,6 +8,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PropsWithChildren } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
+import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 
 type AppModule = typeof import('../App');
 
@@ -101,6 +102,13 @@ function findRoute(routes: RouteObject[], path: string): RouteObject {
   return route;
 }
 
+function collectPaths(routes: RouteObject[]): string[] {
+  return routes.flatMap((route) => [
+    ...(route.path === undefined ? [] : [route.path]),
+    ...(route.children ? collectPaths(route.children) : []),
+  ]);
+}
+
 async function load(path: string, url: string): Promise<Response> {
   const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => Promise<Response>;
   return loader({ request: new Request(url), params: {} });
@@ -152,6 +160,20 @@ describe('App routes', () => {
     const transaction = findRoute(Routes as RouteObject[], 'wallet/tx/:txid');
 
     expect((transaction.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+  });
+
+  it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
+    const declared = collectPaths(Routes as RouteObject[]).filter(
+      (path) => path === 'wallet' || path.startsWith('wallet/'),
+    );
+    const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+    expect([...declared].sort()).toEqual(WALLET_ROUTES.map((route) => route.slice(1)).sort());
+    for (const path of declared) {
+      expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
+        (wallet.element as JSX.Element).type,
+      );
+    }
   });
 
   it('shows the loading spinner while a lazy screen is loading', () => {

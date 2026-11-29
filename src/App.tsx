@@ -184,6 +184,35 @@ export const Routes = [
         path: 'wallet',
         element: <HomeScreen />,
       },
+      // Passkey wallet pages (passkey-wallet-routes.ts); HomeScreen keeps the unlocked desk across them.
+      {
+        path: 'wallet/receive',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/receive/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/buy',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/pay',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/sell',
+        element: <HomeScreen />,
+      },
       {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
