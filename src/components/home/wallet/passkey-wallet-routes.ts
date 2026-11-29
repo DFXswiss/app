@@ -1,6 +1,6 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
-// route, so browser back/forward and a reload land on the same page. Further wallet pages (for example
-// a transaction detail under /wallet/tx/:txid) join this table and App.tsx the same way.
+// route, so browser back/forward and a reload land on the same page. Further wallet pages join
+// WALLET_ROUTES below and App.tsx the same way.
 export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'pay' | 'sell';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
@@ -40,22 +40,39 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   sell: 'Sell to my bank account',
 };
 
-// App.tsx declares each of these paths literally: the full-stack route-coverage gate reads it statically.
+// One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
+const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
+export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
+
+// Every route of the passkey wallet. App.tsx declares each of these paths literally (the full-stack
+// route-coverage gate reads it statically); app-routes.test.tsx checks that both lists stay equal, and
+// isWalletPath (and with it getMode) accepts exactly these routes.
+export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_TX_ROUTE];
 
 function trimSlash(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 }
 
-export function isWalletPath(pathname: string): boolean {
-  const path = trimSlash(pathname);
-  return path === WALLET_ROOT || path.startsWith(`${WALLET_ROOT}/`);
+function findPage(path: string): WalletPage | undefined {
+  return (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === path);
 }
 
-// The page a wallet path shows; a path this table does not know is the wallet home.
-export function walletPage(pathname: string): WalletPage {
+// /wallet/tx/:txid with a non-empty single-segment txid and an optional trailing slash.
+export function isWalletTxPath(pathname: string): boolean {
   const path = trimSlash(pathname);
-  const found = (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === path);
-  return found ?? 'home';
+  if (!path.startsWith(WALLET_TX_PREFIX)) return false;
+  const txid = path.slice(WALLET_TX_PREFIX.length);
+  return txid.length > 0 && !txid.includes('/');
+}
+
+// True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
+export function isWalletPath(pathname: string): boolean {
+  return findPage(trimSlash(pathname)) !== undefined || isWalletTxPath(pathname);
+}
+
+// The page a wallet path shows; a path this table does not know (a transaction page) is the wallet home.
+export function walletPage(pathname: string): WalletPage {
+  return findPage(trimSlash(pathname)) ?? 'home';
 }
 
 // Navigation state: the path of the page that opened this one. Back walks history only when that path

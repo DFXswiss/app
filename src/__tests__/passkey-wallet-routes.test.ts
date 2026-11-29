@@ -1,10 +1,13 @@
 import {
   isWalletPath,
+  isWalletTxPath,
   openedFromParent,
   walletPage,
   WALLET_PARENT,
   WALLET_PATHS,
+  WALLET_ROUTES,
   WALLET_TITLES,
+  WALLET_TX_ROUTE,
 } from '../components/home/wallet/passkey-wallet-routes';
 
 describe('passkey wallet routes', () => {
@@ -45,11 +48,40 @@ describe('passkey wallet routes', () => {
     expect(walletPage('/')).toBe('home');
   });
 
-  it('tells wallet paths from other routes', () => {
-    expect(isWalletPath('/wallet')).toBe(true);
-    expect(isWalletPath('/wallet/')).toBe(true);
-    expect(isWalletPath('/wallet/send/address')).toBe(true);
+  it('lists every wallet page and the transaction page as the wallet routes', () => {
+    expect(WALLET_TX_ROUTE).toBe('/wallet/tx/:txid');
+    expect(WALLET_ROUTES).toEqual([...Object.values(WALLET_PATHS), '/wallet/tx/:txid']);
+  });
+
+  it('accepts every wallet page route, with or without a trailing slash', () => {
+    for (const path of Object.values(WALLET_PATHS)) {
+      expect(isWalletPath(path)).toBe(true);
+      expect(isWalletPath(`${path}/`)).toBe(true);
+    }
+  });
+
+  it('accepts a transaction route only with one non-empty txid segment', () => {
+    expect(isWalletTxPath('/wallet/tx/abc')).toBe(true);
+    expect(isWalletTxPath('/wallet/tx/abc/')).toBe(true);
+    expect(isWalletTxPath('/wallet/tx/')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx//')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx/abc/more')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx/abc//')).toBe(false);
+    expect(isWalletTxPath('/wallet')).toBe(false);
+    expect(isWalletTxPath('/')).toBe(false);
     expect(isWalletPath('/wallet/tx/abc')).toBe(true);
+    expect(isWalletPath('/wallet/tx/abc/')).toBe(true);
+    expect(walletPage('/wallet/tx/abc')).toBe('home');
+  });
+
+  it('rejects unknown wallet paths and other routes', () => {
+    expect(isWalletPath('/wallet/tx/')).toBe(false);
+    expect(isWalletPath('/wallet/tx')).toBe(false);
+    expect(isWalletPath('/wallet/tx/abc/more')).toBe(false);
+    expect(isWalletPath('/wallet/xyz')).toBe(false);
+    expect(isWalletPath('/wallet/send/xyz')).toBe(false);
+    expect(isWalletPath('/wallet//')).toBe(false);
     expect(isWalletPath('/walletconnect')).toBe(false);
     expect(isWalletPath('/login/wallet')).toBe(false);
     expect(isWalletPath('/')).toBe(false);

@@ -4,6 +4,7 @@ import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { CustodyAssets } from '../components/home/wallet/connect-address';
 import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { WALLET_PATHS } from '../components/home/wallet/passkey-wallet-routes';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -349,7 +350,19 @@ describe('/wallet passkey entry', () => {
     expect(getMode('/wallet/tx/abc/')).toBe(SpecialMode.WALLET);
     expect(getMode('/wallet/tx/')).toBeUndefined();
     expect(getMode('/wallet/tx/abc/more')).toBeUndefined();
+    expect(getMode('/wallet/tx')).toBeUndefined();
     expect(getMode('/wallet')).toBe(SpecialMode.WALLET);
+  });
+
+  it('treats exactly the known wallet routes as the wallet entry', () => {
+    for (const path of Object.values(WALLET_PATHS)) {
+      expect(getMode(path)).toBe(SpecialMode.WALLET);
+      expect(getMode(`${path}/`)).toBe(SpecialMode.WALLET);
+    }
+    expect(getMode('/wallet/xyz')).toBeUndefined();
+    expect(getMode('/wallet/send/xyz')).toBeUndefined();
+    expect(getMode('/walletconnect')).toBeUndefined();
+    expect(getMode('/login/wallet')).toBe(SpecialMode.LOGIN_WALLET);
   });
 
   it('opens the unlock form on a transaction URL, also with a DFX session and after a sign-in', () => {

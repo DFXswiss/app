@@ -5,7 +5,7 @@ import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
-import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
+import { isWalletPath, isWalletTxPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
@@ -48,11 +48,9 @@ const SpecialModes: { [m in SpecialMode]: string } = {
   [SpecialMode.WALLET]: '',
 };
 
-// /wallet/tx/:txid opens one passkey history entry; it runs the same wallet unlock flow as /wallet.
-const WALLET_TX_PATH = /^\/wallet\/tx\/[^/]+\/?$/;
-
+// The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
+// the wallet unlock flow; any other /wallet/... path is no special mode.
 export function getMode(pathName: string): SpecialMode | undefined {
-  if (WALLET_TX_PATH.test(pathName)) return SpecialMode.WALLET;
   switch (pathName) {
     case '/login':
       return SpecialMode.LOGIN;
@@ -98,7 +96,7 @@ function HomeScreenContent(): JSX.Element {
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
   // A transaction page needs the passkey wallet, so it keeps the unlock form even with a DFX session.
-  const walletTx = WALLET_TX_PATH.test(pathname);
+  const walletTx = isWalletTxPath(pathname);
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
 
   useEffect(() => {
