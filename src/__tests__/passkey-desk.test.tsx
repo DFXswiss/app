@@ -1248,8 +1248,15 @@ describe('PasskeyDesk', () => {
     localStorage.setItem('dfx.wallet.currency', 'EUR');
     open();
     await renderDesk();
-    expect(screen.getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(totalButton()).toHaveTextContent('€10.50'));
+    expect(mockGetBalanceHistory).toHaveBeenCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'eur', period: '1w' }),
+    );
+    expect(mockGetBalanceHistory).not.toHaveBeenCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'chf' }),
+    );
   });
 
   it('ends the wallet even when the DFX sign-out fails', async () => {
