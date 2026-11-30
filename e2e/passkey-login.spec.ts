@@ -829,6 +829,28 @@ test.describe('Passkey login', () => {
     ]);
   });
 
+  test('shows the empty clipboard without hiding the alternate entry', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: () => Promise.resolve('   ') },
+      });
+    });
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const send = walletPage(page, SEND_PAGE);
+    const paste = send.getByRole('button', { name: 'Paste' });
+    await paste.click();
+    const sentence = send.getByText('The clipboard is empty.', { exact: true });
+    await expect(sentence).toBeVisible();
+    await shoot(page, 'passkey-desk-send-paste-empty.png', [
+      ...(await pageControls(page, SEND_PAGE)),
+      paste,
+      send.getByRole('button', { name: 'Enter' }),
+      sentence,
+    ]);
+  });
+
   test('shows the wallet-api error when the payment cannot be prepared', async ({ page }) => {
     await registerUnlockedDesk(page, {
       prepareError: { statusCode: 422, code: 'InsufficientFunds', message: 'Insufficient funds' },

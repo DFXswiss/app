@@ -1080,6 +1080,220 @@ describe('PasskeyDesk', () => {
     expect(pathname()).toBe('/wallet');
   });
 
+  it('keeps a confirmed payment across navigation, blocks another send and restores its result', async () => {
+    type SendPanelProps = {
+      send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<{ txid: string }>;
+      progress?: { status: string; result?: { txid: string }; error?: string };
+    };
+    let finish: (result: { txid: string }) => void = () => undefined;
+    const secondConfirm = jest.fn(async () => true);
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+      // Match the real sender's asynchronous preparation before it requests review.
+      await Promise.resolve();
+      await check({
+        prepare: { destination: 'server-d', amount: 9, fee: 9, feeRate: 2, change: 9 },
+        summary: {
+          network: 'regtest',
+          inputs: [{ txid: 'a', vout: 0, amount: BigInt(642), path: "m/84'/1'/0'/0/0" }],
+          outputs: [
+            { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
+            { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(500) },
+          ],
+          fee: BigInt(141),
+        },
+      });
+      return new Promise((resolve) => (finish = resolve));
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const initial = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    let first!: Promise<{ txid: string }>;
+    await act(async () => {
+      first = initial.send({ destination: 'd', amount: '1', feeRate: 'normal' }, async () => true);
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Back' })).toBeDisabled(),
+    );
+    const running = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    expect(running.progress).toMatchObject({ status: 'submitting' });
+    const duplicate = running.send({ destination: 'second', amount: '2', feeRate: 'fast' }, secondConfirm);
+    expect(mockPasskeySend).toHaveBeenCalledTimes(1);
+    expect(secondConfirm).not.toHaveBeenCalled();
+
+    await browse('/wallet');
+    await act(async () => finish({ txid: 'kept-tx' }));
+    await expect(first).resolves.toEqual({ txid: 'kept-tx' });
+    await expect(duplicate).resolves.toEqual({ txid: 'kept-tx' });
+    expect(screen.getByRole('status')).toHaveTextContent('Sent: kept-tx');
+
+    await browse('/wallet/send/address');
+    const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    expect(restored.progress).toMatchObject({ status: 'done', result: { txid: 'kept-tx' } });
+  });
+
+  it('prepares again after a declined review and confirms the new fee choice', async () => {
+    type SendPanelProps = {
+      send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<{ txid: string }>;
+    };
+    const prepared = {
+      prepare: { destination: 'server-d', amount: 9, fee: 9, feeRate: 2, change: 9 },
+      summary: {
+        network: 'regtest',
+        inputs: [{ txid: 'a', vout: 0, amount: BigInt(642), path: "m/84'/1'/0'/0/0" }],
+        outputs: [
+          { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
+          { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(500) },
+        ],
+        fee: BigInt(141),
+      },
+    };
+    const confirmations: Array<(accepted: boolean) => void> = [];
+    let finishDeclined: () => void = () => undefined;
+    let finishConfirmed: () => void = () => undefined;
+    const declinedResult = new Promise<{ txid: string }>((resolve) => {
+      finishDeclined = () => resolve({ txid: 'declined' });
+    });
+    const confirmedResult = new Promise<{ txid: string }>((resolve) => {
+      finishConfirmed = () => resolve({ txid: 'sent' });
+    });
+    mockPasskeySend
+      .mockImplementationOnce(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+        // Match the real sender's asynchronous preparation before it requests review.
+        await Promise.resolve();
+        await check(prepared);
+        return declinedResult;
+      })
+      .mockImplementationOnce(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+        // Match the real sender's asynchronous preparation before it requests review.
+        await Promise.resolve();
+        await check(prepared);
+        return confirmedResult;
+      });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    const first = send({ destination: 'd', amount: '1', feeRate: 'normal' }, () =>
+      new Promise((resolve) => confirmations.push(resolve)),
+    );
+    await waitFor(() => expect(confirmations).toHaveLength(1));
+    confirmations[0](false);
+
+    const secondConfirm = jest.fn(async () => true);
+    const second = send({ destination: 'd', amount: '1', feeRate: 'fast' }, secondConfirm);
+    await waitFor(() => expect(secondConfirm).toHaveBeenCalledTimes(1));
+    expect(mockPasskeySend).toHaveBeenNthCalledWith(
+      1,
+      { destination: 'd', amount: '1', feeRate: 'normal' },
+      expect.any(Function),
+    );
+    expect(mockPasskeySend).toHaveBeenNthCalledWith(
+      2,
+      { destination: 'd', amount: '1', feeRate: 'fast' },
+      expect.any(Function),
+    );
+
+    await act(async () => finishDeclined());
+    await expect(first).resolves.toEqual({ txid: 'declined' });
+    const duplicateConfirm = jest.fn(async () => true);
+    const duplicate = send({ destination: 'second', amount: '2', feeRate: 'slow' }, duplicateConfirm);
+    expect(mockPasskeySend).toHaveBeenCalledTimes(2);
+    expect(duplicateConfirm).not.toHaveBeenCalled();
+
+    await act(async () => finishConfirmed());
+    await expect(second).resolves.toEqual({ txid: 'sent' });
+    await expect(duplicate).resolves.toEqual({ txid: 'sent' });
+  });
+
+  it('restores a confirmed payment error after the send page was left', async () => {
+    type SendPanelProps = {
+      send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<unknown>;
+      progress?: { status: string; error?: string };
+    };
+    let fail: (error: Error) => void = () => undefined;
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+      await check({
+        prepare: { destination: 'server-d', amount: 9, fee: 9, feeRate: 2, change: 9 },
+        summary: {
+          network: 'regtest',
+          inputs: [{ txid: 'a', vout: 0, amount: BigInt(642), path: "m/84'/1'/0'/0/0" }],
+          outputs: [
+            { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
+            { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(500) },
+          ],
+          fee: BigInt(141),
+        },
+      });
+      return new Promise((_resolve, reject) => (fail = reject));
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const initial = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    let payment!: Promise<unknown>;
+    await act(async () => {
+      payment = initial.send({ destination: 'd', amount: '1', feeRate: 'normal' }, async () => true);
+      await Promise.resolve();
+    });
+    await browse('/wallet');
+    const rejection = expect(payment).rejects.toThrow('Broadcast failed');
+    await act(async () => fail(new Error('Broadcast failed')));
+    await rejection;
+    expect(screen.getByRole('status')).toHaveTextContent('Broadcast failed');
+
+    await browse('/wallet/send/address');
+    const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    expect(restored.progress).toMatchObject({ status: 'failed', error: 'Broadcast failed' });
+  });
+
+  it('stores no progress for a declined payment or preparation error and resolves a result after unmount', async () => {
+    type SendPanelProps = {
+      send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<unknown>;
+      progress?: { status: string };
+    };
+    const prepared = {
+      prepare: { destination: 'server-d', amount: 9, fee: 9, feeRate: 2, change: 9 },
+      summary: {
+        network: 'regtest',
+        inputs: [{ txid: 'a', vout: 0, amount: BigInt(642), path: "m/84'/1'/0'/0/0" }],
+        outputs: [
+          { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
+          { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(500) },
+        ],
+        fee: BigInt(141),
+      },
+    };
+    const input = { destination: 'd', amount: '1', feeRate: 'normal' };
+    open();
+    const view = await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+
+    mockPasskeySend.mockImplementationOnce(
+      async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+        await check(prepared);
+        return { txid: 'declined' };
+      },
+    );
+    await expect(props.send(input, async () => false)).resolves.toEqual({ txid: 'declined' });
+    expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toBeUndefined();
+
+    mockPasskeySend.mockRejectedValueOnce(new Error('Preparation failed'));
+    await expect(props.send(input, async () => true)).rejects.toThrow('Preparation failed');
+    expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toBeUndefined();
+
+    let confirm: (accepted: boolean) => void = () => undefined;
+    mockPasskeySend.mockImplementationOnce(
+      async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+        await check(prepared);
+        return { txid: 'after-unmount' };
+      },
+    );
+    const afterUnmount = props.send(input, () => new Promise((resolve) => (confirm = resolve)));
+    view.unmount();
+    confirm(true);
+    await expect(afterUnmount).resolves.toEqual({ txid: 'after-unmount' });
+  });
+
   it('uses the non-production handbook send and address-book fixtures when supplied', async () => {
     const send = jest.fn();
     const addressBook = { entries: [{ name: 'Anna', address: 'bcrt1qanna' }], save: jest.fn() };
@@ -1098,11 +1312,13 @@ describe('PasskeyDesk', () => {
     const props = mockReceivePanel.mock.calls.at(-1)?.[0] as {
       families: string[];
       bitcoinLabel: string;
+      receiveIndex?: number;
       readReceive: (family: string) => string;
       onReceiveError: (message?: string) => void;
     };
     expect(props.families).toEqual(['bitcoin']);
     expect(props.bitcoinLabel).toBe('Bitcoin Regtest');
+    expect(props.receiveIndex).toBe(2);
     expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
     // Clearing a receive error leaves a note of another kind alone; here there is none to clear.
     await act(async () => props.onReceiveError(undefined));

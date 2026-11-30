@@ -49,6 +49,11 @@ export interface SendResult {
 
 export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Promise<boolean>) => Promise<SendResult>;
 
+export type SendProgress =
+  | { status: 'submitting'; review: SendReview }
+  | { status: 'done'; review: SendReview; result: SendResult }
+  | { status: 'failed'; review: SendReview; error: string };
+
 export interface DetectedBarcode {
   rawValue: string;
 }
@@ -71,12 +76,14 @@ function addressGroups(address: string): string[] {
 export function PasskeyReceivePanel({
   families,
   bitcoinLabel,
+  receiveIndex,
   readReceive,
   onReceiveError,
 }: {
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
   bitcoinLabel: string;
+  receiveIndex?: number;
   readReceive: (family: ReceiveFamily) => string;
   onReceiveError: (message?: string) => void;
 }): JSX.Element {
@@ -101,7 +108,7 @@ export function PasskeyReceivePanel({
       setAddress(undefined);
       onReceiveErrorRef.current(passkeyMessage(caught));
     }
-  }, [family]);
+  }, [family, receiveIndex]);
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
@@ -197,29 +204,40 @@ function shortAddress(address: string): string {
 export function PasskeySendPanel({
   loadFees,
   send,
+  progress,
   addressBook,
   onDone = () => undefined,
 }: {
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
+  progress?: SendProgress;
   addressBook?: PasskeyAddressBookSource;
   onDone?: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
-  const [destination, setDestination] = useState('');
+  const [destination, setDestination] = useState(progress?.review.destination ?? '');
   const [manualOpen, setManualOpen] = useState(false);
   const [addressBookOpen, setAddressBookOpen] = useState(false);
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(progress === undefined ? '' : String(progress.review.amount));
   const [sendMax, setSendMax] = useState(false);
   const [holding, setHolding] = useState(false);
   const [feeRate, setFeeRate] = useState<FeeChoice>('normal');
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
-  const [stage, setStage] = useState<SendStage>('camera');
-  const [review, setReview] = useState<SendReview>();
-  const [result, setResult] = useState<SendResult>();
-  const [sendError, setSendError] = useState<string>();
+  const [stage, setStage] = useState<SendStage>(() => {
+    if (progress?.status === 'submitting') return 'submitting';
+    if (progress?.status === 'done') return 'done';
+    if (progress?.status === 'failed') return 'amount';
+    return 'camera';
+  });
+  const [review, setReview] = useState<SendReview | undefined>(progress?.review);
+  const [result, setResult] = useState<SendResult | undefined>(
+    progress?.status === 'done' ? progress.result : undefined,
+  );
+  const [sendError, setSendError] = useState<string | undefined>(
+    progress?.status === 'failed' ? progress.error : undefined,
+  );
   const [panelMessage, setPanelMessage] = useState<string>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraBlocked, setCameraBlocked] = useState(false);
@@ -233,7 +251,23 @@ export function PasskeySendPanel({
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
   const addressBookButtonRef = useRef<HTMLButtonElement>(null);
   const loadFeesRef = useRef(loadFees);
+  const progressStatusRef = useRef(progress?.status);
   loadFeesRef.current = loadFees;
+
+  useEffect(() => {
+    if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
+      setReview(progress.review);
+      setResult(progress.result);
+      setSendError(undefined);
+      setStage('done');
+    } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
+      setReview(progress.review);
+      setResult(undefined);
+      setSendError(progress.error);
+      setStage('amount');
+    }
+    progressStatusRef.current = progress?.status;
+  }, [progress]);
 
   useEffect(() => {
     let alive = true;
@@ -386,7 +420,7 @@ export function PasskeySendPanel({
       let found: string | undefined;
       try {
         const codes = await detector.detect(video);
-        found = codes.find((code) => code.rawValue !== '')?.rawValue;
+        found = codes.find((code) => code.rawValue.trim() !== '')?.rawValue;
       } catch {
         // A failed frame does not close a camera that can recover on the next one.
       }
@@ -460,7 +494,7 @@ export function PasskeySendPanel({
   }
 
   useEffect(() => {
-    void onScan();
+    if (progress === undefined) void onScan();
   }, []);
 
   function cancelHold(): void {

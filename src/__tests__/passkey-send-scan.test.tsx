@@ -180,6 +180,38 @@ describe('passkey send camera and paste', () => {
     }
   });
 
+  it('keeps scanning after a whitespace-only QR payload', async () => {
+    const previous = descriptors();
+    const detect = jest
+      .fn()
+      .mockResolvedValueOnce([{ rawValue: '   ' }])
+      .mockResolvedValueOnce([{ rawValue: 'bcrt1qnext' }]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 8;
+    });
+    window.cancelAnimationFrame = jest.fn();
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      await act(async () => nextFrame?.(0));
+      expect(await screen.findByText('bcrt1qnext')).toBeInTheDocument();
+      expect(detect).toHaveBeenCalledTimes(2);
+    } finally {
+      restore(previous);
+    }
+  });
+
   it('ignores a late detection after unmount and cancels the scheduled frame', async () => {
     const previous = descriptors();
     let finish: (codes: { rawValue: string }[]) => void = () => undefined;

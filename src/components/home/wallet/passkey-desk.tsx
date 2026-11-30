@@ -49,6 +49,9 @@ import {
   receiveAddress,
   type ReceiveFamily,
   type SendPayment,
+  type SendProgress,
+  type SendResult,
+  type SendReview,
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
@@ -208,7 +211,9 @@ export default function PasskeyDesk({
   const [words, setWords] = useState<string[]>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   const [account, setAccount] = useState<BitcoinAccount>();
+  const [sendProgress, setSendProgress] = useState<SendProgress>();
   const busyRef = useRef(false);
+  const sendOperation = useRef<Promise<SendResult>>();
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet>();
   const sheetSession = useRef<OpenPasskey>();
@@ -219,9 +224,11 @@ export default function PasskeyDesk({
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
+  const currentPage = useRef(page);
   const handoffStarted = useRef<string>();
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
+  currentPage.current = page;
   // The page this render leaves, read before the page effect below records the new one.
   const leftPage = shownPage.current === page ? undefined : shownPage.current;
 
@@ -239,6 +246,10 @@ export default function PasskeyDesk({
       toastTimer.current = undefined;
       setToast(undefined);
     }, TOAST_DURATION_MS);
+  }
+
+  function displayPaymentToast(message: string): void {
+    if (currentPage.current !== 'send-address') displayToast(message);
   }
 
   function dismissToast(): void {
@@ -394,6 +405,7 @@ export default function PasskeyDesk({
 
   useEffect(() => {
     const session = getOpenPasskey();
+    setSendProgress(undefined);
     if (!session) return;
     setFamilies(undefined);
     setAccount(undefined);
@@ -460,6 +472,7 @@ export default function PasskeyDesk({
 
   const t = (key: string) => translate('screens/home', key);
   const network = open.bitcoinNetwork;
+  const receiveIndex = open.receiveIndex;
   const shownFamilies = families ?? [];
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
@@ -501,11 +514,40 @@ export default function PasskeyDesk({
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex ?? 0);
   };
+  const paymentSession = open;
   const sendPayment: SendPayment = async (input, confirm) => {
-    const sent = await passkeySend(input, (prepared) => confirm(sendReview(prepared, input)));
-    const session = getOpenPasskey();
-    if (session) reloadWallet(session).catch(() => undefined);
-    return sent;
+    if (sendOperation.current) return sendOperation.current;
+    setSendProgress(undefined);
+    let confirmedReview: SendReview | undefined;
+    const operation = passkeySend(input, async (prepared) => {
+      const review = sendReview(prepared, input);
+      const accepted = await confirm(review);
+      if (accepted) {
+        confirmedReview = review;
+        sendOperation.current = operation;
+        if (isLive(paymentSession)) setSendProgress({ status: 'submitting', review });
+      }
+      return accepted;
+    });
+    try {
+      const sent = await operation;
+      if (confirmedReview !== undefined && isLive(paymentSession)) {
+        setSendProgress({ status: 'done', review: confirmedReview, result: sent });
+        displayPaymentToast(`${t('Sent')}: ${sent.txid}`);
+      }
+      const session = getOpenPasskey();
+      if (session) reloadWallet(session).catch(() => undefined);
+      return sent;
+    } catch (caught) {
+      if (confirmedReview !== undefined && isLive(paymentSession)) {
+        const error = passkeyMessage(caught);
+        setSendProgress({ status: 'failed', review: confirmedReview, error });
+        displayPaymentToast(t(error));
+      }
+      throw caught;
+    } finally {
+      if (sendOperation.current === operation) sendOperation.current = undefined;
+    }
   };
 
   // Runs only from the words sheet once every warning there is confirmed: the passkey is asked for
@@ -645,6 +687,7 @@ export default function PasskeyDesk({
           <PasskeyReceivePanel
             families={shownFamilies}
             bitcoinLabel={bitcoinLabel(network)}
+            receiveIndex={receiveIndex}
             readReceive={readReceive}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
@@ -694,8 +737,12 @@ export default function PasskeyDesk({
       <PasskeySendPanel
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
         send={handbookSend ?? sendPayment}
+        progress={handbookSend ? undefined : sendProgress}
         addressBook={addressBook}
-        onDone={() => navigate(WALLET_PATHS.home)}
+        onDone={() => {
+          setSendProgress(undefined);
+          navigate(WALLET_PATHS.home);
+        }}
       />
     ) : (
       <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
@@ -715,7 +762,7 @@ export default function PasskeyDesk({
         <PasskeyWalletPage
           key={current}
           title={t(WALLET_TITLES[current])}
-          busy={busy}
+          busy={busy || (current === 'send-address' && sendProgress?.status === 'submitting')}
           titleInContent={current === 'buy' || current === 'sell'}
           fit={current === 'receive-address'}
           onBack={() => leavePage(current)}
