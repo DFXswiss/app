@@ -341,13 +341,16 @@ export default function PasskeyDesk({
     const found = await discoverAccount(session.keys, session.receiveIndex ?? 0, (addresses) =>
       api.getBitcoinAccount(blockchain, { addresses }),
     );
-    if (!isLive(session)) return;
-    setAccount(found.account);
-    setChartSource({ blockchain, addresses: found.addresses, session });
+    // Stored on the session even when this desk is gone (a wallet page that hands off to /sell right away):
+    // a later sell or swap offers wallet-api the discovered addresses. updateOpenPasskey only writes onto the
+    // same open session.
     updateOpenPasskey(session, {
       receiveIndex: found.receiveIndex,
       addressLimitReached: found.addressLimitReached || undefined,
     });
+    if (!isLive(session)) return;
+    setAccount(found.account);
+    setChartSource({ blockchain, addresses: found.addresses, session });
   }
 
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
@@ -845,7 +848,8 @@ export default function PasskeyDesk({
           onRevoke={() => {
             if (!busyRef.current) openSheet('revoke');
           }}
-          onCancel={onCancel}
+          // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
+          onCancel={requestCloseSheet}
           onClose={requestCloseSheet}
         />
       )}

@@ -407,6 +407,8 @@ describe('FeatureTree', () => {
       openOnTestNetwork: true,
       link: '/wallet',
       walletType: WalletType.PASSKEY,
+      // The passkey wallet serves Bitcoin only; another selected blockchain hides the tile.
+      blockchains: ['Bitcoin'],
     });
     expect(wallets?.tiles.slice(1, 3).map((tile) => tile.id)).toEqual(['metamask', 'hw-wallet']);
   });

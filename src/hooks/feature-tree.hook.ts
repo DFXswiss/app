@@ -36,6 +36,8 @@ export interface BaseTile {
   link?: string;
   /** Wallet a non-wallet tile stands for (e.g. a link tile); the integrator's `wallets` allowlist filters it by this type */
   walletType?: WalletType;
+  /** Blockchains the wallet of a link tile serves; with a selected blockchain the tile shows only for these */
+  blockchains?: Blockchain[];
 }
 
 export interface DefaultTile extends BaseTile {

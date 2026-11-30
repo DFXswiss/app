@@ -354,7 +354,7 @@ jobs:
           elif [ -n "$API_REF" ]; then
             echo "::error::DFXswiss/backend@${API_REF} does not carry the guarded process error handling"
             echo "::error::(src/shared/utils/safe-log.ts), and api_ref was set explicitly, so no fallback"
-            echo "::error::applies. Point it at a revision that has it, or omit api_ref to use develop."
+            echo "::error::applies. Point it at a revision that has it, or omit api_ref to use the base's backend branch."
             exit 1
           else
             err_file="$(mktemp -p "${RUNNER_TEMP}")"

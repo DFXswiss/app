@@ -664,6 +664,31 @@ describe('/wallet passkey entry', () => {
     expect(document.querySelector('img[src="/custom.jpg"]')).toBeNull();
   });
 
+  it('offers a link tile with blockchains only for one of them when a blockchain is selected', () => {
+    mockHomePage = {
+      id: 'home',
+      description: 'Home',
+      tiles: [
+        { id: 'plain', img: '/plain.jpg', link: '/plain' },
+        { id: 'dfx-passkey-wallet', img: '/images/wallet.jpg', link: '/wallet', blockchains: ['Bitcoin'] },
+      ],
+    };
+    mockParamsState.blockchain = 'Ethereum';
+    const other = renderAt('/connect');
+    expect(document.querySelector('img[src="/images/wallet.jpg"]')).toBeNull();
+    expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
+    other.unmount();
+
+    mockParamsState.blockchain = 'Bitcoin';
+    const bitcoin = renderAt('/connect');
+    expect(document.querySelector('img[src="/images/wallet.jpg"]')).not.toBeNull();
+    bitcoin.unmount();
+
+    mockParamsState.blockchain = undefined;
+    renderAt('/connect');
+    expect(document.querySelector('img[src="/images/wallet.jpg"]')).not.toBeNull();
+  });
+
   it('filters wallet tiles by blockchain support and the wallet list', () => {
     mockHomePage = {
       id: 'home',

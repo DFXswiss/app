@@ -318,6 +318,10 @@ function HomeScreenContent(): JSX.Element {
                   .filter(
                     (t) => !t.walletType || !appParams.wallets || appParams.wallets.split(',').includes(t.walletType),
                   )
+                  // ...and the selected blockchain: a wallet that does not serve it is not offered.
+                  .filter(
+                    (t) => !t.blockchains || !appParams.blockchain || t.blockchains.includes(appParams.blockchain as Blockchain),
+                  )
                   .map((t) => (
                     <TileComponent key={t.id} tile={t} onClick={handleNext} />
                   ))}

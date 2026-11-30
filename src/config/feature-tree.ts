@@ -1656,6 +1656,8 @@ export const FeatureTree: Page[] = [
         link: '/wallet',
         // Lets the integrator's `wallets` allowlist hide this tile like a wallet tile.
         walletType: WalletType.PASSKEY,
+        // The passkey wallet serves Bitcoin only; a selection for another blockchain hides the tile.
+        blockchains: [Blockchain.BITCOIN],
       },
       {
         id: 'metamask',

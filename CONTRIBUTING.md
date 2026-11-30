@@ -97,6 +97,13 @@ is NO obligation to keep staging up to date. Staging users decide freely when to
 sync and rebase onto the latest `develop`. No branch protection on `staging`;
 rebasing with force-push to `staging` is allowed.
 
+A pull request into `staging` runs PR CI like one into `develop`: Jest runs
+`--findRelatedTests` on the changed files under `src/` and `functions/` unless
+`ci:full` or another full-run trigger applies, and lint, Markdown format,
+`build:dev` and `widget:dev` run in full. Unlike a `develop` pull request, it
+always brings up the full-stack harness, built against `DFXswiss/backend` at
+`staging` unless a manual run names another `api_ref`.
+
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
 `staging` deploy runs.
 
