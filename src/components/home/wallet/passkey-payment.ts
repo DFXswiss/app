@@ -2,7 +2,7 @@ import { bitcoinBlockchain, satsFromBtc, sendAddresses, type PasskeyBitcoinBlock
 import { checkPaymentFee } from './passkey-send-review';
 import { getOpenPasskey } from './passkey-session';
 import type { SendFees, SendInput } from './passkey-transfer';
-import { createWalletClient, type BitcoinSendConfirm, type BitcoinSendParams } from './wallet-client';
+import { createWalletClient, type BitcoinSendParams, type PreparedBitcoinSend } from './wallet-client';
 
 export const PASSKEY_LOCKED = 'Open your passkey wallet first.';
 
@@ -18,7 +18,8 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // MAX_FEE_SHARE of the amount. The payment is prepared at `normal`, which wallet-api prices on that
 // same vsize, so its fee passes even when `normal` equals `fast`. Shorter signatures make the rate
 // actually paid slightly higher (see checkPaymentFee). The rate wallet-api reports in its prepare
-// response is not trusted for this.
+// response is not trusted for this. The same review also refuses a PSBT whose outputs pay another
+// destination, another amount or an extra output next to the own change (see sendReview).
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
@@ -28,12 +29,16 @@ export async function sendPasskeyPayment(
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
   const fees = await loadFees(bitcoinBlockchain(session.bitcoinNetwork));
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
-  const result = await passkeySend(input, async (prepared) => {
-    checkPaymentFee(prepared, input, fees);
+  const result = await passkeySend(input, async (prepared, changeAddress) => {
+    checkPaymentFee(prepared, { ...input, changeAddress }, fees);
     return true;
   });
   return result.txid;
 }
+
+// confirm() of passkeySend: the prepared payment and the own change address the request named, so the
+// review can tell the change outputs from the payment (see sendReview).
+export type PasskeySendConfirm = (prepared: PreparedBitcoinSend, changeAddress: string) => Promise<boolean>;
 
 // The app carries amounts as a decimal string of sats (or 'max'); BitcoinSend takes sats as
 // bigint so no precision is lost. Anything other than plain digits is rejected, because BigInt()
@@ -48,17 +53,20 @@ export function sendAmount(amount: string): bigint | 'max' {
 // spend and the change address; prepare, verification, signing and submit run in BitcoinSend.
 export async function passkeySend(
   input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' },
-  confirm: BitcoinSendConfirm,
+  confirm: PasskeySendConfirm,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
   const keys = session.keys;
+  const own = sendAddresses(keys, session.receiveIndex ?? 0);
   // No blockchain in the request: BitcoinSend takes it from the ring's Bitcoin network.
   const params: BitcoinSendParams = {
-    ...sendAddresses(keys, session.receiveIndex ?? 0),
+    ...own,
     destination: input.destination,
     amount: sendAmount(input.amount),
     feeRate: input.feeRate,
   };
-  return createWalletClient().bitcoinSend(session, keys).send(params, confirm);
+  return createWalletClient()
+    .bitcoinSend(session, keys)
+    .send(params, (prepared) => confirm(prepared, own.changeAddress));
 }

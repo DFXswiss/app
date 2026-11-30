@@ -1,7 +1,8 @@
 import { Asset, Blockchain, Sell, Swap, useAuthContext, useSell, useSwap, useWalletApi } from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { useMemo, useSyncExternalStore } from 'react';
-import { sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
+import { DFX_SESSION_MISMATCH, dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
+import { PASSKEY_LOCKED, sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
 import { getOpenPasskey, subscribeOpenPasskey } from '../components/home/wallet/passkey-session';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance, useBalanceContext } from '../contexts/balance.context';
@@ -164,10 +165,17 @@ export function useTxHelper(): TxHelperInterface {
         if (!session?.address) throw new Error('Address is not defined');
         return createTransactionTronLinkTrx(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
-      case WalletType.PASSKEY:
+      case WalletType.PASSKEY: {
+        // The DFX session and type=Passkey can both come from the URL, so the session that created this
+        // sell or swap may belong to someone else. The open wallet pays only for its own DFX session: the
+        // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.
+        const keys = getOpenPasskey()?.keys;
+        if (!keys) throw new Error(PASSKEY_LOCKED);
+        if (!session?.address || session.address !== dfxLoginAddress(keys)) throw new Error(DFX_SESSION_MISMATCH);
         // wallet-api prepares and submits; the device signs only after the fee check against
         // wallet-api's current rates (see passkey-payment.ts).
         return sendPasskeyPayment(tx.depositAddress, tx.amount, (blockchain) => walletApi.getBitcoinFees(blockchain));
+      }
 
       default:
         throw new Error('Not supported yet');

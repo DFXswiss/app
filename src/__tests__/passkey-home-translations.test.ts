@@ -173,6 +173,8 @@ const addedHomeKeys = [
   'Only your most recent transactions are shown.',
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.',
   'The DFX login request does not match this wallet. Nothing was signed.',
+  'The DFX session does not belong to this wallet. Nothing was signed.',
+  'The prepared payment does not match your request. Nothing was signed.',
   'Transaction',
   'Loading transaction…',
   'Could not load the transaction.',

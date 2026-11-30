@@ -6,20 +6,26 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { PASSKEY_LOCKED, passkeySend, sendAmount, sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
-import { FEE_RATE_TOO_HIGH, FEE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
+import { FEE_RATE_TOO_HIGH, FEE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
+// P2WPKH-shaped addresses (only the type is read for sizing): the deposit address of the sell and the
+// wallet's own receive addresses, the current one of which is the change address.
+const DEPOSIT = `bcrt1q${'d'.repeat(38)}`;
+const own = (index: number) => `bcrt1q${'o'.repeat(37)}${index}`;
+
 // What BitcoinSend hands to confirm(): the prepare response (with the fee rate wallet-api reports) and
-// the verified PSBT summary, here with a destination and a change output.
-function prepared(inputs: number[], fee: number, feeRate: number): unknown {
+// the verified PSBT summary: the payment to the deposit address and the rest back to the own change
+// address.
+function prepared(inputs: number[], fee: number, feeRate: number, amount = 12345): unknown {
+  const spent = inputs.reduce((sum, value) => sum + value, 0) - fee;
   return {
     prepare: { feeRate },
     summary: {
-      inputs: inputs.map((amount) => ({ amount: BigInt(amount) })),
-      // Two P2WPKH outputs (destination and change); only the address type is read.
+      inputs: inputs.map((value) => ({ amount: BigInt(value) })),
       outputs: [
-        { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
-        { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(1) },
+        { address: DEPOSIT, amount: BigInt(amount) },
+        { address: own(0), amount: BigInt(spent - amount) },
       ],
       fee: BigInt(fee),
     },
@@ -27,10 +33,12 @@ function prepared(inputs: number[], fee: number, feeRate: number): unknown {
 }
 
 const keys = {
-  bitcoinAddress: (_account: number, index: number) => ({ address: `bcrt1qown${index}` }),
+  bitcoinAddress: (_account: number, index: number) => ({ address: own(index) }),
 } as unknown as NonNullable<OpenPasskey['keys']>;
 
 const session: OpenPasskey = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'regtest' };
+
+type Confirm = (prepared: unknown) => Promise<boolean>;
 
 describe('passkey payment', () => {
   beforeEach(() => {
@@ -42,9 +50,9 @@ describe('passkey payment', () => {
 
   it('refuses without an unlocked passkey wallet', async () => {
     const loadFees = jest.fn();
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.001, loadFees)).rejects.toThrow(PASSKEY_LOCKED);
+    await expect(sendPasskeyPayment(DEPOSIT, 0.001, loadFees)).rejects.toThrow(PASSKEY_LOCKED);
     setOpenPasskey({ ...session, keys: undefined });
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.001, loadFees)).rejects.toThrow(PASSKEY_LOCKED);
+    await expect(sendPasskeyPayment(DEPOSIT, 0.001, loadFees)).rejects.toThrow(PASSKEY_LOCKED);
     await expect(passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
       PASSKEY_LOCKED,
     );
@@ -55,19 +63,19 @@ describe('passkey payment', () => {
   it('sends the sell quote in sats to the deposit address and accepts a fee inside the fast rate', async () => {
     setOpenPasskey(session);
     const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
-    mockSend.mockImplementation(async (_params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
       expect(await confirm(prepared([20000], 141, 3))).toBe(true);
       return { txid: 'txid-1', prepareId: 'p', alreadySubmitted: false };
     });
 
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).resolves.toBe('txid-1');
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('txid-1');
 
     expect(loadFees).toHaveBeenCalledWith('BitcoinRegtest');
     expect(mockBitcoinSend).toHaveBeenCalledWith(session, keys);
     expect(mockSend.mock.calls[0][0]).toEqual({
-      addresses: ['bcrt1qown0', 'bcrt1qown1', 'bcrt1qown2', 'bcrt1qown3', 'bcrt1qown4'],
-      changeAddress: 'bcrt1qown0',
-      destination: 'bcrt1qdeposit',
+      addresses: [own(0), own(1), own(2), own(3), own(4)],
+      changeAddress: own(0),
+      destination: DEPOSIT,
       amount: BigInt(12345),
       feeRate: 'normal',
     });
@@ -80,55 +88,95 @@ describe('passkey payment', () => {
     // outputs: 141 vB with 72-byte signatures, so above fast × 141 = 705 sats. The fee is still inside
     // MAX_FEE_SHARE of 12345 sats.
     let sample = prepared([20000], 1000, 3);
-    mockSend.mockImplementation(async (_params: unknown, confirm: (p: unknown) => Promise<boolean>) => {
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
       await confirm(sample);
       return { txid: 'sent' };
     });
 
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
 
     // 705 sats, the fast rate over the 72-byte vsize, is the most it signs.
     sample = prepared([20000], 706, 3);
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
     sample = prepared([20000], 705, 3);
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).resolves.toBe('sent');
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('sent');
 
     // 141 sats is inside the fast rate, but above MAX_FEE_SHARE of a 1000-sat payment.
-    sample = prepared([20000], 141, 3);
-    await expect(sendPasskeyPayment('bcrt1qdeposit', '0.00001', loadFees)).rejects.toThrow(FEE_TOO_HIGH);
+    sample = prepared([20000], 141, 3, 1000);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.00001', loadFees)).rejects.toThrow(FEE_TOO_HIGH);
+  });
+
+  it('refuses a sell payment whose PSBT pays another address, another amount or an extra output', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    const foreign = `bcrt1q${'f'.repeat(38)}`;
+    const base = prepared([20000], 141, 3) as { summary: { outputs: { address: string; amount: bigint }[] } };
+    const [payment, change] = base.summary.outputs;
+    const withOutputs = (outputs: { address: string; amount: bigint }[]) => ({
+      ...base,
+      summary: { ...base.summary, outputs },
+    });
+    const samples = [
+      // The quoted amount goes to another address than the deposit address.
+      withOutputs([{ ...payment, address: foreign }, change]),
+      // The deposit address gets 1 sat less, the change 1 sat more.
+      withOutputs([
+        { ...payment, amount: payment.amount - BigInt(1) },
+        { ...change, amount: change.amount + BigInt(1) },
+      ]),
+      // Part of the change goes to a third party.
+      withOutputs([
+        payment,
+        { ...change, amount: change.amount - BigInt(500) },
+        { address: foreign, amount: BigInt(500) },
+      ]),
+    ];
+    const confirmed: boolean[] = [];
+    for (const sample of samples) {
+      mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+        confirmed.push(await confirm(sample));
+        return { txid: 'never' };
+      });
+      await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).rejects.toThrow(PAYMENT_MISMATCH);
+    }
+    expect(confirmed).toEqual([]);
   });
 
   it('signs a sell prepared at the normal rate when the normal rate equals the fast rate', async () => {
     setOpenPasskey(session);
     // Common on mainnet: normal == fast. wallet-api prices the sell at normal × 141 vB = 282 sats.
     const loadFees = jest.fn(async () => ({ rates: { fast: 2, normal: 2, slow: 1 } }));
-    mockSend.mockImplementation(async (params: { feeRate: string }, confirm: (p: unknown) => Promise<boolean>) => {
+    mockSend.mockImplementation(async (params: { feeRate: string }, confirm: Confirm) => {
       expect(params.feeRate).toBe('normal');
       expect(await confirm(prepared([20000], 2 * 141, 2))).toBe(true);
       return { txid: 'sent-normal' };
     });
 
-    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).resolves.toBe('sent-normal');
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('sent-normal');
   });
 
-  it('uses the discovered receive index and passes the confirm callback through', async () => {
+  it('uses the discovered receive index and hands its change address to the confirm callback', async () => {
     setOpenPasskey({ ...session, receiveIndex: 2, bitcoinNetwork: 'mainnet' });
     const confirm = jest.fn(async () => false);
-    mockSend.mockResolvedValue({ txid: 'txid-2' });
+    const sample = { summary: 'psbt' };
+    mockSend.mockImplementation(async (_params: unknown, check: Confirm) => {
+      expect(await check(sample)).toBe(false);
+      return { txid: 'txid-2' };
+    });
 
     await expect(passkeySend({ destination: 'bc1qdest', amount: 'max', feeRate: 'slow' }, confirm)).resolves.toEqual({
       txid: 'txid-2',
     });
 
     expect(mockSend.mock.calls[0][0]).toMatchObject({
-      changeAddress: 'bcrt1qown2',
+      changeAddress: own(2),
       amount: 'max',
       feeRate: 'slow',
     });
     // BitcoinSend derives the blockchain from the ring; the request carries none.
     expect(mockSend.mock.calls[0][0]).not.toHaveProperty('blockchain');
     expect(mockSend.mock.calls[0][0].addresses).toHaveLength(7);
-    expect(mockSend.mock.calls[0][1]).toBe(confirm);
+    expect(confirm).toHaveBeenCalledWith(sample, own(2));
   });
 
   it('converts the sats string to bigint, keeps max and rejects anything else', async () => {

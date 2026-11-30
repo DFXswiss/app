@@ -1013,36 +1013,67 @@ describe('PasskeyDesk', () => {
     expect(mockGetFees).toHaveBeenCalledWith('BitcoinRegtest');
 
     const confirm = jest.fn(async () => true);
-    mockPasskeySend.mockImplementation(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
-      await check({
-        prepare: { destination: 'server-d', amount: 9, fee: 9, feeRate: 2, change: 9 },
-        // BitcoinPsbtSummary: inputs 642 sats, fee 141 sats; 1 sat to the destination leaves 500 change.
-        summary: {
-          network: 'regtest',
-          inputs: [
-            { txid: 'a', vout: 0, amount: BigInt(400), path: "m/84'/1'/0'/0/0" },
-            { txid: 'b', vout: 1, amount: BigInt(242), path: "m/84'/1'/0'/0/1" },
-          ],
-          // Two P2WPKH outputs; the review sizes them by address type only.
-          outputs: [
-            { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
-            { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(500) },
-          ],
-          fee: BigInt(141),
+    const destination = `bcrt1q${'d'.repeat(38)}`;
+    const changeAddress = `bcrt1q${'c'.repeat(38)}`;
+    type Check = (prepared: unknown, change: string) => Promise<boolean>;
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: Check) => {
+      // passkeySend hands the own change address of the request to the check next to the PSBT.
+      await check(
+        {
+          prepare: { destination: 'server-d', amount: 9, fee: 9, feeRate: 2, change: 9 },
+          // BitcoinPsbtSummary: inputs 642 sats, fee 141 sats; 1 sat to the destination leaves 500 change.
+          summary: {
+            network: 'regtest',
+            inputs: [
+              { txid: 'a', vout: 0, amount: BigInt(400), path: "m/84'/1'/0'/0/0" },
+              { txid: 'b', vout: 1, amount: BigInt(242), path: "m/84'/1'/0'/0/1" },
+            ],
+            // Two P2WPKH outputs: the payment to the destination and the change.
+            outputs: [
+              { address: destination, amount: BigInt(1) },
+              { address: changeAddress, amount: BigInt(500) },
+            ],
+            fee: BigInt(141),
+          },
         },
-      });
+        changeAddress,
+      );
       return { txid: 'tx' };
     });
     mockGetAccount.mockClear();
     let sent: unknown;
     await act(async () => {
-      sent = await props.send({ destination: 'd', amount: '1', feeRate: 'normal' }, confirm);
+      sent = await props.send({ destination, amount: '1', feeRate: 'normal' }, confirm);
     });
     expect(sent).toEqual({ txid: 'tx' });
-    // The confirm screen gets the verified request and PSBT. The fee rate is the PSBT's own, not the
-    // prepare response's 2 sat/vB: 141 sats over the 209 vB of two P2WPKH inputs and two P2WPKH outputs.
-    expect(confirm).toHaveBeenCalledWith({ destination: 'd', amount: '1', fee: '141', feeRate: '0.7', change: '500' });
+    // The confirm screen gets what the PSBT pays: destination and amount of the payment output, the
+    // output to the own change address as change. The fee rate is the PSBT's own, not the prepare
+    // response's 2 sat/vB: 141 sats over the 209 vB of two P2WPKH inputs and two P2WPKH outputs.
+    expect(confirm).toHaveBeenCalledWith({ destination, amount: '1', fee: '141', feeRate: '0.7', change: '500' });
     expect(mockGetAccount).toHaveBeenCalled();
+
+    // A PSBT that pays another address than the one entered never reaches the confirm screen.
+    confirm.mockClear();
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: Check) => {
+      await check(
+        {
+          prepare: {},
+          summary: {
+            inputs: [{ amount: BigInt(642) }],
+            outputs: [{ address: `bcrt1q${'e'.repeat(38)}`, amount: BigInt(501) }],
+            fee: BigInt(141),
+          },
+        },
+        changeAddress,
+      );
+      return { txid: 'never' };
+    });
+    await act(async () => {
+      await expect(props.send({ destination, amount: '1', feeRate: 'normal' }, confirm)).rejects.toThrow(
+        'The prepared payment does not match your request. Nothing was signed.',
+      );
+    });
+    expect(confirm).not.toHaveBeenCalled();
 
     // A reload that fails after the payment neither turns the sent payment into an error nor shows a toast.
     mockGetConfig.mockRejectedValueOnce(new Error('config offline'));

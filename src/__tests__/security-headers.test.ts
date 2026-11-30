@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { onRequest } from '../../functions/csp-report.js';
 import routes from '../../public/_routes.json';
+import { WALLET_ROUTES as WALLET_ROUTE_TEMPLATES } from '../components/home/wallet/passkey-wallet-routes';
 
 // public/_headers is read by Cloudflare Pages at deploy time and by nothing in the app bundle, so no
 // other test sees it. These cases parse the file the way Pages does and pin the security headers its
@@ -11,7 +12,10 @@ import routes from '../../public/_routes.json';
 // report-only Content Security Policy relies on. They pin just as much what it must NOT send: the app
 // is embedded by third-party sites (README.md, Iframe integration) and loads scripts, frames and
 // connections from many origins, so a framing restriction or a fetch directive in the enforced
-// policy would break those integrations without any test noticing.
+// policy would break those integrations without any test noticing. The passkey wallet under /wallet
+// is the exception: it signs payments and is not part of the iframe integration, so its pages refuse
+// framing. mergeHeaders() combines the matching rules for a path as Pages does, which pins that a
+// wallet page gets exactly one enforced policy.
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -59,6 +63,34 @@ const RULES = parseHeadersFile(HEADERS_FILE);
 function header(pattern: string, name: string): string | undefined {
   return RULES.find((rule) => rule.pattern === pattern)?.headers.find(([key]) => key === name)?.[1];
 }
+
+// A Pages URL pattern as a regular expression: `*` is a splat that matches anything, including `/`.
+function patternRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${escaped}$`);
+}
+
+// The headers Pages sends for a path: every matching rule in file order; per rule the detached headers
+// are removed first, then the listed ones set. A header an earlier rule already set gets the new value
+// appended with a comma (also after a detachment, which leaves nothing to append to).
+function mergeHeaders(rules: Rule[], path: string): Map<string, string> {
+  const headers = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const rule of rules.filter((candidate) => patternRegex(candidate.pattern).test(path))) {
+    for (const name of rule.detached) headers.delete(name);
+    for (const [name, value] of rule.headers) {
+      const previous = seen.has(name) ? headers.get(name) : undefined;
+      headers.set(name, previous === undefined ? value : `${previous}, ${value}`);
+      seen.add(name);
+    }
+  }
+  return headers;
+}
+
+const effectiveHeaders = (path: string) => mergeHeaders(RULES, path);
+
+const WALLET_PATTERNS = ['/wallet', '/wallet/*'];
+const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d'));
 
 function cspDirectives(policy: string): Record<string, string[]> {
   return Object.fromEntries(
@@ -197,27 +229,79 @@ describe('public/_headers security headers', () => {
     expect(header('/*', 'referrer-policy')).toBe('strict-origin-when-cross-origin');
   });
 
-  it('keeps the app embeddable on third-party sites', () => {
-    for (const rule of RULES) {
-      const names = rule.headers.map(([name]) => name);
-      expect(names).not.toContain('x-frame-options');
-      for (const [name, value] of rule.headers) {
-        if (name === 'content-security-policy') expect(cspDirectives(value)).not.toHaveProperty('frame-ancestors');
+  it('keeps the app outside the wallet embeddable on third-party sites', () => {
+    for (const path of ['/', '/buy', '/sell', '/login', '/login/wallet', '/widget/v1.0', '/walletconnect']) {
+      const headers = effectiveHeaders(path);
+      expect({ path, frameOptions: headers.get('x-frame-options') }).toEqual({ path, frameOptions: undefined });
+      expect(cspDirectives(headers.get('content-security-policy') ?? '')).not.toHaveProperty('frame-ancestors');
+    }
+    // Only the two wallet rules restrict framing.
+    const framing = RULES.filter(
+      (rule) =>
+        rule.headers.some(([name]) => name === 'x-frame-options') ||
+        rule.headers.some(
+          ([name, value]) => name === 'content-security-policy' && 'frame-ancestors' in cspDirectives(value),
+        ),
+    );
+    expect(framing.map((rule) => rule.pattern)).toEqual(WALLET_PATTERNS);
+  });
+
+  it('refuses framing of every passkey wallet page with exactly one enforced policy', () => {
+    for (const path of [...WALLET_ROUTES, '/wallet/', '/wallet/tx/abc123']) {
+      const headers = effectiveHeaders(path);
+      const policy = headers.get('content-security-policy') ?? '';
+      // One policy: a comma would make the browser enforce two policies, a second copy of /* among them.
+      expect({ path, policy }).toEqual({ path, policy: expect.not.stringContaining(',') });
+      expect(cspDirectives(policy)).toEqual({ ...cspDirectives(csp), 'frame-ancestors': ["'self'"] });
+      expect(headers.get('x-frame-options')).toBe('DENY');
+      // Everything else the /* rule sends reaches the wallet unchanged.
+      for (const name of SECURITY_HEADERS.filter((key) => key !== 'content-security-policy')) {
+        expect(headers.get(name)).toBe(header('/*', name));
       }
     }
   });
 
-  it('sets every security header in the /* rule once and nowhere else, so the edge never joins two values', () => {
-    // Pages joins the values of a header set by several matching rules with commas.
-    for (const name of SECURITY_HEADERS) {
-      const sources = RULES.flatMap((rule) => rule.headers.filter(([key]) => key === name).map(() => rule.pattern));
-      expect({ name, sources }).toEqual({ name, sources: ['/*'] });
+  it('builds the wallet policy from the /* policy, so the two cannot drift apart', () => {
+    for (const pattern of WALLET_PATTERNS) {
+      expect(header(pattern, 'content-security-policy')).toBe(`${csp}; frame-ancestors 'self'`);
     }
   });
 
-  it('keeps nosniff off the widget script, which is served without a JavaScript content type', () => {
+  it('sets every security header in the /* rule once and nowhere else, so the edge never joins two values', () => {
+    // Pages joins the values of a header set by several matching rules with commas. The wallet rules
+    // set Content-Security-Policy again only after detaching the one of /*.
+    for (const name of SECURITY_HEADERS) {
+      const sources = RULES.flatMap((rule) => rule.headers.filter(([key]) => key === name).map(() => rule.pattern));
+      const expected = name === 'content-security-policy' ? ['/*', ...WALLET_PATTERNS] : ['/*'];
+      expect({ name, sources }).toEqual({ name, sources: expected });
+    }
+  });
+
+  it('detaches nosniff from the widget script and the /* policy from the wallet pages only', () => {
+    // The widget script is served without a JavaScript content type, so nosniff would block it.
     expect(RULES.filter((rule) => rule.detached.length > 0)).toEqual([
+      expect.objectContaining({ pattern: '/wallet', detached: ['content-security-policy'] }),
+      expect.objectContaining({ pattern: '/wallet/*', detached: ['content-security-policy'] }),
       expect.objectContaining({ pattern: '/widget/*', detached: ['x-content-type-options'] }),
+    ]);
+    // The wallet rules come after /*, so their detachment removes its policy (Pages applies rules in order).
+    const position = (pattern: string) => RULES.findIndex((rule) => rule.pattern === pattern);
+    for (const pattern of WALLET_PATTERNS) expect(position(pattern)).toBeGreaterThan(position('/*'));
+  });
+
+  it('merges matching rules the way Pages does', () => {
+    const rules = parseHeadersFile(
+      ['/*', '  A: 1', '  B: 1', '/x/*', '  A: 2', '/x/y', '  ! B', '  B: 3', '  C: 4'].join('\n'),
+    );
+    const merged = mergeHeaders(rules, '/x/y');
+    expect([...merged.entries()]).toEqual([
+      ['a', '1, 2'],
+      ['b', '3'],
+      ['c', '4'],
+    ]);
+    expect([...mergeHeaders(rules, '/z').entries()]).toEqual([
+      ['a', '1'],
+      ['b', '1'],
     ]);
   });
 

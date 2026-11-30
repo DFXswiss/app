@@ -840,7 +840,9 @@
     "We have sent you a new code.": "Ti abbiamo inviato un nuovo codice.",
     "Too many attempts. Please wait a moment and try again.": "Troppi tentativi. Attendi un momento e riprova.",
     "Something went wrong. Please try again.": "Si è verificato un errore. Riprova.",
-    "The DFX login request does not match this wallet. Nothing was signed.": "La richiesta di accesso DFX non corrisponde a questo wallet. Non è stato firmato nulla."
+    "The DFX login request does not match this wallet. Nothing was signed.": "La richiesta di accesso DFX non corrisponde a questo wallet. Non è stato firmato nulla.",
+    "The DFX session does not belong to this wallet. Nothing was signed.": "La sessione DFX non appartiene a questo wallet. Non è stato firmato nulla.",
+    "The prepared payment does not match your request. Nothing was signed.": "Il pagamento preparato non corrisponde ai dati inseriti. Non è stato firmato nulla."
   },
   "screens/buy": {
     "You spend": "Si spende",

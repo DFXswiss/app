@@ -96,25 +96,71 @@ function psbtFeeRate(prepared: PreparedBitcoinSend): BigNumber {
   return new BigNumber(sats(prepared.summary.fee)).div(psbtVsize(prepared));
 }
 
-// The confirm screen shows what the SDK verified. BitcoinSend checks the PSBT against the request
-// before confirm() runs: it pays exactly the requested amount (or, for `max`, everything without
-// change) to the requested destination and the rest back to the own change address. So destination
-// and amount are the request's, the fee is the PSBT's (inputs minus outputs), and the change is what
-// is left of the PSBT inputs. The fee rate (sat/vB) is the PSBT's too: its fee divided by
+// Shown instead of the confirm screen when the PSBT does not pay what the customer asked for.
+export const PAYMENT_MISMATCH = 'The prepared payment does not match your request. Nothing was signed.';
+
+// What the device asked BitcoinSend for: the destination and amount the customer entered and the own
+// change address passkeySend() put into the request (sendAddresses() in passkey-bitcoin).
+export type SendRequest = Pick<SendInput, 'destination' | 'amount'> & { changeAddress: string };
+
+type PsbtOutput = PreparedBitcoinSend['summary']['outputs'][number];
+
+function isBech32(address: string): boolean {
+  const text = address.toLowerCase();
+  const separator = text.lastIndexOf('1');
+  return separator > 0 && BECH32_PREFIXES.includes(text.slice(0, separator));
+}
+
+// Bech32 addresses are case-insensitive (a QR code often carries them in capitals), base58 is not.
+function sameAddress(a: string | undefined, b: string): boolean {
+  if (a === undefined) return false;
+  return a === b || (isBech32(b) && a.toLowerCase() === b.toLowerCase());
+}
+
+const total = (rows: { amount: bigint }[]): bigint => rows.reduce((sum, row) => sum + row.amount, BigInt(0));
+
+// Splits the PSBT outputs into the payment and the change back to the own change address, and checks
+// them against the request. Every output pays either the requested destination or the own change
+// address; any other output is foreign. The payment is exactly one output to the destination with the
+// requested amount; for `max` it is the only output. When the customer pays to the own change address
+// (a send to the current receive address), the payment is the first output with the requested amount
+// and the rest is change. Inputs minus fee must equal the outputs, so the fee shown is the one paid.
+function paymentOutputs(prepared: PreparedBitcoinSend, request: SendRequest): { payment: PsbtOutput; change: bigint } {
+  const { inputs, outputs, fee } = prepared.summary;
+  const requested = requestedSats(request.amount);
+  const mismatch = () => new Error(PAYMENT_MISMATCH);
+  if (total(inputs) - fee !== total(outputs)) throw mismatch();
+  const expected = (row: PsbtOutput) =>
+    sameAddress(row.address, request.destination) || sameAddress(row.address, request.changeAddress);
+  if (!outputs.every(expected)) throw mismatch();
+  let payment: PsbtOutput | undefined;
+  if (requested === 'max') {
+    payment = outputs.length === 1 ? outputs[0] : undefined;
+  } else if (sameAddress(request.changeAddress, request.destination)) {
+    payment = outputs.find((row) => row.amount === requested);
+  } else {
+    const toDestination = outputs.filter((row) => sameAddress(row.address, request.destination));
+    payment = toDestination.length === 1 && toDestination[0].amount === requested ? toDestination[0] : undefined;
+  }
+  if (!payment || !sameAddress(payment.address, request.destination)) throw mismatch();
+  return { payment, change: total(outputs) - payment.amount };
+}
+
+// The confirm screen shows what the device signs, read from the PSBT summary BitcoinSend hands to
+// confirm(): destination and amount are the payment output's, the change is the sum of the outputs to
+// the own change address, and the fee is the PSBT's (inputs minus outputs). The SDK checks the PSBT
+// against the request before confirm() runs; this repeats that check on the outputs themselves and
+// refuses, before anything is shown or signed, a PSBT that pays another destination, another amount
+// or an extra output (paymentOutputs). The fee rate (sat/vB) is the PSBT's too: its fee divided by
 // transactionVsize() with 72-byte signatures, rounded to one decimal; shorter signatures make the
 // rate actually paid slightly higher. The rate in wallet-api's prepare response is not used, because
 // nothing ties it to the PSBT.
-export function sendReview(prepared: PreparedBitcoinSend, input: Pick<SendInput, 'destination' | 'amount'>): SendReview {
-  const { summary } = prepared;
-  const spent = summary.inputs.reduce((total, row) => total + row.amount, BigInt(0)) - summary.fee;
-  const requested = requestedSats(input.amount);
-  const amount = requested === 'max' ? spent : requested;
-  const change = spent - amount;
-  if (amount < BigInt(0) || change < BigInt(0)) throw new Error('The prepared payment does not match the request.');
+export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest): SendReview {
+  const { payment, change } = paymentOutputs(prepared, request);
   return {
-    destination: input.destination,
-    amount: sats(amount),
-    fee: sats(summary.fee),
+    destination: payment.address as string,
+    amount: sats(payment.amount),
+    fee: sats(prepared.summary.fee),
     feeRate: psbtFeeRate(prepared).decimalPlaces(1, BigNumber.ROUND_HALF_UP).toString(),
     change: sats(change),
   };
@@ -129,14 +175,10 @@ export function sendReview(prepared: PreparedBitcoinSend, input: Pick<SendInput,
 // byte a signature comes out shorter than 72 makes the transaction 0.25 vB smaller, per input. A
 // typical 71-byte signature saves 0.25 vB per input, more is rare; at `fast` that is a fraction of a
 // sat/vB above it. Fails closed when the fast rate is not a usable number or an output address has no
-// known script type. Returns the review it checked (its fee rate uses the same 72-byte vsize, as on
-// the confirm screen).
-export function checkPaymentFee(
-  prepared: PreparedBitcoinSend,
-  input: Pick<SendInput, 'destination' | 'amount'>,
-  fees: SendFees,
-): SendReview {
-  const review = sendReview(prepared, input);
+// known script type, and (through sendReview) when the outputs do not pay exactly the request. Returns
+// the review it checked (its fee rate uses the same 72-byte vsize, as on the confirm screen).
+export function checkPaymentFee(prepared: PreparedBitcoinSend, request: SendRequest, fees: SendFees): SendReview {
+  const review = sendReview(prepared, request);
   const fast = new BigNumber(fees.rates.fast);
   // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division.
   if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtVsize(prepared)))) {

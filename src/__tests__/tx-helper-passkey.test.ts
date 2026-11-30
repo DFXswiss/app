@@ -2,9 +2,12 @@ const mockSendPasskeyPayment = jest.fn();
 const mockGetBitcoinFees = jest.fn();
 const mockUseWalletApi = jest.fn();
 let mockActiveWallet: string | undefined = 'Passkey';
+let mockSession: { address?: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
-  useAuthContext: () => ({ session: { address: 'bcrt1qlogin0' } }),
+  Blockchain: { BITCOIN: 'Bitcoin' },
+  useAuthContext: () => ({ session: mockSession }),
+  useSessionContext: () => ({ isLoggedIn: true, logout: jest.fn() }),
   useSell: () => ({ confirmSell: jest.fn() }),
   useSwap: () => ({ confirmSwap: jest.fn() }),
   useWalletApi: (token?: string) => {
@@ -12,7 +15,12 @@ jest.mock('@dfx.swiss/react', () => ({
     return { getBitcoinFees: mockGetBitcoinFees };
   },
 }));
+// passkey-dfx-account is used for real (its dfxLoginAddress is the check under test); only the SDK
+// classes it imports for the login are replaced.
+jest.mock('@dfx.swiss/wallet', () => ({ LoginAutoSigner: jest.fn(), LoginMessageMismatchError: class extends Error {} }));
+jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: jest.fn() }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
+  PASSKEY_LOCKED: 'Open your passkey wallet first.',
   sendPasskeyPayment: (...args: unknown[]) => mockSendPasskeyPayment(...args),
 }));
 jest.mock('../contexts/app-handling.context', () => ({ useAppHandlingContext: () => ({ canClose: false }) }));
@@ -52,37 +60,81 @@ jest.mock('../hooks/wallets/wallet-connect.hook', () => ({
   useWalletConnect: () => ({ createTransaction: jest.fn(), requestChangeToBlockchain: jest.fn() }),
 }));
 
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
+import { DFX_SESSION_MISMATCH } from '../components/home/wallet/passkey-dfx-account';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { useTxHelper } from '../hooks/tx-helper.hook';
+
+// KeyRing double: receive chain 0, index 0 is the wallet's DFX login address.
+const keys = {
+  bitcoinAddress: (chain: number, index: number) => ({ address: `bcrt1qlogin${chain}-${index}` }),
+} as unknown as NonNullable<OpenPasskey['keys']>;
+const LOGIN_ADDRESS = 'bcrt1qlogin0-0';
+const wallet = { token: 'wallet-token', credentialId: 'cred', keys, bitcoinNetwork: 'regtest' } as OpenPasskey;
+
+const sell = {
+  id: 1,
+  routeId: 2,
+  amount: 0.001,
+  depositAddress: 'bcrt1qdeposit',
+  asset: { blockchain: 'BitcoinRegtest' },
+} as never;
 
 describe('useTxHelper with the passkey wallet', () => {
   beforeEach(() => {
     mockActiveWallet = 'Passkey';
+    mockSession = { address: LOGIN_ADDRESS };
     setOpenPasskey(undefined);
   });
 
   it('can send and pays the sell deposit address from the passkey wallet with wallet-api fees', async () => {
-    setOpenPasskey({ token: 'wallet-token', credentialId: 'cred', bitcoinNetwork: 'regtest' } as OpenPasskey);
+    setOpenPasskey(wallet);
     mockSendPasskeyPayment.mockResolvedValue('txid-1');
     mockGetBitcoinFees.mockResolvedValue({ rates: { fast: 3, normal: 2, slow: 1 } });
     const { result } = renderHook(() => useTxHelper());
     expect(mockUseWalletApi).toHaveBeenLastCalledWith('wallet-token');
 
     expect(result.current.canSendTransaction()).toBe(true);
-    await expect(
-      result.current.sendTransaction({
-        id: 1,
-        routeId: 2,
-        amount: 0.001,
-        depositAddress: 'bcrt1qdeposit',
-        asset: { blockchain: 'BitcoinRegtest' },
-      } as never),
-    ).resolves.toBe('txid-1');
+    await expect(result.current.sendTransaction(sell)).resolves.toBe('txid-1');
     expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.001, expect.any(Function));
     const loadFees = mockSendPasskeyPayment.mock.calls[0][2] as (blockchain: string) => Promise<unknown>;
     await expect(loadFees('BitcoinRegtest')).resolves.toEqual({ rates: { fast: 3, normal: 2, slow: 1 } });
     expect(mockGetBitcoinFees).toHaveBeenCalledWith('BitcoinRegtest');
+  });
+
+  it('signs nothing when the DFX session belongs to another address than the open wallet', async () => {
+    // A session (and type=Passkey) set through the URL: the sell was created for someone else's account.
+    setOpenPasskey(wallet);
+    mockSession = { address: 'bc1qsomeoneelse' };
+    const { result } = renderHook(() => useTxHelper());
+
+    await expect(result.current.sendTransaction(sell)).rejects.toThrow(DFX_SESSION_MISMATCH);
+    // Another index of the same wallet is not its DFX login address either.
+    mockSession = { address: 'bcrt1qlogin0-1' };
+    const { result: other } = renderHook(() => useTxHelper());
+    await expect(other.current.sendTransaction(sell)).rejects.toThrow(DFX_SESSION_MISMATCH);
+
+    expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
+    expect(mockGetBitcoinFees).not.toHaveBeenCalled();
+  });
+
+  it('signs nothing without a DFX session address', async () => {
+    setOpenPasskey(wallet);
+    for (const session of [undefined, {}]) {
+      mockSession = session;
+      const { result } = renderHook(() => useTxHelper());
+      await expect(result.current.sendTransaction(sell)).rejects.toThrow(DFX_SESSION_MISMATCH);
+    }
+    expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
+  });
+
+  it('signs nothing while the passkey wallet is locked', async () => {
+    const { result } = renderHook(() => useTxHelper());
+    await expect(result.current.sendTransaction(sell)).rejects.toThrow('Open your passkey wallet first.');
+    act(() => setOpenPasskey({ ...wallet, keys: undefined }));
+    const { result: withoutKeys } = renderHook(() => useTxHelper());
+    await expect(withoutKeys.current.sendTransaction(sell)).rejects.toThrow('Open your passkey wallet first.');
+    expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
   });
 
   it('has no balance source for the passkey wallet', async () => {
