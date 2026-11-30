@@ -102,7 +102,20 @@ interface KycStepFixture {
 type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
-  transactions: ((typeof complianceFixture.transactions)[number] & { comment?: string })[];
+  transactions: (Omit<
+    (typeof complianceFixture.transactions)[number],
+    | 'buyCryptoId'
+    | 'buyCryptoIsComplete'
+    | 'buyCryptoStatus'
+    | 'buyCryptoHasBatch'
+    | 'buyCryptoHasChargeback'
+    | 'buyCryptoReviewResetBlocked'
+  > &
+    Partial<(typeof complianceFixture.transactions)[number]> & {
+      comment?: string;
+      buyFiatId?: number;
+      buyFiatReviewResetBlocked?: boolean;
+    })[];
 };
 
 async function installSyntheticApi(
@@ -196,6 +209,41 @@ async function installSyntheticApi(
 }
 
 test.describe('Compliance review KYC and AML actions', () => {
+  test('shows the BuyFiat AML reset for a failed sell', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const fixture: ComplianceFixture = structuredClone(complianceFixture);
+    fixture.transactions = [
+      {
+        id: 326400,
+        uid: 'transaction-326400',
+        buyFiatId: 90001,
+        type: 'Sell',
+        sourceType: 'CryptoInput',
+        inputAmount: 0.5,
+        inputAsset: 'ETH',
+        outputAsset: 'EUR',
+        amountInChf: 1500,
+        amlCheck: 'Fail',
+        amlReason: 'HighRiskKycNeeded',
+        isCompleted: false,
+        buyFiatReviewResetBlocked: false,
+        created: '2026-08-01T00:00:00.000Z',
+      },
+    ];
+    const { unexpectedRequests } = await installSyntheticApi(page, fixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+    await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
+    await expect(page.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
+      fullPage: true,
+      maxDiffPixels: 5000,
+    });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
   test('shows the KYC Check transition and BuyCrypto AML reset', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
     const { unexpectedRequests, mutations } = await installSyntheticApi(page);

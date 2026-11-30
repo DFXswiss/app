@@ -442,7 +442,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   member's `verifiedName`. The spec also answers a synthetic level-0 account without an account
   type that has a `Statutes` step in `ManualReview`. A green run proves that the Statuten tab and
   its decision render for that account. It does not prove that the API returns such an account or
-  that the decision is saved; the full-stack case covers the save.
+  that the decision is saved; the full-stack case covers the save. The spec also answers a synthetic
+  failed BuyFiat with `buyFiatReviewResetBlocked` false. A green run proves that the reset section renders
+  the BuyFiat entry with its editor, not that the API returns that flag or that the reset is saved; the
+  full-stack case covers the reset.
 - **The call-queue outcome spec answers staff identity and the dossier itself.**
   `e2e/compliance-call-queue-outcome.spec.ts` fulfils `GET /v1/support/issue/clerk` with
   `{ clerk }`, a differently named fallback on `GET /v1/support/{staffAccount}`,
@@ -496,6 +499,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `phoneCallStatusDate` (where the column exists) and `phoneCallCheckDate`. A green run does
   **not** prove that the AML pipeline parks a transaction in the Callback queue or that a clerk's
   Unavailable outcome stamps the mark date through the product path.
+- **The full-stack BuyFiat reset spec SQL-seeds a failed sale.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`resets a failed BuyFiat AML check via UI and logs it`)
+  writes, through `createTransaction` in `e2e-stack/specs/fixtures/factories.ts` with state
+  `pending_sell`, a `transaction`, a `crypto_input` and a `buy_fiat` row with `amlCheck` `Fail` and
+  `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
+  pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
+  AML processes are off during the run.
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.

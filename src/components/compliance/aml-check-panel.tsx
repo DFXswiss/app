@@ -10,6 +10,7 @@ import { SCORECHAIN_CLEAR_LABEL, ScorechainClearRow } from './scorechain-clear-r
 import { StaffIdentityBlock } from './staff-identity';
 import { canManuallySetAmlPass } from 'src/util/aml-pass.util';
 import { canResetBuyCryptoAmlForReview, hasBuyCryptoReviewResetEligibleState } from 'src/util/buy-crypto-reset.util';
+import { hasBuyFiatReviewResetEligibleState } from 'src/util/buy-fiat-reset.util';
 import { statusBadge } from 'src/util/compliance-helpers';
 import { hasMonthlyLimitReached } from 'src/util/monthly-limit.util';
 import { hasNameCheckUnavailable } from 'src/util/name-check.util';
@@ -56,9 +57,11 @@ export const NAME_CHECK_UNAVAILABLE_HINT =
 const AML_CHECK_OPTIONS = [CheckStatus.PASS, CheckStatus.FAIL, CheckStatus.PENDING, 'Reset'] as const;
 
 // Narrowed by the panel's filters below: a pending manual check always carries type, amlCheck and amlReason,
-// a resettable BuyCrypto always carries buyCryptoId, amlCheck and buyCryptoStatus.
+// a resettable BuyCrypto always carries buyCryptoId, amlCheck and buyCryptoStatus,
+// and a resettable BuyFiat always carries buyFiatId and amlCheck.
 type PendingTransaction = TransactionInfo & { type: string; amlCheck: string; amlReason: string };
 type ResettableTransaction = TransactionInfo & { buyCryptoId: number; amlCheck: string; buyCryptoStatus: string };
+type ResettableBuyFiatTransaction = TransactionInfo & { buyFiatId: number; amlCheck: string };
 
 const AML_REASON_OPTIONS: AmlReason[] = [
   AmlReason.NA,
@@ -374,6 +377,62 @@ function ResettableTransactionEntry({
   );
 }
 
+function ResettableBuyFiatEntry({
+  tx,
+  isSaving,
+  onReset,
+}: {
+  tx: ResettableBuyFiatTransaction;
+  isSaving: boolean;
+  onReset: (clerk: string) => Promise<void>;
+}): JSX.Element {
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
+  const [isProcessing, setIsProcessing] = useState(false);
+  const sourceLabel = `BuyFiat ${tx.buyFiatId}`;
+
+  async function handleReset(): Promise<void> {
+    if (
+      !window.confirm(
+        `AML-Check für ${sourceLabel} wirklich zurücksetzen?\n\nDer Status ${tx.amlCheck} wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.`,
+      )
+    )
+      return;
+
+    setIsProcessing(true);
+    try {
+      // Disabled while the clerk is missing, so the cast never sees undefined.
+      await onReset(clerk as string);
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  return (
+    <div className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-dfxBlue-800 font-semibold">{sourceLabel}</h3>
+          <p className="text-xs text-dfxGray-700">
+            Transaction {tx.id} · AML {tx.amlCheck}
+            {tx.amlReason ? ` · ${tx.amlReason}` : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="px-3 py-1.5 text-sm text-white bg-dfxRed-100 hover:bg-dfxRed-150 rounded transition-colors disabled:opacity-50"
+            disabled={isSaving || isProcessing || isLoadingClerk || !clerk}
+            onClick={handleReset}
+          >
+            {isProcessing ? 'Wird zurückgesetzt...' : 'AML-Check zurücksetzen'}
+          </button>
+        </div>
+      </div>
+      <StaffIdentityBlock label="Editor:" />
+    </div>
+  );
+}
+
 export function AmlCheckPendingPanel({
   data,
   isSaving,
@@ -401,6 +460,10 @@ export function AmlCheckPendingPanel({
       tx.amlCheck != null &&
       hasBuyCryptoReviewResetEligibleState(tx) &&
       !handledTransactionIds.has(tx.id),
+  );
+  const resettableBuyFiatTxs = data.transactions.filter(
+    (tx): tx is ResettableBuyFiatTransaction =>
+      tx.type != null && hasBuyFiatReviewResetEligibleState(tx) && !handledTransactionIds.has(tx.id),
   );
   const ud = data.userData;
 
@@ -508,7 +571,7 @@ export function AmlCheckPendingPanel({
       </div>
     ) : null;
 
-  if (pendingTxs.length === 0 && resettableTxs.length === 0) {
+  if (pendingTxs.length === 0 && resettableTxs.length === 0 && resettableBuyFiatTxs.length === 0) {
     return (
       <div className="flex flex-col gap-4">
         {userInfo}
@@ -524,11 +587,14 @@ export function AmlCheckPendingPanel({
     <div className="flex flex-col gap-6">
       {userInfo}
       {callQueueInfo}
-      {resettableTxs.length > 0 && (
+      {(resettableTxs.length > 0 || resettableBuyFiatTxs.length > 0) && (
         <div className="flex flex-col gap-3">
           <h3 className="text-dfxGray-700 font-semibold text-sm">Bestehenden AML-Check zurücksetzen</h3>
           {resettableTxs.map((tx) => (
             <ResettableTransactionEntry key={tx.id} tx={tx} isSaving={isSaving} onReset={() => onReviewReset(tx)} />
+          ))}
+          {resettableBuyFiatTxs.map((tx) => (
+            <ResettableBuyFiatEntry key={tx.id} tx={tx} isSaving={isSaving} onReset={(clerk) => onReset(tx, clerk)} />
           ))}
         </div>
       )}
