@@ -735,6 +735,82 @@ describe('PasskeyDesk', () => {
     expect(cachedChf('1m')?.total).toBe(16);
   });
 
+  // The send panel of the open send page; its send runs the desk's payment and the reload after it.
+  type SendProps = { send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<unknown> };
+  async function sendFromPanel(): Promise<void> {
+    await browse('/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendProps;
+    mockPasskeySend.mockImplementation(async () => ({ txid: 'tx' }));
+    await act(async () => {
+      await props.send({ destination: 'd', amount: '1', feeRate: 'normal' }, async () => true);
+    });
+    await browse('/wallet');
+  }
+
+  it('drops the total and fiat row as soon as a reload or a send starts, while discovery still runs', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    await click('Show wallet');
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+
+    // «Reload data»: the config request is still open, so discovery has not even started.
+    let finishReload: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishReload = resolve)));
+    await click('Settings');
+    await click('Reload data');
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
+    expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
+    expect(cachedChf('1w')).toBeUndefined();
+    await act(async () => finishReload({ families: { bitcoin: true } }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+
+    // After a send: the same while the reload's config request is open.
+    let finishSend: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishSend = resolve)));
+    await sendFromPanel();
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
+    expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
+    await act(async () => finishSend({ families: { bitcoin: true } }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+  });
+
+  it('shows the chart as not available and no older total when a reload or the reload after a send fails', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    await click('Show wallet');
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+
+    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+    await click('Settings');
+    await click('Reload data');
+    expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
+    expect(cachedChf('1w')).toBeUndefined();
+
+    // A working reload brings the total back.
+    await click('Reload data');
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    expect(screen.queryByTestId('passkey-chart-error')).not.toBeInTheDocument();
+
+    // The reload after a send fails in discovery: the pre-send total is not shown either.
+    mockGetAccount.mockRejectedValueOnce(new Error('account offline'));
+    await sendFromPanel();
+    await waitFor(() => expect(screen.getByTestId('passkey-chart-error')).toBeInTheDocument());
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('keeps no chart of an ended session, not even from a late answer, and never uses browser storage', async () => {
     open();
     await renderDesk();

@@ -350,6 +350,30 @@ export default function PasskeyDesk({
     });
   }
 
+  // A wallet that could not load has no balance history: the chart says so instead of loading forever.
+  // Only for the session that is still open; a later one shows its own state.
+  function markChartFailed(session: OpenPasskey): boolean {
+    if (!isLive(session)) return false;
+    setChart({ failed: true });
+    return true;
+  }
+
+  // «Reload data» and the reload after a send start a new source at once: total, fiat row and chart
+  // drop the value from before (and its cache) and wait for the fresh answer, not only once discovery
+  // has finished. A failed reload shows the chart as not available instead of the old total.
+  async function reloadWallet(session: OpenPasskey): Promise<void> {
+    clearChartCache();
+    cachedSource.current = undefined;
+    setChartSource(undefined);
+    setChart(undefined);
+    try {
+      await loadWallet(session);
+    } catch (caught) {
+      markChartFailed(session);
+      throw caught;
+    }
+  }
+
   // Buy and sell stay on the DFX API: the hand-off page signs in with the passkey login address and
   // replaces itself with /buy or /sell, so Back from there returns to the Receive or Send page.
   async function openDfx(path: '/buy' | '/sell'): Promise<void> {
@@ -372,9 +396,7 @@ export default function PasskeyDesk({
     setChartSource(undefined);
     setChart(undefined);
     loadWallet(session).catch((caught) => {
-      if (!isLive(session)) return;
-      setChart({ failed: true });
-      displayToast(translate('screens/home', passkeyMessage(caught)));
+      if (markChartFailed(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
       addressSyncStarted.add(session.keys);
@@ -478,7 +500,7 @@ export default function PasskeyDesk({
   const sendPayment: SendPayment = async (input, confirm) => {
     const sent = await passkeySend(input, (prepared) => confirm(sendReview(prepared, input)));
     const session = getOpenPasskey();
-    if (session) loadWallet(session).catch(() => undefined);
+    if (session) reloadWallet(session).catch(() => undefined);
     return sent;
   };
 
@@ -794,7 +816,7 @@ export default function PasskeyDesk({
           }}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
-              await loadWallet(session);
+              await reloadWallet(session);
               if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
             })
           }
