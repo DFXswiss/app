@@ -205,15 +205,18 @@ export function PasskeySendPanel({
   }, []);
 
   const satsAmount = sendMax ? 'max' : parseSats(amount);
-  const canReview = destination.trim() !== '' && satsAmount !== undefined && stage === 'form';
+  // Undefined disables the review button, so every click carries a complete input.
+  const sendInput: SendInput | undefined =
+    destination.trim() !== '' && satsAmount !== undefined && stage === 'form'
+      ? { destination: destination.trim(), amount: satsAmount, feeRate }
+      : undefined;
 
-  async function startSend(): Promise<void> {
-    if (!canReview || satsAmount === undefined) return;
+  async function startSend(input: SendInput): Promise<void> {
     backedOutRef.current = false;
     setSendError(undefined);
     setStage('preparing');
     try {
-      const sent = await send({ destination: destination.trim(), amount: satsAmount, feeRate }, (prepared) => {
+      const sent = await send(input, (prepared) => {
         setReview(prepared);
         setStage('review');
         return new Promise<boolean>((resolve) => {
@@ -501,7 +504,12 @@ export function PasskeySendPanel({
           {t(sendError)}
         </p>
       )}
-      <button type="button" className={primary} disabled={!canReview} onClick={() => void startSend()}>
+      <button
+        type="button"
+        className={primary}
+        disabled={sendInput === undefined}
+        onClick={sendInput && (() => void startSend(sendInput))}
+      >
         {t(stage === 'preparing' ? 'Preparing the payment…' : 'Review payment')}
       </button>
       {cameraOpen ? (

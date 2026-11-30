@@ -1,4 +1,5 @@
 const mockCopy = jest.fn();
+let mockIsCopying = false;
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -6,7 +7,9 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
-jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: mockCopy, isCopying: false }) }));
+jest.mock('../hooks/clipboard.hook', () => ({
+  useClipboard: () => ({ copy: mockCopy, isCopying: mockIsCopying }),
+}));
 // passkey-host reads RP_IDS at runtime; mock the package like the other passkey specs so this panel
 // spec does not load the wallet bundle.
 jest.mock(
@@ -88,6 +91,24 @@ describe('PasskeyReceivePanel', () => {
     expect(screen.getByTestId('qr')).toHaveTextContent('bcrt1qreceive');
     fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
     expect(mockCopy).toHaveBeenCalledWith('bcrt1qreceive');
+  });
+
+  it('labels the copy button as copied while the clipboard hook reports a copy', () => {
+    mockIsCopying = true;
+    try {
+      render(
+        <PasskeyReceivePanel
+          families={['evm']}
+          bitcoinLabel="Bitcoin"
+          readReceive={() => '0xevm'}
+          onReceiveError={jest.fn()}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy address' })).not.toBeInTheDocument();
+    } finally {
+      mockIsCopying = false;
+    }
   });
 
   it('lets the user choose among several families and reports a failed derivation', () => {

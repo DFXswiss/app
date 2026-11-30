@@ -36,7 +36,16 @@ jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
-jest.mock('../components/edit/mail.edit', () => ({ MailEdit: () => null }));
+jest.mock('../components/edit/mail.edit', () => ({
+  MailEdit: ({ onSubmit, infoText }: { onSubmit: () => void; infoText: string }) => (
+    <div data-testid="mail-edit">
+      <p>{infoText}</p>
+      <button type="button" onClick={onSubmit}>
+        Save mail
+      </button>
+    </div>
+  ),
+}));
 jest.mock('../components/payment/test-simulation', () => ({
   SimulatePayment: ({ buy }: { buy: { id: number } }) => <div data-testid="simulate-payment">{buy.id}</div>,
 }));
@@ -112,5 +121,43 @@ describe('BuyCompletion close handling', () => {
 
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+  });
+
+  it('shows a spinner and nothing else while the user is not loaded', () => {
+    mockUseAppHandlingContext.mockReturnValue({ closeServices: mockCloseServices });
+    render(<BuyCompletion paymentInfo={{ id: 7 } as any} navigateOnClose={false} />);
+
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+    expect(screen.queryByTestId('completion-icon')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('simulate-payment')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mail-edit')).not.toBeInTheDocument();
+  });
+
+  it('asks a user without mail for an address and closes after it is submitted', () => {
+    const paymentInfo = { id: 9 } as any;
+    mockCloseServices.mockReturnValue(true);
+    mockUseAppHandlingContext.mockReturnValue({ closeServices: mockCloseServices });
+    render(<BuyCompletion user={{ mail: undefined } as any} paymentInfo={paymentInfo} navigateOnClose={true} />);
+
+    expect(
+      screen.getByText(
+        'As soon as the transfer arrives in our bank account, we will transfer your asset to your wallet.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Nice! You are all set! Give us a minute to handle your transaction.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Enter your email address if you want to be informed about the progress of any purchase or sale',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save mail' }));
+
+    expect(mockCloseServices).toHaveBeenCalledWith({ type: 'buy', isComplete: true, buy: paymentInfo }, true);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('mail-edit')).not.toBeInTheDocument();
   });
 });
