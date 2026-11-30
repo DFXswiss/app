@@ -426,6 +426,29 @@ describe('ConnectPasskey', () => {
     expect(getOpenPasskey()).toBe(opened);
   });
 
+  it('does not start a second ceremony while the registration is still open', async () => {
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockRegister.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    const field = screen.getByLabelText('Wallet name');
+    const create = screen.getByRole('button', { name: 'Create wallet' });
+    // Both events land in one act scope, so React has not yet swapped the welcome step for the preparing card.
+    await act(async () => {
+      fireEvent.click(create);
+      fireEvent.keyDown(field, { key: 'Enter' });
+    });
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+
+    const opened = session();
+    await act(async () => finish(opened));
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
   it('goes back from the welcome step to the account choice without a ceremony', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
