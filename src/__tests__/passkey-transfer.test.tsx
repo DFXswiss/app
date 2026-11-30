@@ -12,7 +12,7 @@ jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: mockC
 jest.mock(
   '@dfx.swiss/wallet',
   () => ({
-    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
   }),
   { virtual: true },
 );

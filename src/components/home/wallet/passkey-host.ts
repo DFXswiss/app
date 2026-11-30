@@ -1,6 +1,10 @@
 import { RP_IDS, type PlatformReport, type WalletEnv } from '@dfx.swiss/wallet';
 
-const STG_HOST = 'stg.app.dfx.swiss';
+// DEV and STG are not subdomains of the production relying party app.dfx.swiss. A page on a test host
+// therefore cannot ask the browser for the production passkey (WebAuthn only accepts an RP ID that is the
+// page host or a parent of it), so it cannot derive a production seed.
+const DEV_HOST = 'dev-app.dfx.swiss';
+const STG_HOST = 'stg-app.dfx.swiss';
 
 export const PASSKEY_PLATFORM_BLOCK = 'This browser has no passkey support';
 export const PASSKEY_GENERIC_ERROR = 'Something went wrong. Please try again.';
@@ -29,12 +33,13 @@ function errorRecord(error: unknown): Record<string, unknown> | undefined {
   return error as Record<string, unknown>;
 }
 
-// Host of this page, mapped onto the wallet package's relying-party environments. Staging is its own
-// relying party only when the installed package lists that host. An older package has no such entry, so
-// the host stays on the production check and the platform report stays unavailable.
+// Host of this page, mapped onto the wallet package's relying-party environments. DEV and STG are their own
+// relying party only when the installed package lists exactly that host as their RP ID. An older package
+// lists no STG entry, or still the retired hosts dev.app.dfx.swiss / stg.app.dfx.swiss; the host then stays
+// on the production check, and the browser refuses the production RP ID on that host, so no ceremony runs.
 export function walletEnvForHost(hostname: string): WalletEnv {
   if (hostname === RP_IDS.loc || hostname === '127.0.0.1') return 'loc';
-  if (hostname === RP_IDS.dev) return 'dev';
+  if (hostname === DEV_HOST && RP_IDS.dev === DEV_HOST) return 'dev';
   if (hostname === STG_HOST && RP_IDS['stg' as WalletEnv] === STG_HOST) return 'stg' as WalletEnv;
   return 'prd';
 }

@@ -236,7 +236,7 @@ const PUBLIC_SEGMENTS = new Set([
   'wallet',
 ]);
 
-const APP_HOSTS = new Set(['app.dfx.swiss', 'dev.app.dfx.swiss', 'stg.app.dfx.swiss', 'localhost', '127.0.0.1']);
+const APP_HOSTS = new Set(['app.dfx.swiss', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss', 'localhost', '127.0.0.1']);
 
 // The same build is served on the Pages project domain and on one branch or deployment label under it.
 const PAGES_HOST = /^(?:[a-z0-9-]+\.)?dfx-app-(?:dev|prd|stg)\.pages\.dev$/;

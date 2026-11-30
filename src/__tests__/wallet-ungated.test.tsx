@@ -93,7 +93,7 @@ jest.mock('../hooks/resize-observer.hook', () => ({
 }));
 
 const PRD_HOST = 'app.dfx.swiss';
-const STG_HOST = 'stg.app.dfx.swiss';
+const STG_HOST = 'stg-app.dfx.swiss';
 const originalLocation = window.location;
 
 function setPage(hostname: string, search: string): void {

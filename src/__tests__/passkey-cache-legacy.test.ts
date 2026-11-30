@@ -5,12 +5,13 @@ import {
   isCurrentCredentialEntry,
 } from '../components/home/wallet/passkey-cache-legacy';
 
-const KEY = 'dfx.wallet.credentials.v1.stg.app.dfx.swiss';
+const KEY = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
 const now = () => 1700000000000;
 const LEGACY_KEY = `${KEY}.legacy-1700000000000`;
 
-// The entry the earlier backend-passkey app left on stg.app.dfx.swiss, in the shape observed there.
-// Values the report elided are placeholders; the keys and nesting are the observed ones.
+// The entry the earlier backend-passkey app left on the retired staging host stg.app.dfx.swiss, in the
+// shape observed there; its rpId is kept as observed. Values the report elided are placeholders; the keys
+// and nesting are the observed ones.
 const oldAppEntry = {
   credentialId: 'b2xkLWFwcC1jcmVkZW50aWFs',
   rpId: 'stg.app.dfx.swiss',
@@ -30,7 +31,7 @@ const oldAppEntry = {
 };
 
 // An entry the current SDK may write: a credential id with the relying party and its state, no old-app data.
-const currentEntry = { credentialId: 'Y3VycmVudC1jcmVkZW50aWFs', rpId: 'stg.app.dfx.swiss', state: 'active' };
+const currentEntry = { credentialId: 'Y3VycmVudC1jcmVkZW50aWFs', rpId: 'stg-app.dfx.swiss', state: 'active' };
 
 function snapshot(): Record<string, string | null> {
   const items: Record<string, string | null> = {};
@@ -59,7 +60,7 @@ describe('isCurrentCredentialEntry', () => {
     expect(isCurrentCredentialEntry(null)).toBe(false);
     expect(isCurrentCredentialEntry('entry')).toBe(false);
     expect(isCurrentCredentialEntry([currentEntry])).toBe(false);
-    expect(isCurrentCredentialEntry({ rpId: 'stg.app.dfx.swiss' })).toBe(false);
+    expect(isCurrentCredentialEntry({ rpId: 'stg-app.dfx.swiss' })).toBe(false);
     expect(isCurrentCredentialEntry({ credentialId: '' })).toBe(false);
     expect(isCurrentCredentialEntry({ credentialId: 42 })).toBe(false);
   });
@@ -80,7 +81,7 @@ describe('isCurrentCredentialEntry', () => {
 
 describe('credentialCacheStorageKey', () => {
   it('joins the prefix and the relying party the way the observed key does', () => {
-    expect(credentialCacheStorageKey('dfx.wallet.credentials.v1', 'stg.app.dfx.swiss')).toBe(KEY);
+    expect(credentialCacheStorageKey('dfx.wallet.credentials.v1', 'stg-app.dfx.swiss')).toBe(KEY);
   });
 });
 

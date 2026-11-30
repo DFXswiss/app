@@ -828,7 +828,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('img[src*="bitcoinapp"]')).toHaveCount(0);
     await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
     // The DFX Wallet tile is gated like on PRD unless the page host is a DEV/STG/local host.
-    const testHost = ['localhost', '127.0.0.1', 'dev.app.dfx.swiss', 'stg.app.dfx.swiss'].includes(
+    const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
       new URL(page.url()).hostname,
     );
     await expect(page.getByAltText('DFX Wallet')).toHaveCount(testHost ? 1 : 0);

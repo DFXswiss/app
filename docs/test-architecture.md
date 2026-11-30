@@ -1036,7 +1036,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   PRF output, or that the email field appears on the stack hostname or when the browser
   reports `extension:prf` as false.
 - **`src/__tests__/connect-passkey.test.tsx`: wallet-package substitute.**
-  `src/__tests__/connect-passkey.test.tsx` replaces `@dfx.swiss/wallet`. `passkeyDiagnostic` is a stub that returns `stage`, `outcome`, `prf`, `os` and `clientCapabilities` from its input. A green diagnostic test does not prove the wallet package sanitizes that record. A green diagnostic test does not prove a real platform report. A green run does not prove the rest of the real wallet package.
+  `src/__tests__/connect-passkey.test.tsx` replaces `@dfx.swiss/wallet`. `passkeyDiagnostic` is a stub that returns `stage`, `outcome`, `prf`, `os` and `clientCapabilities` from its input. A green diagnostic test does not prove the wallet package sanitizes that record. A green diagnostic test does not prove a real platform report. `RP_IDS` is a hand-written table that already lists the new test hosts `dev-app.dfx.swiss` and `stg-app.dfx.swiss`; the host-mapping cases also rewrite it to the retired hosts and drop its `stg` entry. A green run does not prove which RP IDs the installed or published wallet package lists. A green run does not prove the rest of the real wallet package.
 - **`src/__tests__/connect-passkey.test.tsx`: SDK substitute.**
   The test replaces `@dfx.swiss/react`, its auth definitions and `useSessionContext`; a green run does not prove the real SDK or those hooks.
 - **`src/__tests__/connect-passkey.test.tsx`: component-library substitute.**
@@ -1103,8 +1103,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The passkey cache cleanup unit test uses hand-written cache entries and storage stubs.**
   `src/__tests__/passkey-cache-legacy.test.ts` runs against jsdom's `localStorage`, injects a fixed clock, and uses
   hand-written `Storage` objects that throw on read, write or delete. The old-app entry keeps the keys and nesting seen
-  on stg.app.dfx.swiss with placeholder values; the "current" entry is a guess at what `@dfx.swiss/wallet` writes
-  (credentialId, rpId, state), not a value taken from the SDK. A green run does not prove that the published SDK writes
+  on the retired staging host stg.app.dfx.swiss with placeholder values, stored under the cache key of the new staging
+  host stg-app.dfx.swiss; the "current" entry is a guess at what `@dfx.swiss/wallet` writes (credentialId, rpId,
+  state), not a value taken from the SDK. A green run does not prove that the published SDK writes
   entries the cleanup keeps, nor how a real browser behaves when storage is full or blocked.
 - **The wallet entry unit test replaces the session, the page tree, and the connect form.**
   `src/__tests__/wallet-entry.test.tsx` replaces the service names from `App`, `@dfx.swiss/react`,
@@ -1130,7 +1131,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   prints the wallet type), the custody-asset list, and the layout, settings, wallet, app-handling,
   app-params and resize hooks. Because the flag hook and the host check read `window.location`, each case
   replaces `window.location` with a copy that only changes `hostname`, `host` and `search`
-  (`app.dfx.swiss` for PRD, `stg.app.dfx.swiss` for a test network host). A green run proves that every
+  (`app.dfx.swiss` for PRD, `stg-app.dfx.swiss` for a test network host). A green run proves that every
   route in `WALLET_ROUTES` (the transaction page with a sample txid) opens the passkey stub on the PRD
   host without `?feature=Passkey`, with an unrelated query and with the flag; that on PRD without the
   flag the home Wallet tile, the DFX Wallet tile of the wallet selection and the passkey login tile stay

@@ -21,11 +21,11 @@ ENV="${1:-prod}"
 case $ENV in
   dev)
     API_URL="https://dev.api.dfx.swiss"
-    PUBLIC_URL="https://dev.app.dfx.swiss"
+    PUBLIC_URL="https://dev-app.dfx.swiss"
     ;;
   stg)
     API_URL="https://stg.api.dfx.swiss"
-    PUBLIC_URL="https://stg.app.dfx.swiss"
+    PUBLIC_URL="https://stg-app.dfx.swiss"
     ;;
   loc)
     API_URL="http://localhost:3000"

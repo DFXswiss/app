@@ -38,7 +38,7 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
 jest.mock(
   '@dfx.swiss/wallet',
   () => ({
-    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
     checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
     openInSystemBrowser: (...args: unknown[]) => mockOpenInSystemBrowser(...args),
   }),
@@ -623,10 +623,15 @@ describe('passkey platform helpers', () => {
   it('maps the page host onto the wallet environment', () => {
     expect(walletEnvForHost('localhost')).toBe('loc');
     expect(walletEnvForHost('127.0.0.1')).toBe('loc');
-    expect(walletEnvForHost('dev.app.dfx.swiss')).toBe('dev');
-    expect(String(walletEnvForHost('stg.app.dfx.swiss'))).toBe('stg');
+    expect(walletEnvForHost('dev-app.dfx.swiss')).toBe('dev');
+    expect(String(walletEnvForHost('stg-app.dfx.swiss'))).toBe('stg');
     expect(walletEnvForHost('app.dfx.swiss')).toBe('prd');
     expect(walletEnvForHost('example.test')).toBe('prd');
+  });
+
+  it('does not treat the retired test hosts as a test environment', () => {
+    expect(walletEnvForHost('dev.app.dfx.swiss')).toBe('prd');
+    expect(walletEnvForHost('stg.app.dfx.swiss')).toBe('prd');
   });
 
   it('keeps an older wallet package on the production check for the staging host', () => {
@@ -634,9 +639,25 @@ describe('passkey platform helpers', () => {
     const previous = ids.stg;
     delete ids.stg;
     try {
-      expect(walletEnvForHost('stg.app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('stg-app.dfx.swiss')).toBe('prd');
     } finally {
       ids.stg = previous;
+    }
+  });
+
+  it('keeps a wallet package that still lists the retired hosts on the production check', () => {
+    const ids = RP_IDS as { dev: string; stg?: string };
+    const previous = { dev: ids.dev, stg: ids.stg };
+    ids.dev = 'dev.app.dfx.swiss';
+    ids.stg = 'stg.app.dfx.swiss';
+    try {
+      expect(walletEnvForHost('dev-app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('stg-app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('dev.app.dfx.swiss')).toBe('prd');
+      expect(walletEnvForHost('stg.app.dfx.swiss')).toBe('prd');
+    } finally {
+      ids.dev = previous.dev;
+      ids.stg = previous.stg;
     }
   });
 

@@ -226,6 +226,36 @@ describe('csp report function', () => {
     expect(logged()[0].documentUrl).toBe(`${new URL(documentUri).origin}/tx/:id/:id`);
   });
 
+  it.each(['https://dev-app.dfx.swiss', 'https://stg-app.dfx.swiss', 'https://app.dfx.swiss'])(
+    'reduces an application path on %s to its public segments',
+    async (origin) => {
+      await onRequest(
+        post(
+          cspReport({ 'document-uri': `${origin}/kyc/secret-value`, 'effective-directive': 'img-src' }),
+          'application/csp-report',
+        ),
+      );
+
+      expect(JSON.stringify(logged())).not.toContain('secret-value');
+      expect(logged()[0].documentUrl).toBe(`${origin}/kyc/:id`);
+    },
+  );
+
+  // The retired test hosts only redirect; they are no longer application hosts.
+  it.each(['https://dev.app.dfx.swiss', 'https://stg.app.dfx.swiss'])(
+    'keeps a path on the retired host %s as sent',
+    async (origin) => {
+      await onRequest(
+        post(
+          cspReport({ 'document-uri': `${origin}/kyc/step`, 'effective-directive': 'img-src' }),
+          'application/csp-report',
+        ),
+      );
+
+      expect(logged()[0].documentUrl).toBe(`${origin}/kyc/step`);
+    },
+  );
+
   it('stops reading a stream once the byte cap is passed', async () => {
     let cancelled = false;
     let sent = 0;

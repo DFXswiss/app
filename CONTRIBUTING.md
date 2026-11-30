@@ -89,7 +89,7 @@ from develop`).
 
 ### Staging
 
-The `staging` branch deploys to [stg.app.dfx.swiss](https://stg.app.dfx.swiss).
+The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 `staging` is a separate branch: merging into `staging` is the exception a
 contributor consciously chooses; feature pull requests target `develop` by default
 (see above). Which state runs on staging is always a free choice — there
@@ -102,9 +102,17 @@ The Pages project `dfx-app-stg` and its custom domain must exist before the firs
 
 | Branch    | URL                                            | Pages project | Workflow                    |
 | --------- | ---------------------------------------------- | ------------- | --------------------------- |
-| `develop` | [dev.app.dfx.swiss](https://dev.app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
-| `staging` | [stg.app.dfx.swiss](https://stg.app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
+| `develop` | [dev-app.dfx.swiss](https://dev-app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
+| `staging` | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
 | `main`    | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
+
+DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
+host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
+passkey (`rpId: "app.dfx.swiss"`) and derive the production seed from its PRF output. No host that serves
+app or handbook code may live under `app.dfx.swiss` other than PRD itself; the handbook therefore runs on
+`handbook-app.dfx.swiss`. The retired hosts `dev.app.dfx.swiss` and `stg.app.dfx.swiss` serve no app code;
+they only answer with a 301 redirect to the new host, keeping path and query. Passkeys created on the retired
+hosts do not work on the new ones; test users create new passkeys on DEV and STG.
 
 ### Report every bug you find, including pre-existing ones
 

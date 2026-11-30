@@ -17,7 +17,7 @@ const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 
 jest.mock('@dfx.swiss/wallet', () => ({
-  RP_IDS: { stg: 'stg.app.dfx.swiss', prd: 'app.dfx.swiss' },
+  RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss' },
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
     mockCacheCreated(storage, key, rpId);
     return { cache: true };
@@ -95,7 +95,7 @@ describe('createWalletClient', () => {
   it('wires WalletApiAuth with the host environment, its relying party and the regtest network', () => {
     const client = createWalletClient();
     expect(mockWalletEnvForHost).toHaveBeenCalledWith(window.location.hostname);
-    expect(mockCacheCreated).toHaveBeenCalledWith(undefined, 'dfx.wallet.credentials.v1', 'stg.app.dfx.swiss');
+    expect(mockCacheCreated).toHaveBeenCalledWith(undefined, 'dfx.wallet.credentials.v1', 'stg-app.dfx.swiss');
     expect(mockCeremoniesCreated).toHaveBeenCalledWith('stg');
     expect(mockAuthCreated).toHaveBeenCalledWith({
       api: mockWalletApiCreated.mock.calls[0][1],
@@ -108,11 +108,11 @@ describe('createWalletClient', () => {
   });
 
   it('moves the old backend-passkey app entry out of the cache key before the CredentialCache is built', () => {
-    const key = 'dfx.wallet.credentials.v1.stg.app.dfx.swiss';
+    const key = 'dfx.wallet.credentials.v1.stg-app.dfx.swiss';
     const oldApp = JSON.stringify([
       {
         credentialId: 'b2xk',
-        rpId: 'stg.app.dfx.swiss',
+        rpId: 'stg-app.dfx.swiss',
         state: 'active',
         seedCheckAddress: '0x1',
         publicData: { seedCheckAddress: '0x1', evm: [{ index: 0, address: '0x1' }], bitcoin: { network: 'testnet4' } },
