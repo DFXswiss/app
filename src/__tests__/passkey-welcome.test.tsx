@@ -7,13 +7,6 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledVerticalStack: ({ children }: { children?: unknown }) => <div>{children as never}</div>,
-  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
-    <button type="button" onClick={onClick}>
-      {label}
-    </button>
-  ),
-  StyledButtonWidth: { FULL: 'FULL' },
-  StyledButtonColor: { GRAY: 'GRAY', RED: 'RED' },
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';

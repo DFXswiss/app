@@ -702,6 +702,7 @@ export function PasskeySendPanel({
             onPointerUp={cancelHold}
             onPointerLeave={cancelHold}
             onPointerCancel={cancelHold}
+            onBlur={cancelHold}
             onContextMenu={(event) => event.preventDefault()}
             onClick={() => {
               if (holdCompletedRef.current) holdCompletedRef.current = false;

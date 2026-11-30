@@ -364,6 +364,28 @@ describe('PasskeySendPanel', () => {
     }
   });
 
+  it('cancels the keyboard hold when the send-max button loses focus', async () => {
+    jest.useFakeTimers();
+    try {
+      await renderSend(jest.fn());
+      enterAmount('bcrt1qdest', '15000');
+      const hold = screen.getByRole('button', { name: 'Send everything' });
+      const amount = screen.getByLabelText('Amount (sats)');
+
+      fireEvent.keyDown(hold, { key: ' ', repeat: false });
+      act(() => jest.advanceTimersByTime(500));
+      fireEvent.blur(hold);
+      fireEvent.keyUp(amount, { key: ' ' });
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+
+      expect(screen.getByRole('button', { name: 'Send everything' })).not.toHaveClass('is-done');
+      expect(amount).toHaveValue('15000');
+      expect(amount).not.toHaveAttribute('readonly');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('clears an active hold timer when the amount screen unmounts', async () => {
     jest.useFakeTimers();
     try {
