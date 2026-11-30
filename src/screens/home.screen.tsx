@@ -4,6 +4,7 @@ import { Fragment, Suspense, useEffect, useRef, useState, useSyncExternalStore }
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
+import PasskeyFrameNote from 'src/components/home/wallet/passkey-frame-note';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { isWalletPath, isWalletTxPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
@@ -14,7 +15,9 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
+import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
+import { useIframe } from '../hooks/iframe.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { loginTarget } from '../util/login-redirect';
@@ -81,6 +84,8 @@ function HomeScreenContent(): JSX.Element {
   const { getPage, getWallet, setOptions } = useFeatureTree();
   const appParams = useAppParams();
   const { rootRef } = useLayoutContext();
+  // In a frame of another site the passkey wallet never opens: no form, no desk, no entry tiles.
+  const { isUsedByIframe: framed } = useIframe();
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
@@ -98,6 +103,10 @@ function HomeScreenContent(): JSX.Element {
   const specialMode = getMode(pathname);
   // A transaction page needs the passkey wallet, so it keeps the unlock form even with a DFX session.
   const walletTx = isWalletTxPath(pathname);
+  // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload, the key ring does not:
+  // that session keeps the unlock form, so the wallet can be opened again.
+  const passkeySession = activeWallet === WalletType.PASSKEY;
+  const framedWallet = specialMode === SpecialMode.WALLET && framed;
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
 
   useEffect(() => {
@@ -126,8 +135,9 @@ function HomeScreenContent(): JSX.Element {
       setConnectTo({ type: WalletType.MAIL });
     } else if (
       specialMode === SpecialMode.WALLET &&
+      !framed &&
       isSessionInitialized &&
-      (openPasskey || !isLoggedIn || walletTx) &&
+      (openPasskey || !isLoggedIn || walletTx || passkeySession) &&
       (!openPasskey || !closedPasskey.current || !sameSession(openPasskey, closedPasskey.current))
     ) {
       setConnectTo({ type: WalletType.PASSKEY });
@@ -140,7 +150,7 @@ function HomeScreenContent(): JSX.Element {
       // A newly completed DFX sign-in leaves the form only when no passkey session is open.
       setConnectTo(undefined);
     }
-  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized, openPasskey, locationKey]);
+  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized, openPasskey, locationKey, activeWallet]);
 
   useEffect(() => {
     if (isInitialized && isLoggedIn && user && loginSuccessful) {
@@ -259,6 +269,8 @@ function HomeScreenContent(): JSX.Element {
                 onSwitch={(type) => setConnectTo((c) => ({ ...c, type }))}
               />
             </Suspense>
+          ) : framedWallet ? (
+            <PasskeyFrameNote />
           ) : (
             <>
               <div className="flex self-start mb-6">
@@ -285,6 +297,8 @@ function HomeScreenContent(): JSX.Element {
                 {currentPage.tiles
                   // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
                   .filter((t) => t.link !== pathname)
+                  // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
+                  .filter((t) => !framed || t.feature !== PASSKEY_FLAG)
                   .filter(
                     (t) =>
                       !isWallet(t) ||

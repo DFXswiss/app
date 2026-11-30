@@ -7,6 +7,11 @@ let mockSession: { role?: string } | undefined;
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
 const mockCloseServices = jest.fn();
+let mockFramed = false;
+
+jest.mock('src/hooks/iframe.hook', () => ({
+  useIframe: () => ({ isUsedByIframe: mockFramed, sendMessage: jest.fn() }),
+}));
 
 jest.mock('src/util/web-component-mode', () => ({
   isWebComponent: () => mockWebComponent,
@@ -136,6 +141,7 @@ describe('Navigation', () => {
     mockHasCustody = false;
     mockIsLoggedIn = false;
     mockSession = undefined;
+    mockFramed = false;
     mockLogout.mockReset().mockResolvedValue(undefined);
     mockNavigate.mockReset();
     mockCloseServices.mockReset();
@@ -422,6 +428,16 @@ describe('Navigation', () => {
 
         fireEvent.click(walletLink() as HTMLElement);
         expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is hidden in a frame of another site even with the flag', () => {
+        mockFramed = true;
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+        expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
       });
 
       it('stays out of the small menu even with the flag', () => {

@@ -607,6 +607,8 @@
     "Open in browser": "Ouvrir dans le navigateur",
     "Copy link": "Copier le lien",
     "Copied": "Copié",
+    "The wallet does not open inside another page. Open it in its own tab to log in with your passkey.": "Le wallet ne s'ouvre pas à l'intérieur d'une autre page. Ouvrez-le dans un onglet séparé pour vous connecter avec votre passkey.",
+    "Open in its own tab": "Ouvrir dans un onglet séparé",
     "This passkey cannot hold a wallet on this device.": "Cette clé d’accès ne peut pas contenir de wallet sur cet appareil.",
     "This operating system cannot sign in with a passkey.": "Ce système d’exploitation ne permet pas de se connecter avec une clé d’accès.",
     "This operating system ({{version}}) cannot sign in with a passkey.": "Ce système d’exploitation ({{version}}) ne permet pas de se connecter avec une clé d’accès.",

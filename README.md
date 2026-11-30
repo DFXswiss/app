@@ -94,7 +94,7 @@ DFX services can be integrated using a browser redirect to [app.dfx.swiss](https
 
 DFX services can be integrated by opening [app.dfx.swiss](https://app.dfx.swiss/) with the desired parameters (see [below](#query-parameters)) in an Iframe. See the [code example](#iframe-example) below. The `allow="clipboard-write"` attribute should be set on the Iframe, as Chromium-based browsers reject `navigator.clipboard.writeText` in cross-origin Iframes without it.
 
-The DFX Wallet pages (`/wallet` and its subpages) cannot be opened in an Iframe on another site: they are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`. Passkeys do not work in a cross-origin Iframe either (WebAuthn is only allowed for the app document itself), so open the DFX Wallet in its own tab or window.
+The DFX Wallet (`/wallet` and its subpages) does not run in an Iframe. Loaded directly, these pages are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`, so the browser refuses to frame them. Inside a framed app (reached by in-app navigation from another page), the app hides the wallet entries and shows on the wallet pages only a link that opens the DFX Wallet in its own tab; it never starts the passkey login or shows the wallet there. Open the DFX Wallet in its own tab or window.
 
 On cancel or completion, a message will be sent on the window object of the browser. See [below](#close-message) for details on the message format. Only accept messages whose `event.origin` is `https://app.dfx.swiss` and whose `event.source` is the Iframe's `contentWindow` (see the [code example](#iframe-example)). If a redirect URI is specified, the user will be redirected to this URI (see [redirect](#redirect)).
 

@@ -4,8 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
+import { useIframe } from '../../../hooks/iframe.hook';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
+import PasskeyFrameNote from './passkey-frame-note';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily } from './passkey-transfer';
 import {
@@ -101,6 +103,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const { onCancel }: ConnectProps = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
+  // A third-party page can frame the app and reach this screen by in-app navigation, past the /wallet
+  // frame-ancestors header. In a frame neither the ceremony nor the desk runs.
+  const { isUsedByIframe: framed } = useIframe();
   const { txid } = useParams();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
@@ -120,6 +125,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const abandonedRef = useRef(false);
 
   useEffect(() => {
+    if (framed) return;
     let cancelled = false;
     void checkPasskeyPlatform(walletEnvForHost(window.location.hostname)).then((next) => {
       if (!cancelled) setReport(next);
@@ -289,6 +295,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       </StyledVerticalStack>
     );
   }
+
+  if (framed) return <PasskeyFrameNote />;
 
   // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
   if (open && txid) {

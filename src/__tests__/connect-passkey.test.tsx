@@ -17,6 +17,11 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
+let mockFramed = false;
+jest.mock('../hooks/iframe.hook', () => ({
+  useIframe: () => ({ isUsedByIframe: mockFramed, sendMessage: jest.fn() }),
+}));
+
 let mockParams: { txid?: string } = {};
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
@@ -170,8 +175,53 @@ describe('ConnectPasskey', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = {};
+    mockFramed = false;
     setOpenPasskey(undefined);
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  describe('in a frame of another site', () => {
+    function expectOnlyFrameNote(): void {
+      const link = screen.getByRole('link', { name: 'Open in its own tab' });
+      expect(link).toHaveAttribute('href', '/wallet');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener');
+      expect(
+        screen.getByText(
+          'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+    }
+
+    beforeEach(() => {
+      mockFramed = true;
+    });
+
+    it('runs no platform check and offers no ceremony, only the link to its own tab', async () => {
+      mockCheckPasskeyPlatform.mockResolvedValue(READY);
+      renderPasskey();
+      await act(async () => undefined);
+      expectOnlyFrameNote();
+      expect(mockCheckPasskeyPlatform).not.toHaveBeenCalled();
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockRegister).not.toHaveBeenCalled();
+    });
+
+    it('shows neither the desk nor a transaction for an open passkey', async () => {
+      setOpenPasskey(session());
+      renderPasskey();
+      await act(async () => undefined);
+      expectOnlyFrameNote();
+      expect(mockDeskProps).not.toHaveBeenCalled();
+
+      mockParams = { txid: 'abc' };
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+    });
   });
 
   it('unlocks on a transaction URL and then shows that transaction, with a way back to the wallet', async () => {

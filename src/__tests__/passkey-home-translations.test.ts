@@ -38,6 +38,8 @@ const addedHomeKeys = [
   'Open in browser',
   'Copy link',
   'Copied',
+  'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
+  'Open in its own tab',
   'This passkey cannot hold a wallet on this device.',
   'This operating system cannot sign in with a passkey.',
   'This operating system ({{version}}) cannot sign in with a passkey.',

@@ -72,6 +72,12 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div>loading</div>,
+  StyledVerticalStack: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+
+let mockFramed = false;
+jest.mock('../hooks/iframe.hook', () => ({
+  useIframe: () => ({ isUsedByIframe: mockFramed, sendMessage: jest.fn() }),
 }));
 
 jest.mock('../components/home/connect-wrapper', () => ({
@@ -197,6 +203,7 @@ function resetWorld(): void {
   mockParamsState.assetOut = undefined;
   mockSupports = true;
   mockMissingPage = false;
+  mockFramed = false;
   CustodyAssets.splice(0, CustodyAssets.length);
   mockHomePage = {
     id: 'home',
@@ -378,6 +385,97 @@ describe('/wallet passkey entry', () => {
     renderAt('/wallet/tx/def');
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
     expect(mockLayoutOptions).toMatchObject({ noHeader: false });
+  });
+
+  it('opens the unlock form for the DFX session of the passkey wallet when no passkey is open', () => {
+    // After the buy or sell hand-off and a reload: the DFX session survives, the key ring does not.
+    mockSessionState.isLoggedIn = true;
+    mockWalletState.activeWallet = 'Passkey';
+    for (const path of ['/wallet', '/wallet/receive', '/wallet/send']) {
+      const view = renderAt(path);
+      expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+      expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('keeps the home tiles for the DFX session of another wallet', () => {
+    mockSessionState.isLoggedIn = true;
+    mockWalletState.activeWallet = 'Mail';
+    renderAt('/wallet');
+    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+    expect(document.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
+  });
+
+  describe('in a frame of another site', () => {
+    function expectFrameNote(): void {
+      const link = screen.getByRole('link', { name: 'Open in its own tab' });
+      expect(link).toHaveAttribute('href', '/wallet');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener');
+      expect(
+        screen.getByText(
+          'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
+        ),
+      ).toBeInTheDocument();
+    }
+
+    beforeEach(() => {
+      mockFramed = true;
+    });
+
+    it('opens no passkey form on a wallet page and shows only the link to its own tab', () => {
+      for (const path of ['/wallet', '/wallet/send', '/wallet/tx/abc']) {
+        const view = renderAt(path);
+        expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+        expectFrameNote();
+        expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it('opens no passkey form for an open passkey or the DFX session of the passkey wallet', () => {
+      mockSessionState.isLoggedIn = true;
+      mockWalletState.activeWallet = 'Passkey';
+      setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' });
+      renderAt('/wallet');
+      expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+      expectFrameNote();
+      expect(mockLayoutOptions).toMatchObject({ noHeader: false });
+    });
+
+    it('hides the passkey tiles and keeps the others', () => {
+      mockHomePage = {
+        id: 'home',
+        description: 'Home',
+        tiles: [
+          { id: 'buy', img: '/buy.jpg', next: { page: 'buy' } },
+          { id: 'wallet', img: '/images/wallet.jpg', feature: 'passkey', link: '/wallet' },
+          {
+            id: 'login-with-passkey',
+            img: '/images/login-passkey.jpg',
+            feature: 'passkey',
+            wallet: { type: 'Passkey' },
+          },
+        ],
+      };
+      renderAt('/');
+      expect(document.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
+      expect(document.querySelector('img[src="/images/wallet.jpg"]')).toBeNull();
+      expect(document.querySelector('img[src="/images/login-passkey.jpg"]')).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Open in its own tab' })).not.toBeInTheDocument();
+    });
+
+    it('shows the passkey tiles outside a frame', () => {
+      mockFramed = false;
+      mockHomePage = {
+        id: 'home',
+        description: 'Home',
+        tiles: [{ id: 'wallet', img: '/images/wallet.jpg', feature: 'passkey', link: '/wallet' }],
+      };
+      renderAt('/');
+      expect(document.querySelector('img[src="/images/wallet.jpg"]')).not.toBeNull();
+    });
   });
 
   it('shows the home tiles when the session is already logged in', () => {

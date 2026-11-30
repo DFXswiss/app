@@ -76,7 +76,9 @@
 # a feature to with allow=), notably camera and microphone (KYC identification), hid (hardware
 # wallets), usb (left alone because the hardware-wallet bridge frame may need it), clipboard-write
 # (copy buttons) and fullscreen (KYC frame). WebAuthn (publickey-credentials-get/-create, used by
-# the passkey wallet) is allowed for the app document only and never delegated into a frame.
+# the passkey wallet) is allowed for app.dfx.swiss documents only; this app never delegates it into a
+# frame of its own. That does not stop a third-party page that frames the app: the framed document is
+# app.dfx.swiss, so a parent that sets allow="publickey-credentials-get" hands WebAuthn to it.
 #
 # X-Content-Type-Options and Referrer-Policy apply to every path; /widget/* detaches nosniff.
 # Verify with: curl -sI https://app.dfx.swiss/
@@ -94,6 +96,13 @@
 # Content-Security-Policy frame-ancestors 'self' is the rule current browsers follow; X-Frame-Options:
 # DENY covers browsers without frame-ancestors (a browser that knows frame-ancestors ignores
 # X-Frame-Options). /wallet/* does not match /wallet itself, so both patterns are listed.
+#
+# These headers only apply when the browser loads a wallet URL as a document. The app is a single-page
+# app and every other route stays embeddable, so a framed page can still reach /wallet without a new
+# load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
+# wallet in any frame (useIframe().isUsedByIframe): HomeScreen does not open the passkey form there,
+# ConnectPasskey renders neither the ceremony nor the desk but only a link that opens /wallet in its
+# own tab, and the passkey tiles and the menu entry Wallet are hidden.
 #
 # Pages applies every matching rule in file order: per rule it first removes the detached headers,
 # then sets the listed ones, and a header an earlier rule already set gets the new value appended with
