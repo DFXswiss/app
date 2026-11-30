@@ -815,6 +815,23 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   feature tree. `src/__tests__/layout-wrapper.test.tsx` proves against in-memory hooks that logout,
   another account and login after the wallet opened without an account keep the same open passkey
   and do not call `keys.wipe`. It does not prove the real SDK or a real DFX session.
+- **The ungated wallet route unit test replaces the session, the connect form and a page-host object.**
+  `src/__tests__/wallet-ungated.test.tsx` runs the real home screen, the real feature tree, the real
+  feature-flag hook, the real host check from `src/util/test-network.ts` and the real navigation hook
+  inside a `MemoryRouter`. It replaces the service names from `App`, `@dfx.swiss/react` (a signed-out,
+  initialised session), `react-i18next`, `@dfx.swiss/react-components`, the connect wrapper (a stub that
+  prints the wallet type), the custody-asset list, and the layout, settings, wallet, app-handling,
+  app-params and resize hooks. Because the flag hook and the host check read `window.location`, each case
+  replaces `window.location` with a copy that only changes `hostname`, `host` and `search`
+  (`app.dfx.swiss` for PRD, `stg.app.dfx.swiss` for a test network host). A green run proves that every
+  route in `WALLET_ROUTES` (the transaction page with a sample txid) opens the passkey stub on the PRD
+  host without `?feature=Passkey`, with an unrelated query and with the flag; that on PRD without the
+  flag the home Wallet tile, the DFX Wallet tile of the wallet selection and the passkey login tile stay
+  hidden; that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
+  and the selection tile navigate to `/wallet` with the query kept (`?feature=Passkey…`) or with no query
+  at all on the STG host, where the passkey stub then opens. It does not prove a real browser address bar,
+  a real session, the real passkey form or ceremony, the published SDK, or the menu entry (covered by
+  `src/__tests__/navigation.test.tsx` and `src/__tests__/navigation-link.test.tsx`).
 - **The layout-wrapper unit test replaces DFX session hooks, the layout shell and key destruction.**
   `src/__tests__/layout-wrapper.test.tsx` replaces `useSessionContext` and `useAuthContext`
   from `@dfx.swiss/react` with in-memory objects, replaces `Layout` with a passthrough and uses
@@ -878,7 +895,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   alt text `DFX Wallet` and the bundled `/images/wallet.jpg`, followed by MetaMask • Rabby Wallet
   and Hardware Wallets, shows neither the DFX Bitcoin app nor Alby, and that clicking the tile opens
   `/wallet` with the `feature` parameter kept and the idle passkey card. It does not prove the PRD
-  rule (no tile without `?feature=Passkey` on a production host), a real API, a real session, a
+  rule (no tile without `?feature=Passkey` on a production host; the unit test
+  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a
   real browser passkey report, a passkey ceremony, or that the image host keeps serving the same
   bytes.
 - **The full-stack wallet selection case runs on the stack hostname.**
@@ -913,7 +931,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `@dfx.swiss/react`, and the first file also replaces the feature-flag hook and `isTestNetwork` from
   `src/util/test-network.ts`. A green run proves the passkey nodes follow the stubbed flag, and that the
   DFX Wallet tile of the wallet selection also shows when the stubbed host check reports a test network.
-  It does not prove the real flag service, the real page host or the published SDK.
+  It does not prove the real flag service, the real page host or the published SDK; the real flag hook and
+  host check against a replaced `window.location` run in `src/__tests__/wallet-ungated.test.tsx`.
 - **The install-hint unit test replaces device detection and the component library.**
   `src/__tests__/install-hint.test.tsx` replaces `react-device-detect`, `@dfx.swiss/react` and
   `@dfx.swiss/react-components`. A green run proves the hint branch follows the stubbed device flags.
