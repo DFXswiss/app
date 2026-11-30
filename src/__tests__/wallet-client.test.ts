@@ -153,8 +153,17 @@ describe('createWalletClient', () => {
       bitcoinNetwork: 'regtest',
     });
     expect(mockAuth.login).toHaveBeenCalledWith();
-    // @dfx.swiss/wallet 0.2.0-beta.0 takes no wallet name on register; the package keeps its default name.
-    expect(mockAuth.register).toHaveBeenCalledWith();
+    // The chosen wallet name becomes the WebAuthn user name and display name of the passkey.
+    expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'My wallet' });
+  });
+
+  it('passes the invalid-name error of the SDK on unchanged', async () => {
+    const invalid = Object.assign(new Error('invalid wallet name'), { code: 'invalid-wallet-name' });
+    mockAuth.register.mockRejectedValue(invalid);
+    const client = createWalletClient();
+
+    await expect(client.register('bad')).rejects.toBe(invalid);
+    expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'bad' });
   });
 
   it('opens a session from the real wallet-api answer, which names no passkey credential id', async () => {

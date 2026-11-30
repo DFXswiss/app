@@ -8,7 +8,11 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily } from './passkey-transfer';
-import { defaultPasskeyWalletName } from './passkey-wallet-name';
+import {
+  defaultPasskeyWalletName,
+  PASSKEY_WALLET_NAME_REJECTED,
+  passkeyWalletNameRejected,
+} from './passkey-wallet-name';
 import PasskeyWelcome from './passkey-welcome';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
@@ -107,6 +111,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [walletName, setWalletName] = useState('');
+  const [walletNameError, setWalletNameError] = useState<string>();
   const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
@@ -154,6 +159,13 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
+    // The wallet package refuses an invalid name before the passkey prompt opens; the welcome step shows it
+    // on the name field so the customer can change it.
+    if (nextEntry === 'register' && passkeyWalletNameRejected(caught)) {
+      setWalletNameError(PASSKEY_WALLET_NAME_REJECTED);
+      setView('welcome');
+      return;
+    }
     if (passkeyDismissed(caught)) {
       // A dismissed passkey prompt for a new wallet goes back to the welcome step with the chosen name.
       if (nextEntry === 'register') {
@@ -222,10 +234,12 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   function openWelcome(origin: WelcomeOrigin): void {
     welcomeOriginRef.current = origin;
     setWalletName(defaultPasskeyWalletName(new Date()));
+    setWalletNameError(undefined);
     setView('welcome');
   }
 
   // wallet-api registers the passkey without an e-mail. The DFX account asks for it during buy or KYC.
+  // The chosen name becomes the passkey's WebAuthn user name and display name on the device.
   // Runs synchronously from the button of the welcome step, so the ceremony keeps the click's activation.
   function startRegister(name: string): void {
     registerNameRef.current = name;
@@ -380,7 +394,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     return (
       <PasskeyWelcome
         name={walletName}
-        onNameChange={setWalletName}
+        nameError={walletNameError}
+        onNameChange={(next) => {
+          setWalletName(next);
+          setWalletNameError(undefined);
+        }}
         onCreate={startRegister}
         onBack={() => setView(welcomeOriginRef.current)}
       />

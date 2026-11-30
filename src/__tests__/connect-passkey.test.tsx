@@ -115,6 +115,7 @@ const READY = { available: true, prf: 'yes' };
 const GENERIC = 'Something went wrong. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
 const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
 function keys() {
   return { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
@@ -446,6 +447,57 @@ describe('ConnectPasskey', () => {
     await click('Create wallet');
     expect(screen.getByRole('alert')).toHaveTextContent('Please enter a wallet name.');
     expect(mockRegister).not.toHaveBeenCalled();
+  });
+
+  it('shows a name the wallet package rejects on the name field and registers under the changed name', async () => {
+    const rejected = Object.assign(new Error('invalid wallet name'), { code: 'invalid-wallet-name' });
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    mockRegister.mockRejectedValueOnce(rejected);
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: 'Refused' } });
+    });
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenLastCalledWith('Refused');
+
+    // Back on the welcome step with the name kept and the rejection on the focused field.
+    const field = screen.getByLabelText('Wallet name') as HTMLInputElement;
+    expect(field.value).toBe('Refused');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(NAME_REJECTED);
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+
+    // A new welcome step starts without the rejection.
+    await click('Back');
+    await click('Open a new account');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
+    mockRegister.mockRejectedValueOnce(rejected);
+    await click('Create wallet');
+    expect(screen.getByRole('alert')).toHaveTextContent(NAME_REJECTED);
+
+    // Changing the name clears the rejection and the next attempt uses the new name.
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: 'Accepted' } });
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    const opened = session();
+    mockRegister.mockResolvedValueOnce(opened);
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenLastCalledWith('Accepted');
+    expect(getOpenPasskey()).toBe(opened);
+  });
+
+  it('keeps the generic sentence for a wallet-name code on login', async () => {
+    mockLogin.mockRejectedValueOnce({ code: 'invalid-wallet-name' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
   });
 
   it('goes back from the welcome step to the unknown card it was opened from', async () => {

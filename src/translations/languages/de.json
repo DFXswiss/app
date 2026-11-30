@@ -615,6 +615,8 @@
     "Please enter a wallet name.": "Bitte gib einen Namen für die Wallet ein.",
     "The wallet name can have at most {{max}} characters.": "Der Name der Wallet darf höchstens {{max}} Zeichen haben.",
     "The wallet name cannot contain control characters.": "Der Name der Wallet darf keine Steuerzeichen enthalten.",
+    "The wallet name is too long. Use fewer special characters or emoji.": "Der Name der Wallet ist zu lang. Verwende weniger Sonderzeichen oder Emojis.",
+    "This wallet name cannot be used. Please choose another name.": "Dieser Name kann nicht verwendet werden. Bitte wähle einen anderen Namen.",
     "Try again": "Erneut versuchen",
     "Wallet": "Wallet",
     "DFX Wallet": "DFX Wallet",

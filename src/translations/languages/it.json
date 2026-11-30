@@ -615,6 +615,8 @@
     "Please enter a wallet name.": "Inserire un nome per il wallet.",
     "The wallet name can have at most {{max}} characters.": "Il nome del wallet può contenere al massimo {{max}} caratteri.",
     "The wallet name cannot contain control characters.": "Il nome del wallet non può contenere caratteri di controllo.",
+    "The wallet name is too long. Use fewer special characters or emoji.": "Il nome del wallet è troppo lungo. Usare meno caratteri speciali o emoji.",
+    "This wallet name cannot be used. Please choose another name.": "Questo nome del wallet non può essere usato. Scegliere un altro nome.",
     "Cancel": "Annullare",
     "You will sign in again": "Sarà poi necessario accedere di nuovo",
     "Device gone, deleted or no longer accessible": "Dispositivo perso, eliminato o non più accessibile",

@@ -20,24 +20,34 @@ interface PasskeyWelcomeProps {
   // Called inside the click (or Enter key) that the user made, so the passkey ceremony keeps its activation.
   onCreate: (name: string) => void;
   onBack: () => void;
+  // Translation key of a rejection of this name by the wallet package; the parent clears it on a name change.
+  nameError?: string;
 }
 
-export default function PasskeyWelcome({ name, onNameChange, onCreate, onBack }: PasskeyWelcomeProps): JSX.Element {
+export default function PasskeyWelcome({
+  name,
+  onNameChange,
+  onCreate,
+  onBack,
+  nameError,
+}: PasskeyWelcomeProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const [touched, setTouched] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const error = passkeyWalletNameError(name);
-  const shownError = touched ? error : undefined;
+  const error = passkeyWalletNameError(name) ?? nameError;
+  const shownError = touched || nameError !== undefined ? error : undefined;
   const showError = shownError !== undefined;
   const describedBy = showError ? 'passkey-wallet-name-hint passkey-wallet-name-error' : 'passkey-wallet-name-hint';
   const max = String(PASSKEY_WALLET_NAME_MAX);
   const preview = normalizePasskeyWalletName(name);
 
   // The screen replaces the account choice; focus moves to its heading so a screen reader announces it.
+  // After the wallet package rejected the name, focus goes to the field that shows why.
   useEffect(() => {
-    (headingRef.current as HTMLHeadingElement).focus();
+    if (nameError !== undefined) (inputRef.current as HTMLInputElement).focus();
+    else (headingRef.current as HTMLHeadingElement).focus();
   }, []);
 
   function submit(): void {

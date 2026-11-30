@@ -24,9 +24,21 @@ import PasskeyWelcome from '../components/home/wallet/passkey-welcome';
 const onCreate = jest.fn();
 const onBack = jest.fn();
 
-function Harness({ initial }: { initial: string }): JSX.Element {
+function Harness({ initial, rejected }: { initial: string; rejected?: string }): JSX.Element {
   const [name, setName] = useState(initial);
-  return <PasskeyWelcome name={name} onNameChange={setName} onCreate={onCreate} onBack={onBack} />;
+  const [nameError, setNameError] = useState(rejected);
+  return (
+    <PasskeyWelcome
+      name={name}
+      nameError={nameError}
+      onNameChange={(next) => {
+        setName(next);
+        setNameError(undefined);
+      }}
+      onCreate={onCreate}
+      onBack={onBack}
+    />
+  );
 }
 
 function field(): HTMLInputElement {
@@ -87,6 +99,13 @@ describe('PasskeyWelcome', () => {
     fireEvent.change(field(), { target: { value: 'x'.repeat(65) } });
     expect(screen.getByRole('alert')).toHaveTextContent('The wallet name can have at most 64 characters.');
 
+    fireEvent.change(field(), { target: { value: '🙂'.repeat(17) } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The wallet name is too long. Use fewer special characters or emoji.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
+    expect(onCreate).not.toHaveBeenCalled();
+
     fireEvent.change(field(), { target: { value: 'My\twallet' } });
     expect(screen.getByRole('alert')).toHaveTextContent('The wallet name cannot contain control characters.');
     fireEvent.keyDown(field(), { key: 'Enter' });
@@ -95,6 +114,37 @@ describe('PasskeyWelcome', () => {
     fireEvent.change(field(), { target: { value: 'My wallet' } });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(field()).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('shows a name the wallet package rejected on the field until the name changes', () => {
+    render(
+      <Harness
+        initial="Rejected name"
+        rejected="This wallet name cannot be used. Please choose another name."
+      />,
+    );
+    expect(field()).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).not.toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This wallet name cannot be used. Please choose another name.',
+    );
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveAttribute('aria-describedby', 'passkey-wallet-name-hint passkey-wallet-name-error');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onCreate).not.toHaveBeenCalled();
+
+    fireEvent.change(field(), { target: { value: 'Other name' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field()).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
+    expect(onCreate).toHaveBeenLastCalledWith('Other name');
+  });
+
+  it('shows its own rule before a rejection of the wallet package', () => {
+    render(<Harness initial="" rejected="This wallet name cannot be used. Please choose another name." />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a wallet name.');
   });
 
   it('goes back without creating a wallet', () => {
