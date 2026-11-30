@@ -25,8 +25,20 @@ export const PASSKEY_OPEN_BROWSER = 'Open in browser';
 export const PASSKEY_COPY_LINK = 'Copy link';
 export const PASSKEY_LINK_COPIED = 'Copied';
 export const PASSKEY_PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on this device.';
+// The account already holds addresses of another seed than this passkey derives (WalletApiAuth state
+// `seed-mismatch`). The wallet does not open on the wrong seed.
+export const PASSKEY_SEED_MISMATCH =
+  'This passkey does not match the addresses of this account. The wallet was not opened.';
 
-export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'blocked' | 'ready';
+export function passkeySeedMismatch(error: unknown): boolean {
+  return error instanceof Error && error.message === PASSKEY_SEED_MISMATCH;
+}
+
+// The page host is not the relying party of its environment (for example a DEV or STG host while the installed
+// wallet package still names the retired hosts): the browser would refuse the ceremony, so none starts.
+export const PASSKEY_WRONG_HOST = 'The wallet is not available on this host.';
+
+export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'wrong-host' | 'blocked' | 'ready';
 
 function errorRecord(error: unknown): Record<string, unknown> | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
@@ -42,12 +54,6 @@ export function walletEnvForHost(hostname: string): WalletEnv {
   if (hostname === DEV_HOST && RP_IDS.dev === DEV_HOST) return 'dev';
   if (hostname === STG_HOST && RP_IDS['stg' as WalletEnv] === STG_HOST) return 'stg' as WalletEnv;
   return 'prd';
-}
-
-// One sentence for every unavailable reason. The ceremony does not start when the platform cannot run it.
-export function passkeyPlatformBlock(report: PlatformReport | undefined): string | undefined {
-  if (!report || report.available || !report.reason) return undefined;
-  return PASSKEY_PLATFORM_BLOCK;
 }
 
 export function passkeyOsTooOld(os: string | undefined): { key: string; version?: string } {
@@ -102,6 +108,7 @@ export function passkeyPlatformView(report: PlatformReport | undefined): Passkey
   if (report === undefined) return 'pending';
   if (report.reason === 'in-app-browser') return 'in-app';
   if (report.reason === 'os-too-old') return 'os-old';
+  if (report.reason === 'wrong-origin') return 'wrong-host';
   if (!report.available) return 'blocked';
   return 'ready';
 }

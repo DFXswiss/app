@@ -224,10 +224,12 @@ test.describe('/wallet passkey entry', () => {
   });
 
   test('shows the passkey wallet on /wallet without the header while a DFX session is signed in', async ({ page }) => {
+    await stubPasskeyPlatform(page);
     await plantAccountToken(page);
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
-    await expect(page.locator('img[src*="/kaufen_"]')).toBeVisible();
+    // A DFX session that existed when /wallet opened shows the unlock form, with the header.
+    await expect(page.getByText('Log in with your device')).toBeVisible();
     await expect(page.locator('img[alt="logo"]')).toBeVisible();
     await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
     await page.evaluate(() => {
@@ -241,21 +243,24 @@ test.describe('/wallet passkey entry', () => {
     const settings = page.getByRole('button', { name: 'Settings' });
     await expect(settings).toBeVisible();
     await expect(page.locator('img[alt="logo"]')).toHaveCount(0);
-    await expect(page.locator('img[src*="/kaufen_"]')).toHaveCount(0);
+    await expect(page.getByText('Log in with your device')).toHaveCount(0);
     await expectWalletAddress(page);
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
 
-  test('shows the home services when the session is already signed in', async ({ page }) => {
+  test('opens the passkey form on /wallet also when a DFX session is already signed in', async ({ page }) => {
+    await stubPasskeyPlatform(page);
     await plantAccountToken(page);
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
 
-    const buy = page.locator('img[src*="/kaufen_"]');
-    await expect(buy).toBeVisible();
-    await expect.poll(async () => buy.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    const heading = page.getByText('Log in with your device');
+    const login = page.getByRole('button', { name: 'Log in' });
+    await expect(heading).toBeVisible();
+    await expect(login).toBeVisible();
+    await expect(page.locator('img[src*="/kaufen_"]')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expectWalletAddress(page);
-    await shoot(page, 'wallet-entry-signed-in.png', [buy]);
+    await shoot(page, 'wallet-entry-signed-in.png', [heading, login]);
   });
 });

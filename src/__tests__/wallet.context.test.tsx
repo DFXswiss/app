@@ -131,6 +131,11 @@ jest.mock('../contexts/balance.context', () => ({
   }),
 }));
 
+const mockLockOpenPasskey = jest.fn();
+jest.mock('../components/home/wallet/passkey-lock', () => ({
+  lockOpenPasskey: () => mockLockOpenPasskey(),
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';
@@ -208,6 +213,31 @@ describe('WalletContextProvider', () => {
     mockAddSpecialCode.mockResolvedValue(undefined);
     mockBrowserLang.mockReturnValue('en');
     mockOnSignMessage.mockResolvedValue('signature');
+  });
+
+  it('locks the passkey wallet when a DFX session logs out, and only then', async () => {
+    // Logged out from the start: the passkey wallet may be open without a DFX session, so it stays.
+    mockSession.isInitialized = true;
+    mockSession.isLoggedIn = false;
+    const view = await renderProvider();
+    expect(mockLockOpenPasskey).not.toHaveBeenCalled();
+
+    mockSession.isLoggedIn = true;
+    await rerenderProvider(view);
+    expect(mockLockOpenPasskey).not.toHaveBeenCalled();
+
+    // The menu's Logout or a rejected session.
+    mockSession.isLoggedIn = false;
+    await rerenderProvider(view);
+    expect(mockLockOpenPasskey).toHaveBeenCalledTimes(1);
+
+    // An uninitialized session reads as logged out without being a logout.
+    mockSession.isLoggedIn = true;
+    await rerenderProvider(view);
+    mockSession.isInitialized = false;
+    mockSession.isLoggedIn = false;
+    await rerenderProvider(view);
+    expect(mockLockOpenPasskey).toHaveBeenCalledTimes(1);
   });
 
   it('reads a stored active wallet on mount', async () => {

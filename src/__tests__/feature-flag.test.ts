@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react';
-import { isTileVisible, parseFeatures, PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
+import { parseFeatures, PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 
 function setSearch(search: string) {
   Object.defineProperty(window, 'location', {
@@ -30,22 +30,6 @@ describe('parseFeatures (?feature= URL flag)', () => {
 describe('PASSKEY_FLAG', () => {
   it('is the passkey flag string', () => {
     expect(PASSKEY_FLAG).toBe('passkey');
-  });
-});
-
-describe('isTileVisible', () => {
-  it('shows a tile without a feature field', () => {
-    expect(isTileVisible({}, ['passkey'])).toBe(true);
-    expect(isTileVisible({}, [])).toBe(true);
-  });
-
-  it('shows a gated tile when the flag is present', () => {
-    expect(isTileVisible({ feature: 'passkey' }, ['passkey', 'other'])).toBe(true);
-  });
-
-  it('hides a gated tile when the flag is missing', () => {
-    expect(isTileVisible({ feature: 'passkey' }, ['other'])).toBe(false);
-    expect(isTileVisible({ feature: 'passkey' }, [])).toBe(false);
   });
 });
 

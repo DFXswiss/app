@@ -80,7 +80,9 @@ describe('passkey bitcoin helpers', () => {
     expect(found.addresses).toHaveLength(8);
     expect(found.account.id).toBe(8);
 
-    const none = jest.fn(async (addresses: string[]) => ({ addresses: addresses.map((a) => ({ address: a, used: false })) }));
+    const none = jest.fn(async (addresses: string[]) => ({
+      addresses: addresses.map((a) => ({ address: a, used: false })),
+    }));
     const kept = await discoverAccount(keys, 2, none);
     expect(none).toHaveBeenCalledTimes(1);
     expect(kept.receiveIndex).toBe(2);
@@ -89,7 +91,9 @@ describe('passkey bitcoin helpers', () => {
 
   it('stops at the 50-address limit and keeps the receive index on the last queried address', async () => {
     const keys = ring();
-    const load = jest.fn(async (addresses: string[]) => ({ addresses: addresses.map((a) => ({ address: a, used: true })) }));
+    const load = jest.fn(async (addresses: string[]) => ({
+      addresses: addresses.map((a) => ({ address: a, used: true })),
+    }));
     const found = await discoverAccount(keys, 0, load);
     // Index 50 is neither queried nor offered to /prepare, so the app never shows it.
     expect(found.receiveIndex).toBe(MAX_ADDRESSES - 1);

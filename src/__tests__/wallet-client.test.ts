@@ -51,6 +51,7 @@ jest.mock('@dfx.swiss/core', () => ({
 }));
 
 jest.mock('../components/home/wallet/passkey-host', () => ({
+  PASSKEY_SEED_MISMATCH: 'seed mismatch',
   walletEnvForHost: (hostname: unknown) => mockWalletEnvForHost(hostname),
 }));
 
@@ -136,8 +137,14 @@ describe('createWalletClient', () => {
   });
 
   it('opens a session from login and register with the wallet token, never a customer token', async () => {
-    mockAuth.login.mockResolvedValue({ token: 'login-token', credentialId: 'cred-1', keys, extra: 1 });
-    mockAuth.register.mockResolvedValue({ token: 'register-token', credentialId: 'cred-2' });
+    mockAuth.login.mockResolvedValue({
+      token: 'login-token',
+      credentialId: 'cred-1',
+      keys,
+      state: 'unlocked',
+      extra: 1,
+    });
+    mockAuth.register.mockResolvedValue({ token: 'register-token', credentialId: 'cred-2', state: 'locked' });
     const client = createWalletClient();
 
     await expect(client.login()).resolves.toEqual({
@@ -157,6 +164,45 @@ describe('createWalletClient', () => {
     expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'My wallet' });
   });
 
+  it('opens the wallet only for an unlocked result and wipes the keys of every other one', async () => {
+    const otherKeys = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
+    const client = createWalletClient();
+
+    // The account holds addresses of another seed: the SDK still hands back the derived keys.
+    const mismatch = otherKeys();
+    mockAuth.login.mockResolvedValueOnce({ token: 'login-token', keys: mismatch, state: 'seed-mismatch' });
+    await expect(client.login()).rejects.toThrow('seed mismatch');
+    expect(mismatch.wipe).toHaveBeenCalledTimes(1);
+    const registered = otherKeys();
+    mockAuth.register.mockResolvedValueOnce({ token: 'register-token', keys: registered, state: 'seed-mismatch' });
+    await expect(client.register('My wallet')).rejects.toThrow('seed mismatch');
+    expect(registered.wipe).toHaveBeenCalledTimes(1);
+
+    // Any other state opens a session without keys, so the form reports that the wallet did not unlock.
+    for (const state of ['locked', 'compromised', 'open-elsewhere']) {
+      const ring = otherKeys();
+      mockAuth.login.mockResolvedValueOnce({ token: 'login-token', keys: ring, state });
+      await expect(client.login()).resolves.toEqual({
+        token: 'login-token',
+        credentialId: undefined,
+        bitcoinNetwork: 'regtest',
+      });
+      expect(ring.wipe).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('refuses a result without a session token and wipes its keys', async () => {
+    const client = createWalletClient();
+    for (const token of [undefined, '', 42]) {
+      const ring = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
+      mockAuth.login.mockResolvedValueOnce({ token, keys: ring, state: 'unlocked' });
+      await expect(client.login()).rejects.toThrow('wallet-api returned no session token');
+      expect(ring.wipe).toHaveBeenCalledTimes(1);
+    }
+    mockAuth.login.mockResolvedValueOnce({ state: 'unlocked' });
+    await expect(client.login()).rejects.toThrow('wallet-api returned no session token');
+  });
+
   it('passes the invalid-name error of the SDK on unchanged', async () => {
     const invalid = Object.assign(new Error('invalid wallet name'), { code: 'invalid-wallet-name' });
     mockAuth.register.mockRejectedValue(invalid);
@@ -168,8 +214,8 @@ describe('createWalletClient', () => {
 
   it('opens a session from the real wallet-api answer, which names no passkey credential id', async () => {
     // register/finish and authenticate/finish answer { token, accountId } only.
-    mockAuth.login.mockResolvedValue({ token: 'login-token', accountId: 'account-1', keys });
-    mockAuth.register.mockResolvedValue({ token: 'register-token', accountId: 'account-2', keys });
+    mockAuth.login.mockResolvedValue({ token: 'login-token', accountId: 'account-1', keys, state: 'unlocked' });
+    mockAuth.register.mockResolvedValue({ token: 'register-token', accountId: 'account-2', keys, state: 'unlocked' });
     const client = createWalletClient();
 
     const login = await client.login();
@@ -181,8 +227,8 @@ describe('createWalletClient', () => {
   });
 
   it('leaves the credential id unset when the answer carries an empty or non-string id', async () => {
-    mockAuth.login.mockResolvedValue({ token: 'login-token', credentialId: 42, keys });
-    mockAuth.register.mockResolvedValue({ token: 'register-token', credentialId: '' });
+    mockAuth.login.mockResolvedValue({ token: 'login-token', credentialId: 42, keys, state: 'unlocked' });
+    mockAuth.register.mockResolvedValue({ token: 'register-token', credentialId: '', state: 'locked' });
     const client = createWalletClient();
 
     await expect(client.login()).resolves.toEqual({

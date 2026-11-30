@@ -99,7 +99,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 import { RP_IDS } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
-import ConnectPasskey, { passkeyPlatformBlock, walletEnvForHost } from '../components/home/wallet/connect-passkey';
+import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import {
   PASSKEY_GENERIC_ERROR,
   passkeyDismissed,
@@ -107,8 +107,10 @@ import {
   passkeyOsTooOld,
   passkeyPlatformView,
   passkeyPrfUnsupported,
+  passkeySeedMismatch,
   passkeyShowIosHint,
   passkeyUnknownCredential,
+  walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { appOrigin } from '../util/app-origin';
@@ -116,6 +118,7 @@ import { appOrigin } from '../util/app-origin';
 const READY = { available: true, prf: 'yes' };
 const GENERIC = 'Something went wrong. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
+const SEED_MISMATCH = 'This passkey does not match the addresses of this account. The wallet was not opened.';
 const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
@@ -707,15 +710,6 @@ describe('passkey platform helpers', () => {
       ids.stg = previous.stg;
     }
   });
-
-  it('explains only an unavailable platform', () => {
-    expect(passkeyPlatformBlock(undefined)).toBeUndefined();
-    expect(passkeyPlatformBlock({ available: true, prf: 'yes' })).toBeUndefined();
-    expect(passkeyPlatformBlock({ available: false, prf: 'unknown' })).toBeUndefined();
-    expect(passkeyPlatformBlock({ available: false, reason: 'no-webauthn', prf: 'unknown' })).toBe(
-      'This browser has no passkey support',
-    );
-  });
 });
 
 describe('passkey ceremony helpers', () => {
@@ -752,7 +746,34 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyPlatformView({ available: true, reason: 'in-app-browser', prf: 'yes' })).toBe('in-app');
     expect(passkeyPlatformView({ available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' })).toBe('os-old');
     expect(passkeyPlatformView({ available: false, prf: 'unknown' })).toBe('blocked');
+    expect(passkeyPlatformView({ available: false, reason: 'wrong-origin', prf: 'unknown' })).toBe('wrong-host');
     expect(passkeyPlatformView({ available: true, prf: 'yes' })).toBe('ready');
+
+    expect(passkeySeedMismatch(new Error(SEED_MISMATCH))).toBe(true);
+    expect(passkeySeedMismatch(new Error('other'))).toBe(false);
+    expect(passkeySeedMismatch({ message: SEED_MISMATCH })).toBe(false);
+  });
+
+  it('names a host that is not its relying party instead of claiming no passkey support', async () => {
+    await renderReady({ available: false, reason: 'wrong-origin', prf: 'unknown' });
+    expect(screen.getByText('The wallet is not available on this host.')).toBeInTheDocument();
+    expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open the wallet on a seed mismatch and offers another try', async () => {
+    mockLogin.mockReset();
+    mockLogin.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(SEED_MISMATCH);
+    expect(getOpenPasskey()).toBeUndefined();
+    const opened = session();
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Try again');
+    expect(getOpenPasskey()).toBe(opened);
   });
 
   it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {

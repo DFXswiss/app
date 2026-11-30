@@ -12,16 +12,14 @@ import { Api } from '../../../config/api';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
 import { browserStorage, credentialCacheStorageKey, dropLegacyCredentialEntries } from './passkey-cache-legacy';
-import { walletEnvForHost } from './passkey-host';
+import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import type { OpenPasskey } from './passkey-session';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
 // from the SDK type makes a shape change in the package a compile error here instead of a silent
 // undefined at runtime.
-type WalletApiAuthResult =
-  | Awaited<ReturnType<WalletApiAuth['login']>>
-  | Awaited<ReturnType<WalletApiAuth['register']>>;
-type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'keys'>;
+type WalletApiAuthResult = Awaited<ReturnType<WalletApiAuth['login']>> | Awaited<ReturnType<WalletApiAuth['register']>>;
+type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'keys' | 'state'>;
 
 // wallet-api answers register/finish and authenticate/finish with only the session token and the account
 // id; it does not name the passkey that opened the session. A result that does carry a non-empty
@@ -62,9 +60,20 @@ export function createWalletClient() {
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
+  // Only an `unlocked` result opens the wallet: the SDK hands back keys also for a seed mismatch (the account holds
+  // addresses of another seed) and for the other states, and those keys are wiped here, never kept.
   function open(result: WalletApiAuthResult): OpenPasskey {
     const credentialId = credentialIdOf(result);
     const session: WalletApiLogin = result;
+    if (typeof session.token !== 'string' || !session.token) {
+      session.keys?.wipe();
+      throw new Error('wallet-api returned no session token');
+    }
+    if (session.state !== 'unlocked') {
+      session.keys?.wipe();
+      if (session.state === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
+      return { token: session.token, credentialId, bitcoinNetwork };
+    }
     return { token: session.token, credentialId, keys: session.keys, bitcoinNetwork };
   }
 

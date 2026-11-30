@@ -167,15 +167,21 @@ const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
 const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
 
-// GET bitcoin/BitcoinRegtest/balance-history?currency=…&period=…: two points, the last one holding the
-// account's 150 000 sats, marked as a test value as wallet-api does for regtest. The wallet holds sats,
-// so the desk never asks for the BTC price history and the spec does not answer it.
-function deskBalanceHistory(url: URL): Record<string, unknown> {
-  const currency = url.searchParams.get('currency') ?? 'chf';
+// POST bitcoin/BitcoinRegtest/balance-history with { addresses, currency, period } (@dfx.swiss/core): two points,
+// the last one holding the account's 150 000 sats, marked as a test value as wallet-api does for regtest. The
+// wallet holds sats, so the desk never asks for the BTC price history and the spec does not answer it.
+function deskBalanceHistory(body: string | null): Record<string, unknown> {
+  let request: { currency?: unknown; period?: unknown } = {};
+  try {
+    request = JSON.parse(body ?? '{}') as typeof request;
+  } catch {
+    request = {};
+  }
+  const currency = typeof request.currency === 'string' ? request.currency.toLowerCase() : 'chf';
   return {
     blockchain: 'BitcoinRegtest',
     currency,
-    period: url.searchParams.get('period') ?? '1w',
+    period: typeof request.period === 'string' ? request.period : '1w',
     points: [
       { time: 1764201600, btc: '0', fiat: 0 },
       { time: 1764288000, btc: '150000', fiat: DESK_FIAT[currency] ?? DESK_FIAT.chf },
@@ -250,8 +256,8 @@ async function installDeskRoutes(page: Page, options: { prepareError?: Record<st
       return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
-    if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
-      return fulfillJson(route, deskBalanceHistory(url));
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
+      return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepareError) {
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
@@ -276,6 +282,14 @@ async function installRegisterErrorRoutes(page: Page): Promise<void> {
         body: JSON.stringify({ message: 'The passkey could not be created.' }),
       });
       return;
+    }
+    // The SDK recovers a failed register/finish with a login; wallet-api knows no such passkey yet.
+    if (method === 'POST' && path.endsWith('/authenticate/finish')) {
+      return fulfillJson(
+        route,
+        { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+        404,
+      );
     }
     return fulfillJson(route, []);
   });
@@ -345,20 +359,20 @@ async function pageControls(page: Page, title: string): Promise<Locator[]> {
 // Every route keeps the query string, so the feature flags and the language stay on.
 async function openReceive(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey&lang=en$/);
+  await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey$/);
   await walletPage(page, 'Receive')
     .getByRole('button', { name: /Receive Bitcoin to my address/ })
     .click();
-  await expect(page).toHaveURL(/\/wallet\/receive\/address\?feature=Passkey&lang=en$/);
+  await expect(page).toHaveURL(/\/wallet\/receive\/address\?feature=Passkey$/);
 }
 
 async function openSend(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey&lang=en$/);
+  await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey$/);
   await walletPage(page, 'Send')
     .getByRole('button', { name: /Send Bitcoin to an address/ })
     .click();
-  await expect(page).toHaveURL(/\/wallet\/send\/address\?feature=Passkey&lang=en$/);
+  await expect(page).toHaveURL(/\/wallet\/send\/address\?feature=Passkey$/);
 }
 
 // The login layout clips inside overflow-auto. Expanding those nodes and growing the viewport is
@@ -497,7 +511,7 @@ test.describe('Passkey login', () => {
   test('shows the Receive choice page with the own address and a bank transfer purchase', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey&lang=en$/);
+    await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey$/);
     const choice = walletPage(page, 'Receive');
     await expect(choice.getByRole('heading', { level: 1, name: 'Receive' })).toBeFocused();
     await expect(page).toHaveTitle(/^Receive · DFX Wallet$/);
@@ -510,14 +524,14 @@ test.describe('Passkey login', () => {
     // Back returns to /wallet. The desk was opened on /login, so Back replaces the page instead of
     // walking history back to the login screen.
     await choice.getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\?feature=Passkey&lang=en$/);
+    await expect(page).toHaveURL(/\/wallet\?feature=Passkey$/);
     await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeFocused();
   });
 
   test('shows the Send choice page with an address, Pay and a sale to the bank account', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey&lang=en$/);
+    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey$/);
     const choice = walletPage(page, 'Send');
     const address = choice.getByRole('button', { name: /Send Bitcoin to an address/ });
     const pay = choice.getByRole('button', { name: /^Pay/ });
@@ -529,10 +543,10 @@ test.describe('Passkey login', () => {
 
     // Browser back and forward move between the wallet pages without leaving the unlocked desk.
     await pay.click();
-    await expect(page).toHaveURL(/\/wallet\/pay\?feature=Passkey&lang=en$/);
+    await expect(page).toHaveURL(/\/wallet\/pay\?feature=Passkey$/);
     await expect(walletPage(page, 'Pay').getByLabel('Destination')).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey&lang=en$/);
+    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey$/);
     await page.goForward();
     await expect(walletPage(page, 'Pay')).toBeVisible();
   });

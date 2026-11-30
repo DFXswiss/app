@@ -20,9 +20,9 @@ import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
   passkeyOsTooOld,
-  passkeyPlatformBlock,
   passkeyPlatformView,
   passkeyPrfUnsupported,
+  passkeySeedMismatch,
   passkeyShowIosHint,
   passkeyUnknownCredential,
   PASSKEY_CHOICE_HEADING,
@@ -40,14 +40,14 @@ import {
   PASSKEY_PREPARING,
   PASSKEY_PRF_UNSUPPORTED,
   PASSKEY_RETRY,
+  PASSKEY_SEED_MISMATCH,
   PASSKEY_UNKNOWN_BODY,
   PASSKEY_UNKNOWN_HEADING,
+  PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
-
-export { passkeyPlatformBlock, walletEnvForHost };
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
 type WelcomeOrigin = 'choice' | 'unknown';
@@ -192,6 +192,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }
     if (passkeyPrfUnsupported(caught)) {
       setSheetError(PASSKEY_PRF_UNSUPPORTED);
+      setView('error');
+      return;
+    }
+    if (passkeySeedMismatch(caught)) {
+      setSheetError(PASSKEY_SEED_MISMATCH);
       setView('error');
       return;
     }
@@ -370,10 +375,12 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     );
   }
 
-  if (platform === 'blocked') {
+  if (platform === 'wrong-host' || platform === 'blocked') {
     return (
       <StyledVerticalStack gap={2} center>
-        <p className="text-center text-dfxGray-700">{translate('screens/home', PASSKEY_PLATFORM_BLOCK)}</p>
+        <p className="text-center text-dfxGray-700">
+          {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
+        </p>
         {closeButton()}
       </StyledVerticalStack>
     );
@@ -434,7 +441,10 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   if (view === 'error') {
-    const message = sheetError === PASSKEY_PRF_UNSUPPORTED ? PASSKEY_PRF_UNSUPPORTED : PASSKEY_GENERIC_ERROR;
+    const message =
+      sheetError === PASSKEY_PRF_UNSUPPORTED || sheetError === PASSKEY_SEED_MISMATCH
+        ? sheetError
+        : PASSKEY_GENERIC_ERROR;
     return (
       <StyledVerticalStack gap={2} center>
         <p role="alert" className="text-center text-dfxRed-150">

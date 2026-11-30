@@ -4,6 +4,7 @@ import { Router } from '@remix-run/router';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { storageGet } from '../util/safe-storage';
@@ -201,6 +202,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   );
   const [activeBlockchain, setActiveBlockchain] = useState<Blockchain>();
   const lastAppliedCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
+  const wasLoggedIn = useRef(false);
   const renewSession = useRef(createSession);
   renewSession.current = createSession;
 
@@ -211,6 +213,14 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       () => storageGet('localStorage', SESSION_KEY),
     );
   }, [isWidget]);
+
+  // A DFX logout (the menu, an expired or rejected session) also locks the passkey wallet of this tab. Only the
+  // step from logged in to logged out does: the passkey wallet opens without a DFX session as well.
+  useEffect(() => {
+    if (!isSessionInitialized) return;
+    if (wasLoggedIn.current && !isLoggedIn) lockOpenPasskey();
+    wasLoggedIn.current = isLoggedIn;
+  }, [isSessionInitialized, isLoggedIn]);
 
   // initialize
   useEffect(() => {

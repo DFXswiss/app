@@ -26,9 +26,4 @@ export function parseFeatures(search: string | undefined): string[] {
     .filter(Boolean);
 }
 
-/** The visibility rule of a gated tile: no feature field = always visible, otherwise the flag must match. */
-export function isTileVisible(tile: { feature?: string }, flags: string[]): boolean {
-  return !tile.feature || flags.includes(tile.feature);
-}
-
 export const PASSKEY_FLAG = PASSKEY_FEATURE;
