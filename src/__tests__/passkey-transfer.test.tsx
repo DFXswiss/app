@@ -170,7 +170,10 @@ describe('PasskeySendPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
     });
 
-    expect(send).toHaveBeenCalledWith({ destination: 'bcrt1qdest', amount: '15000', feeRate: 'slow' }, expect.any(Function));
+    expect(send).toHaveBeenCalledWith(
+      { destination: 'bcrt1qdest', amount: '15000', feeRate: 'slow' },
+      expect.any(Function),
+    );
     const summary = screen.getByTestId('passkey-send-review');
     expect(summary).toHaveTextContent('0.00015 BTC');
     expect(summary).toHaveTextContent('0.00000141 BTC (4 sat/vB)');

@@ -608,7 +608,8 @@ test.describe('Buy flow', () => {
     await expect(simulation.getByText('Test environment only')).toBeVisible();
 
     const simulated = page.waitForResponse(
-      (response) => response.request().method() === 'PUT' && /\/buy\/\d+\/simulatePayment$/.test(new URL(response.url()).pathname),
+      (response) =>
+        response.request().method() === 'PUT' && /\/buy\/\d+\/simulatePayment$/.test(new URL(response.url()).pathname),
       { timeout: 30000 },
     );
     await simulation.getByRole('button', { name: 'Simulate payment' }).click();

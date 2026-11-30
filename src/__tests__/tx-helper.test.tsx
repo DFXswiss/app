@@ -563,17 +563,15 @@ describe('useTxHelper canSendTransaction', () => {
     expect(result.current.canSendTransaction()).toBe(false);
   });
 
-  it.each([
-    WalletType.META_MASK,
-    WalletType.WALLET_CONNECT,
-    WalletType.PHANTOM_SOL,
-    WalletType.TRUST_SOL,
-  ])('allows sending for %s', (wallet) => {
-    mockActiveWallet = wallet;
-    const { result } = renderHook(() => useTxHelper());
+  it.each([WalletType.META_MASK, WalletType.WALLET_CONNECT, WalletType.PHANTOM_SOL, WalletType.TRUST_SOL])(
+    'allows sending for %s',
+    (wallet) => {
+      mockActiveWallet = wallet;
+      const { result } = renderHook(() => useTxHelper());
 
-    expect(result.current.canSendTransaction()).toBe(true);
-  });
+      expect(result.current.canSendTransaction()).toBe(true);
+    },
+  );
 
   describe('the passkey wallet', () => {
     const keys = {} as NonNullable<OpenPasskey['keys']>;

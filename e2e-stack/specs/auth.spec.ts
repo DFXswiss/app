@@ -854,7 +854,8 @@ test.describe('Auth area e2e', () => {
 
     // Framed: the start page shows its services but neither the Wallet tile nor the menu entry Wallet.
     let app = await framed(`${frontend}/?feature=Passkey&lang=en`);
-    await expect(app.locator('img').first()).toBeVisible({ timeout: 20000 });
+    // The service tiles load their pictures from dfx.swiss, which this harness answers empty: attached, not visible.
+    await expect(app.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 20000 });
     await expect(app.getByAltText('Wallet', { exact: true })).toHaveCount(0);
     await app.locator('div.absolute.right-4').click();
     const menu = app.getByRole('navigation');
@@ -870,9 +871,9 @@ test.describe('Auth area e2e', () => {
     // A wallet page loaded straight into the frame (this stack serves no public/_headers) shows the same note.
     app = await framed(`${frontend}/wallet/send?lang=en`);
     await expectFrameNote(app);
-    expect(await appFrame().evaluate(() => (window as unknown as { __e2eWebAuthnCalls: number }).__e2eWebAuthnCalls)).toBe(
-      0,
-    );
+    expect(
+      await appFrame().evaluate(() => (window as unknown as { __e2eWebAuthnCalls: number }).__e2eWebAuthnCalls),
+    ).toBe(0);
 
     // The link opens the wallet in its own tab, where it is no longer framed.
     const [tab] = await Promise.all([
