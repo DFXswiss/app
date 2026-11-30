@@ -212,6 +212,82 @@ describe('passkey send camera and paste', () => {
     }
   });
 
+  it('ignores a delayed scan while manual entry is open and resumes scanning after it closes', async () => {
+    const previous = descriptors();
+    let finish: (codes: { rawValue: string }[]) => void = () => undefined;
+    const detect = jest
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ rawValue: string }[]>((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValue([]);
+    const stop = jest.fn();
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
+      await act(async () => finish([{ rawValue: 'bcrt1qlate-scan' }]));
+      expect(dialog).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+      expect(await screen.findByTestId('passkey-send-scan')).toBeVisible();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('ignores a delayed scan while the address book is open and resumes scanning after it closes', async () => {
+    const previous = descriptors();
+    let finish: (codes: { rawValue: string }[]) => void = () => undefined;
+    const detect = jest
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ rawValue: string }[]>((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValue([]);
+    const stop = jest.fn();
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    try {
+      render(
+        <PasskeySendPanel
+          loadFees={loadFees}
+          send={send}
+          addressBook={{ entries: [], save: jest.fn() }}
+        />,
+      );
+      await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Address book' }));
+      const dialog = screen.getByRole('dialog', { name: 'Address book' });
+      await act(async () => finish([{ rawValue: 'bcrt1qlate-scan' }]));
+      expect(dialog).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+      expect(await screen.findByTestId('passkey-send-scan')).toBeVisible();
+    } finally {
+      restore(previous);
+    }
+  });
+
   it('cancels a queued frame on unmount and ignores it if the browser still invokes it', async () => {
     const previous = descriptors();
     const detect = jest.fn().mockResolvedValue([]);
@@ -328,11 +404,11 @@ describe('passkey send camera and paste', () => {
     }
   });
 
-  it('pastes a destination and preserves the camera screen on missing or rejected clipboard access', async () => {
+  it('preserves the camera screen on missing or rejected clipboard access', async () => {
     const previous = descriptors();
     Reflect.deleteProperty(navigator, 'clipboard');
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       expect(screen.getByText('Paste is not available in this browser.')).toBeInTheDocument();
 
@@ -340,12 +416,87 @@ describe('passkey send camera and paste', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       expect(screen.getAllByText('Paste is not available in this browser.')).toHaveLength(1);
 
+      view.unmount();
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: { readText: jest.fn().mockRejectedValue(new Error('denied')) },
       });
+      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      expect(screen.getAllByText('Paste is not available in this browser.')).toHaveLength(1);
+      expect(await screen.findByText('Paste is not available in this browser.')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('ignores delayed clipboard text after a manual destination is selected', async () => {
+    const previous = descriptors();
+    let finishPaste: (text: string) => void = () => undefined;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: jest.fn(
+          () =>
+            new Promise<string>((resolve) => {
+              finishPaste = resolve;
+            }),
+        ),
+      },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      fireEvent.change(screen.getByLabelText('Address or payment request'), { target: { value: 'bcrt1qmanual' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await act(async () => finishPaste('bcrt1qlate-paste'));
+      expect(screen.getByText('bcrt1qmanual')).toBeInTheDocument();
+      expect(screen.queryByText('bcrt1qlate-paste')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('ignores a delayed clipboard rejection after manual entry opens', async () => {
+    const previous = descriptors();
+    let rejectPaste: (error: Error) => void = () => undefined;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: jest.fn(
+          () =>
+            new Promise<string>((_resolve, reject) => {
+              rejectPaste = reject;
+            }),
+        ),
+      },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      await act(async () => rejectPaste(new Error('late denial')));
+      expect(screen.getByRole('dialog', { name: 'Enter recipient' })).toBeInTheDocument();
+      expect(screen.queryByText('Paste is not available in this browser.')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('keeps the camera screen and reports an empty clipboard', async () => {
+    const previous = descriptors();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn().mockResolvedValue('   ') },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('The clipboard is empty.'));
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
     } finally {
       restore(previous);
     }

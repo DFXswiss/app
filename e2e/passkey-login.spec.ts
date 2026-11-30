@@ -738,12 +738,17 @@ test.describe('Passkey login', () => {
   test('shows the payment review and sent confirmation', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as HistoryWindow).__dfxHandbookPasskeySend = async (input, confirm) => {
+        const summary = {
+          fast: { fee: 213, feeRate: 3, change: 134787 },
+          normal: { fee: 141, feeRate: 2, change: 134859 },
+          slow: { fee: 71, feeRate: 1, change: 134929 },
+        }[input.feeRate];
         const accepted = await confirm({
           destination: input.destination,
           amount: Number(input.amount),
-          fee: 141,
-          feeRate: 2,
-          change: 134859,
+          fee: summary.fee,
+          feeRate: summary.feeRate,
+          change: summary.change,
         });
         if (!accepted) throw new Error('Payment cancelled');
         return { txid: 'a'.repeat(64) };
@@ -761,6 +766,12 @@ test.describe('Passkey login', () => {
     const review = send.getByTestId('passkey-send-review');
     await expect(review.getByRole('heading', { name: 'Check the payment' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-send-review.png', { fullPage: true });
+    await review.getByRole('button', { name: /Fast/ }).click();
+    await expect(review.getByText('0.00000213 BTC (3 sat/vB)')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-desk-send-review-fast.png', { fullPage: true });
+    await review.getByRole('button', { name: /Slow/ }).click();
+    await expect(review.getByText('0.00000071 BTC (1 sat/vB)')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-desk-send-review-slow.png', { fullPage: true });
     await review.getByRole('button', { name: 'Send' }).click();
     const done = send.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Sent');

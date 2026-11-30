@@ -539,6 +539,7 @@
     "Copy": "Copier",
     "Share": "Partager",
     "Paste is not available in this browser.": "Le collage n’est pas disponible dans ce navigateur.",
+    "The clipboard is empty.": "Le presse-papiers est vide.",
     "Clipboard is not available.": "Le presse-papiers n’est pas disponible.",
     "QR scanning is not available in this browser.": "Le scan QR n’est pas disponible dans ce navigateur.",
     "Bitcoin Regtest": "Bitcoin Regtest",

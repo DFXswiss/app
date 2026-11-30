@@ -430,6 +430,20 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
   });
 
+  it('shows the complete verified destination on the review screen', async () => {
+    const destination = 'bcrt1qstart-review-middle-marker-that-must-stay-visible-end';
+    const send: SendPayment = async (_input, confirm) => {
+      void confirm({ ...REVIEW, destination });
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    await renderSend(send);
+    enterAmount(destination, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const shownDestination = await screen.findByText(destination);
+    expect(shownDestination).toHaveClass('break-all', 'font-mono');
+    expect(shownDestination).toHaveTextContent('review-middle-marker');
+  });
+
   it('keeps send-max when a fee change re-prepares the payment', async () => {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
       const accepted = await confirm(REVIEW);
@@ -571,5 +585,19 @@ describe('PasskeySendPanel', () => {
     second.unmount();
     await act(async () => failedFees.reject(new Error('offline')));
     expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+  });
+
+  it('rejects a confirmation callback that arrives after unmounting during preparation', async () => {
+    let confirmAfterUnmount: Parameters<SendPayment>[1] | undefined;
+    const send: SendPayment = async (_input, confirm) => {
+      confirmAfterUnmount = confirm;
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    const view = await renderSend(send);
+    enterAmount('bcrt1qdest', '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    if (!confirmAfterUnmount) throw new Error('Missing confirmation callback');
+    view.unmount();
+    await expect(confirmAfterUnmount(REVIEW)).resolves.toBe(false);
   });
 });

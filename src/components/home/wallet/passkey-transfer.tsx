@@ -60,6 +60,7 @@ export interface BarcodeDetectorLike {
 type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
 
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
+const CLIPBOARD_EMPTY = 'The clipboard is empty.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
 const CAMERA_BLOCKED = 'Camera access is blocked. Allow it in your browser settings or choose another way below.';
 
@@ -246,6 +247,7 @@ export function PasskeySendPanel({
     );
     return () => {
       alive = false;
+      sendGenerationRef.current += 1;
       decideRef.current?.(false);
       decideRef.current = undefined;
       if (holdTimerRef.current !== undefined) clearTimeout(holdTimerRef.current);
@@ -314,6 +316,7 @@ export function PasskeySendPanel({
   }
 
   function selectDestination(value: string): void {
+    pasteGenRef.current += 1;
     setDestination(value);
     setPanelMessage(undefined);
     stopScan();
@@ -327,6 +330,7 @@ export function PasskeySendPanel({
   const frameIdRef = useRef<number>();
   const cancelledRef = useRef(true);
   const scanGenRef = useRef(0);
+  const pasteGenRef = useRef(0);
 
   function stopScan(): void {
     scanGenRef.current += 1;
@@ -352,6 +356,7 @@ export function PasskeySendPanel({
   useEffect(() => {
     return () => {
       scanGenRef.current += 1;
+      pasteGenRef.current += 1;
       cancelledRef.current = true;
       if (frameIdRef.current !== undefined) cancelAnimationFrame(frameIdRef.current);
       streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -404,6 +409,7 @@ export function PasskeySendPanel({
   }, [cameraOpen]);
 
   async function onPaste(): Promise<void> {
+    const generation = ++pasteGenRef.current;
     const clipboard = navigator.clipboard;
     if (clipboard === undefined || clipboard.readText === undefined) {
       setPanelMessage(PASTE_UNAVAILABLE);
@@ -411,8 +417,14 @@ export function PasskeySendPanel({
     }
     try {
       const text = await clipboard.readText();
+      if (generation !== pasteGenRef.current) return;
+      if (text.trim() === '') {
+        setPanelMessage(CLIPBOARD_EMPTY);
+        return;
+      }
       selectDestination(text);
     } catch {
+      if (generation !== pasteGenRef.current) return;
       setPanelMessage(PASTE_UNAVAILABLE);
     }
   }
@@ -457,6 +469,28 @@ export function PasskeySendPanel({
       holdTimerRef.current = undefined;
     }
     setHolding(false);
+  }
+
+  function openManual(): void {
+    pasteGenRef.current += 1;
+    stopScan();
+    setManualOpen(true);
+  }
+
+  function closeManual(): void {
+    setManualOpen(false);
+    void onScan();
+  }
+
+  function openAddressBook(): void {
+    pasteGenRef.current += 1;
+    stopScan();
+    setAddressBookOpen(true);
+  }
+
+  function closeAddressBook(): void {
+    setAddressBookOpen(false);
+    void onScan();
   }
 
   function startHold(): void {
@@ -532,7 +566,7 @@ export function PasskeySendPanel({
         </h2>
         <div className="grid justify-items-center gap-1 py-5 text-center">
           <p className="text-[36px] font-bold leading-tight text-dfxBlue-800">{formatBtc(review.amount)}</p>
-          <p className="max-w-full break-all font-mono text-sm text-dfxGray-800">{shortAddress(review.destination)}</p>
+          <p className="max-w-full break-all font-mono text-sm text-dfxGray-800">{review.destination}</p>
         </div>
         <fieldset disabled={disabled}>
           <legend className="mb-2 text-sm font-semibold text-dfxBlue-800">{t('Speed')}</legend>
@@ -703,7 +737,7 @@ export function PasskeySendPanel({
             </div>
           </>
         )}
-        {panelMessage ? <p className="mb-2 text-center text-sm">{t(panelMessage)}</p> : null}
+        {panelMessage ? <p role="status" className="mb-2 text-center text-sm">{t(panelMessage)}</p> : null}
         <div className={`grid w-full gap-2 ${addressBook ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <button
             type="button"
@@ -717,7 +751,7 @@ export function PasskeySendPanel({
           </button>
           <button
             type="button"
-            onClick={() => setManualOpen(true)}
+            onClick={openManual}
             className="grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/30 bg-white text-sm font-semibold text-dfxBlue-800"
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
@@ -729,7 +763,7 @@ export function PasskeySendPanel({
             <button
               ref={addressBookButtonRef}
               type="button"
-              onClick={() => setAddressBookOpen(true)}
+              onClick={openAddressBook}
               className="grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/30 bg-white text-sm font-semibold text-dfxBlue-800"
             >
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
@@ -741,7 +775,7 @@ export function PasskeySendPanel({
         </div>
       </div>
       {manualOpen ? (
-        <PasskeySheet title={t('Enter recipient')} onClose={() => setManualOpen(false)}>
+        <PasskeySheet title={t('Enter recipient')} onClose={closeManual}>
           <div className="grid gap-5">
             <label className="grid gap-2 text-sm font-semibold">
               {t('Address or payment request')}
@@ -770,7 +804,7 @@ export function PasskeySendPanel({
         <PasskeyAddressBook
           entries={addressBook.entries}
           returnFocus={addressBookButtonRef.current}
-          onClose={() => setAddressBookOpen(false)}
+          onClose={closeAddressBook}
           onSelect={selectDestination}
         />
       ) : null}
