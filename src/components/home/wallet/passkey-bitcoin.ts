@@ -161,6 +161,7 @@ export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], strin
 };
 
 // wallet-api returns the history already merged and capped; this only maps rows to the list layout.
+// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself.
 export function historyItems(
   rows: PasskeyBitcoinHistoryRow[],
   translate: (key: string) => string,

@@ -1,8 +1,11 @@
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
 interface PasskeySettingsSheetProps {
   busy: boolean;
+  currency: WalletCurrency;
+  onCurrencyChange: (currency: WalletCurrency) => void;
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
@@ -64,8 +67,13 @@ function Chevron(): JSX.Element {
 }
 
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
+  const choices = 'flex flex-wrap gap-1 px-4 pb-3';
+  const choice = (selected: boolean) =>
+    `min-h-[44px] min-w-[52px] rounded-md border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 ${
+      selected ? 'border-dfxBlue-800 bg-dfxBlue-800 text-white' : 'border-dfxGray-500 bg-white'
+    }`;
   const row =
     'flex min-h-[60px] w-full items-center gap-3 border-b border-dfxGray-400 px-4 py-3 text-left last:border-b-0 focus-visible:outline focus-visible:outline-2';
   const text = 'min-w-0 flex-1 text-base font-medium';
@@ -93,6 +101,40 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           {t(props.note)}
         </p>
       )}
+      <h3 className={group}>{t('Display')}</h3>
+      <div className={card}>
+        <p id="passkey-settings-currency" className="px-4 pb-2 pt-3 text-base font-medium">
+          {t('Currency')}
+        </p>
+        <div role="group" aria-labelledby="passkey-settings-currency" className={choices}>
+          {WALLET_CURRENCIES.map((symbol) => (
+            <button
+              key={symbol}
+              aria-pressed={props.currency === symbol}
+              className={choice(props.currency === symbol)}
+              onClick={() => props.onCurrencyChange(symbol)}
+            >
+              {symbol}
+            </button>
+          ))}
+        </div>
+        <p id="passkey-settings-language" className="px-4 pb-2 pt-1 text-base font-medium">
+          {t('Language')}
+        </p>
+        <div role="group" aria-labelledby="passkey-settings-language" className={choices}>
+          {availableLanguages.map((item) => (
+            <button
+              key={item.id}
+              lang={item.symbol.toLowerCase()}
+              aria-pressed={language?.id === item.id}
+              className={choice(language?.id === item.id)}
+              onClick={() => changeLanguage(item)}
+            >
+              {item.foreignName}
+            </button>
+          ))}
+        </div>
+      </div>
       <h3 className={group}>{t('Security')}</h3>
       <div className={card}>
         <button className={row} disabled={props.busy} onClick={props.onWords}>

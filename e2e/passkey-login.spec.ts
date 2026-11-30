@@ -163,6 +163,28 @@ const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CRE
 
 const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat/vB', rates: { fast: 3, normal: 2, slow: 1 } };
 
+// The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
+// case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
+const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
+
+// GET bitcoin/BitcoinRegtest/balance-history?currency=…&period=…: two points, the last one holding the
+// account's 150 000 sats, marked as a test value as wallet-api does for regtest. The wallet holds sats,
+// so the desk never asks for the BTC price history and the spec does not answer it.
+function deskBalanceHistory(url: URL): Record<string, unknown> {
+  const currency = url.searchParams.get('currency') ?? 'chf';
+  return {
+    blockchain: 'BitcoinRegtest',
+    currency,
+    period: url.searchParams.get('period') ?? '1w',
+    points: [
+      { time: 1764201600, btc: '0', fiat: 0 },
+      { time: 1764288000, btc: '150000', fiat: DESK_FIAT[currency] ?? DESK_FIAT.chf },
+    ],
+    complete: true,
+    testValue: true,
+  };
+}
+
 // POST /account echoes the asked addresses; the first one received 0.0015 BTC in one confirmed transaction.
 function deskAccount(addresses: string[]): Record<string, unknown> {
   return {
@@ -209,7 +231,8 @@ function postedAddresses(raw: string | null): string[] {
 async function installDeskRoutes(page: Page, options: { prepareError?: Record<string, unknown> } = {}): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, BITCOIN_ONLY);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
@@ -227,6 +250,9 @@ async function installDeskRoutes(page: Page, options: { prepareError?: Record<st
       return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
+    if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
+      return fulfillJson(route, deskBalanceHistory(url));
+    }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepareError) {
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
     }
@@ -961,12 +987,29 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-settings-danger.png');
   });
 
+  test('shows the currency and language choice of the settings', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog.getByRole('group', { name: 'Currency' })).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Language' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveScreenshot('passkey-wallet-settings-display.png');
+  });
+
   test('shows the wallet with EUR selected', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
-    const eur = page.getByRole('button', { name: 'EUR', exact: true });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    const eur = dialog.getByRole('button', { name: 'EUR', exact: true });
     await eur.click();
     await expect(eur).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    // The fiat value of the last balance-history point the spec answers for EUR, marked as a test value.
+    await expect(page.getByRole('button', { name: /Total balance/ })).toContainText(String(DESK_FIAT.eur));
+    await expect(page.getByTestId('passkey-test-value')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-start-eur.png');
   });
 

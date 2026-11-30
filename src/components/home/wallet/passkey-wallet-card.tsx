@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
+import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
 export const PASSKEY_CARD_BACKGROUND = {
@@ -9,14 +11,16 @@ export const PASSKEY_CARD_BACKGROUND = {
   backgroundSize: 'cover',
 };
 
-export function formatWalletAmount(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
-}
+export const TEST_VALUE_HINT = 'Test value at the Bitcoin price';
 
 interface PasskeyWalletCardProps {
-  balance?: { chf: number; eur: number };
-  currency: 'CHF' | 'EUR';
-  onCurrencyChange: (currency: 'CHF' | 'EUR') => void;
+  // Total in `currency` as wallet-api returns it; undefined while it loads or after it failed.
+  total?: number;
+  currency: WalletCurrency;
+  // wallet-api marks the total of a test network valued at the mainnet BTC price.
+  testValue?: boolean;
+  // The balance chart under the total; the card has none without it.
+  chart?: ReactNode;
   expanded: boolean;
   busy?: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -25,9 +29,10 @@ interface PasskeyWalletCardProps {
 }
 
 export default function PasskeyWalletCard({
-  balance,
+  total,
   currency,
-  onCurrencyChange,
+  testValue,
+  chart,
   expanded,
   busy,
   onExpandedChange,
@@ -38,9 +43,7 @@ export default function PasskeyWalletCard({
   const t = (key: string) => translate('screens/home', key);
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-  const currentSymbol = currency;
-  const value = balance?.[currentSymbol.toLowerCase() as 'chf' | 'eur'];
-  const formatted = value === undefined ? undefined : formatWalletAmount(value, locale);
+  const formatted = total === undefined ? undefined : formatWalletAmount(total, locale);
   const lastSeparator = formatted ? Math.max(formatted.lastIndexOf('.'), formatted.lastIndexOf(',')) : -1;
   return (
     <header
@@ -89,20 +92,6 @@ export default function PasskeyWalletCard({
         </div>
         <div className="mt-4 flex items-center justify-between gap-2">
           <span className="text-sm">{t('Total balance')}</span>
-          <div role="group" className="flex rounded-lg bg-white/10 p-1" aria-label={t('Currency')}>
-            {(['CHF', 'EUR'] as const).map((symbol) => (
-              <button
-                key={symbol}
-                aria-pressed={currentSymbol === symbol}
-                className={`min-h-[44px] min-w-[52px] rounded-md px-2 text-sm ${
-                  currentSymbol === symbol ? 'bg-white text-dfxBlue-800' : ''
-                }`}
-                onClick={() => onCurrencyChange(symbol)}
-              >
-                {symbol}
-              </button>
-            ))}
-          </div>
         </div>
         <button
           className="my-2 block min-h-[56px] max-w-full text-left focus-visible:outline focus-visible:outline-2"
@@ -113,12 +102,18 @@ export default function PasskeyWalletCard({
             <span className="block text-xl font-semibold text-white/80">{t('Not available yet')}</span>
           ) : (
             <span className="whitespace-nowrap">
-              <span className="mr-2 text-xl">{currentSymbol === 'EUR' ? '€' : 'CHF'}</span>
+              <span className="mr-2 text-xl">{currencySymbol(currency)}</span>
               <span className="text-4xl font-bold sm:text-5xl">{formatted.slice(0, lastSeparator)}</span>
               <span className="text-2xl">{formatted.slice(lastSeparator)}</span>
             </span>
           )}
+          {formatted !== undefined && testValue && (
+            <span data-testid="passkey-test-value" className="mt-1 block text-sm text-white/80">
+              {t(TEST_VALUE_HINT)}
+            </span>
+          )}
         </button>
+        {chart}
       </div>
       <button
         aria-expanded={expanded}

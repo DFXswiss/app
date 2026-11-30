@@ -1,11 +1,23 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyRevokeSheet from '../components/home/wallet/passkey-revoke-sheet';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
 
+const mockChangeLanguage = jest.fn();
+const mockLanguages = [
+  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
+  { id: 2, symbol: 'EN', name: 'English', foreignName: 'English' },
+  { id: 3, symbol: 'FR', name: 'French', foreignName: 'Français' },
+  { id: 4, symbol: 'IT', name: 'Italian', foreignName: 'Italiano' },
+];
+let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[0];
+
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_namespace: string, text: string) => text,
+    availableLanguages: mockLanguages,
+    language: mockLanguage,
+    changeLanguage: mockChangeLanguage,
   }),
 }));
 
@@ -210,6 +222,8 @@ describe('Passkey wallet dialogs', () => {
       onClose = jest.fn();
     const props = {
       busy: false,
+      currency: 'CHF' as const,
+      onCurrencyChange: jest.fn(),
       onWords,
       onRefresh,
       onStatus,
@@ -266,5 +280,56 @@ describe('Passkey wallet dialogs', () => {
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();
     screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
+  });
+
+  it('chooses the wallet currency and the app language in the settings', () => {
+    const onCurrencyChange = jest.fn();
+    const props = {
+      busy: false,
+      currency: 'EUR' as const,
+      onCurrencyChange,
+      onWords: jest.fn(),
+      onRefresh: jest.fn(),
+      onStatus: jest.fn(),
+      onDiagnostics: jest.fn(),
+      onAnotherPasskey: jest.fn(),
+      onRevoke: jest.fn(),
+      onCancel: jest.fn(),
+      onClose: jest.fn(),
+    };
+    mockLanguage = mockLanguages[0];
+    const view = render(<PasskeySettingsSheet {...props} />);
+    expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
+
+    const currencies = screen.getByRole('group', { name: 'Currency' });
+    expect(within(currencies).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'CHF',
+      'EUR',
+      'USD',
+    ]);
+    expect(within(currencies).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(currencies).getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(within(currencies).getByRole('button', { name: 'USD' }));
+    expect(onCurrencyChange).toHaveBeenCalledWith('USD');
+
+    const languages = screen.getByRole('group', { name: 'Language' });
+    expect(within(languages).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Deutsch',
+      'English',
+      'Français',
+      'Italiano',
+    ]);
+    expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
+    fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));
+    expect(mockChangeLanguage).toHaveBeenCalledWith(mockLanguages[3]);
+
+    // Before the app language is known, no language is marked as chosen.
+    mockLanguage = undefined;
+    view.rerender(<PasskeySettingsSheet {...props} />);
+    within(screen.getByRole('group', { name: 'Language' }))
+      .getAllByRole('button')
+      .forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'false'));
+    mockLanguage = mockLanguages[0];
   });
 });

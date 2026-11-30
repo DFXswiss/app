@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import PasskeyBalanceChart from './passkey-balance-chart';
 import {
   bitcoinBlockchain,
   bitcoinLabel,
@@ -12,11 +13,23 @@ import {
   formatBtc,
   historyItems,
   walletTxPath,
+  type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
 import PasskeyChoiceList, { type PasskeyChoice } from './passkey-choice-list';
+import {
+  DEFAULT_PERIOD,
+  chartCacheKey,
+  clearChartCache,
+  loadWalletChart,
+  readChartCache,
+  writeChartCache,
+  type WalletChart,
+  type WalletPeriod,
+} from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
+import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
@@ -37,7 +50,7 @@ import {
   type SendPayment,
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
-import PasskeyWalletCard, { formatWalletAmount } from './passkey-wallet-card';
+import PasskeyWalletCard from './passkey-wallet-card';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
@@ -87,14 +100,34 @@ interface ShownAsset {
   amount: string;
   chf?: number;
   eur?: number;
+  usd?: number;
   network?: string;
+}
+
+function fiatField(currency: WalletCurrency, value: number | undefined): Pick<ShownAsset, 'chf' | 'eur' | 'usd'> {
+  return { [fiatKey(currency)]: value };
+}
+
+// The addresses the last discovery asked wallet-api about, and the session it ran in; each discovery
+// is a new source, so a reload or a send also reloads the chart without its cached answers.
+interface ChartSource {
+  blockchain: PasskeyBitcoinBlockchain;
+  addresses: string[];
+  session: OpenPasskey;
+}
+
+// The chart answer for one cache key. A key of undefined belongs to a wallet that failed to load.
+interface ChartState {
+  key?: string;
+  data?: WalletChart;
+  failed?: boolean;
 }
 
 type ShownReceive =
   { family: ReceiveFamily; label: string; address: string } | { family: ReceiveFamily; label: string; error: string };
 
 export interface PasskeyDeskProps {
-  balance?: { chf: number; eur: number };
+  balance?: { chf: number; eur: number; usd?: number };
   assets?: ShownAsset[];
   history?: PasskeyHistory;
   receiveError?: ReceiveFamily;
@@ -154,13 +187,12 @@ export default function PasskeyDesk({
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount();
-  const [currentSymbol, setCurrentSymbol] = useState<'CHF' | 'EUR'>(() => {
-    try {
-      return localStorage.getItem('dfx.wallet.currency') === 'EUR' ? 'EUR' : 'CHF';
-    } catch {
-      return 'CHF';
-    }
-  });
+  const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
+  const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
+  const [chartSource, setChartSource] = useState<ChartSource>();
+  const [chart, setChart] = useState<ChartState>();
+  // The source whose answers the chart cache holds; a newer source starts without them.
+  const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
@@ -297,6 +329,7 @@ export default function PasskeyDesk({
 
   // Families, then the Bitcoin account with the device's gap-limit discovery. wallet-api answers
   // balance, used flags and history; the device only chooses which of its addresses to ask about.
+  // The discovered addresses then feed the balance history (total and chart, see the effect below).
   async function loadWallet(session: OpenPasskey): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
@@ -310,10 +343,35 @@ export default function PasskeyDesk({
     );
     if (!isLive(session)) return;
     setAccount(found.account);
+    setChartSource({ blockchain, addresses: found.addresses, session });
     updateOpenPasskey(session, {
       receiveIndex: found.receiveIndex,
       addressLimitReached: found.addressLimitReached || undefined,
     });
+  }
+
+  // A wallet that could not load has no balance history: the chart says so instead of loading forever.
+  // Only for the session that is still open; a later one shows its own state.
+  function markChartFailed(session: OpenPasskey): boolean {
+    if (!isLive(session)) return false;
+    setChart({ failed: true });
+    return true;
+  }
+
+  // «Reload data» and the reload after a send start a new source at once: total, fiat row and chart
+  // drop the value from before (and its cache) and wait for the fresh answer, not only once discovery
+  // has finished. A failed reload shows the chart as not available instead of the old total.
+  async function reloadWallet(session: OpenPasskey): Promise<void> {
+    clearChartCache();
+    cachedSource.current = undefined;
+    setChartSource(undefined);
+    setChart(undefined);
+    try {
+      await loadWallet(session);
+    } catch (caught) {
+      markChartFailed(session);
+      throw caught;
+    }
   }
 
   // Buy and sell stay on the DFX API: the hand-off page signs in with the passkey login address and
@@ -335,8 +393,10 @@ export default function PasskeyDesk({
     if (!session) return;
     setFamilies(undefined);
     setAccount(undefined);
+    setChartSource(undefined);
+    setChart(undefined);
     loadWallet(session).catch((caught) => {
-      if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
+      if (markChartFailed(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
       addressSyncStarted.add(session.keys);
@@ -363,6 +423,34 @@ export default function PasskeyDesk({
     handoffStarted.current = attempt;
     void openDfx(handoff);
   }, [handoff, token, busy]);
+
+  // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
+  // BTC price history for an empty wallet). On a currency or period change a cached answer of the same
+  // source paints at once and is replaced by the fresh one. A new source (sign-in, reload, after a send)
+  // drops the cache, so total and fiat row wait for the fresh answer instead of showing the value from
+  // before. An answer for a key that is no longer shown is only cached, and only while its source is
+  // the current one and its session is still open.
+  useEffect(() => {
+    if (!chartSource) return;
+    if (cachedSource.current !== chartSource) {
+      cachedSource.current = chartSource;
+      clearChartCache();
+    }
+    const key = chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
+    setChart({ key, data: readChartCache(key) });
+    let current = true;
+    loadWalletChart(walletApiRef.current, chartSource.blockchain, chartSource.addresses, currentSymbol, period)
+      .then((data) => {
+        if (cachedSource.current === chartSource && isLive(chartSource.session)) writeChartCache(key, data);
+        if (current) setChart({ key, data });
+      })
+      .catch(() => {
+        if (current) setChart({ key, failed: true });
+      });
+    return () => {
+      current = false;
+    };
+  }, [chartSource, currentSymbol, period]);
 
   if (!open) return <StyledVerticalStack gap={2} center />;
 
@@ -393,6 +481,7 @@ export default function PasskeyDesk({
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    clearChartCache();
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
   };
@@ -411,7 +500,7 @@ export default function PasskeyDesk({
   const sendPayment: SendPayment = async (input, confirm) => {
     const sent = await passkeySend(input, (prepared) => confirm(sendReview(prepared, input)));
     const session = getOpenPasskey();
-    if (session) loadWallet(session).catch(() => undefined);
+    if (session) reloadWallet(session).catch(() => undefined);
     return sent;
   };
 
@@ -507,8 +596,20 @@ export default function PasskeyDesk({
             return { family, label, error: t(passkeyMessage(caught)) };
           }
         });
+  // The total is the fiat value of the last wallet-api balance point for the shown currency and
+  // period; wallet-api marks a test network's value. The state of an older key is not shown.
+  const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
+  const shownChart = chart?.key === shownKey ? chart : undefined;
+  const accountTotal = shownChart?.data?.total;
+  const total = balance ? balance[fiatKey(currentSymbol)] : accountTotal;
+  const chartShown = families === undefined || (families.includes('bitcoin') && canUseKeys(open));
   const accountAssets: ShownAsset[] | undefined = account && [
-    { name: 'Bitcoin', amount: formatBtc(account.balance.total), network: t(bitcoinLabel(network)) },
+    {
+      name: 'Bitcoin',
+      amount: formatBtc(account.balance.total),
+      network: t(bitcoinLabel(network)),
+      ...fiatField(currentSymbol, accountTotal),
+    },
   ];
   const shownAssets = assets ?? accountAssets;
   const shownHistory: PasskeyHistory | undefined =
@@ -613,17 +714,21 @@ export default function PasskeyDesk({
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
       <PasskeyWalletCard
         onHome={onHome}
-        balance={balance}
+        total={total}
         busy={busy}
         currency={currentSymbol}
-        onCurrencyChange={(symbol) => {
-          setCurrentSymbol(symbol);
-          try {
-            localStorage.setItem('dfx.wallet.currency', symbol);
-          } catch {
-            // Keep the selection in memory when storage is unavailable.
-          }
-        }}
+        testValue={shownChart?.data?.testValue}
+        chart={
+          chartShown ? (
+            <PasskeyBalanceChart
+              chart={shownChart?.data}
+              failed={shownChart?.failed}
+              currency={currentSymbol}
+              period={period}
+              onPeriodChange={setPeriod}
+            />
+          ) : undefined
+        }
         expanded={expanded}
         onExpandedChange={setExpanded}
         onSettings={() => openSheet('settings')}
@@ -638,7 +743,7 @@ export default function PasskeyDesk({
           <h2 className="mb-2 text-xl font-bold">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {shownAssets?.map((asset, index) => {
-              const fiat = asset[currentSymbol.toLowerCase() as 'chf' | 'eur'];
+              const fiat = asset[fiatKey(currentSymbol)];
               return (
                 <div
                   key={`${asset.name}:${index}`}
@@ -697,6 +802,11 @@ export default function PasskeyDesk({
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy}
+          currency={currentSymbol}
+          onCurrencyChange={(symbol) => {
+            setCurrentSymbol(symbol);
+            storeWalletCurrency(symbol);
+          }}
           note={note}
           noteKind={
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'
@@ -706,7 +816,7 @@ export default function PasskeyDesk({
           }}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
-              await loadWallet(session);
+              await reloadWallet(session);
               if (isCurrent()) setNote(t('Data reloaded.'), 'refresh');
             })
           }

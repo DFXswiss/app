@@ -184,4 +184,16 @@ describe('passkey bitcoin helpers', () => {
     expect(walletTxPath('abc')).toBe('/wallet/tx/abc');
     expect(walletTxPath('a/b?c')).toBe('/wallet/tx/a%2Fb%3Fc');
   });
+
+  it('prices no row in the app: wallet-api names no fiat value per transaction', () => {
+    const items = historyItems(
+      [
+        { txid: 'a', confirmed: true, time: 1764288000, netAmount: 150000, direction: 'incoming' },
+        { txid: 'b', confirmed: true, time: 1764288000, netAmount: -25000, direction: 'outgoing' },
+      ],
+      (key: string) => key,
+      'en-US',
+    );
+    expect(items.map((item) => item.fiatValue)).toEqual(['', '']);
+  });
 });
