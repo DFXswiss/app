@@ -913,13 +913,14 @@ test.describe('Auth area e2e', () => {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
       await installVirtualPasskey(page);
-      await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en`);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);
 
       await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
       await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
       const url = new URL(page.url());
       expect(normPath(url.pathname)).toBe(subpage);
-      expect(url.searchParams.get('lang')).toBe('en');
+      // `lang` is a one-shot parameter the app strips after start-up (urlParamsToRemove); `feature` stays.
+      expect(url.searchParams.get('feature')).toBe('Passkey');
     });
   }
 

@@ -974,7 +974,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
   `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/pay`, `/wallet/sell`) signed out with the
-  virtual authenticator installed and checks the unlock form, the kept route and `lang`. A green run does not
+  virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
+  (`lang` is stripped by the app after start-up, so it is not checked). A green run does not
   prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
   stack does not start wallet-api.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
@@ -1006,6 +1007,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `http://localhost:3001`, because only a local, DEV or STG page host shows the simulation. A green run proves the
   button, the API call and the booked `bank_tx` credit of the confirmed buy; it does not prove the purchase that
   follows, because the stack's processing chain stays off.
+- **The payout simulation full-stack case plants a released payout and runs on the forwarded local host.**
+  In `e2e-stack/specs/sell-swap.spec.ts`, `/sell on a test host: Simulate payout …` opens the sell through
+  `http://localhost:3001` and, before the visitor's click, writes the starting rows the processing chain would
+  create: a `pending_sell` transaction with its `buy_fiat` (`createTransaction`), a released `fiat_output`
+  (`type` `BuyFiat`, a CHF bank, amount, remittance, `isReadyDate` set) inserted with SQL, and the
+  `buy_fiat."fiatOutputId"` link. A green run proves the button, the API call and the `bank_tx` debit the API books
+  and links to that payout; it does not prove that the processing chain creates, prices or releases a payout, nor a
+  real bank export or booking. The companion case without a planted payout proves the API's refusal reaches the
+  screen.
 - **The wallet route full-stack case opens the passkey form on the loc relying party.**
   In `e2e-stack/specs/auth.spec.ts`, the `/wallet` test installs a Chromium virtual
   authenticator (`e2e-stack/specs/passkey-virtual-authenticator.ts`), which removes the PRF

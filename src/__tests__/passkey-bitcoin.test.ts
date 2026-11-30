@@ -166,14 +166,16 @@ describe('passkey bitcoin helpers', () => {
       pending: false,
       pendingLabel: 'Unconfirmed',
     });
+    // No block time: no date, so a pending row reads "Unconfirmed" once (its pending label) and a confirmed row never.
     expect(items[1]).toMatchObject({
       type: 'send',
       title: 't:Sent Bitcoin',
-      date: 't:Unconfirmed',
+      date: '',
       direction: 'out',
       pending: true,
+      pendingLabel: 'Unconfirmed',
     });
-    expect(items[2]).toMatchObject({ txid: 'c', type: 'send', title: 't:Sent to yourself', date: 't:Unconfirmed' });
+    expect(items[2]).toMatchObject({ txid: 'c', type: 'send', title: 't:Sent to yourself', date: '', pending: false });
   });
 
   it('links a transaction to a public explorer only where one exists and builds its wallet route', () => {

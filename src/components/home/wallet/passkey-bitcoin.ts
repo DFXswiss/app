@@ -171,10 +171,8 @@ export function historyItems(
     txid: row.txid,
     type: row.direction === 'incoming' ? 'receive' : 'send',
     title: translate(HISTORY_TITLES[row.direction]),
-    date:
-      typeof row.time === 'number'
-        ? new Date(row.time * 1000).toLocaleDateString(locale)
-        : translate('Unconfirmed'),
+    // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
+    date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
     amount: formatSignedBtc(row.netAmount),
     direction: row.direction === 'incoming' ? 'in' : 'out',
     fiatValue: '',
