@@ -316,8 +316,12 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       launchCredentials.remove();
       await createSession(address, signature, key, wallet);
     } catch (e) {
-      api.logout();
-      setWallet();
+      // A failed sign-in of the passkey wallet (the buy or sell hand-off) keeps the session that existed: a
+      // logout here would lock the open wallet, and the hand-off page shows the error with Try again instead.
+      if (wallet !== WalletType.PASSKEY) {
+        api.logout();
+        setWallet();
+      }
 
       throw e;
     }

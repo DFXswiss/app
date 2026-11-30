@@ -1113,9 +1113,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   between wallet pages keeps one mounted stub (a mount counter in the mocked wrapper) while leaving
   them remounts the screen, and that a closed wallet reopens on the next navigation. It does not prove a real session, a real SDK, a real passkey
   ceremony, the published components or that the home shell's other modes work against the real
-  feature tree. `src/__tests__/layout-wrapper.test.tsx` proves against in-memory hooks that logout,
-  another account and login after the wallet opened without an account keep the same open passkey
-  and do not call `keys.wipe`. It does not prove the real SDK or a real DFX session.
+  feature tree. `src/__tests__/layout-wrapper.test.tsx` proves against in-memory hooks that another
+  account and a login after the wallet opened without an account keep the same open passkey and do not
+  call `keys.wipe`. A DFX logout locks the wallet instead (`src/contexts/wallet.context.tsx` calls
+  `lockOpenPasskey` from `passkey-lock.ts`; see the entries on `wallet.context.test.tsx` and
+  `passkey-lock.test.ts`). It does not prove the real SDK or a real DFX session.
 - **The ungated wallet route unit test replaces the session, the connect form and a page-host object.**
   `src/__tests__/wallet-ungated.test.tsx` runs the real home screen, the real feature tree, the real
   feature-flag hook, the real host check from `src/util/test-network.ts` and the real navigation hook
@@ -1136,10 +1138,24 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The layout-wrapper unit test replaces DFX session hooks, the layout shell and key destruction.**
   `src/__tests__/layout-wrapper.test.tsx` replaces `useSessionContext` and `useAuthContext`
   from `@dfx.swiss/react` with in-memory objects, replaces `Layout` with a passthrough and uses
-  `jest.fn` for `keys.wipe`. A green run proves that logout, another account and login after the
-  wallet opened without an account do not call that stub and keep the same in-memory passkey
-  object. It does not prove a real DFX session, the published SDK, the real layout shell or
-  destruction of actual key material.
+  `jest.fn` for `keys.wipe`. A green run proves that another account and a login after the wallet
+  opened without an account do not call that stub and keep the same in-memory passkey object. It does
+  not prove a real DFX session, the published SDK, the real layout shell or destruction of actual key
+  material.
+- **The logout lock unit tests replace the lock and the chart cache.**
+  `src/__tests__/wallet.context.test.tsx` replaces `lockOpenPasskey` with a `jest.fn` next to its
+  in-memory session hooks; a green run proves the provider calls it exactly on the step from logged in to
+  logged out (not for a session that was never logged in, not while the session is uninitialised, and not
+  when a passkey hand-off sign-in fails). `src/__tests__/passkey-lock.test.ts` replaces `clearChartCache`
+  of `passkey-chart` with a `jest.fn` and uses a `jest.fn` for `keys.wipe`; a green run proves the lock
+  wipes the ring, closes the session and asks for the cache to be cleared. Neither proves a real DFX
+  logout, that the real chart cache is emptied, or destruction of actual key material.
+- **The CSP report function test calls the Pages Function by hand.**
+  `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
+  instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
+  `request.text`. A green run proves what the function answers and which sanitised line it logs for a given
+  body; it does not prove the Cloudflare Pages runtime, the routing through `public/_routes.json`, real
+  browser report bodies, or that Workers Logs receive the lines.
 - **The wallet entry visual spec answers the bootstrap itself.**
   `e2e/wallet-entry.spec.ts` fulfils geolocation-db, the bootstrap GETs and `/v2/**`.
   The loading shot plants an account token and holds `GET /v2/user`. Before that shot, the

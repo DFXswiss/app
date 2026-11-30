@@ -32,12 +32,8 @@ describe('LayoutWrapper passkey isolation', () => {
     applyDfxSession({ isLoggedIn: false });
   });
 
+  // A DFX logout locks the wallet; that is WalletContextProvider's job (wallet.context.test.tsx), not the layout's.
   it.each([
-    {
-      name: 'logs out',
-      before: { isLoggedIn: true, account: 7 },
-      after: { isLoggedIn: false },
-    },
     {
       name: 'changes to another account',
       before: { isLoggedIn: true, account: 7 },

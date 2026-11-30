@@ -530,6 +530,26 @@ describe('WalletContextProvider', () => {
     expect(ctx.blockchain).toBeUndefined();
   });
 
+  it('keeps the existing session and the open passkey wallet when its hand-off sign-in fails', async () => {
+    mockSession.isInitialized = true;
+    mockSession.isLoggedIn = true;
+    mockParams.isInitialized = false;
+    mockWalletGet.mockReturnValue(WalletType.MAIL);
+    mockGetSignMessage.mockRejectedValueOnce(new Error('sign fail'));
+    await renderProvider();
+
+    await act(async () => {
+      await expect(ctx.login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, mockOnSignMessage)).rejects.toThrow(
+        'sign fail',
+      );
+    });
+
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockWalletRemove).not.toHaveBeenCalled();
+    expect(ctx.activeWallet).toBe(WalletType.MAIL);
+    expect(mockLockOpenPasskey).not.toHaveBeenCalled();
+  });
+
   it('maps each MetaMask detection, including an unmatched wallet', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
