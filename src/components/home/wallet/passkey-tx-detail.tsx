@@ -15,12 +15,15 @@ import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 
 export const TX_NOT_FOUND = 'Transaction not found';
 export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
+// wallet-api capped the history (historyComplete: false): an older transaction may exist but not be loaded.
+export const TX_NOT_LOADED_BODY =
+  'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
 
 type View =
   | { status: 'loading' }
   | { status: 'error' }
-  | { status: 'missing' }
+  | { status: 'missing'; capped?: boolean }
   | { status: 'found'; row: PasskeyBitcoinHistoryRow };
 
 // One entry of the passkey Bitcoin history. Everything shown comes from the wallet-api account
@@ -62,7 +65,9 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
       // The receive index stays the wallet screen's business; this page only reads the history.
       const rows: PasskeyBitcoinHistoryRow[] = found.account.history;
       const row = rows.find((candidate) => candidate.txid === txid);
-      setView(row ? { status: 'found', row } : { status: 'missing' });
+      // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
+      const capped = 'historyComplete' in found.account && found.account.historyComplete === false;
+      setView(row ? { status: 'found', row } : { status: 'missing', capped });
     })().catch(() => {
       if (!cancelled) setView({ status: 'error' });
     });
@@ -122,7 +127,7 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
       )}
       {view.status === 'missing' && (
         <div className="py-5">
-          <p className="text-dfxGray-700">{t(TX_NOT_FOUND_BODY)}</p>
+          <p className="text-dfxGray-700">{t(view.capped ? TX_NOT_LOADED_BODY : TX_NOT_FOUND_BODY)}</p>
           <button type="button" className={`${button} mt-4 w-full border border-dfxGray-500`} onClick={onBack}>
             {t('Back to wallet')}
           </button>

@@ -471,7 +471,9 @@ export default function PasskeyDesk({
     },
     {
       label: 'Pay',
-      hint: 'Scan a payment QR code.',
+      // The send panel's Scan copies the QR content into the destination as it is; it does not read
+      // an amount or other payment details from the code, so the hint promises only the address.
+      hint: 'Scan the address from a QR code.',
       icon: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10',
       onSelect: () => openPage('pay'),
     },
@@ -579,7 +581,7 @@ export default function PasskeyDesk({
         </>
       );
     }
-    // Send to an address and Pay share the send panel; Pay scans the payment QR code into it.
+    // Send to an address and Pay share the send panel; its Scan reads the destination from a QR code.
     return bitcoinEnabled ? (
       <PasskeySendPanel
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}

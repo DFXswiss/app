@@ -16,7 +16,11 @@ function prepared(inputs: number[], fee: number, feeRate: number): unknown {
     prepare: { feeRate },
     summary: {
       inputs: inputs.map((amount) => ({ amount: BigInt(amount) })),
-      outputs: [{ amount: BigInt(1) }, { amount: BigInt(1) }],
+      // Two P2WPKH outputs (destination and change); only the address type is read.
+      outputs: [
+        { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
+        { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(1) },
+      ],
       fee: BigInt(fee),
     },
   };
@@ -72,8 +76,8 @@ describe('passkey payment', () => {
   it('refuses a sell payment whose PSBT pays above the fast rate or whose fee is out of proportion', async () => {
     setOpenPasskey(session);
     const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
-    // wallet-api reports 3 sat/vB, but the PSBT pays 1000 sats over at most 11 + 68 + 2·43 = 165 vB,
-    // above fast × 165 = 825 sats. The fee is still inside MAX_FEE_SHARE of 12345 sats.
+    // wallet-api reports 3 sat/vB, but the PSBT pays 1000 sats over 141 vB (one P2WPKH input, two
+    // P2WPKH outputs), above fast × 141 = 705 sats. The fee is still inside MAX_FEE_SHARE of 12345 sats.
     let sample = prepared([20000], 1000, 3);
     mockSend.mockImplementation(async (_params: unknown, confirm: (p: unknown) => Promise<boolean>) => {
       await confirm(sample);

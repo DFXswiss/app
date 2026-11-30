@@ -19,6 +19,7 @@ import PasskeyTxDetail, {
   TX_LOAD_ERROR,
   TX_NOT_FOUND,
   TX_NOT_FOUND_BODY,
+  TX_NOT_LOADED_BODY,
   txStatus,
 } from '../components/home/wallet/passkey-tx-detail';
 
@@ -74,13 +75,14 @@ const toSelf = {
   direction: 'self',
 };
 
-function answer(history: unknown[]) {
+// `completeness` is merged into the answer; `{}` leaves historyComplete out.
+function answer(history: unknown[], completeness: { historyComplete?: boolean } = { historyComplete: true }) {
   return (_blockchain: string, body: { addresses: string[] }) =>
     Promise.resolve({
       balance: { confirmed: 0, unconfirmed: 0, total: 0 },
       addresses: body.addresses.map((address) => ({ address, used: false })),
       history,
-      historyComplete: true,
+      ...completeness,
     });
 }
 
@@ -225,6 +227,30 @@ describe('PasskeyTxDetail', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Back$/ }));
     expect(onBack).toHaveBeenCalledTimes(2);
+  });
+
+  it('says only that the txid is not loaded when wallet-api capped the history', async () => {
+    mockGetAccount.mockImplementation(answer([incoming], { historyComplete: false }));
+    open();
+    await renderDetail('older');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+    expect(screen.getByText(TX_NOT_LOADED_BODY)).toBeInTheDocument();
+    expect(screen.queryByText(TX_NOT_FOUND_BODY)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to wallet' })).toBeInTheDocument();
+  });
+
+  it('shows a found txid from a capped history and treats an answer without historyComplete as complete', async () => {
+    mockGetAccount.mockImplementation(answer([incoming], { historyComplete: false }));
+    open();
+    const first = await renderDetail('in1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+    first.unmount();
+
+    mockGetAccount.mockImplementation(answer([incoming], {}));
+    await renderDetail('unknown');
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+    expect(screen.queryByText(TX_NOT_LOADED_BODY)).not.toBeInTheDocument();
   });
 
   it('finds nothing when Bitcoin is off or the ring is locked', async () => {
