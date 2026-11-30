@@ -548,6 +548,41 @@ describe('WalletContextProvider', () => {
     expect(mockWalletRemove).not.toHaveBeenCalled();
     expect(ctx.activeWallet).toBe(WalletType.MAIL);
     expect(mockLockOpenPasskey).not.toHaveBeenCalled();
+    // No DFX session token was stored, so there is none to restore.
+    expect(mockUpdateSession).not.toHaveBeenCalled();
+  });
+
+  it('restores the session the SDK dropped on a 401 of the passkey hand-off sign-in', async () => {
+    mockSession.isInitialized = true;
+    mockSession.isLoggedIn = true;
+    mockParams.isInitialized = false;
+    window.localStorage.setItem('dfx.authenticationToken', 'mail-session');
+    mockAuthenticate.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
+    try {
+      await renderProvider();
+      await act(async () => {
+        await expect(
+          ctx.login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, mockOnSignMessage),
+        ).rejects.toThrow('Unauthorized');
+      });
+
+      expect(mockUpdateSession).toHaveBeenCalledWith('mail-session');
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockLockOpenPasskey).not.toHaveBeenCalled();
+
+      // Every other wallet keeps logging out on a failed sign-in.
+      mockUpdateSession.mockClear();
+      mockAuthenticate.mockRejectedValueOnce(new Error('Unauthorized'));
+      await act(async () => {
+        await expect(ctx.login(WalletType.MAIL, 'mail-address', Blockchain.BITCOIN, mockOnSignMessage)).rejects.toThrow(
+          'Unauthorized',
+        );
+      });
+      expect(mockLogout).toHaveBeenCalled();
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+    } finally {
+      window.localStorage.removeItem('dfx.authenticationToken');
+    }
   });
 
   it('maps each MetaMask detection, including an unmatched wallet', async () => {
