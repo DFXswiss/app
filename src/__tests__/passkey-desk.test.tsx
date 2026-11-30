@@ -626,6 +626,21 @@ describe('PasskeyDesk', () => {
     ).toHaveAttribute('data-kind', 'price');
   });
 
+  it('keeps the total of an empty wallet when the BTC price history fails', async () => {
+    mockGetBalanceHistory.mockImplementation((blockchain: string, query: HistoryQuery) =>
+      balanceHistory(blockchain, query, ['0', '0']),
+    );
+    mockGetPriceHistory.mockRejectedValue(new Error('price offline'));
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF0.00'));
+    expect(mockGetPriceHistory).toHaveBeenCalledWith('chf', '1w');
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(screen.queryByTestId('passkey-chart')).not.toBeInTheDocument();
+    // The regtest balance history still marks the test value.
+    expect(screen.getByTestId('passkey-test-value')).toBeInTheDocument();
+  });
+
   it('says not available yet while the history loads and after it failed, and repaints from the cache', async () => {
     let finish: (value: unknown) => void = () => undefined;
     mockGetBalanceHistory.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));

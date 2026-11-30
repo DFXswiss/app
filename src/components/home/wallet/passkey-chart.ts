@@ -14,7 +14,8 @@ import { fiatKey, type WalletCurrency } from './passkey-price';
 //
 // The total is the `fiat` of the last balance point; when that point names no readable value there is
 // no total, never an older point's value. A wallet whose every point holds 0 sats shows the BTC price
-// history instead. Nothing here prices an amount or computes a change; this module only reads the
+// history instead; if that price history cannot be read, the total stays and only the chart is not
+// available. Nothing here prices an amount or computes a change; this module only reads the
 // answers, draws them and keeps the last answer per wallet, currency and period in tab memory for an
 // instant repaint when the currency or period changes. Nothing is written to localStorage or
 // sessionStorage; the desk empties the cache when the session ends.
@@ -82,7 +83,10 @@ export async function loadWalletChart(
   const fiat = fiatKey(currency);
   const balance = await api.getBitcoinBalanceHistory(blockchain, { addresses, currency: fiat, period });
   if (hasBalance(balance)) return walletChart(balance);
-  return walletChart(balance, await api.getBtcPriceHistory(fiat, period));
+  // The total and the test-value mark come from the balance history that was read; a failed price
+  // history only leaves the chart without values ("Chart not available"), never the total.
+  const price = await api.getBtcPriceHistory(fiat, period).catch(() => [] as unknown as PriceHistory);
+  return walletChart(balance, price);
 }
 
 export const CHART_WIDTH = 300;

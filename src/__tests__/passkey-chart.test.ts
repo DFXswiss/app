@@ -147,6 +147,19 @@ describe('passkey wallet chart', () => {
     expect(api.getBtcPriceHistory).toHaveBeenCalledWith('usd', 'all');
   });
 
+  it('keeps the total and the test-value mark of an empty wallet when the price history fails', async () => {
+    const api = {
+      getBitcoinBalanceHistory: jest.fn().mockResolvedValue(balance([{ btc: '0', fiat: 0 }], true)),
+      getBtcPriceHistory: jest.fn().mockRejectedValue(new Error('price offline')),
+    };
+    await expect(loadWalletChart(api as never, 'BitcoinRegtest', ['a'], 'CHF', '1w')).resolves.toEqual({
+      kind: 'price',
+      values: [],
+      total: 0,
+      testValue: true,
+    });
+  });
+
   it('draws evenly spaced points scaled to the fixed chart box', () => {
     expect(chartPaths([])).toBeUndefined();
     const half = CHART_HEIGHT / 2;
