@@ -784,11 +784,13 @@ describe('/wallet passkey entry', () => {
       description: 'Home',
       tiles: [{ id: 'meta', img: '/meta.jpg', wallet: { type: 'MetaMask' } }],
     };
+    // Without a redirect a login page defaults to /buy (loginTarget), even when the session has an address.
     const wallets = renderAt('/login/wallet');
     fireEvent.click(document.querySelector('img[src="/meta.jpg"]') as Element);
     fireEvent.click(screen.getByText('finish-login'));
     expect(mockNavigate).toHaveBeenCalledWith('/');
-    expect(mockNavigate).toHaveBeenCalledWith('/account');
+    expect(mockNavigate).toHaveBeenCalledWith('/buy');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/account');
     wallets.unmount();
 
     mockNavigate.mockClear();
@@ -797,6 +799,7 @@ describe('/wallet passkey entry', () => {
     fireEvent.click(document.querySelector('img[src="/meta.jpg"]') as Element);
     fireEvent.click(screen.getByText('finish-login'));
     expect(mockNavigate).toHaveBeenCalledWith('/');
+    expect(mockNavigate).toHaveBeenCalledWith('/buy');
     expect(mockNavigate).not.toHaveBeenCalledWith('/account');
     login.unmount();
 
@@ -825,6 +828,13 @@ describe('/wallet passkey entry', () => {
     const matched = renderAt('/');
     expect(mockNavigate).toHaveBeenCalledWith('/account');
     matched.unmount();
+
+    // Outside the login pages there is no default target, so a session without an address stays put.
+    mockNavigate.mockClear();
+    mockAuthState.session = { blockchains: ['Ethereum'] };
+    const noAddress = renderAt('/');
+    expect(mockNavigate).not.toHaveBeenCalled();
+    noAddress.unmount();
 
     mockNavigate.mockClear();
     mockAuthState.session = { blockchains: ['Bitcoin'] };

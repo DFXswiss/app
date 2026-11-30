@@ -217,13 +217,17 @@ describe('WalletContextProvider', () => {
     expect(ctx.login).toEqual(expect.any(Function));
   });
 
-  it('still reads a stored Alby wallet after Alby left the app', async () => {
+  // Both Alby removals (develop #1664, staging #1718) keep a stored Alby session from paying through the app.
+  // Initialisation does that by dropping the wallet type it no longer knows, so the context never hands 'Alby'
+  // to the wallet hooks (the full-stack auth spec checks the stored key is gone afterwards).
+  it('drops a stored Alby wallet after Alby left the app', async () => {
     expect(Object.values(WalletType)).not.toContain('Alby');
     expect(WalletBlockchains).not.toHaveProperty('Alby');
 
     mockWalletGet.mockReturnValue('Alby');
     await renderProvider();
-    expect(ctx.activeWallet).toBe('Alby');
+    expect(mockWalletGet).toHaveBeenCalled();
+    expect(ctx.activeWallet).toBeUndefined();
   });
 
   it('short-circuits isInitialized on each operand', async () => {
