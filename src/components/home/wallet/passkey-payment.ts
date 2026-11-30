@@ -13,9 +13,12 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // the requested amount to the deposit address and the rest to the own change address. That check
 // does not bound the fee (inputs minus outputs), and the sell screen shows none. So confirm()
 // computes the same review as the desk send and refuses it unless the PSBT's own fee, divided by the
-// vsize the device estimates from its input and output counts, is not above wallet-api's current
-// `fast` rate, and the fee stays within MAX_FEE_SHARE of the amount. The rate wallet-api reports in
-// its prepare response is not trusted for this.
+// vsize of the signed transaction with 72-byte signatures (its P2WPKH inputs and the scripts its
+// outputs pay to), is not above wallet-api's current `fast` rate, and the fee stays within
+// MAX_FEE_SHARE of the amount. The payment is prepared at `normal`, which wallet-api prices on that
+// same vsize, so its fee passes even when `normal` equals `fast`. Shorter signatures make the rate
+// actually paid slightly higher (see checkPaymentFee). The rate wallet-api reports in its prepare
+// response is not trusted for this.
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,

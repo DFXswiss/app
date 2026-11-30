@@ -444,7 +444,7 @@ describe('PasskeyDesk', () => {
     expect(labels(page('Send'))).toEqual([
       'Back',
       'Send Bitcoin to an addressEnter, paste or scan the address.',
-      'PayScan a payment QR code.',
+      'PayScan the address from a QR code.',
       'Sell to my bank accountGet the amount paid out to your bank account.',
     ]);
     // Browser back and forward move between the same pages.
@@ -644,9 +644,10 @@ describe('PasskeyDesk', () => {
             { txid: 'a', vout: 0, amount: BigInt(400), path: "m/84'/1'/0'/0/0" },
             { txid: 'b', vout: 1, amount: BigInt(242), path: "m/84'/1'/0'/0/1" },
           ],
+          // Two P2WPKH outputs; the review sizes them by address type only.
           outputs: [
-            { address: 'd', amount: BigInt(1) },
-            { address: 'bcrt1qown0', amount: BigInt(500) },
+            { address: `bcrt1q${'d'.repeat(38)}`, amount: BigInt(1) },
+            { address: `bcrt1q${'c'.repeat(38)}`, amount: BigInt(500) },
           ],
           fee: BigInt(141),
         },
@@ -660,9 +661,20 @@ describe('PasskeyDesk', () => {
     });
     expect(sent).toEqual({ txid: 'tx' });
     // The confirm screen gets the verified request and PSBT. The fee rate is the PSBT's own, not the
-    // prepare response's 2 sat/vB: 141 sats over 11 + 2·68 + 2·43 = 233 vB.
-    expect(confirm).toHaveBeenCalledWith({ destination: 'd', amount: '1', fee: '141', feeRate: '0.6', change: '500' });
+    // prepare response's 2 sat/vB: 141 sats over the 209 vB of two P2WPKH inputs and two P2WPKH outputs.
+    expect(confirm).toHaveBeenCalledWith({ destination: 'd', amount: '1', fee: '141', feeRate: '0.7', change: '500' });
     expect(mockGetAccount).toHaveBeenCalled();
+
+    // A reload that fails after the payment neither turns the sent payment into an error nor shows a toast.
+    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+    mockPasskeySend.mockImplementation(async () => ({ txid: 'tx1' }));
+    let resent: unknown;
+    await act(async () => {
+      resent = await props.send({ destination: 'd', amount: '1', feeRate: 'normal' }, confirm);
+    });
+    await act(async () => undefined);
+    expect(resent).toEqual({ txid: 'tx1' });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
     mockGetAccount.mockClear();
     mockPasskeySend.mockImplementation(async () => {
@@ -691,6 +703,9 @@ describe('PasskeyDesk', () => {
     expect(props.families).toEqual(['bitcoin']);
     expect(props.bitcoinLabel).toBe('Bitcoin Regtest');
     expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
+    // Clearing a receive error leaves a note of another kind alone; here there is none to clear.
+    await act(async () => props.onReceiveError(undefined));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await act(async () => props.onReceiveError('derivation failed'));
     expect(screen.getByRole('alert')).toHaveTextContent('derivation failed');
     await act(async () => props.onReceiveError(undefined));
@@ -1019,5 +1034,172 @@ describe('PasskeyDesk', () => {
     const closes = screen.getAllByRole('button', { name: 'Close' });
     fireEvent.click(closes[closes.length - 1]);
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts with the currency stored on this device', async () => {
+    localStorage.setItem('dfx.wallet.currency', 'EUR');
+    open();
+    await renderDesk();
+    expect(screen.getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('ends the wallet even when the DFX sign-out fails', async () => {
+    mockDisconnect.mockRejectedValueOnce(new Error('offline'));
+    const keys = ring();
+    open(keys);
+    await renderDesk();
+    await click('Settings');
+    await click('Use another passkey');
+    await act(async () => undefined);
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
+  });
+
+  it('keeps the words for an update of the same ring and leaves another sheet open when the ring changes', async () => {
+    mockClient.exportMnemonic.mockResolvedValue(['alpha']);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    await confirmWarningsAndReveal();
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+
+    // The same session with the same ring, only a new receive index: the words stay.
+    await act(async () => {
+      setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), receiveIndex: 7 });
+    });
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+
+    // jsdom does not make the desk behind a sheet inert, so the card's Settings button still takes a
+    // click and replaces the words sheet with the settings sheet while the words are held.
+    await click('Settings');
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
+
+    // A ring change drops the held words but closes only a words sheet; the settings sheet stays.
+    await act(async () => {
+      setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: ring() as never });
+    });
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    await click(/Export recovery phrase/);
+    expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+    expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no second action while one runs and keeps the sheet open on Escape', async () => {
+    let finish: (rows: unknown[]) => void = () => undefined;
+    mockClient.credentials.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    mockClient.diagnostics.mockResolvedValue(undefined);
+    mockCheckPasskeyPlatform.mockResolvedValue({ available: true, prf: 'yes' });
+    open();
+    await renderDesk();
+    await click('Settings');
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+
+    // All three clicks land before the busy state renders, so their buttons are still enabled; only
+    // the first one starts.
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Check passkey status' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Record a diagnostic' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Block passkey' }));
+    });
+    expect(mockClient.credentials).toHaveBeenCalledTimes(1);
+    expect(mockCheckPasskeyPlatform).not.toHaveBeenCalled();
+    expect(mockClient.diagnostics).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('I understand that this cannot be undone.')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+
+    // Escape does not close the sheet while its action runs.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+
+    await act(async () => finish([{}]));
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByText('Passkeys on this account: 1.')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('drops the result of a settings action whose sheet closed before it ended', async () => {
+    mockCheckPasskeyPlatform.mockResolvedValue({ available: true, prf: 'yes' });
+    const pending: { finish: () => void } = { finish: () => undefined };
+    // Each action's wallet call stays open until pending.finish() answers it.
+    const hold = (mock: jest.Mock, answer: unknown) =>
+      mock.mockReturnValueOnce(new Promise((resolve) => (pending.finish = () => resolve(answer))));
+    const actions: [string, () => void][] = [
+      ['Reload data', () => hold(mockGetConfig, { families: { bitcoin: true } })],
+      ['Check passkey status', () => hold(mockClient.credentials, [{}])],
+      ['Record a diagnostic', () => hold(mockClient.diagnostics, undefined)],
+    ];
+    open();
+    await renderDesk();
+    for (const [label, start] of actions) {
+      start();
+      await click('Settings');
+      await click(label, screen.getByRole('dialog', { name: 'Settings' }));
+      // Leaving /wallet closes the sheet while the action runs; its late answer writes no note.
+      await browse('/wallet/receive');
+      expect(within(page('Receive')).getByRole('button', { name: 'Back' })).toBeDisabled();
+      await act(async () => pending.finish());
+      await waitFor(() => expect(within(page('Receive')).getByRole('button', { name: 'Back' })).toBeEnabled());
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+      expect(screen.queryByText('Passkeys on this account: 1.')).not.toBeInTheDocument();
+      expect(screen.queryByText('Diagnostic recorded.')).not.toBeInTheDocument();
+      await browse('/wallet');
+    }
+    expect(mockClient.credentials).toHaveBeenCalledTimes(1);
+    expect(mockClient.diagnostics).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a load failure, a registration failure and an account that arrive after the session changed', async () => {
+    let failConfig: (error: Error) => void = () => undefined;
+    let failSync: (error: Error) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((_resolve, reject) => (failConfig = reject)));
+    mockClient.syncAddresses.mockReturnValueOnce(new Promise((_resolve, reject) => (failSync = reject)));
+    open();
+    await renderDesk();
+    await act(async () => {
+      open(ring(), { token: 'newer' });
+    });
+    await waitFor(() => expect(getOpenPasskey()).toMatchObject({ token: 'newer', receiveIndex: 2 }));
+    await act(async () => {
+      failConfig(new Error('config offline'));
+      failSync(new Error('sync offline'));
+    });
+    await act(async () => undefined);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // An account answer for a replaced session is not shown either.
+    const late: { finish?: () => void } = {};
+    mockGetAccount.mockImplementationOnce(
+      (_blockchain: string, body: { addresses: string[] }) =>
+        new Promise((resolve) => {
+          late.finish = () =>
+            resolve(
+              account(2)(body).then((answer) => ({
+                ...answer,
+                balance: { confirmed: 99000, unconfirmed: 0, total: 99000 },
+              })),
+            );
+        }),
+    );
+    await act(async () => {
+      open(ring(), { token: 'newest' });
+    });
+    await waitFor(() => expect(late.finish).toBeDefined());
+    await act(async () => {
+      open(ring(), { token: 'last' });
+    });
+    await waitFor(() => expect(getOpenPasskey()).toMatchObject({ token: 'last', receiveIndex: 2 }));
+    await act(async () => late.finish?.());
+    await act(async () => undefined);
+    await click('Show wallet');
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+    expect(screen.queryByText('0.00099 BTC')).not.toBeInTheDocument();
+    expect(getOpenPasskey()?.token).toBe('last');
   });
 });
