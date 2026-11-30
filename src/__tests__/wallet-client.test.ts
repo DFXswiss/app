@@ -146,14 +146,24 @@ describe('createWalletClient', () => {
       keys,
       bitcoinNetwork: 'regtest',
     });
-    await expect(client.register()).resolves.toEqual({
+    await expect(client.register('My wallet')).resolves.toEqual({
       token: 'register-token',
       credentialId: 'cred-2',
       keys: undefined,
       bitcoinNetwork: 'regtest',
     });
     expect(mockAuth.login).toHaveBeenCalledWith();
-    expect(mockAuth.register).toHaveBeenCalledWith();
+    // The chosen wallet name becomes the WebAuthn user name and display name of the passkey.
+    expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'My wallet' });
+  });
+
+  it('passes the invalid-name error of the SDK on unchanged', async () => {
+    const invalid = Object.assign(new Error('invalid wallet name'), { code: 'invalid-wallet-name' });
+    mockAuth.register.mockRejectedValue(invalid);
+    const client = createWalletClient();
+
+    await expect(client.register('bad')).rejects.toBe(invalid);
+    expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'bad' });
   });
 
   it('opens a session from the real wallet-api answer, which names no passkey credential id', async () => {
@@ -165,7 +175,7 @@ describe('createWalletClient', () => {
     const login = await client.login();
     expect(login).toEqual({ token: 'login-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
     expect(login.credentialId).toBeUndefined();
-    const register = await client.register();
+    const register = await client.register('My wallet');
     expect(register).toEqual({ token: 'register-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
     expect(register.credentialId).toBeUndefined();
   });
@@ -181,7 +191,7 @@ describe('createWalletClient', () => {
       keys,
       bitcoinNetwork: 'regtest',
     });
-    await expect(client.register()).resolves.toEqual({
+    await expect(client.register('My wallet')).resolves.toEqual({
       token: 'register-token',
       credentialId: undefined,
       keys: undefined,

@@ -378,11 +378,14 @@ async function shoot(page: Page, name: string, controls: Locator[]): Promise<voi
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
-// wallet-api registers without an e-mail, so "Open a new account" starts the passkey ceremony directly.
+// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
+// name; its "Create wallet" button starts the passkey ceremony.
 async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByText('Do you already have an account?')).toBeVisible();
   await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 
 test.describe('Passkey login', () => {
@@ -782,6 +785,22 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
+  });
+
+  test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {
+    await openDesk(page, 'unlocked', true);
+    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
+
+    await page.getByLabel('Wallet name').fill('   ');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Please enter a wallet name.');
+    await expect(page).toHaveScreenshot('passkey-login-welcome-invalid.png', { fullPage: true });
   });
 
   test('shows the unknown passkey card when authenticate finish is unknown', async ({ page }) => {

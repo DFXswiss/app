@@ -71,7 +71,9 @@ export function createWalletClient() {
   return {
     bitcoinNetwork,
     login: async (): Promise<OpenPasskey> => open(await auth.login()),
-    register: async (): Promise<OpenPasskey> => open(await auth.register()),
+    // The welcome step hands over the wallet name the customer chose; the SDK sets it as the WebAuthn user
+    // name and display name of the new passkey. An invalid name throws a WalletError before the ceremony.
+    register: async (walletName: string): Promise<OpenPasskey> => open(await auth.register({ walletName })),
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
     revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),
