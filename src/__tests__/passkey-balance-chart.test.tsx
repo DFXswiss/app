@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import PasskeyBalanceChart, { formatChange } from '../components/home/wallet/passkey-balance-chart';
+import PasskeyBalanceChart from '../components/home/wallet/passkey-balance-chart';
 import type { WalletChart } from '../components/home/wallet/passkey-chart';
 
 jest.mock('../contexts/settings.context', () => ({
@@ -19,12 +19,6 @@ function renderChart(props: Partial<Parameters<typeof PasskeyBalanceChart>[0]> =
 const balance: WalletChart = { kind: 'balance', values: [10, 8, 12], total: 12, testValue: false };
 
 describe('PasskeyBalanceChart', () => {
-  it('formats the change with a sign', () => {
-    expect(formatChange(0.2, 'en-US')).toBe('+20.00%');
-    expect(formatChange(-0.5, 'en-US')).toBe('-50.00%');
-    expect(formatChange(0, 'en-US')).toBe('0.00%');
-  });
-
   it('shows a skeleton of the same height while loading, with an accessible note', () => {
     const { container } = renderChart();
     const skeleton = screen.getByTestId('passkey-chart-skeleton');
@@ -35,48 +29,31 @@ describe('PasskeyBalanceChart', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
-  it('draws the balance with its current value, change and summary', () => {
+  it('draws the balance with its current value and summary, without a change of its own', () => {
     renderChart({ chart: balance });
     const chart = screen.getByRole('img', {
-      name: 'Balance over 1W: from CHF 10.00 to CHF 12.00, +20.00%.',
+      name: 'Balance over 1W: from CHF 10.00 to CHF 12.00.',
     });
     expect(chart).toHaveAttribute('data-kind', 'balance');
     expect(chart).toHaveClass('h-16');
     expect(chart.querySelectorAll('path')).toHaveLength(2);
     expect(screen.getByText('CHF 12.00')).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-chart-change')).toHaveTextContent('+20.00%');
-    expect(screen.getByTestId('passkey-chart-change')).toHaveClass('text-[#8BE5B0]');
+    // The change over the period is wallet logic; the app shows none until wallet-api names it.
+    expect(screen.queryByTestId('passkey-chart-change')).not.toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
   });
 
-  it('draws the BTC price for an empty wallet and colours a loss', () => {
+  it('draws the BTC price for an empty wallet', () => {
     renderChart({
       chart: { kind: 'price', values: [80000, 72000], total: 0, testValue: false },
       currency: 'EUR',
       period: 'all',
     });
     expect(
-      screen.getByRole('img', { name: 'Bitcoin price over All: from € 80,000.00 to € 72,000.00, -10.00%.' }),
+      screen.getByRole('img', { name: 'Bitcoin price over All: from € 80,000.00 to € 72,000.00.' }),
     ).toHaveAttribute('data-kind', 'price');
     expect(screen.getByText('Bitcoin price')).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-chart-change')).toHaveClass('text-[#FFB3BF]');
-  });
-
-  it('names no change without a base and keeps a flat series neutral', () => {
-    const view = renderChart({ chart: { kind: 'balance', values: [0, 5], total: 5, testValue: false } });
-    expect(screen.getByRole('img', { name: /CHF 5\.00, Change not available\.$/ })).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-chart-change')).toHaveTextContent('–');
-    expect(screen.getByTestId('passkey-chart-change')).toHaveClass('text-white/80');
-
-    view.rerender(
-      <PasskeyBalanceChart
-        chart={{ kind: 'balance', values: [5, 5], total: 5, testValue: false }}
-        currency="USD"
-        period="1d"
-        onPeriodChange={jest.fn()}
-      />,
-    );
-    expect(screen.getByTestId('passkey-chart-change')).toHaveTextContent('0.00%');
-    expect(screen.getByTestId('passkey-chart-change')).toHaveClass('text-white/80');
+    expect(screen.getByText('€ 72,000.00')).toBeInTheDocument();
   });
 
   it('says the chart is not available after a failure or without points', () => {

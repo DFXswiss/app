@@ -199,8 +199,7 @@ const addedHomeKeys = [
   'All',
   'Chart not available',
   'Loading chart',
-  'Change not available',
-  '{{label}} over {{period}}: from {{start}} to {{end}}, {{change}}.',
+  '{{label}} over {{period}}: from {{start}} to {{end}}.',
 ];
 
 // Network names and the fee unit read the same in every language.

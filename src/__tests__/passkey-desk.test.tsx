@@ -75,6 +75,13 @@ import {
   type NavigateOptions,
 } from 'react-router-dom';
 import { MAX_ADDRESSES } from '../components/home/wallet/passkey-bitcoin';
+import {
+  CHART_CACHE_PREFIX,
+  chartCacheKey,
+  clearChartCache,
+  readChartCache,
+  type WalletPeriod,
+} from '../components/home/wallet/passkey-chart';
 import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
   DFX_HANDOFF_PENDING,
@@ -156,6 +163,12 @@ function balanceHistory(blockchain: string, query: HistoryQuery, sats = ['10000'
   });
 }
 
+// The cached chart of the discovered wallet in CHF for one period.
+function cachedChf(period: WalletPeriod) {
+  const addresses: string[] = mockGetAccount.mock.calls.at(-1)?.[1].addresses;
+  return readChartCache(chartCacheKey('BitcoinRegtest', addresses, 'CHF', period));
+}
+
 function totalButton(): HTMLElement {
   return screen.getByRole('button', { name: /^Total balance/ });
 }
@@ -212,6 +225,7 @@ describe('PasskeyDesk', () => {
     setOpenPasskey(undefined);
     localStorage.removeItem('dfx.wallet.currency');
     sessionStorage.clear();
+    clearChartCache();
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
       getBitcoinAccount: (_blockchain: string, body: { addresses: string[] }) => mockGetAccount(_blockchain, body),
@@ -567,7 +581,7 @@ describe('PasskeyDesk', () => {
     expect(mockGetPriceHistory).not.toHaveBeenCalled();
     expect(screen.getByTestId('passkey-test-value')).toHaveTextContent('Test value at the Bitcoin price');
     expect(
-      screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00, +50.00%.' }),
+      screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00.' }),
     ).toHaveAttribute('data-kind', 'balance');
     // The history rows carry no fiat value: wallet-api names none per transaction.
     expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
@@ -608,7 +622,7 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(totalButton()).toHaveTextContent('CHF0.00'));
     expect(mockGetPriceHistory).toHaveBeenCalledWith('chf', '1w');
     expect(
-      screen.getByRole('img', { name: 'Bitcoin price over 1W: from CHF 80,000.00 to CHF 88,000.00, +10.00%.' }),
+      screen.getByRole('img', { name: 'Bitcoin price over 1W: from CHF 80,000.00 to CHF 88,000.00.' }),
     ).toHaveAttribute('data-kind', 'price');
   });
 
@@ -675,6 +689,72 @@ describe('PasskeyDesk', () => {
     mockGetBalanceHistory.mockImplementationOnce(() => new Promise(() => undefined));
     await click('1W');
     expect(totalButton()).toHaveTextContent('CHF24.00');
+  });
+
+  it('shows no total from before a reload until the fresh answer arrives and caches no older answer', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    await click('Show wallet');
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+    expect(cachedChf('1w')?.total).toBe(12);
+
+    // A month request is still open when the reload starts a new source.
+    let finishMonth: (value: unknown) => void = () => undefined;
+    let finishReload: (value: unknown) => void = () => undefined;
+    mockGetBalanceHistory
+      .mockImplementationOnce(() => new Promise((resolve) => (finishMonth = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (finishReload = resolve)));
+    await click('1M');
+    await click('Settings');
+    await click('Reload data');
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalledTimes(3));
+
+    // Neither the total nor the fiat row shows the value from before the reload.
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
+    expect(cachedChf('1w')).toBeUndefined();
+
+    // The month answer of the older source arrives late: it is neither shown nor cached.
+    const older = await balanceHistory('BitcoinRegtest', { addresses: [], currency: 'chf', period: '1m' }, [
+      '0',
+      '30000',
+    ]);
+    await act(async () => finishMonth(older));
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(cachedChf('1m')).toBeUndefined();
+
+    const fresh = await balanceHistory('BitcoinRegtest', { addresses: [], currency: 'chf', period: '1m' }, [
+      '10000',
+      '20000',
+    ]);
+    await act(async () => finishReload(fresh));
+    expect(totalButton()).toHaveTextContent('CHF16.00');
+    expect(screen.getAllByText('CHF 16.00')).toHaveLength(2);
+    expect(cachedChf('1m')?.total).toBe(16);
+  });
+
+  it('keeps no chart of an ended session, not even from a late answer, and never uses browser storage', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    expect(cachedChf('1w')?.total).toBe(12);
+
+    let finishMonth: (value: unknown) => void = () => undefined;
+    mockGetBalanceHistory.mockImplementationOnce(() => new Promise((resolve) => (finishMonth = resolve)));
+    await click('1M');
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalledTimes(2));
+    await click('Settings');
+    await click('Use another passkey');
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(cachedChf('1w')).toBeUndefined();
+
+    const late = await balanceHistory('BitcoinRegtest', { addresses: [], currency: 'chf', period: '1m' });
+    await act(async () => finishMonth(late));
+    expect(cachedChf('1m')).toBeUndefined();
+    const stored = [...Object.keys(sessionStorage), ...Object.keys(localStorage)];
+    expect(stored.filter((key) => key.startsWith(CHART_CACHE_PREFIX))).toEqual([]);
   });
 
   it('keeps the chart space while the config loads and drops the chart without a Bitcoin wallet', async () => {

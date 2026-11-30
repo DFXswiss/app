@@ -4,7 +4,6 @@ import {
   CHART_WIDTH,
   PERIOD_LABELS,
   WALLET_PERIODS,
-  chartChange,
   chartPaths,
   type WalletChart,
   type WalletPeriod,
@@ -20,22 +19,9 @@ interface PasskeyBalanceChartProps {
   onPeriodChange: (period: WalletPeriod) => void;
 }
 
-export function formatChange(change: number, locale: string): string {
-  const percent = new Intl.NumberFormat(locale, {
-    style: 'percent',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(change);
-  return change > 0 ? `+${percent}` : percent;
-}
-
-function changeColor(change: number | undefined): string {
-  if (change === undefined || change === 0) return 'text-white/80';
-  return change > 0 ? 'text-[#8BE5B0]' : 'text-[#FFB3BF]';
-}
-
 // A light sparkline on the balance card. Every part has a fixed height, so loading, failing and the
-// drawn chart take the same space and the card does not shift.
+// drawn chart take the same space and the card does not shift. It shows no change over the period:
+// that figure is wallet logic and appears once wallet-api names it.
 export default function PasskeyBalanceChart({
   chart,
   failed,
@@ -54,25 +40,17 @@ export default function PasskeyBalanceChart({
   if (chart && paths) {
     const first = chart.values[0];
     const last = chart.values[chart.values.length - 1];
-    const change = chartChange(chart.values);
     const label = t(chart.kind === 'price' ? 'Bitcoin price' : 'Balance');
-    const changeText = change === undefined ? t('Change not available') : formatChange(change, locale);
-    const summary = t('{{label}} over {{period}}: from {{start}} to {{end}}, {{change}}.', {
+    const summary = t('{{label}} over {{period}}: from {{start}} to {{end}}.', {
       label,
       period: periodLabel(period),
       start: formatMoney(first, currency, locale),
       end: formatMoney(last, currency, locale),
-      change: changeText,
     });
     header = (
       <>
         <span className="truncate text-white/80">{label}</span>
-        <span className="whitespace-nowrap">
-          <span className="font-semibold">{formatMoney(last, currency, locale)}</span>{' '}
-          <span data-testid="passkey-chart-change" className={changeColor(change)}>
-            {change === undefined ? '–' : changeText}
-          </span>
-        </span>
+        <span className="whitespace-nowrap font-semibold">{formatMoney(last, currency, locale)}</span>
       </>
     );
     body = (

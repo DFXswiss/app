@@ -19,6 +19,7 @@ import PasskeyChoiceList, { type PasskeyChoice } from './passkey-choice-list';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
+  clearChartCache,
   loadWalletChart,
   readChartCache,
   writeChartCache,
@@ -107,11 +108,12 @@ function fiatField(currency: WalletCurrency, value: number | undefined): Pick<Sh
   return { [fiatKey(currency)]: value };
 }
 
-// The addresses the last discovery asked wallet-api about; each discovery is a new source, so a reload
-// also reloads the chart.
+// The addresses the last discovery asked wallet-api about, and the session it ran in; each discovery
+// is a new source, so a reload or a send also reloads the chart without its cached answers.
 interface ChartSource {
   blockchain: PasskeyBitcoinBlockchain;
   addresses: string[];
+  session: OpenPasskey;
 }
 
 // The chart answer for one cache key. A key of undefined belongs to a wallet that failed to load.
@@ -189,6 +191,8 @@ export default function PasskeyDesk({
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
+  // The source whose answers the chart cache holds; a newer source starts without them.
+  const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
@@ -339,7 +343,7 @@ export default function PasskeyDesk({
     );
     if (!isLive(session)) return;
     setAccount(found.account);
-    setChartSource({ blockchain, addresses: found.addresses });
+    setChartSource({ blockchain, addresses: found.addresses, session });
     updateOpenPasskey(session, {
       receiveIndex: found.receiveIndex,
       addressLimitReached: found.addressLimitReached || undefined,
@@ -399,16 +403,23 @@ export default function PasskeyDesk({
   }, [handoff, token, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
-  // BTC price history for an empty wallet). A cached answer paints at once and is replaced by the fresh
-  // one; an answer for a key that is no longer shown is only cached.
+  // BTC price history for an empty wallet). On a currency or period change a cached answer of the same
+  // source paints at once and is replaced by the fresh one. A new source (sign-in, reload, after a send)
+  // drops the cache, so total and fiat row wait for the fresh answer instead of showing the value from
+  // before. An answer for a key that is no longer shown is only cached, and only while its source is
+  // the current one and its session is still open.
   useEffect(() => {
     if (!chartSource) return;
+    if (cachedSource.current !== chartSource) {
+      cachedSource.current = chartSource;
+      clearChartCache();
+    }
     const key = chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
     setChart({ key, data: readChartCache(key) });
     let current = true;
     loadWalletChart(walletApiRef.current, chartSource.blockchain, chartSource.addresses, currentSymbol, period)
       .then((data) => {
-        writeChartCache(key, data);
+        if (cachedSource.current === chartSource && isLive(chartSource.session)) writeChartCache(key, data);
         if (current) setChart({ key, data });
       })
       .catch(() => {
@@ -448,6 +459,7 @@ export default function PasskeyDesk({
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    clearChartCache();
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
   };

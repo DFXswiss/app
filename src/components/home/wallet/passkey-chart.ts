@@ -12,10 +12,12 @@ import { fiatKey, type WalletCurrency } from './passkey-price';
 // The SDK takes the currency in lower case ('chf' | 'eur' | 'usd') and the period as
 // '1d' | '1w' | '1m' | '1y' | 'all'; the app keeps CHF/EUR/USD and shows the period labels below.
 //
-// The total is the `fiat` of the last balance point. A wallet whose every point holds 0 sats shows the
-// BTC price history instead. Nothing here prices an amount; this module only reads the answers, draws
-// them and keeps the last answer per wallet, currency and period in sessionStorage for an instant
-// repaint.
+// The total is the `fiat` of the last balance point; when that point names no readable value there is
+// no total, never an older point's value. A wallet whose every point holds 0 sats shows the BTC price
+// history instead. Nothing here prices an amount or computes a change; this module only reads the
+// answers, draws them and keeps the last answer per wallet, currency and period in tab memory for an
+// instant repaint when the currency or period changes. Nothing is written to localStorage or
+// sessionStorage; the desk empties the cache when the session ends.
 
 type WalletApiHook = ReturnType<typeof useWalletApi>;
 type ChartApi = Pick<WalletApiHook, 'getBitcoinBalanceHistory' | 'getBtcPriceHistory'>;
@@ -40,7 +42,7 @@ export interface WalletChart {
   kind: 'balance' | 'price';
   // The values to draw, oldest first, in the chosen currency.
   values: number[];
-  // The fiat value of the last balance point; undefined when wallet-api named none.
+  // The fiat value of the last balance point; undefined when that point names no readable value.
   total?: number;
   // wallet-api marks a test network valued at the mainnet BTC price.
   testValue: boolean;
@@ -62,11 +64,10 @@ export function hasBalance(history: BalanceHistory): boolean {
 }
 
 export function walletChart(balance: BalanceHistory, price?: PriceHistory): WalletChart {
-  const fiat = numbers(balance.points.map((point) => point.fiat));
   return {
     kind: price ? 'price' : 'balance',
-    values: price ? numbers(price.map((point) => point.price)) : fiat,
-    total: fiat.length > 0 ? fiat[fiat.length - 1] : undefined,
+    values: numbers(price ? price.map((point) => point.price) : balance.points.map((point) => point.fiat)),
+    total: chartNumber(balance.points.at(-1)?.fiat),
     testValue: balance.testValue === true,
   };
 }
@@ -82,12 +83,6 @@ export async function loadWalletChart(
   const balance = await api.getBitcoinBalanceHistory(blockchain, { addresses, currency: fiat, period });
   if (hasBalance(balance)) return walletChart(balance);
   return walletChart(balance, await api.getBtcPriceHistory(fiat, period));
-}
-
-// Change from the first to the last value as a fraction (0.1 = +10 %); undefined without a base.
-export function chartChange(values: number[]): number | undefined {
-  if (values.length < 2 || values[0] === 0) return undefined;
-  return (values[values.length - 1] - values[0]) / Math.abs(values[0]);
 }
 
 export const CHART_WIDTH = 300;
@@ -114,7 +109,7 @@ export function chartPaths(values: number[]): { line: string; area: string } | u
 
 export const CHART_CACHE_PREFIX = 'dfx.wallet.chart.v1';
 
-// One entry per wallet (blockchain and first receive address), currency and period, in this tab only.
+// One entry per wallet (blockchain and first receive address), currency and period.
 export function chartCacheKey(
   blockchain: PasskeyBitcoinBlockchain,
   addresses: string[],
@@ -124,33 +119,18 @@ export function chartCacheKey(
   return `${CHART_CACHE_PREFIX}:${blockchain}:${addresses[0]}:${currency}:${period}`;
 }
 
-function isWalletChart(value: unknown): value is WalletChart {
-  if (typeof value !== 'object' || value === null) return false;
-  const chart = value as Record<string, unknown>;
-  return (
-    (chart.kind === 'balance' || chart.kind === 'price') &&
-    Array.isArray(chart.values) &&
-    chart.values.every((item) => typeof item === 'number') &&
-    (chart.total === undefined || typeof chart.total === 'number') &&
-    typeof chart.testValue === 'boolean'
-  );
-}
+// The cache lives in this module only, never in a browser storage: it holds the first receive address
+// and the fiat history of the balance, which must not outlive the session.
+const chartCache = new Map<string, WalletChart>();
 
 export function readChartCache(key: string): WalletChart | undefined {
-  try {
-    const stored = sessionStorage.getItem(key);
-    if (stored === null) return undefined;
-    const parsed: unknown = JSON.parse(stored);
-    return isWalletChart(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  return chartCache.get(key);
 }
 
 export function writeChartCache(key: string, chart: WalletChart): void {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(chart));
-  } catch {
-    // Without storage the chart only loses its instant repaint.
-  }
+  chartCache.set(key, chart);
+}
+
+export function clearChartCache(): void {
+  chartCache.clear();
 }

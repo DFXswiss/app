@@ -6,8 +6,8 @@ import {
   PERIOD_LABELS,
   WALLET_PERIODS,
   chartCacheKey,
-  chartChange,
   chartNumber,
+  clearChartCache,
   chartPaths,
   hasBalance,
   loadWalletChart,
@@ -37,7 +37,10 @@ function prices(values: unknown[]): PriceHistory {
 }
 
 describe('passkey wallet chart', () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    sessionStorage.clear();
+    clearChartCache();
+  });
 
   it('offers the five periods and starts on one week', () => {
     expect(WALLET_PERIODS).toEqual(['1d', '1w', '1m', '1y', 'all']);
@@ -67,7 +70,7 @@ describe('passkey wallet chart', () => {
     expect(walletChart(history)).toEqual({ kind: 'balance', values: [8, 12], total: 12, testValue: true });
   });
 
-  it('skips unreadable points and names no total without a fiat value', () => {
+  it('skips unreadable points in the line and names no total without a fiat value', () => {
     expect(walletChart(balance([{ btc: '1', fiat: 'n/a' }, { btc: '2', fiat: 3 }]))).toMatchObject({
       values: [3],
       total: 3,
@@ -79,6 +82,26 @@ describe('passkey wallet chart', () => {
       total: undefined,
       testValue: false,
     });
+    expect(walletChart(balance([]))).toEqual({ kind: 'balance', values: [], total: undefined, testValue: false });
+  });
+
+  it('never shows an older point as the total when the last one is unreadable', () => {
+    expect(
+      walletChart(
+        balance([
+          { btc: '1', fiat: 3 },
+          { btc: '2', fiat: null },
+        ]),
+      ),
+    ).toEqual({ kind: 'balance', values: [3], total: undefined, testValue: false });
+    expect(
+      walletChart(
+        balance([
+          { btc: '1', fiat: 3 },
+          { btc: '2', fiat: 'n/a' },
+        ]),
+      ).total,
+    ).toBeUndefined();
   });
 
   it('draws the BTC price for a wallet that held nothing over the period', () => {
@@ -124,15 +147,6 @@ describe('passkey wallet chart', () => {
     expect(api.getBtcPriceHistory).toHaveBeenCalledWith('usd', 'all');
   });
 
-  it('computes the change from the first to the last value', () => {
-    expect(chartChange([])).toBeUndefined();
-    expect(chartChange([5])).toBeUndefined();
-    expect(chartChange([0, 5])).toBeUndefined();
-    expect(chartChange([10, 12])).toBeCloseTo(0.2);
-    expect(chartChange([10, 5])).toBeCloseTo(-0.5);
-    expect(chartChange([-10, -5])).toBeCloseTo(0.5);
-  });
-
   it('draws evenly spaced points scaled to the fixed chart box', () => {
     expect(chartPaths([])).toBeUndefined();
     const half = CHART_HEIGHT / 2;
@@ -150,41 +164,19 @@ describe('passkey wallet chart', () => {
     );
   });
 
-  it('writes and reads a chart and rejects anything else', () => {
+  it('keeps charts in tab memory only and forgets them all on clear', () => {
     const chart = { kind: 'price' as const, values: [1, 2], total: 0, testValue: true };
-    writeChartCache('k', chart);
-    expect(readChartCache('k')).toEqual(chart);
-    writeChartCache('k', { kind: 'balance', values: [1], testValue: false });
-    expect(readChartCache('k')).toEqual({ kind: 'balance', values: [1], testValue: false });
+    const key = chartCacheKey('BitcoinRegtest', ['bcrt1q0'], 'CHF', '1w');
+    writeChartCache(key, chart);
+    expect(readChartCache(key)).toEqual(chart);
+    writeChartCache(key, { kind: 'balance', values: [1], testValue: false });
+    expect(readChartCache(key)).toEqual({ kind: 'balance', values: [1], testValue: false });
     expect(readChartCache('missing')).toBeUndefined();
-    for (const stored of [
-      '{',
-      'null',
-      '"chart"',
-      '{"kind":"line","values":[],"testValue":false}',
-      '{"kind":"balance","values":{},"testValue":false}',
-      '{"kind":"balance","values":["1"],"testValue":false}',
-      '{"kind":"balance","values":[1],"total":"1","testValue":false}',
-      '{"kind":"balance","values":[1]}',
-    ]) {
-      sessionStorage.setItem('bad', stored);
-      expect(readChartCache('bad')).toBeUndefined();
-    }
-  });
+    // Neither the address in the key nor the fiat history reaches a browser storage.
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.getItem(key)).toBeNull();
 
-  it('keeps working when session storage throws', () => {
-    const getItem = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    try {
-      expect(() => writeChartCache('k', { kind: 'balance', values: [], testValue: false })).not.toThrow();
-      expect(readChartCache('k')).toBeUndefined();
-    } finally {
-      getItem.mockRestore();
-      setItem.mockRestore();
-    }
+    clearChartCache();
+    expect(readChartCache(key)).toBeUndefined();
   });
 });
