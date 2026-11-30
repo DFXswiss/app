@@ -562,6 +562,7 @@ export interface TransactionInfo {
   buyCryptoHasChargeback?: boolean;
   buyCryptoReviewResetBlocked?: boolean;
   buyFiatId?: number;
+  buyFiatReviewResetBlocked?: boolean;
   bankDataId?: number;
   type?: string;
   sourceType: string;

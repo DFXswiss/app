@@ -102,7 +102,20 @@ interface KycStepFixture {
 type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
-  transactions: ((typeof complianceFixture.transactions)[number] & { comment?: string })[];
+  transactions: (Omit<
+    (typeof complianceFixture.transactions)[number],
+    | 'buyCryptoId'
+    | 'buyCryptoIsComplete'
+    | 'buyCryptoStatus'
+    | 'buyCryptoHasBatch'
+    | 'buyCryptoHasChargeback'
+    | 'buyCryptoReviewResetBlocked'
+  > &
+    Partial<(typeof complianceFixture.transactions)[number]> & {
+      comment?: string;
+      buyFiatId?: number;
+      buyFiatReviewResetBlocked?: boolean;
+    })[];
 };
 
 async function installSyntheticApi(
@@ -161,6 +174,19 @@ async function installSyntheticApi(
       return;
     }
 
+    if (request.method() === 'DELETE' && path === '/v1/buyFiat/90001/amlCheck') {
+      mutations.push({ method: request.method(), path, body: null });
+      currentFixture.transactions = [];
+      await fulfillJson(route, null);
+      return;
+    }
+
+    if (request.method() === 'POST' && path === '/v1/kyc/admin/log') {
+      mutations.push({ method: request.method(), path, body: request.postDataJSON() as unknown });
+      await fulfillJson(route, null);
+      return;
+    }
+
     unexpectedRequests.push(`${request.method()} ${path}`);
     await route.fulfill({
       status: 501,
@@ -196,6 +222,60 @@ async function installSyntheticApi(
 }
 
 test.describe('Compliance review KYC and AML actions', () => {
+  test('shows the BuyFiat AML reset for a failed sell', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const fixture: ComplianceFixture = structuredClone(complianceFixture);
+    fixture.transactions = [
+      {
+        id: 326400,
+        uid: 'transaction-326400',
+        buyFiatId: 90001,
+        type: 'Sell',
+        sourceType: 'CryptoInput',
+        inputAmount: 0.5,
+        inputAsset: 'ETH',
+        outputAsset: 'EUR',
+        amountInChf: 1500,
+        amlCheck: 'Fail',
+        amlReason: 'HighRiskKycNeeded',
+        isCompleted: false,
+        buyFiatReviewResetBlocked: false,
+        created: '2026-08-01T00:00:00.000Z',
+      },
+    ];
+    const { unexpectedRequests, mutations } = await installSyntheticApi(page, fixture);
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+    await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
+    await expect(page.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
+      fullPage: true,
+      maxDiffPixels: 5000,
+    });
+
+    page.once('dialog', async (dialog) => {
+      expect(dialog.message()).toContain('AML-Check für BuyFiat 90001 wirklich zurücksetzen?');
+      await dialog.accept();
+    });
+    await page.getByRole('button', { name: 'AML-Check zurücksetzen' }).click();
+    await expect(page.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeVisible();
+
+    expect(mutations).toEqual([
+      { method: 'DELETE', path: '/v1/buyFiat/90001/amlCheck', body: null },
+      {
+        method: 'POST',
+        path: '/v1/kyc/admin/log',
+        body: {
+          type: 'ManualLog',
+          userData: { id: USER_DATA_ID },
+          comment: 'Services - AmlCheck; Editor: Test Operator; result: buyFiat-amlCheck-Reset',
+        },
+      },
+    ]);
+    expect(unexpectedRequests).toEqual([]);
+  });
+
   test('shows the KYC Check transition and BuyCrypto AML reset', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
     const { unexpectedRequests, mutations } = await installSyntheticApi(page);

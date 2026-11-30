@@ -214,6 +214,53 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — BuyFiat AML reset via UI + DB and KYC log proof
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc resets a failed BuyFiat AML check via UI and logs it', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bf-reset', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bf-reset',
+      state: 'pending_sell',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Fail',
+      amlReason: 'HighRiskKycNeeded',
+    });
+    expect(tx.buyFiatId).toBeDefined();
+    const before = await queryOne<{ amlCheck: string }>(`SELECT "amlCheck" FROM buy_fiat WHERE id = $1`, [
+      tx.buyFiatId,
+    ]);
+    expect(before?.amlCheck).toBe('Fail');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    const heading = page.getByRole('heading', { name: `BuyFiat ${tx.buyFiatId}`, exact: true });
+    await expect(heading).toBeVisible({ timeout: 20000 });
+    const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
+    await expect(card.getByText(/AML Fail · HighRiskKycNeeded/)).toBeVisible();
+    const resetButton = card.getByRole('button', { name: 'AML-Check zurücksetzen' });
+    await expect(resetButton).toBeEnabled();
+    page.once('dialog', (d) => {
+      expect(d.message()).toContain(`AML-Check für BuyFiat ${tx.buyFiatId} wirklich zurücksetzen?`);
+      void d.accept();
+    });
+    await resetButton.click();
+
+    await waitForRow(`SELECT id FROM buy_fiat WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyFiatId], 20000);
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (row) => (decryptPii(row.comment) ?? '').includes('result: buyFiat-amlCheck-Reset'),
+      15000,
+    );
+    await expect(heading).toHaveCount(0);
+  });
+
+  // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — Statutes on an account without account type: reject via UI + DB proof
   // -------------------------------------------------------------------------
 
