@@ -986,10 +986,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   DFX sign-in of the passkey address. The earlier case against the retired DFX API passkey routes
   (`/v1/auth/passkey/*`) was removed together with its harness configuration; starting wallet-api in
   the stack is a declared follow-up.
-- **The framing full-stack case uses a routed embedder page and a counting WebAuthn wrapper.**
+- **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
-  the embedding page on `http://embedder.e2e.test` from a Playwright route (an iframe with
-  `allow="publickey-credentials-get *; publickey-credentials-create *"`), and an init script wraps
+  the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
+  `allow="publickey-credentials-get *; publickey-credentials-create *"`; Chromium's private network checks refuse
+  the frame from a routed fake public origin), and an init script wraps
   `navigator.credentials.create`/`get` to count WebAuthn requests. The stack's nginx serves no `public/_headers`, so a
   green run proves the app's own refusal (no Wallet tile, no menu entry Wallet, only the note after
   `?session=…&redirect=/wallet` and on a wallet page loaded into the frame, no WebAuthn request, the link opens

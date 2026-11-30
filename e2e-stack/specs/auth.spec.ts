@@ -12,6 +12,8 @@
  *   dependency allowed in this lane). Customer accounts with mail use the mail-code branch.
  */
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { ethers } from 'ethers';
 import {
@@ -806,8 +808,21 @@ test.describe('Auth area e2e', () => {
   }) => {
     test.setTimeout(120000);
     const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
-    const embedder = 'http://embedder.e2e.test';
     const user = await createUser({ tag: 'wallet-frame' });
+
+    // The embedding site: a page on another origin that frames the URL given in ?src and hands WebAuthn to the
+    // frame, the strongest delegation an embedder can give. It is a real server on loopback: Chromium's private
+    // network checks refuse a frame of the stack's private address inside a page they consider public.
+    const server = createServer((request, response) => {
+      const src = new URL(request.url ?? '/', 'http://embedder').searchParams.get('src') ?? '';
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" allow="publickey-credentials-get *; publickey-credentials-create *" style="width:480px;height:900px;border:0"></iframe></body></html>`,
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const embedder = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    page.once('close', () => server.close());
 
     // Counts every WebAuthn request of every document, the framed app included.
     await page.addInitScript(() => {
@@ -822,17 +837,6 @@ test.describe('Auth area e2e', () => {
           return native(options);
         }) as never;
       }
-    });
-    // The embedding site: a page on another origin that frames the URL given in ?src and hands WebAuthn to the
-    // frame, the strongest delegation an embedder can give. Registered after the fixture's isolation route, so it
-    // answers first.
-    await page.route(`${embedder}/**`, (route) => {
-      const src = new URL(route.request().url()).searchParams.get('src') ?? '';
-      return route.fulfill({
-        status: 200,
-        contentType: 'text/html',
-        body: `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" allow="publickey-credentials-get *; publickey-credentials-create *" style="width:480px;height:900px;border:0"></iframe></body></html>`,
-      });
     });
     const framed = async (src: string) => {
       await page.goto(`${embedder}/embed?src=${encodeURIComponent(src)}`);
