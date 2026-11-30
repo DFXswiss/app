@@ -43,12 +43,11 @@ export function outputScriptLength(address: string | undefined): number {
 // byte. DER is 0x30, total length, then 0x02, length and value for r and again for s; r and s are
 // positive integers below the curve order, minimally encoded, with a leading zero byte when the top
 // bit is set. The longest is 33-byte r and s: 6 + 33 + 33 + 1 = 73 bytes, but the low-S rule
-// (BIP 146) keeps s at 32 bytes, so 6 + 33 + 32 + 1 = 72 at most. The shortest valid encoding is
-// one-byte r and s: 6 + 1 + 1 + 1 = 9 bytes. The signer does not grind for a low R and r and s are
-// not otherwise bounded below, so 9 is the only length no valid signature can undercut; with
-// RFC 6979 nonces a signature that short is astronomically unlikely, but not excluded.
+// (BIP 146) keeps s at 32 bytes, so 6 + 33 + 32 + 1 = 72 at most. The signer does not grind for a
+// low R: r needs the leading zero byte about half the time, so a signature is 72 or 71 bytes in about
+// equal measure. Every further byte less needs r or s to start with eight zero bits, about 1 in 256,
+// so 70 bytes or fewer is rare.
 export const MAX_SIGNATURE_LENGTH = 72;
-export const MIN_SIGNATURE_LENGTH = 9;
 // Non-witness bytes of one input: previous txid (32), vout (4), empty scriptSig length (1), sequence (4).
 const INPUT_BASE = 32 + 4 + 1 + 4;
 
@@ -58,8 +57,10 @@ const INPUT_BASE = 32 + 4 + 1 + 4;
 // witness bytes (segwit marker and flag, one P2WPKH witness per input: item count, signature length,
 // signature, public key length and the 33-byte compressed public key); vsize = ⌈weight ÷ 4⌉, as the
 // network counts it. The only part not known before signing is the signature length. By default it
-// is counted at its 72-byte maximum, so the result is an upper bound: exact for such signatures and
-// 0.25 vB per byte each shorter signature saves above the real vsize.
+// is counted at its 72-byte maximum, so the result is an upper bound: exact for such signatures, and
+// above the real vsize by 0.25 vB for every byte a shorter signature saves, per input. A typical
+// 71-byte signature saves 0.25 vB per input (which the rounding up can absorb); more is rare. This is
+// the vsize wallet-api prices its fee on, so a fee at a rate over it pays slightly above that rate.
 export function transactionVsize(
   inputs: number,
   outputScripts: number[],
@@ -71,14 +72,6 @@ export function transactionVsize(
   const base = 4 + counts + INPUT_BASE * inputs + outputs + 4;
   const witness = 2 + (1 + 1 + signatureLength + 1 + 33) * inputs;
   return Math.ceil((4 * base + witness) / 4);
-}
-
-// Lower bound of the vsize: every signature counted at MIN_SIGNATURE_LENGTH. The weight grows with
-// every signature byte and ⌈weight ÷ 4⌉ never falls when the weight grows, so no signed transaction
-// with these inputs and outputs is smaller. A fee within rate × this vsize therefore pays at most that
-// rate, whatever signatures the signer produces.
-export function minTransactionVsize(inputs: number, outputScripts: number[]): number {
-  return transactionVsize(inputs, outputScripts, MIN_SIGNATURE_LENGTH);
 }
 
 const sats = (value: number | string | bigint): string => value.toString();
@@ -96,10 +89,6 @@ function psbtOutputScripts({ summary }: PreparedBitcoinSend): number[] {
 
 function psbtVsize(prepared: PreparedBitcoinSend): number {
   return transactionVsize(prepared.summary.inputs.length, psbtOutputScripts(prepared));
-}
-
-function psbtMinVsize(prepared: PreparedBitcoinSend): number {
-  return minTransactionVsize(prepared.summary.inputs.length, psbtOutputScripts(prepared));
 }
 
 // Fee rate in sat/vB the PSBT pays: its fee over the vsize of the signed transaction.
@@ -133,11 +122,15 @@ export function sendReview(prepared: PreparedBitcoinSend, input: Pick<SendInput,
 
 // Sell and swap sign without the desk's review screen, so the PSBT must stay inside what wallet-api
 // itself quotes. Both limits are taken from the PSBT, not from the prepare response: its fee may not
-// exceed `fast` × minTransactionVsize(), and it may not exceed MAX_FEE_SHARE of the amount. Measured
-// against the lower bound of the vsize, the rate the signed transaction really pays is not above
-// `fast` for any signature length; a fee at the fast rate over the 72-byte vsize is refused. Fails
-// closed when the fast rate is not a usable number or an output address has no known script type.
-// Returns the review it checked (its fee rate uses the 72-byte vsize, as on the confirm screen).
+// exceed `fast` × transactionVsize() with 72-byte signatures, and it may not exceed MAX_FEE_SHARE of
+// the amount. The 72-byte vsize is the one wallet-api prices on (sell and swap prepare at `normal`,
+// often equal to `fast` on mainnet), so a fee wallet-api quotes at a rate up to `fast` passes. The cap
+// is on that upper bound, so the rate the signed transaction really pays can be above `fast`: every
+// byte a signature comes out shorter than 72 makes the transaction 0.25 vB smaller, per input. A
+// typical 71-byte signature saves 0.25 vB per input, more is rare; at `fast` that is a fraction of a
+// sat/vB above it. Fails closed when the fast rate is not a usable number or an output address has no
+// known script type. Returns the review it checked (its fee rate uses the same 72-byte vsize, as on
+// the confirm screen).
 export function checkPaymentFee(
   prepared: PreparedBitcoinSend,
   input: Pick<SendInput, 'destination' | 'amount'>,
@@ -145,8 +138,8 @@ export function checkPaymentFee(
 ): SendReview {
   const review = sendReview(prepared, input);
   const fast = new BigNumber(fees.rates.fast);
-  // fee > fast × minVsize is fee ÷ minVsize > fast without the rounding of a division.
-  if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtMinVsize(prepared)))) {
+  // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division.
+  if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtVsize(prepared)))) {
     throw new Error(FEE_RATE_TOO_HIGH);
   }
   if (new BigNumber(review.fee).gt(new BigNumber(review.amount).times(MAX_FEE_SHARE))) throw new Error(FEE_TOO_HIGH);

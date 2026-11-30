@@ -3,11 +3,9 @@ import {
   FEE_TOO_HIGH,
   MAX_FEE_SHARE,
   MAX_SIGNATURE_LENGTH,
-  MIN_SIGNATURE_LENGTH,
   OUTPUT_TYPE_UNKNOWN,
   checkPaymentFee,
   compactSizeLength,
-  minTransactionVsize,
   outputScriptLength,
   sendReview,
   transactionVsize,
@@ -92,38 +90,6 @@ describe('transactionVsize', () => {
   });
 });
 
-describe('minTransactionVsize', () => {
-  it('counts every signature at the shortest valid DER length with sighash byte', () => {
-    // 0x30 len 0x02 1 r 0x02 1 s + sighash: 9 bytes.
-    expect(MIN_SIGNATURE_LENGTH).toBe(9);
-    // 63 witness bytes less per input than at 72 bytes: 15.75 vB.
-    // One input, two P2WPKH outputs: weight 4 · 113 + 47 = 499, ⌈124.75⌉ = 125.
-    expect(minTransactionVsize(1, [22, 22])).toBe(125);
-    expect(minTransactionVsize(1, [22])).toBe(94);
-    // Two inputs, two P2WPKH outputs: weight 4 · 154 + 92 = 708, exactly 177.
-    expect(minTransactionVsize(2, [22, 22])).toBe(177);
-    expect(minTransactionVsize(2, [22])).toBe(146);
-    expect(minTransactionVsize(1, [34, 22])).toBe(137);
-    expect(minTransactionVsize(253, [22])).toBe(13263);
-  });
-
-  it('is never above the vsize of any signature length a signer can produce', () => {
-    for (const [inputs, outputs] of [
-      [1, [22, 22]],
-      [2, [22]],
-      [3, [34, 25, 23]],
-      [253, [22]],
-    ] as [number, number[]][]) {
-      const lower = minTransactionVsize(inputs, outputs);
-      for (let length = MIN_SIGNATURE_LENGTH; length <= MAX_SIGNATURE_LENGTH; length++) {
-        expect(lower).toBeLessThanOrEqual(transactionVsize(inputs, outputs, length));
-      }
-      expect(lower).toBe(transactionVsize(inputs, outputs, MIN_SIGNATURE_LENGTH));
-      expect(transactionVsize(inputs, outputs)).toBe(transactionVsize(inputs, outputs, MAX_SIGNATURE_LENGTH));
-    }
-  });
-});
-
 describe('sendReview', () => {
   it('shows the requested amount, the rest of the PSBT inputs as change and the PSBT fee rate', () => {
     // 141 sats over 209 vB (2 inputs, 2 P2WPKH outputs).
@@ -177,9 +143,9 @@ describe('sendReview', () => {
 describe('checkPaymentFee', () => {
   const fees = { rates: { fast: 5, normal: 3, slow: 1 } };
   const input = { destination: 'd', amount: '10000' };
-  // One P2WPKH input, destination and change: 125 vB at the shortest signature (141 vB at the longest),
-  // so `fast` allows 5 × 125 = 625 sats.
-  const fastFee = 5 * 125;
+  // One P2WPKH input, destination and change: 141 vB with 72-byte signatures, so `fast` allows
+  // 5 × 141 = 705 sats.
+  const fastFee = 5 * transactionVsize(1, [22, 22]);
 
   it('accepts a PSBT at a normal rate and up to the fast rate, and returns its review', () => {
     expect(checkPaymentFee(prepared([20000], 141), input, fees)).toEqual({
@@ -189,31 +155,45 @@ describe('checkPaymentFee', () => {
       feeRate: '1',
       change: '9859',
     });
-    // The review keeps the 72-byte vsize: 625 sats over 141 vB is shown as 4.4 sat/vB.
-    expect(checkPaymentFee(prepared([20000], fastFee), input, fees).feeRate).toBe('4.4');
+    // The review uses the same 72-byte vsize: 705 sats over 141 vB is 5 sat/vB.
+    expect(fastFee).toBe(705);
+    expect(checkPaymentFee(prepared([20000], fastFee), input, fees).feeRate).toBe('5');
     expect(fastFee).toBeLessThanOrEqual(10000 * MAX_FEE_SHARE);
   });
 
-  it('accepts a fee exactly at fast × the smallest vsize and refuses one sat more', () => {
+  it('accepts a fee exactly at fast × transactionVsize and refuses one sat more', () => {
     expect(() => checkPaymentFee(prepared([20000], fastFee), input, fees)).not.toThrow();
     expect(() => checkPaymentFee(prepared([20000], fastFee + 1), input, fees)).toThrow(FEE_RATE_TOO_HIGH);
-    // A fractional fast rate: 1.5 × 125 = 187.5 sats, so 187 passes and 188 does not.
+    // A fractional fast rate: 1.5 × 141 = 211.5 sats, so 211 passes and 212 does not.
     const fractional = { rates: { fast: 1.5, normal: 1, slow: 1 } };
-    expect(() => checkPaymentFee(prepared([20000], 187), input, fractional)).not.toThrow();
-    expect(() => checkPaymentFee(prepared([20000], 188), input, fractional)).toThrow(FEE_RATE_TOO_HIGH);
+    expect(() => checkPaymentFee(prepared([20000], 211), input, fractional)).not.toThrow();
+    expect(() => checkPaymentFee(prepared([20000], 212), input, fractional)).toThrow(FEE_RATE_TOO_HIGH);
   });
 
-  it('never lets the signed transaction pay above the fast rate, whatever its signature length', () => {
-    // The largest fee the check accepts, over the vsize at every length from 9 to 72 bytes.
-    expect(() => checkPaymentFee(prepared([20000], fastFee), input, fees)).not.toThrow();
-    for (let length = MIN_SIGNATURE_LENGTH; length <= MAX_SIGNATURE_LENGTH; length++) {
-      expect(fastFee / transactionVsize(1, [22, 22], length)).toBeLessThanOrEqual(fees.rates.fast);
-    }
-    // The fast rate over the 72-byte vsize (705 sats) pays above it with shorter signatures: with a
-    // 70-byte signature the transaction is 140 vB, 705 ÷ 140 ≈ 5.04 sat/vB. It is refused.
-    expect(transactionVsize(1, [22, 22], 70)).toBe(140);
-    expect(705 / transactionVsize(1, [22, 22], 70)).toBeGreaterThan(fees.rates.fast);
-    expect(() => checkPaymentFee(prepared([20000], 5 * 141), input, fees)).toThrow(FEE_RATE_TOO_HIGH);
+  it('accepts a sell at normal × transactionVsize when the normal rate equals the fast rate', () => {
+    // Sell and swap prepare at `normal`; wallet-api prices it on the 72-byte vsize. On mainnet
+    // `normal` often equals `fast`, and such a payment must still be signed.
+    const equal = { rates: { fast: 5, normal: 5, slow: 1 } };
+    const oneInput = equal.rates.normal * transactionVsize(1, [22, 22]);
+    expect(() => checkPaymentFee(prepared([20000], oneInput), input, equal)).not.toThrow();
+    // Two inputs, destination and change: 5 × 209 = 1045 sats.
+    const twoInputs = equal.rates.normal * transactionVsize(2, [22, 22]);
+    expect(twoInputs).toBe(1045);
+    expect(() =>
+      checkPaymentFee(prepared([15000, 10000], twoInputs), { destination: 'd', amount: '20000' }, equal),
+    ).not.toThrow();
+  });
+
+  it('lets the signed transaction pay slightly above the fast rate when a signature is shorter', () => {
+    // Accepted at 5 × 209 = 1045 sats for two inputs. With two typical 71-byte signatures the signed
+    // transaction is 0.5 vB smaller, 208 vB: 1045 ÷ 208 ≈ 5.02 sat/vB.
+    const accepted = 5 * transactionVsize(2, [22, 22]);
+    expect(() =>
+      checkPaymentFee(prepared([15000, 10000], accepted), { destination: 'd', amount: '20000' }, fees),
+    ).not.toThrow();
+    expect(transactionVsize(2, [22, 22], 71)).toBe(208);
+    expect(accepted / transactionVsize(2, [22, 22], 71)).toBeGreaterThan(fees.rates.fast);
+    expect(accepted / transactionVsize(2, [22, 22], 71)).toBeLessThan(fees.rates.fast * 1.01);
   });
 
   it('refuses a PSBT whose own fee rate is above the fast rate while wallet-api reports a low rate', () => {
@@ -227,9 +207,9 @@ describe('checkPaymentFee', () => {
   });
 
   it('allows the larger fee a P2TR destination needs at the same rate', () => {
-    // 137 vB at the shortest signature, at 5 sat/vB 685 sats: above 5 × 125, but exactly the cap here.
-    expect(() => checkPaymentFee(prepared([20000], 685, [P2TR, P2WPKH]), input, fees)).not.toThrow();
-    expect(() => checkPaymentFee(prepared([20000], 686, [P2TR, P2WPKH]), input, fees)).toThrow(FEE_RATE_TOO_HIGH);
+    // 153 vB, at 5 sat/vB 765 sats: above 5 × 141, but exactly the cap here.
+    expect(() => checkPaymentFee(prepared([20000], 765, [P2TR, P2WPKH]), input, fees)).not.toThrow();
+    expect(() => checkPaymentFee(prepared([20000], 766, [P2TR, P2WPKH]), input, fees)).toThrow(FEE_RATE_TOO_HIGH);
   });
 
   it('refuses without a usable fast rate', () => {
@@ -239,7 +219,7 @@ describe('checkPaymentFee', () => {
   });
 
   it('refuses a fee above the share of the amount even inside the fast rate', () => {
-    // 141 sats is inside 625, but above 10 % of 1000 sats.
+    // 141 sats is inside 705, but above 10 % of 1000 sats.
     expect(() => checkPaymentFee(prepared([20000], 141), { destination: 'd', amount: '1000' }, fees)).toThrow(
       FEE_TOO_HIGH,
     );
