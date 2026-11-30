@@ -59,6 +59,8 @@ jest.mock('../components/home/wallet/passkey-desk', () => ({
     history?: unknown;
     assets?: unknown;
     receiveError?: unknown;
+    send?: unknown;
+    addressBook?: unknown;
   }) => {
     mockDeskProps(props);
     return (
@@ -179,7 +181,7 @@ describe('ConnectPasskey', () => {
     const opened = session();
     mockLogin.mockResolvedValue(opened);
     await renderReady();
-    expect(screen.getByText('Log in with your device')).toBeInTheDocument();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
     expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
@@ -202,7 +204,7 @@ describe('ConnectPasskey', () => {
     const view = renderPasskey();
     view.unmount();
     await act(async () => resolve(READY));
-    expect(screen.queryByText('Log in with your device')).not.toBeInTheDocument();
+    expect(screen.queryByText('Log in with your passkey')).not.toBeInTheDocument();
   });
 
   it('shows the platform block', async () => {
@@ -312,7 +314,7 @@ describe('ConnectPasskey', () => {
     const opened = session();
     mockLogin.mockResolvedValue(opened);
     await renderReady();
-    expect(screen.getByText('Log in with your device')).toBeInTheDocument();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
     await click('Log in');
     expect(getOpenPasskey()).toBe(opened);
     expect(screen.getByTestId('desk')).toBeInTheDocument();
@@ -322,21 +324,32 @@ describe('ConnectPasskey', () => {
 
   it('passes handbook fixtures to the desk outside production only', async () => {
     window.__dfxHandbookPasskeyBalance = { chf: 1, eur: 2 };
+    window.__dfxHandbookPasskeySend = jest.fn();
+    window.__dfxHandbookPasskeyAddressBook = {
+      entries: [{ name: 'Anna', address: 'bcrt1qanna' }],
+      save: jest.fn(),
+    };
     try {
       setOpenPasskey(session());
       const view = renderPasskey();
       expect(mockDeskProps.mock.calls.at(-1)?.[0].balance).toEqual({ chf: 1, eur: 2 });
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].send).toBe(window.__dfxHandbookPasskeySend);
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].addressBook).toBe(window.__dfxHandbookPasskeyAddressBook);
       view.unmount();
       const previous = process.env.NODE_ENV;
       process.env.NODE_ENV = 'production';
       try {
         renderPasskey();
         expect(mockDeskProps.mock.calls.at(-1)?.[0].balance).toBeUndefined();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].send).toBeUndefined();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].addressBook).toBeUndefined();
       } finally {
         process.env.NODE_ENV = previous;
       }
     } finally {
       delete window.__dfxHandbookPasskeyBalance;
+      delete window.__dfxHandbookPasskeySend;
+      delete window.__dfxHandbookPasskeyAddressBook;
     }
   });
 

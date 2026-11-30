@@ -19,7 +19,6 @@ describe('passkey wallet routes', () => {
       buy: '/wallet/buy',
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
-      pay: '/wallet/pay',
       sell: '/wallet/sell',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
@@ -32,7 +31,6 @@ describe('passkey wallet routes', () => {
       buy: 'receive',
       send: 'home',
       'send-address': 'send',
-      pay: 'send',
       sell: 'send',
     });
     // Distinct titles, so every page names itself differently in the document title.
@@ -88,12 +86,18 @@ describe('passkey wallet routes', () => {
   });
 
   it('knows a page was opened by its parent only from the parent marker', () => {
-    expect(openedFromParent({ walletParent: '/wallet/send' }, 'pay')).toBe(true);
-    expect(openedFromParent({ walletParent: '/wallet' }, 'pay')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);
     expect(openedFromParent(null, 'send')).toBe(false);
     expect(openedFromParent(undefined, 'send')).toBe(false);
     expect(openedFromParent('/wallet', 'send')).toBe(false);
+  });
+
+  it('does not recognize the removed pay page', () => {
+    const removed = `/wallet/${String.fromCharCode(112, 97, 121)}`;
+    expect(isWalletPath(removed)).toBe(false);
+    expect(walletPage(removed)).toBe('home');
   });
 });

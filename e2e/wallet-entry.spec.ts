@@ -213,7 +213,7 @@ test.describe('/wallet passkey entry', () => {
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Log in with your device');
+    const heading = page.getByText('Log in with your passkey');
     const login = page.getByRole('button', { name: 'Log in' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();

@@ -53,16 +53,16 @@ describe('PasskeyWelcome', () => {
     const heading = screen.getByRole('heading', { name: 'Welcome to your DFX wallet' });
     expect(heading).toHaveFocus();
     expect(screen.getByText('We are now creating your new DFX wallet, secured with a passkey.')).toBeInTheDocument();
+    expect(screen.getByText('A passkey is a digital key that replaces passwords.')).toBeInTheDocument();
     expect(
-      screen.getByText('A passkey is a digital key that replaces passwords and stays on your device.'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Your device protects it with Face ID, Touch ID or your PIN. DFX never sees your keys.'),
+      screen.getByText('You log in to your wallet only with this passkey. DFX never sees your keys.'),
     ).toBeInTheDocument();
     expect(field().value).toBe('DFX Wallet 2026-11-28 09:05');
     expect(field()).toHaveAttribute('aria-invalid', 'false');
     expect(field()).toHaveAttribute('aria-describedby', 'passkey-wallet-name-hint');
-    expect(screen.getByText('Between 1 and 64 characters.')).toBeInTheDocument();
+    expect(screen.getByText('1 to 64 characters.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create wallet' })).toHaveClass('bg-dfxBlue-800');
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('border-dfxGray-400', 'bg-white');
 
     const card = screen.getByTestId('passkey-welcome-card');
     expect(card).toHaveAttribute('aria-hidden', 'true');

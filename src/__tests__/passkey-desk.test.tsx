@@ -24,6 +24,11 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledVerticalStack: () => <div data-testid="empty-desk" />,
+  StyledLoadingSpinner: ({ size, variant }: { size: string; variant: string }) => (
+    <div data-testid="dfx-spinner" data-size={size} data-variant={variant} />
+  ),
+  SpinnerSize: { LG: 'LG' },
+  SpinnerVariant: { LIGHT_MODE: 'LIGHT_MODE' },
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
@@ -522,7 +527,6 @@ describe('PasskeyDesk', () => {
     expect(labels(page('Send'))).toEqual([
       'Back',
       'Send Bitcoin to an addressEnter, paste or scan the address.',
-      'PayScan the address from a QR code.',
       'Sell to my bank accountGet the amount paid out to your bank account.',
     ]);
     // Browser back and forward move between the same pages.
@@ -908,6 +912,23 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await choose('Send', /Sell to my bank account/);
     const sell = page('Sell to my bank account');
+    expect(sell.closest('main')).not.toHaveClass('flex', 'flex-1', 'min-h-0');
+    expect(within(sell).getByTestId('dfx-spinner')).toHaveAttribute('data-size', 'LG');
+    expect(within(sell).getByTestId('dfx-spinner')).toHaveAttribute('data-variant', 'LIGHT_MODE');
+    expect(within(sell).getByTestId('passkey-handoff-spinner')).toHaveClass('h-24', 'w-24', '[&>*]:scale-[3.2]');
+    const handoff = within(sell).getByRole('heading', { name: 'Sell to my bank account' }).parentElement;
+    expect(handoff?.parentElement).toHaveClass(
+      'fixed',
+      'inset-0',
+      'grid',
+      'place-content-center',
+      'justify-items-center',
+      'pointer-events-none',
+      'px-4',
+      'text-center',
+    );
+    expect(handoff).toHaveClass('pointer-events-auto');
+    expect(within(sell).getByRole('button', { name: 'Back' }).parentElement).toHaveClass('relative', 'z-10');
     expect(within(sell).getByRole('status')).toHaveTextContent(DFX_HANDOFF_PENDING);
     expect(within(sell).getByRole('button', { name: 'Back' })).toBeDisabled();
 
@@ -988,16 +1009,6 @@ describe('PasskeyDesk', () => {
     expect(screen.getByRole('status')).toHaveTextContent('config offline');
   });
 
-  it('opens the existing send panel under the Pay title', async () => {
-    open();
-    await renderDesk();
-    await choose('Send', /^Pay/);
-    expect(pathname()).toBe('/wallet/pay');
-    expect(within(page('Pay')).getByTestId('send-panel')).toBeInTheDocument();
-    await click('Back');
-    expect(pathname()).toBe('/wallet/send');
-  });
-
   it('wires the send panel to wallet-api fees and the SDK send, then reloads the account', async () => {
     open();
     await renderDesk();
@@ -1007,6 +1018,7 @@ describe('PasskeyDesk', () => {
     const props = mockSendPanel.mock.calls.at(-1)?.[0] as {
       loadFees: () => Promise<unknown>;
       send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<unknown>;
+      onDone: () => void;
     };
     mockGetFees.mockResolvedValue({ rates: { fast: 3, normal: 2, slow: 1 } });
     await expect(props.loadFees()).resolves.toEqual({ rates: { fast: 3, normal: 2, slow: 1 } });
@@ -1064,6 +1076,16 @@ describe('PasskeyDesk', () => {
       await props.send({ destination: 'd', amount: '1', feeRate: 'normal' }, confirm);
     });
     expect(mockGetAccount).not.toHaveBeenCalled();
+    await act(async () => props.onDone());
+    expect(pathname()).toBe('/wallet');
+  });
+
+  it('uses the non-production handbook send and address-book fixtures when supplied', async () => {
+    const send = jest.fn();
+    const addressBook = { entries: [{ name: 'Anna', address: 'bcrt1qanna' }], save: jest.fn() };
+    open();
+    await renderDesk({ send, addressBook }, '/wallet/send/address');
+    expect(mockSendPanel.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ send, addressBook }));
   });
 
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {

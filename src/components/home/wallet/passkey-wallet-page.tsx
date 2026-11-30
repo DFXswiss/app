@@ -5,6 +5,8 @@ interface PasskeyWalletPageProps {
   // Already translated: it is the visible heading and the start of the document title.
   title: string;
   busy?: boolean;
+  titleInContent?: boolean;
+  fit?: boolean;
   onBack: () => void;
 }
 
@@ -13,16 +15,20 @@ interface PasskeyWalletPageProps {
 export default function PasskeyWalletPage({
   title,
   busy,
+  titleInContent = false,
+  fit = false,
   onBack,
   children,
 }: PropsWithChildren<PasskeyWalletPageProps>): JSX.Element {
   const { translate } = useSettingsContext();
+  const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     // The heading is mounted when this runs.
-    (heading.current as HTMLHeadingElement).focus();
-  }, []);
+    const target = titleInContent ? section.current?.querySelector<HTMLHeadingElement>('h1') : heading.current;
+    target?.focus();
+  }, [titleInContent]);
 
   useEffect(() => {
     const previous = document.title;
@@ -33,8 +39,12 @@ export default function PasskeyWalletPage({
   }, [title]);
 
   return (
-    <section aria-labelledby="passkey-wallet-page-title" className="text-left text-dfxBlue-800">
-      <div className="flex items-center gap-2 py-3">
+    <section
+      ref={section}
+      aria-labelledby="passkey-wallet-page-title"
+      className={`${fit ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : ''} text-left text-dfxBlue-800`}
+    >
+      <div className="relative z-10 flex items-center gap-2 py-3">
         <button
           className="grid min-h-[44px] min-w-[44px] place-items-center rounded focus-visible:outline focus-visible:outline-2"
           aria-label={translate('screens/home', 'Back')}
@@ -54,16 +64,18 @@ export default function PasskeyWalletPage({
             <path d="M15 6l-6 6 6 6" />
           </svg>
         </button>
-        <h1
-          id="passkey-wallet-page-title"
-          ref={heading}
-          tabIndex={-1}
-          className="text-[20px] font-bold focus:outline-none"
-        >
-          {title}
-        </h1>
+        {!titleInContent ? (
+          <h1
+            id="passkey-wallet-page-title"
+            ref={heading}
+            tabIndex={-1}
+            className="text-[20px] font-bold focus:outline-none"
+          >
+            {title}
+          </h1>
+        ) : null}
       </div>
-      <div className="pb-8">{children}</div>
+      <div className={fit ? 'flex min-h-0 flex-1 flex-col pb-2' : 'pb-8'}>{children}</div>
     </section>
   );
 }

@@ -121,8 +121,10 @@ it('offers exactly Receive and Send and disables both while busy', () => {
   const view = render(<PasskeyWalletActions onAction={onAction} />);
   const actions = within(screen.getByRole('navigation', { name: 'Actions' })).getAllByRole('button');
   expect(actions.map((action) => action.textContent)).toEqual(['Receive', 'Send']);
+  expect(screen.getByRole('navigation', { name: 'Actions' })).toHaveClass('justify-items-center');
   for (const name of ['Receive', 'Send']) {
     const action = screen.getByRole('button', { name });
+    expect(action).toHaveClass('w-fit');
     expect(action).toBeEnabled();
     expect(action).not.toHaveFocus();
     // Each action opens a page now, not a dialog.

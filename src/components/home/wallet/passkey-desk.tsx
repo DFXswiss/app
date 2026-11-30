@@ -1,11 +1,12 @@
 import { useWalletApi } from '@dfx.swiss/react';
-import { StyledVerticalStack } from '@dfx.swiss/react-components';
+import { SpinnerSize, SpinnerVariant, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
+import type { PasskeyAddressBookSource } from './passkey-address-book';
 import {
   bitcoinBlockchain,
   bitcoinLabel,
@@ -73,7 +74,6 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
   buy: 'Receive',
   send: 'Send',
   'send-address': 'Send',
-  pay: 'Send',
   sell: 'Send',
 };
 
@@ -131,6 +131,8 @@ export interface PasskeyDeskProps {
   assets?: ShownAsset[];
   history?: PasskeyHistory;
   receiveError?: ReceiveFamily;
+  send?: SendPayment;
+  addressBook?: PasskeyAddressBookSource;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -178,7 +180,9 @@ export default function PasskeyDesk({
   balance,
   assets,
   history,
+  addressBook,
   receiveError,
+  send: handbookSend,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -559,14 +563,6 @@ export default function PasskeyDesk({
       onSelect: () => openPage('send-address'),
     },
     {
-      label: 'Pay',
-      // The send panel's Scan copies the QR content into the destination as it is; it does not read
-      // an amount or other payment details from the code, so the hint promises only the address.
-      hint: 'Scan the address from a QR code.',
-      icon: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10',
-      onSelect: () => openPage('pay'),
-    },
-    {
       label: 'Sell to my bank account',
       hint: 'Get the amount paid out to your bank account.',
       icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
@@ -575,7 +571,7 @@ export default function PasskeyDesk({
   ];
   const handoffHints: Record<'/buy' | '/sell', string> = {
     '/buy': receiveChoices[1].hint,
-    '/sell': sendChoices[2].hint,
+    '/sell': sendChoices[1].hint,
   };
 
   const receiveLabel: Record<ReceiveFamily, string> = {
@@ -662,31 +658,44 @@ export default function PasskeyDesk({
     if (current === 'buy' || current === 'sell') {
       const target = current === 'buy' ? '/buy' : '/sell';
       return (
-        <>
-          <p className="text-dfxGray-800">{t(handoffHints[target])}</p>
-          {busy && (
-            <p role="status" className="pt-4">
-              {t(DFX_HANDOFF_PENDING)}
-            </p>
-          )}
-          {note && (
-            <>
-              <p role="alert" className="my-3 break-all text-dfxRed-150">
-                {t(note)}
+        <div className="pointer-events-none fixed inset-0 grid place-content-center justify-items-center px-4 text-center">
+          <div className="pointer-events-auto grid justify-items-center gap-2">
+            <div
+              className="mb-4 grid h-24 w-24 place-items-center [&>*]:scale-[3.2]"
+              data-testid="passkey-handoff-spinner"
+            >
+              <StyledLoadingSpinner size={SpinnerSize.LG} variant={SpinnerVariant.LIGHT_MODE} />
+            </div>
+            <h1 id="passkey-wallet-page-title" tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+              {t(WALLET_TITLES[current])}
+            </h1>
+            <p className="text-dfxGray-800">{t(handoffHints[target])}</p>
+            {busy && (
+              <p role="status" className="pt-4 text-dfxGray-800">
+                {t(DFX_HANDOFF_PENDING)}
               </p>
-              <button className={`${button} bg-dfxBlue-800 text-white`} onClick={() => void openDfx(target)}>
-                {t('Try again')}
-              </button>
-            </>
-          )}
-        </>
+            )}
+            {note && (
+              <div className="grid justify-items-center gap-2">
+                <p role="alert" className="my-3 break-all text-dfxRed-150">
+                  {t(note)}
+                </p>
+                <button className={`${button} bg-dfxBlue-800 text-white`} onClick={() => void openDfx(target)}>
+                  {t('Try again')}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       );
     }
-    // Send to an address and Pay share the send panel; its Scan reads the destination from a QR code.
+    // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     return bitcoinEnabled ? (
       <PasskeySendPanel
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
-        send={sendPayment}
+        send={handbookSend ?? sendPayment}
+        addressBook={addressBook}
+        onDone={() => navigate(WALLET_PATHS.home)}
       />
     ) : (
       <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
@@ -696,11 +705,19 @@ export default function PasskeyDesk({
   if (page !== 'home') {
     const current = page;
     return (
-      <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+      <main
+        className={`relative mx-auto w-full max-w-[560px] text-left text-dfxBlue-800 ${
+          current === 'receive-address'
+            ? 'flex h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden'
+            : 'pb-10'
+        }`}
+      >
         <PasskeyWalletPage
           key={current}
           title={t(WALLET_TITLES[current])}
           busy={busy}
+          titleInContent={current === 'buy' || current === 'sell'}
+          fit={current === 'receive-address'}
           onBack={() => leavePage(current)}
         >
           {subpage(current)}

@@ -27,7 +27,7 @@ export default function PasskeyWalletActions({ busy, focused, onAction }: Passke
   }, []);
 
   return (
-    <nav aria-label={translate('screens/home', 'Actions')} className="mt-5 grid grid-cols-2 gap-y-4">
+    <nav aria-label={translate('screens/home', 'Actions')} className="mt-5 grid grid-cols-2 justify-items-center gap-y-4">
       {actions.map((action) => (
         <button
           key={action}
@@ -35,7 +35,7 @@ export default function PasskeyWalletActions({ busy, focused, onAction }: Passke
             buttons.current[action] = element;
           }}
           disabled={busy}
-          className="flex min-h-[80px] flex-col items-center gap-2 rounded font-semibold focus-visible:outline focus-visible:outline-2"
+          className="flex min-h-[80px] w-fit flex-col items-center gap-2 rounded font-semibold focus-visible:outline focus-visible:outline-2"
           onClick={() => onAction(action)}
         >
           <span

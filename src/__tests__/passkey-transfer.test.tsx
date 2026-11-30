@@ -1,4 +1,5 @@
 const mockCopy = jest.fn();
+let mockIsCopying = false;
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -6,9 +7,9 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
-jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: mockCopy, isCopying: false }) }));
-// passkey-host reads RP_IDS at runtime; mock the package like the other passkey specs so this panel
-// spec does not load the wallet bundle.
+jest.mock('../hooks/clipboard.hook', () => ({
+  useClipboard: () => ({ copy: mockCopy, isCopying: mockIsCopying }),
+}));
 jest.mock(
   '@dfx.swiss/wallet',
   () => ({
@@ -20,11 +21,13 @@ jest.mock('../components/payment/qr-code', () => ({
   QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
 }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
+  SEND_AMOUNT_FONT_SIZE,
+  SEND_MAX_HOLD_MS,
   receiveAddress,
   type SendFees,
   type SendPayment,
@@ -44,19 +47,29 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   return { promise, resolve, reject };
 }
 
-async function renderSend(send: SendPayment, loadFees: () => Promise<SendFees> = async () => FEES) {
-  const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+async function renderSend(
+  send: SendPayment,
+  loadFees: () => Promise<SendFees> = async () => FEES,
+  onDone: (() => void) | null = jest.fn(),
+  addressBook?: Parameters<typeof PasskeySendPanel>[0]['addressBook'],
+) {
+  const view = render(
+    <PasskeySendPanel loadFees={loadFees} send={send} onDone={onDone ?? undefined} addressBook={addressBook} />,
+  );
   await act(async () => undefined);
-  return view;
+  return { ...view, onDone };
 }
 
-function fill(destination: string, amount: string): void {
-  fireEvent.change(screen.getByLabelText('Destination'), { target: { value: destination } });
+function enterAmount(destination: string, amount: string): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+  const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
+  fireEvent.change(within(dialog).getByLabelText('Address or payment request'), { target: { value: destination } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
   fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: amount } });
 }
 
 describe('receiveAddress', () => {
-  it('derives each family from the ring and Bitcoin at the receive index', () => {
+  it('derives each family from the ring and caps the Bitcoin receive index', () => {
     const keys = {
       evm: () => ({ address: '0xevm' }),
       sparkIdentity: () => ({ address: 'spark1x' }),
@@ -66,28 +79,80 @@ describe('receiveAddress', () => {
     expect(receiveAddress(keys, 'spark')).toBe('spark1x');
     expect(receiveAddress(keys, 'bitcoin')).toBe('bcrt1q0');
     expect(receiveAddress(keys, 'bitcoin', 4)).toBe('bcrt1q4');
-    // Never beyond the last address the account query and /prepare cover (index 49).
     expect(receiveAddress(keys, 'bitcoin', 50)).toBe('bcrt1q49');
   });
 });
 
 describe('PasskeyReceivePanel', () => {
-  it('shows only the enabled family and opens it right away when it is the only one', () => {
-    const readReceive = jest.fn(() => 'bcrt1qreceive');
-    render(
+  const previousShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+
+  afterEach(() => {
+    mockCopy.mockClear();
+    mockIsCopying = false;
+    if (previousShare) Object.defineProperty(navigator, 'share', previousShare);
+    else Reflect.deleteProperty(navigator, 'share');
+  });
+
+  it('opens the only family immediately, groups the full address and lets the user copy it', () => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    const address = 'bcrt1qreceive123';
+    const view = render(
       <PasskeyReceivePanel
         families={['bitcoin']}
         bitcoinLabel="Bitcoin Regtest"
-        readReceive={readReceive}
+        readReceive={() => address}
         onReceiveError={jest.fn()}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Bitcoin Regtest' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('button', { name: 'EVM' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('bcrt1qreceive');
-    expect(screen.getByTestId('qr')).toHaveTextContent('bcrt1qreceive');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
-    expect(mockCopy).toHaveBeenCalledWith('bcrt1qreceive');
+    expect(screen.queryByRole('button', { name: 'Bitcoin Regtest' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', address);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('bcrt1qreceive123');
+    expect(screen.getByTestId('qr')).toHaveTextContent(address);
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy.parentElement).toHaveClass('grid-cols-1');
+    fireEvent.click(copy);
+    expect(mockCopy).toHaveBeenCalledWith(address);
+    mockIsCopying = true;
+    view.rerender(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin Regtest"
+        readReceive={() => address}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('renders an empty derived address without inventing address groups', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => ''}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('passkey-receive-address')).toBeEmptyDOMElement();
+  });
+
+  it('shares when the browser supports it', async () => {
+    const share = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'bc1qshare'}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ text: 'bc1qshare' }));
+    share.mockRejectedValueOnce(new Error('dismissed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('lets the user choose among several families and reports a failed derivation', () => {
@@ -104,9 +169,8 @@ describe('PasskeyReceivePanel', () => {
         onReceiveError={onReceiveError}
       />,
     );
-    expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('evm-address');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
     expect(onReceiveError).toHaveBeenLastCalledWith(undefined);
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
     expect(readReceive).toHaveBeenCalledTimes(1);
@@ -117,153 +181,395 @@ describe('PasskeyReceivePanel', () => {
 });
 
 describe('PasskeySendPanel', () => {
-  it('shows the fee choice from wallet-api and only enables review for a destination and whole sats', async () => {
+  it('opens the camera entry and uses an accessible manual-recipient sheet', async () => {
     await renderSend(jest.fn());
-    expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /Fast/ })).toHaveTextContent('9 sat/vB');
-    expect(screen.getByRole('button', { name: /Slow/ })).toHaveTextContent('1 sat/vB');
-    const review = screen.getByRole('button', { name: 'Review payment' });
-    expect(review).toBeDisabled();
-    fill('bcrt1qdest', '1.5');
-    expect(review).toBeDisabled();
-    fill('bcrt1qdest', '15000');
-    expect(review).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
-    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByText('Sending is not active yet.')).not.toBeInTheDocument();
-  });
-
-  it('says when fee estimates are not available and still lets wallet-api choose', async () => {
-    await renderSend(jest.fn(), () => Promise.reject(new Error('503')));
-    expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Normal/ })).not.toHaveTextContent('sat/vB');
-  });
-
-  it('reviews the verified summary, signs only after confirmation and shows the txid', async () => {
-    const decided = deferred<boolean>();
-    const finished = deferred<{ txid: string; alreadySubmitted?: boolean }>();
-    const send: SendPayment = jest.fn(async (_input, confirm) => {
-      decided.resolve(await confirm(REVIEW));
-      return finished.promise;
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(
+      expect.arrayContaining(['Paste', 'Enter']),
+    );
+    expect(screen.queryByText('Address book')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const reopened = screen.getByRole('dialog', { name: 'Enter recipient' });
+    fireEvent.change(within(reopened).getByLabelText('Address or payment request'), {
+      target: { value: 'bcrt1qdest' },
     });
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Continue' }));
+    const amount = screen.getByLabelText('Amount (sats)');
+    expect(amount).toHaveFocus();
+    expect(amount.parentElement).toHaveClass(
+      'inline-flex',
+      'items-baseline',
+      'justify-center',
+      'gap-2',
+      'max-w-full',
+    );
+    expect(amount.parentElement).not.toHaveClass('[container-type:inline-size]');
+    expect(amount.parentElement?.parentElement).toHaveClass('w-full', '[container-type:inline-size]');
+    expect(amount).toHaveClass(
+      'min-w-[1ch]',
+      'max-w-full',
+      '[field-sizing:content]',
+      'focus-visible:outline',
+      'focus-visible:outline-2',
+      'focus-visible:outline-offset-4',
+      'focus-visible:outline-dfxBlue-800',
+    );
+    expect(amount).not.toHaveClass('flex-1');
+    expect(amount).toHaveAttribute('size', '1');
+    expect(amount.nextElementSibling).toHaveTextContent('sats');
+    expect(amount.nextElementSibling).toHaveClass('text-xl');
+    expect(amount).toHaveStyle({
+      '--chars': '1',
+      fontSize: SEND_AMOUNT_FONT_SIZE,
+    });
+    fireEvent.change(amount, { target: { value: '20999999.99999999' } });
+    expect(amount).toHaveAttribute('size', '17');
+    expect(amount).toHaveStyle({
+      '--chars': '17',
+      fontSize: 'clamp(20px, min(14.5cqw, calc((100cqw - 52px) / (var(--chars) * 0.62))), 60px)',
+    });
+  });
+
+  it('requires whole positive sats before continuing', async () => {
+    await renderSend(jest.fn());
+    enterAmount('bcrt1qdest', '1.5');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('disables send-max and clears its active hold while wallet-api prepares the payment', async () => {
+    const pending = deferred<void>();
+    const send: SendPayment = async (_input, confirm) => {
+      await pending.promise;
+      await confirm(REVIEW);
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    jest.useFakeTimers();
+    try {
+      await renderSend(send);
+      enterAmount('bcrt1qdest', '15000');
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Send everything' }));
+      expect(jest.getTimerCount()).toBe(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(screen.getByRole('button', { name: 'Preparing the payment…' })).toBeDisabled();
+      const hold = screen.getByRole('button', { name: 'Send everything' });
+      expect(hold).toBeDisabled();
+      expect(hold).toHaveClass('disabled:bg-dfxGray-300', 'disabled:text-dfxGray-700');
+      expect(jest.getTimerCount()).toBe(0);
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+      await act(async () => pending.resolve());
+      expect(screen.getByTestId('passkey-send-review')).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('activates send-max only after 1200 ms, supports keyboard holding and toggles off', async () => {
+    jest.useFakeTimers();
+    try {
+      await renderSend(jest.fn());
+      enterAmount('bcrt1qdest', '15000');
+      const hold = screen.getByRole('button', { name: 'Send everything' });
+
+      fireEvent.pointerDown(hold);
+      fireEvent.pointerDown(hold);
+      act(() => jest.advanceTimersByTime(500));
+      fireEvent.pointerUp(hold);
+      fireEvent.pointerLeave(hold);
+      fireEvent.pointerCancel(hold);
+      fireEvent.click(hold);
+      expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+
+      expect(fireEvent.contextMenu(hold)).toBe(false);
+      fireEvent.keyDown(hold, { key: 'Enter', repeat: true });
+      fireEvent.keyUp(hold, { key: 'Escape' });
+      fireEvent.keyDown(hold, { key: ' ', repeat: false });
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      fireEvent.keyUp(hold, { key: ' ' });
+      fireEvent.click(screen.getByRole('button', { name: 'Everything spendable' }));
+      expect(screen.getByRole('button', { name: 'Everything spendable' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Amount (sats)')).not.toBeDisabled();
+
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Everything spendable' }), {
+        key: 'Enter',
+        repeat: false,
+      });
+      expect(screen.getByLabelText('Amount (sats)')).toBeEnabled();
+      expect(screen.getByLabelText('Amount (sats)')).not.toHaveAttribute('readonly');
+
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Send everything' }), { key: 'Enter', repeat: false });
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      fireEvent.keyUp(screen.getByRole('button', { name: 'Everything spendable' }), { key: 'Enter' });
+      expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Amount (sats)')).not.toBeDisabled();
+      expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('placeholder', 'Everything spendable');
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Everything spendable' }));
+      expect(screen.getByLabelText('Amount (sats)')).toBeEnabled();
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Send everything' }));
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      fireEvent.pointerUp(screen.getByRole('button', { name: 'Everything spendable' }));
+      expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Amount (sats)')).not.toBeDisabled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('clears an active hold timer when the amount screen unmounts', async () => {
+    jest.useFakeTimers();
+    try {
+      const view = await renderSend(jest.fn());
+      enterAmount('bcrt1qdest', '15000');
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Send everything' }));
+      expect(jest.getTimerCount()).toBe(1);
+      view.unmount();
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('uses two entry columns without an address book and three with one', async () => {
+    const withoutAddressBook = await renderSend(jest.fn());
+    expect(screen.getByRole('button', { name: 'Paste' }).parentElement).toHaveClass('grid-cols-2');
+    withoutAddressBook.unmount();
+
+    await renderSend(jest.fn(), undefined, null, { entries: [], save: jest.fn() });
+    expect(screen.getByRole('button', { name: 'Paste' }).parentElement).toHaveClass('grid-cols-3');
+  });
+
+  it('selects an address-book entry and saves the sent recipient through the supplied source', async () => {
+    const save = jest.fn();
+    const address = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
+    await renderSend(
+      async (_input, confirm) => {
+        await confirm({ ...REVIEW, destination: address });
+        return { txid: 'book-tx' };
+      },
+      undefined,
+      null,
+      { entries: [{ name: 'Anna', address }], save },
+    );
+    const addressBookButton = screen.getByRole('button', { name: 'Address book' });
+    fireEvent.click(addressBookButton);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Address book' })).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Address book' })).not.toBeInTheDocument();
+    expect(addressBookButton).toHaveFocus();
+    fireEvent.click(addressBookButton);
+    const dialog = screen.getByRole('dialog', { name: 'Address book' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Anna/ }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('button', { name: 'Save address to address book' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save address to address book' }));
+    expect(save).toHaveBeenCalledWith(address);
+    expect(() => fireEvent.click(screen.getByRole('button', { name: 'Done' }))).not.toThrow();
+  });
+
+  it('reviews the verified summary, re-prepares on speed change and sends only after confirmation', async () => {
+    const secondPrepare = deferred<void>();
+    const finished = deferred<{ txid: string }>();
+    const decisions: boolean[] = [];
+    let staleConfirm: Parameters<SendPayment>[1] | undefined;
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        staleConfirm = confirm;
+        decisions.push(await confirm(REVIEW));
+        throw new Error('superseded');
+      })
+      .mockImplementationOnce(async (input, confirm) => {
+        await secondPrepare.promise;
+        decisions.push(await confirm({ ...REVIEW, feeRate: FEES.rates[input.feeRate] }));
+        return finished.promise;
+      });
     await renderSend(send);
-    fill('  bcrt1qdest  ', '15000');
-    fireEvent.click(screen.getByRole('button', { name: /Slow/ }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-
-    expect(send).toHaveBeenCalledWith({ destination: 'bcrt1qdest', amount: '15000', feeRate: 'slow' }, expect.any(Function));
-    const summary = screen.getByTestId('passkey-send-review');
-    expect(summary).toHaveTextContent('0.00015 BTC');
-    expect(summary).toHaveTextContent('0.00000141 BTC (4 sat/vB)');
-    expect(summary).toHaveTextContent('0.00084859 BTC');
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-    });
-    await expect(decided.promise).resolves.toBe(true);
+    enterAmount('  bcrt1qdest  ', '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByRole('heading', { level: 2, name: 'Check the payment' })).toHaveFocus();
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      { destination: 'bcrt1qdest', amount: '15000', feeRate: 'normal' },
+      expect.any(Function),
+    );
+    expect(screen.getByTestId('passkey-send-review')).toHaveTextContent('0.00015 BTC');
+    fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    if (!staleConfirm) throw new Error('Missing first confirmation callback');
+    await expect(staleConfirm(REVIEW)).resolves.toBe(false);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('group', { name: 'Speed' })).toBeDisabled();
+    await act(async () => secondPrepare.resolve());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      { destination: 'bcrt1qdest', amount: '15000', feeRate: 'fast' },
+      expect.any(Function),
+    );
+    expect(decisions[0]).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(decisions[1]).toBe(true));
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
-
     await act(async () => finished.resolve({ txid: 'abc123' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Payment submitted.');
+    expect(screen.getByRole('status')).toHaveTextContent('Sent');
+    expect(screen.getByRole('heading', { level: 2, name: 'Sent' })).toHaveFocus();
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
   });
 
-  it('reports an already submitted payment', async () => {
-    await renderSend(async (_input, confirm) => {
-      await confirm(REVIEW);
-      return { txid: 'abc', alreadySubmitted: true };
-    });
-    fireEvent.click(screen.getByLabelText('Send everything'));
-    expect(screen.getByLabelText('Amount (sats)')).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'bcrt1qdest' } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-    });
-    expect(screen.getByRole('status')).toHaveTextContent('This payment was already submitted.');
-  });
-
-  it('sends "max" and returns to the form when the user goes back', async () => {
-    const decided = deferred<boolean>();
+  it('keeps send-max when a fee change re-prepares the payment', async () => {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
       const accepted = await confirm(REVIEW);
-      decided.resolve(accepted);
-      throw new Error('declined');
+      if (!accepted) throw new Error('superseded');
+      return new Promise<{ txid: string }>(() => undefined);
     });
     await renderSend(send);
-    fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'bcrt1qdest' } });
-    fireEvent.click(screen.getByLabelText('Send everything'));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    expect(send.mock.calls[0][0].amount).toBe('max');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    });
-    await expect(decided.promise).resolves.toBe(false);
-    expect(screen.getByRole('button', { name: 'Review payment' })).toBeEnabled();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    enterAmount('bcrt1qdest', '15000');
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Send everything' }));
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      fireEvent.pointerUp(screen.getByRole('button', { name: 'Everything spendable' }));
+    } finally {
+      jest.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      { destination: 'bcrt1qdest', amount: 'max', feeRate: 'normal' },
+      expect.any(Function),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      { destination: 'bcrt1qdest', amount: 'max', feeRate: 'fast' },
+      expect.any(Function),
+    );
   });
 
-  it('ignores a late result after going back', async () => {
+  it('cancels review without signing and ignores its late result', async () => {
     let release: (value: { txid: string }) => void = () => undefined;
-    await renderSend(async (_input, confirm) => {
+    const send: SendPayment = async (_input, confirm) => {
       void confirm(REVIEW);
       return new Promise((resolve) => (release = resolve));
-    });
-    fill('bcrt1qdest', '100');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    };
+    await renderSend(send);
+    enterAmount('bcrt1qdest', '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
     await act(async () => release({ txid: 'late' }));
     expect(screen.queryByTestId('passkey-send-done')).not.toBeInTheDocument();
   });
 
-  it('shows the wallet-api error on the form', async () => {
+  it('returns focus to the readonly send-max amount after cancellation and preparation failure', async () => {
+    const waiting: SendPayment = async (_input, confirm) => {
+      await confirm(REVIEW);
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    const first = await renderSend(waiting);
+    enterAmount('bcrt1qdest', '15000');
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Send everything' }));
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      fireEvent.pointerUp(screen.getByRole('button', { name: 'Everything spendable' }));
+    } finally {
+      jest.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancelledAmount = screen.getByLabelText('Amount (sats)');
+    expect(cancelledAmount).toHaveFocus();
+    expect(cancelledAmount).toHaveAttribute('readonly');
+    expect(cancelledAmount).not.toBeDisabled();
+    first.unmount();
+
     await renderSend(async () => {
       throw new Error('Insufficient funds');
     });
-    fill('bcrt1qdest', '100');
-    expect(screen.getByRole('button', { name: 'Review payment' })).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    expect(screen.getByRole('alert')).toHaveTextContent('Insufficient funds');
+    enterAmount('bcrt1qdest', '15000');
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Send everything' }));
+      act(() => jest.advanceTimersByTime(SEND_MAX_HOLD_MS));
+      fireEvent.pointerUp(screen.getByRole('button', { name: 'Everything spendable' }));
+    } finally {
+      jest.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient funds');
+    const failedAmount = screen.getByLabelText('Amount (sats)');
+    expect(failedAmount).toHaveFocus();
+    expect(failedAmount).toHaveAttribute('readonly');
+    expect(failedAmount).not.toBeDisabled();
   });
 
-  it('shows the preparing state and declines an open review on unmount', async () => {
-    const prepared = deferred<void>();
-    let accepted: boolean | undefined;
+  it('shows wallet-api and fee-estimate failures on the amount screen', async () => {
+    await renderSend(async () => {
+      throw new Error('Insufficient funds');
+    }, () => Promise.reject(new Error('503')));
+    enterAmount('bcrt1qdest', '100');
+    expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient funds');
+    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
+  });
+
+  it('shows an already-submitted result and returns home from Done', async () => {
+    const onDone = jest.fn();
+    await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      return { txid: 'abc', alreadySubmitted: true };
+    }, undefined, onDone);
+    enterAmount('bcrt1qdest', '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('declines an open review and drops fee results on unmount', async () => {
+    const accepted = deferred<boolean>();
+    const fees = deferred<SendFees>();
     const send: SendPayment = async (_input, confirm) => {
-      await prepared.promise;
-      accepted = await confirm(REVIEW);
+      accepted.resolve(await confirm(REVIEW));
       return { txid: 'never' };
     };
-    const view = await renderSend(send);
-    fill('bcrt1qdest', '100');
-    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    expect(screen.getByRole('button', { name: 'Preparing the payment…' })).toBeDisabled();
-    await act(async () => prepared.resolve());
-    expect(screen.getByTestId('passkey-send-review')).toBeInTheDocument();
+    const view = await renderSend(send, () => fees.promise);
+    enterAmount('bcrt1qdest', '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
     view.unmount();
-    await act(async () => undefined);
-    expect(accepted).toBe(false);
-  });
-
-  it('drops fees that arrive after unmount', async () => {
-    const fees = deferred<SendFees>();
-    const failing = deferred<SendFees>();
-    const first = render(<PasskeySendPanel loadFees={() => fees.promise} send={jest.fn()} />);
-    first.unmount();
     await act(async () => fees.resolve(FEES));
-    const second = render(<PasskeySendPanel loadFees={() => failing.promise} send={jest.fn()} />);
+    await expect(accepted.promise).resolves.toBe(false);
+    expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+
+    const failedFees = deferred<SendFees>();
+    const second = await renderSend(jest.fn(), () => failedFees.promise);
     second.unmount();
-    await act(async () => failing.reject(new Error('late')));
+    await act(async () => failedFees.reject(new Error('offline')));
     expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
   });
 });

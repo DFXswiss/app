@@ -1,4 +1,4 @@
-import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
+import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
@@ -7,11 +7,10 @@ import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameE
 
 export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX wallet';
 export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX wallet, secured with a passkey.';
-export const PASSKEY_WELCOME_WHAT = 'A passkey is a digital key that replaces passwords and stays on your device.';
-export const PASSKEY_WELCOME_SECURE =
-  'Your device protects it with Face ID, Touch ID or your PIN. DFX never sees your keys.';
+export const PASSKEY_WELCOME_WHAT = 'A passkey is a digital key that replaces passwords.';
+export const PASSKEY_WELCOME_SECURE = 'You log in to your wallet only with this passkey. DFX never sees your keys.';
 export const PASSKEY_WALLET_NAME_LABEL = 'Wallet name';
-export const PASSKEY_WALLET_NAME_HINT = 'Between 1 and {{max}} characters.';
+export const PASSKEY_WALLET_NAME_HINT = '1 to {{max}} characters.';
 export const PASSKEY_CREATE_WALLET = 'Create wallet';
 
 interface PasskeyWelcomeProps {
@@ -146,15 +145,22 @@ export default function PasskeyWelcome({
         ) : null}
       </div>
 
-      <StyledVerticalStack gap={2} full>
-        <StyledButton width={StyledButtonWidth.FULL} label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          color={StyledButtonColor.GRAY}
-          label={t('Back')}
+      <div className="grid w-full gap-2">
+        <button
+          type="button"
+          className="min-h-[52px] w-full rounded-xl bg-dfxBlue-800 px-4 py-2 font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          onClick={submit}
+        >
+          {t(PASSKEY_CREATE_WALLET)}
+        </button>
+        <button
+          type="button"
+          className="min-h-[52px] w-full rounded-xl border border-dfxGray-400 bg-white px-4 py-2 font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
           onClick={onBack}
-        />
-      </StyledVerticalStack>
+        >
+          {t('Back')}
+        </button>
+      </div>
     </StyledVerticalStack>
   );
 }

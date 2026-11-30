@@ -67,4 +67,26 @@ describe('PasskeySheet', () => {
     active.mockRestore();
     expect(() => unmount()).not.toThrow();
   });
+
+  it('does not focus an origin that was removed with the underlying screen', () => {
+    const previous = document.createElement('button');
+    document.body.appendChild(previous);
+    previous.focus();
+    const focus = jest.spyOn(previous, 'focus');
+    const { unmount } = render(<PasskeySheet title="Enter recipient" onClose={() => undefined} />);
+    previous.remove();
+    unmount();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('restores an explicitly supplied focus target', () => {
+    const origin = document.createElement('button');
+    document.body.appendChild(origin);
+    const { unmount } = render(
+      <PasskeySheet title="Address book" onClose={() => undefined} returnFocus={origin} />,
+    );
+    unmount();
+    expect(origin).toHaveFocus();
+    origin.remove();
+  });
 });

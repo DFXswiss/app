@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/pay, /wallet/sell, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -145,7 +145,7 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
@@ -159,7 +159,7 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/tx/${txid}?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
   });
@@ -177,7 +177,6 @@ test.describe('Auth area e2e', () => {
     '/wallet/buy',
     '/wallet/send',
     '/wallet/send/address',
-    '/wallet/pay',
     '/wallet/sell',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
@@ -185,7 +184,7 @@ test.describe('Auth area e2e', () => {
       await installVirtualPasskey(page);
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en`);
 
-      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
       await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
       const url = new URL(page.url());
       expect(normPath(url.pathname)).toBe(subpage);
@@ -559,7 +558,7 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?feature=Passkey&lang=en`);
     await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.locator('img[src$="login-passkey.jpg"]').click();
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Open a new account' }).click();
@@ -639,8 +638,11 @@ test.describe('Auth area e2e', () => {
         .getByRole('button', { name: /Send Bitcoin to an address/ })
         .click();
       const send = page.getByRole('region', { name: 'Send Bitcoin to an address' });
-      await expect(send.getByText('Sending is not active yet.', { exact: true })).toBeVisible();
-      await expect(send.getByLabel('Destination')).toBeVisible();
+      await expect(send.getByRole('button', { name: 'Enter' })).toBeVisible();
+      await send.getByRole('button', { name: 'Enter' }).click();
+      const recipient = page.getByRole('dialog', { name: 'Enter recipient' });
+      await expect(recipient.getByLabel('Address or payment request')).toBeVisible();
+      await recipient.getByRole('button', { name: 'Close' }).click();
       await send.getByRole('button', { name: 'Back' }).click();
       await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).click();
 

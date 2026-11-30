@@ -1,7 +1,7 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'pay' | 'sell';
+export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -14,7 +14,6 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   buy: `${WALLET_ROOT}/buy`,
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
-  pay: `${WALLET_ROOT}/pay`,
   sell: `${WALLET_ROOT}/sell`,
 };
 
@@ -25,7 +24,6 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   buy: 'receive',
   send: 'home',
   'send-address': 'send',
-  pay: 'send',
   sell: 'send',
 };
 
@@ -36,7 +34,6 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   buy: 'Buy with a bank transfer',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
-  pay: 'Pay',
   sell: 'Sell to my bank account',
 };
 
