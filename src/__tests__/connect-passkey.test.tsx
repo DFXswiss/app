@@ -249,7 +249,9 @@ describe('ConnectPasskey', () => {
       window.history.pushState({}, '', '/wallet#section');
       await renderReady(IN_APP);
       expect(screen.getByText('Open this page in your browser')).toBeInTheDocument();
-      expect(screen.getByText("On iPhone, you'll find the compass or Safari icon at the top right.")).toBeInTheDocument();
+      expect(
+        screen.getByText("On iPhone, you'll find the compass or Safari icon at the top right."),
+      ).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
       expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(`${window.location.origin}/wallet`);
       window.history.pushState({}, '', '/');
@@ -561,7 +563,9 @@ describe('ConnectPasskey', () => {
   });
 
   it('opens the unknown card from the existing-account login', async () => {
-    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce({ message: 'Unknown credential' });
+    mockLogin
+      .mockRejectedValueOnce(namedError('NotAllowedError'))
+      .mockRejectedValueOnce({ message: 'Unknown credential' });
     await renderReady();
     await click('Log in');
     await click('Log in with existing account');
