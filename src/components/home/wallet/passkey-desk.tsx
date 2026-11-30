@@ -525,14 +525,14 @@ export default function PasskeyDesk({
       if (accepted) {
         confirmedReview = review;
         sendOperation.current = operation;
-        if (isLive(paymentSession)) setSendProgress({ status: 'submitting', review });
+        if (isLive(paymentSession)) setSendProgress({ status: 'submitting', input, review });
       }
       return accepted;
     });
     try {
       const sent = await operation;
       if (confirmedReview !== undefined && isLive(paymentSession)) {
-        setSendProgress({ status: 'done', review: confirmedReview, result: sent });
+        setSendProgress({ status: 'done', input, review: confirmedReview, result: sent });
         displayPaymentToast(`${t('Sent')}: ${sent.txid}`);
       }
       const session = getOpenPasskey();
@@ -541,7 +541,7 @@ export default function PasskeyDesk({
     } catch (caught) {
       if (confirmedReview !== undefined && isLive(paymentSession)) {
         const error = passkeyMessage(caught);
-        setSendProgress({ status: 'failed', review: confirmedReview, error });
+        setSendProgress({ status: 'failed', input, review: confirmedReview, error });
         displayPaymentToast(t(error));
       }
       throw caught;

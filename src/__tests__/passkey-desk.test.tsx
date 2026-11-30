@@ -1083,7 +1083,7 @@ describe('PasskeyDesk', () => {
   it('keeps a confirmed payment across navigation, blocks another send and restores its result', async () => {
     type SendPanelProps = {
       send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<{ txid: string }>;
-      progress?: { status: string; result?: { txid: string }; error?: string };
+      progress?: { status: string; input?: unknown; result?: { txid: string }; error?: string };
     };
     let finish: (result: { txid: string }) => void = () => undefined;
     const secondConfirm = jest.fn(async () => true);
@@ -1107,9 +1107,10 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const initial = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    const confirmedInput = { destination: 'd', amount: '1', feeRate: 'fast' };
     let first!: Promise<{ txid: string }>;
     await act(async () => {
-      first = initial.send({ destination: 'd', amount: '1', feeRate: 'normal' }, async () => true);
+      first = initial.send(confirmedInput, async () => true);
       await Promise.resolve();
     });
 
@@ -1117,7 +1118,8 @@ describe('PasskeyDesk', () => {
       expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Back' })).toBeDisabled(),
     );
     const running = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    expect(running.progress).toMatchObject({ status: 'submitting' });
+    expect(running.progress?.status).toBe('submitting');
+    expect(running.progress?.input).toEqual(confirmedInput);
     const duplicate = running.send({ destination: 'second', amount: '2', feeRate: 'fast' }, secondConfirm);
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
     expect(secondConfirm).not.toHaveBeenCalled();
@@ -1130,7 +1132,9 @@ describe('PasskeyDesk', () => {
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    expect(restored.progress).toMatchObject({ status: 'done', result: { txid: 'kept-tx' } });
+    expect(restored.progress?.status).toBe('done');
+    expect(restored.progress?.input).toEqual(confirmedInput);
+    expect(restored.progress?.result).toEqual({ txid: 'kept-tx' });
   });
 
   it('prepares again after a declined review and confirms the new fee choice', async () => {
@@ -1209,7 +1213,7 @@ describe('PasskeyDesk', () => {
   it('restores a confirmed payment error after the send page was left', async () => {
     type SendPanelProps = {
       send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<unknown>;
-      progress?: { status: string; error?: string };
+      progress?: { status: string; input?: unknown; error?: string };
     };
     let fail: (error: Error) => void = () => undefined;
     mockPasskeySend.mockImplementation(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
@@ -1243,7 +1247,11 @@ describe('PasskeyDesk', () => {
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    expect(restored.progress).toMatchObject({ status: 'failed', error: 'Broadcast failed' });
+    expect(restored.progress).toMatchObject({
+      status: 'failed',
+      input: { destination: 'd', amount: '1', feeRate: 'normal' },
+      error: 'Broadcast failed',
+    });
   });
 
   it('stores no progress for a declined payment or preparation error and resolves a result after unmount', async () => {

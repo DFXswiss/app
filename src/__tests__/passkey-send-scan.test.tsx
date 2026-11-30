@@ -124,7 +124,7 @@ describe('passkey send camera and paste', () => {
     },
   );
 
-  it('moves to the amount stage with the exact scanned destination and stops the camera', async () => {
+  it('moves to the amount stage after a scan and stops the camera', async () => {
     const previous = descriptors();
     const stop = jest.fn();
     class Detector {
@@ -212,7 +212,7 @@ describe('passkey send camera and paste', () => {
     }
   });
 
-  it('ignores a late detection after unmount and cancels the scheduled frame', async () => {
+  it('ignores a late detection after unmount and stops the camera', async () => {
     const previous = descriptors();
     let finish: (codes: { rawValue: string }[]) => void = () => undefined;
     const detect = jest.fn(

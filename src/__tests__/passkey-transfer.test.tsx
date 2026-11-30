@@ -30,11 +30,13 @@ import {
   SEND_MAX_HOLD_MS,
   receiveAddress,
   type SendFees,
+  type SendInput,
   type SendPayment,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
 
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 } };
+const INPUT: SendInput = { destination: 'bcrt1qdest', amount: '15000', feeRate: 'normal' };
 const REVIEW: SendReview = { destination: 'bcrt1qdest', amount: 15000, fee: 141, feeRate: 4, change: 84859 };
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
@@ -196,6 +198,26 @@ describe('PasskeyReceivePanel', () => {
     expect(onReceiveError).toHaveBeenLastCalledWith('No spark');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
   });
+
+  it('keeps the active family among several families, then clears it when removed', () => {
+    const props = {
+      bitcoinLabel: 'Bitcoin',
+      readReceive: (family: string) => `${family}-address`,
+      onReceiveError: jest.fn(),
+    };
+    const view = render(<PasskeyReceivePanel {...props} families={['evm']} />);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
+
+    view.rerender(<PasskeyReceivePanel {...props} families={['evm', 'bitcoin']} />);
+
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
+    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+
+    view.rerender(<PasskeyReceivePanel {...props} families={['bitcoin', 'spark']} />);
+
+    expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-receive-qr')).not.toBeInTheDocument();
+  });
 });
 
 describe('PasskeySendPanel', () => {
@@ -252,7 +274,7 @@ describe('PasskeySendPanel', () => {
     });
   });
 
-  it('requires whole positive sats before continuing', async () => {
+  it('rejects fractional sats before continuing', async () => {
     await renderSend(jest.fn());
     enterAmount('bcrt1qdest', '1.5');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
@@ -449,22 +471,24 @@ describe('PasskeySendPanel', () => {
   });
 
   it('restores a confirmed payment while it submits and after it succeeds or fails', async () => {
+    const fastInput: SendInput = { ...INPUT, feeRate: 'fast' };
     const pending = render(
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
-        progress={{ status: 'submitting', review: REVIEW }}
+        progress={{ status: 'submitting', input: fastInput, review: REVIEW }}
       />,
     );
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
     expect(screen.getByTestId('passkey-send-review')).toHaveTextContent(REVIEW.destination);
+    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
     pending.unmount();
 
     const done = render(
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
-        progress={{ status: 'done', review: REVIEW, result: { txid: 'restored-tx' } }}
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'restored-tx' } }}
       />,
     );
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('restored-tx');
@@ -474,7 +498,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
-        progress={{ status: 'failed', review: REVIEW, error: 'Broadcast failed' }}
+        progress={{ status: 'failed', input: INPUT, review: REVIEW, error: 'Broadcast failed' }}
       />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Broadcast failed');
@@ -482,12 +506,37 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue(String(REVIEW.amount));
   });
 
+  it('retries a restored failed send-everything payment with max', async () => {
+    const send = jest.fn(() => new Promise<never>(() => undefined));
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        progress={{
+          status: 'failed',
+          input: { ...INPUT, amount: 'max', feeRate: 'slow' },
+          review: REVIEW,
+          error: 'Broadcast failed',
+        }}
+      />,
+    );
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('');
+    expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('readonly');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(send).toHaveBeenCalledWith(
+      { destination: INPUT.destination, amount: 'max', feeRate: 'slow' },
+      expect.any(Function),
+    );
+  });
+
   it('updates the mounted submitting panel when the payment succeeds', async () => {
     const view = render(
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
-        progress={{ status: 'submitting', review: REVIEW }}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
       />,
     );
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
@@ -496,7 +545,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
-        progress={{ status: 'done', review: REVIEW, result: { txid: 'completed-tx' } }}
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'completed-tx' } }}
       />,
     );
 
@@ -504,13 +553,66 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('completed-tx');
   });
 
-  it('updates the mounted submitting panel when the payment fails without replacing later input', async () => {
-    const failedProgress = { status: 'failed' as const, review: REVIEW, error: 'Broadcast failed' };
+  it('updates the mounted submitting send-everything panel when the payment succeeds', async () => {
+    const maxInput: SendInput = { ...INPUT, amount: 'max', feeRate: 'fast' };
     const view = render(
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
-        progress={{ status: 'submitting', review: REVIEW }}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+      />,
+    );
+
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        progress={{ status: 'done', input: maxInput, review: REVIEW, result: { txid: 'completed-max-tx' } }}
+      />,
+    );
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Sent');
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('completed-max-tx');
+  });
+
+  it('restores send-everything and its fee when the mounted payment fails, then retries both', async () => {
+    const maxInput: SendInput = { ...INPUT, amount: 'max', feeRate: 'fast' };
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>((_input, confirm) => {
+      void confirm({ ...REVIEW, feeRate: FEES.rates.fast });
+      return new Promise<never>(() => undefined);
+    });
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+      />,
+    );
+
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        progress={{ status: 'failed', input: maxInput, review: REVIEW, error: 'Broadcast failed' }}
+      />,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Broadcast failed');
+    expect(screen.getByRole('button', { name: 'Everything spendable' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('readonly');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(send).toHaveBeenCalledWith(maxInput, expect.any(Function));
+    expect(await screen.findByTestId('passkey-send-review')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('updates the mounted submitting panel when the payment fails without replacing later input', async () => {
+    const failedProgress = { status: 'failed' as const, input: INPUT, review: REVIEW, error: 'Broadcast failed' };
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
       />,
     );
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
@@ -519,6 +621,7 @@ describe('PasskeySendPanel', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Broadcast failed');
     const amount = screen.getByLabelText('Amount (sats)');
+    expect(amount).toHaveValue(INPUT.amount);
     fireEvent.change(amount, { target: { value: '42' } });
     view.rerender(<PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} progress={{ ...failedProgress }} />);
     expect(amount).toHaveValue('42');
@@ -642,7 +745,7 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
   });
 
-  it('shows an already-submitted result and returns home from Done', async () => {
+  it('shows an already-submitted result and calls onDone from Done', async () => {
     const onDone = jest.fn();
     await renderSend(async (_input, confirm) => {
       await confirm(REVIEW);

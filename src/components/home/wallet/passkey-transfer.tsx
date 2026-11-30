@@ -50,9 +50,9 @@ export interface SendResult {
 export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Promise<boolean>) => Promise<SendResult>;
 
 export type SendProgress =
-  | { status: 'submitting'; review: SendReview }
-  | { status: 'done'; review: SendReview; result: SendResult }
-  | { status: 'failed'; review: SendReview; error: string };
+  | { status: 'submitting'; input: SendInput; review: SendReview }
+  | { status: 'done'; input: SendInput; review: SendReview; result: SendResult }
+  | { status: 'failed'; input: SendInput; review: SendReview; error: string };
 
 export interface DetectedBarcode {
   rawValue: string;
@@ -115,10 +115,10 @@ export function PasskeyReceivePanel({
     bitcoin: bitcoinLabel,
     spark: 'Spark',
   };
-  const only = families.length === 1 ? families[0] : undefined;
   useEffect(() => {
-    if (only !== undefined) setFamily(only);
-  }, [only]);
+    if (family !== undefined && families.includes(family)) return;
+    setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family]);
 
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
 
@@ -219,10 +219,12 @@ export function PasskeySendPanel({
   const [destination, setDestination] = useState(progress?.review.destination ?? '');
   const [manualOpen, setManualOpen] = useState(false);
   const [addressBookOpen, setAddressBookOpen] = useState(false);
-  const [amount, setAmount] = useState(progress === undefined ? '' : String(progress.review.amount));
-  const [sendMax, setSendMax] = useState(false);
+  const [amount, setAmount] = useState(
+    progress === undefined || progress.input.amount === 'max' ? '' : progress.input.amount,
+  );
+  const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
   const [holding, setHolding] = useState(false);
-  const [feeRate, setFeeRate] = useState<FeeChoice>('normal');
+  const [feeRate, setFeeRate] = useState<FeeChoice>(progress?.input.feeRate ?? 'normal');
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
   const [stage, setStage] = useState<SendStage>(() => {
@@ -256,11 +258,17 @@ export function PasskeySendPanel({
 
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
+      setFeeRate(progress.input.feeRate);
+      setSendMax(progress.input.amount === 'max');
+      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
       setReview(progress.review);
       setResult(progress.result);
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
+      setFeeRate(progress.input.feeRate);
+      setSendMax(progress.input.amount === 'max');
+      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
       setReview(progress.review);
       setResult(undefined);
       setSendError(progress.error);
