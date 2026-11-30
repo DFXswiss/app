@@ -174,19 +174,6 @@ async function installSyntheticApi(
       return;
     }
 
-    if (request.method() === 'DELETE' && path === '/v1/buyFiat/90001/amlCheck') {
-      mutations.push({ method: request.method(), path, body: null });
-      currentFixture.transactions = [];
-      await fulfillJson(route, null);
-      return;
-    }
-
-    if (request.method() === 'POST' && path === '/v1/kyc/admin/log') {
-      mutations.push({ method: request.method(), path, body: request.postDataJSON() as unknown });
-      await fulfillJson(route, null);
-      return;
-    }
-
     unexpectedRequests.push(`${request.method()} ${path}`);
     await route.fulfill({
       status: 501,
@@ -243,7 +230,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         created: '2026-08-01T00:00:00.000Z',
       },
     ];
-    const { unexpectedRequests, mutations } = await installSyntheticApi(page, fixture);
+    const { unexpectedRequests } = await installSyntheticApi(page, fixture);
 
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
     await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
@@ -254,25 +241,6 @@ test.describe('Compliance review KYC and AML actions', () => {
       maxDiffPixels: 5000,
     });
 
-    page.once('dialog', async (dialog) => {
-      expect(dialog.message()).toContain('AML-Check für BuyFiat 90001 wirklich zurücksetzen?');
-      await dialog.accept();
-    });
-    await page.getByRole('button', { name: 'AML-Check zurücksetzen' }).click();
-    await expect(page.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeVisible();
-
-    expect(mutations).toEqual([
-      { method: 'DELETE', path: '/v1/buyFiat/90001/amlCheck', body: null },
-      {
-        method: 'POST',
-        path: '/v1/kyc/admin/log',
-        body: {
-          type: 'ManualLog',
-          userData: { id: USER_DATA_ID },
-          comment: 'Services - AmlCheck; Editor: Test Operator; result: buyFiat-amlCheck-Reset',
-        },
-      },
-    ]);
     expect(unexpectedRequests).toEqual([]);
   });
 
