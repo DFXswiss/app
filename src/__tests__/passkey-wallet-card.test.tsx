@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import PasskeyWalletCard from '../components/home/wallet/passkey-wallet-card';
+import PasskeyWalletCard, { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import PasskeyWalletActions from '../components/home/wallet/passkey-wallet-actions';
 
 jest.mock('../contexts/settings.context', () => ({
@@ -9,34 +9,62 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-it('renders balance, currency controls and wallet toggles', () => {
+it('renders the total, the test-value hint and the wallet toggles without a currency switch', () => {
   const onExpandedChange = jest.fn();
   const onSettings = jest.fn();
-  const onCurrencyChange = jest.fn();
   const onHome = jest.fn();
-  const props = { currency: 'CHF' as const, onCurrencyChange, expanded: false, onExpandedChange, onSettings, onHome };
-  const view = render(<PasskeyWalletCard {...props} />);
+  const props = { currency: 'CHF' as const, expanded: false, onExpandedChange, onSettings, onHome };
+  const view = render(<PasskeyWalletCard {...props} testValue />);
   expect(screen.getByText('Not available yet')).toBeVisible();
+  // Without a total there is nothing to call a test value.
+  expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   expect(view.container.querySelector('.animate-pulse')).toBeNull();
-  expect(screen.getByRole('group', { name: 'Currency' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'true');
+  // The currency is chosen in the wallet settings, not on the card.
+  expect(screen.queryByRole('group', { name: 'Currency' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'EUR' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
   fireEvent.click(screen.getByRole('button', { name: 'Total balance Not available yet' }));
   fireEvent.click(screen.getByRole('button', { name: 'Show wallet' }));
-  fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
   expect(onSettings).toHaveBeenCalledTimes(1);
   expect(onExpandedChange).toHaveBeenCalledTimes(2);
   expect(onExpandedChange).toHaveBeenCalledWith(true);
-  expect(onCurrencyChange).toHaveBeenCalledWith('EUR');
-  view.rerender(<PasskeyWalletCard {...props} currency="EUR" expanded balance={{ chf: 1234.5, eur: 99.25 }} />);
+
+  view.rerender(<PasskeyWalletCard {...props} currency="EUR" expanded total={99.25} />);
+  expect(screen.getByText('€')).toBeInTheDocument();
   expect(screen.getByText('99')).toBeInTheDocument();
   expect(screen.getByText('.25')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Total balance.*99.*\.25/ })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Hide wallet' }));
   expect(onExpandedChange).toHaveBeenLastCalledWith(false);
-  fireEvent.click(screen.getByRole('button', { name: 'CHF' }));
-  expect(onCurrencyChange).toHaveBeenLastCalledWith('CHF');
+
+  view.rerender(<PasskeyWalletCard {...props} currency="USD" total={1234.5} testValue />);
+  expect(screen.getByText('$')).toBeInTheDocument();
+  expect(screen.getByText('1,234')).toBeInTheDocument();
+  expect(screen.getByText('.50')).toBeInTheDocument();
+  expect(screen.getByTestId('passkey-test-value')).toHaveTextContent(TEST_VALUE_HINT);
+
+  view.rerender(<PasskeyWalletCard {...props} total={0} />);
+  expect(screen.getByText('CHF')).toBeInTheDocument();
+  expect(screen.getByText('0')).toBeInTheDocument();
+  expect(screen.getByText('.00')).toBeInTheDocument();
+});
+
+it('renders the chart it is given under the total, inside the card', () => {
+  render(
+    <PasskeyWalletCard
+      currency="CHF"
+      total={12}
+      expanded={false}
+      chart={<div data-testid="chart-slot" />}
+      onExpandedChange={jest.fn()}
+      onSettings={jest.fn()}
+      onHome={jest.fn()}
+    />,
+  );
+  const total = screen.getByRole('button', { name: /^Total balance/ });
+  expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('chart-slot'));
+  expect(total.compareDocumentPosition(screen.getByTestId('chart-slot'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 it('navigates home only on an unmodified left click', () => {
@@ -44,7 +72,6 @@ it('navigates home only on an unmodified left click', () => {
   render(
     <PasskeyWalletCard
       currency="CHF"
-      onCurrencyChange={jest.fn()}
       expanded={false}
       onExpandedChange={jest.fn()}
       onSettings={jest.fn()}
@@ -69,7 +96,6 @@ it('blocks an unmodified home click while busy but preserves modified clicks', (
   render(
     <PasskeyWalletCard
       currency="CHF"
-      onCurrencyChange={jest.fn()}
       expanded={false}
       onExpandedChange={jest.fn()}
       onSettings={jest.fn()}

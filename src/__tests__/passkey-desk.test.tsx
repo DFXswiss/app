@@ -2,6 +2,8 @@ const mockNavigate = jest.fn();
 const mockGetConfig = jest.fn();
 const mockGetAccount = jest.fn();
 const mockGetFees = jest.fn();
+const mockGetBalanceHistory = jest.fn();
+const mockGetPriceHistory = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
@@ -33,6 +35,9 @@ jest.mock('../contexts/settings.context', () => ({
     locale: 'en-US',
     translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+    availableLanguages: [],
+    language: undefined,
+    changeLanguage: jest.fn(),
   }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
@@ -42,7 +47,9 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
 }));
-jest.mock('../components/home/wallet/wallet-client', () => ({ createWalletClient: () => mockClient }));
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => mockClient,
+}));
 jest.mock('../components/home/wallet/passkey-transfer', () => {
   const actual = jest.requireActual('../components/home/wallet/passkey-transfer');
   return {
@@ -130,6 +137,29 @@ function account(usedCount = 0) {
     });
 }
 
+// The fiat value wallet-api names for 15 000 sats per currency (the SDK takes the currency in lower
+// case); the app only shows it.
+const FIAT: Record<string, number> = { chf: 12, eur: 10.5, usd: 13.5 };
+
+// A wallet-api balance history: two points, the last one holding the account's 15 000 sats. A test
+// network is marked as a test value, as wallet-api does.
+type HistoryQuery = { addresses: string[]; currency: string; period: string };
+
+function balanceHistory(blockchain: string, query: HistoryQuery, sats = ['10000', '15000']) {
+  return Promise.resolve({
+    blockchain,
+    currency: query.currency,
+    period: query.period,
+    points: sats.map((btc, time) => ({ time, btc, fiat: (FIAT[query.currency] * Number(btc)) / 15000 })),
+    complete: true,
+    testValue: blockchain !== 'Bitcoin',
+  });
+}
+
+function totalButton(): HTMLElement {
+  return screen.getByRole('button', { name: /^Total balance/ });
+}
+
 async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}, path = '/wallet') {
   const view = render(
     <MemoryRouter initialEntries={[path]}>
@@ -181,11 +211,18 @@ describe('PasskeyDesk', () => {
     jest.useRealTimers();
     setOpenPasskey(undefined);
     localStorage.removeItem('dfx.wallet.currency');
+    sessionStorage.clear();
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
       getBitcoinAccount: (_blockchain: string, body: { addresses: string[] }) => mockGetAccount(_blockchain, body),
       getBitcoinFees: mockGetFees,
+      getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+      getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
     }));
+    mockGetBalanceHistory.mockReset();
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    mockGetPriceHistory.mockReset();
+    mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
     mockClient.syncAddresses.mockResolvedValue(undefined);
@@ -366,6 +403,25 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     expect(screen.getByRole('status')).toHaveTextContent(/offline/);
+    // Without a wallet there is no balance history: the chart says so instead of loading forever.
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(mockGetBalanceHistory).not.toHaveBeenCalled();
+  });
+
+  it('drops a wallet failure that arrives after the session changed', async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+    open();
+    await renderDesk();
+    await act(async () => {
+      open(ring(), { token: 'newer' });
+    });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    await act(async () => fail(new Error('late offline')));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-chart-error')).not.toBeInTheDocument();
+    expect(totalButton()).toHaveTextContent('CHF12.00');
   });
 
   it('drops wallet data that arrives after the session changed', async () => {
@@ -389,12 +445,19 @@ describe('PasskeyDesk', () => {
       history: { items: [], hasMore: false },
     });
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
+    const total = screen.getByRole('button', { name: /^Total balance/ });
+    expect(total).toHaveTextContent('CHF1,234.50');
     await click('Show wallet');
     expect(screen.getByText('1 ETH')).toBeInTheDocument();
     expect(screen.getByText('CHF 3,000.00')).toBeInTheDocument();
+    await click('Settings');
     await click('EUR');
     expect(screen.getByText('EUR 2,900.00')).toBeInTheDocument();
+    expect(total).toHaveTextContent('€1,000.00');
     expect(localStorage.getItem('dfx.wallet.currency')).toBe('EUR');
+    // The fixture carries no USD value.
+    await click('USD');
+    expect(total).toHaveTextContent('Not available yet');
   });
 
   it('keeps the currency in memory when storage throws', async () => {
@@ -407,6 +470,7 @@ describe('PasskeyDesk', () => {
     try {
       open();
       await renderDesk();
+      await click('Settings');
       await click('EUR');
       expect(screen.getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
     } finally {
@@ -488,6 +552,150 @@ describe('PasskeyDesk', () => {
     await renderDesk({}, '/wallet/unknown');
     expect(screen.getByRole('navigation', { name: 'Actions' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+  });
+
+  it('takes the total from the last wallet-api balance point and marks a test value', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+    const discovered = mockGetAccount.mock.calls.at(-1)?.[1].addresses;
+    expect(mockGetBalanceHistory).toHaveBeenCalledWith('BitcoinRegtest', {
+      addresses: discovered,
+      currency: 'chf',
+      period: '1w',
+    });
+    expect(mockGetPriceHistory).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passkey-test-value')).toHaveTextContent('Test value at the Bitcoin price');
+    expect(
+      screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00, +50.00%.' }),
+    ).toHaveAttribute('data-kind', 'balance');
+    // The history rows carry no fiat value: wallet-api names none per transaction.
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(1);
+    await click('Show wallet');
+    expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
+
+    await click('Settings');
+    await click('USD', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(localStorage.getItem('dfx.wallet.currency')).toBe('USD');
+    await waitFor(() => expect(totalButton()).toHaveTextContent('$13.50'));
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'usd', period: '1w' }),
+    );
+    expect(screen.getByText('USD 13.50')).toBeInTheDocument();
+  });
+
+  it('shows no test-value hint on mainnet and starts with a stored USD choice', async () => {
+    localStorage.setItem('dfx.wallet.currency', 'USD');
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('$13.50'));
+    expect(mockGetAccount.mock.calls.at(-1)?.[0]).toBe('Bitcoin');
+    expect(mockGetBalanceHistory.mock.calls.at(-1)?.[0]).toBe('Bitcoin');
+    expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
+  });
+
+  it('shows the BTC price history while the wallet holds nothing', async () => {
+    mockGetBalanceHistory.mockImplementation((blockchain: string, query: HistoryQuery) =>
+      balanceHistory(blockchain, query, ['0', '0']),
+    );
+    mockGetPriceHistory.mockResolvedValue([
+      { time: 0, price: 80000 },
+      { time: 1, price: 88000 },
+    ]);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF0.00'));
+    expect(mockGetPriceHistory).toHaveBeenCalledWith('chf', '1w');
+    expect(
+      screen.getByRole('img', { name: 'Bitcoin price over 1W: from CHF 80,000.00 to CHF 88,000.00, +10.00%.' }),
+    ).toHaveAttribute('data-kind', 'price');
+  });
+
+  it('says not available yet while the history loads and after it failed, and repaints from the cache', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mockGetBalanceHistory.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    open();
+    await renderDesk();
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalledTimes(1));
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
+
+    const answer = await balanceHistory('BitcoinRegtest', { addresses: [], currency: 'chf', period: '1w' });
+    await act(async () => finish(answer));
+    expect(totalButton()).toHaveTextContent('CHF12.00');
+
+    mockGetBalanceHistory.mockRejectedValueOnce(new Error('history offline'));
+    await click('Settings');
+    await click('EUR');
+    await waitFor(() => expect(screen.getByTestId('passkey-chart-error')).toBeInTheDocument());
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.queryByText(/history offline/)).not.toBeInTheDocument();
+
+    // Back to CHF, the cached answer paints at once while the fresh request is still open.
+    mockGetBalanceHistory.mockImplementationOnce(() => new Promise(() => undefined));
+    await click('CHF');
+    expect(totalButton()).toHaveTextContent('CHF12.00');
+
+    // A reload asks again; its failure drops the total, the wallet itself keeps working.
+    mockGetBalanceHistory.mockRejectedValueOnce(new Error('history offline'));
+    await click('Reload data');
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('Not available yet'));
+    expect(screen.queryByText(/history offline/)).not.toBeInTheDocument();
+  });
+
+  it('caches an answer for a period no longer shown and drops a late failure', async () => {
+    let finishWeek: (value: unknown) => void = () => undefined;
+    let failMonth: (reason: unknown) => void = () => undefined;
+    mockGetBalanceHistory
+      .mockImplementationOnce(() => new Promise((resolve) => (finishWeek = resolve)))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (failMonth = reject)));
+    open();
+    await renderDesk();
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalledTimes(1));
+    await click('1M');
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalledTimes(2));
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith('BitcoinRegtest', expect.objectContaining({ period: '1m' }));
+    await click('1Y');
+    await waitFor(() => expect(totalButton()).toHaveTextContent('CHF12.00'));
+
+    const week = await balanceHistory('BitcoinRegtest', { addresses: [], currency: 'chf', period: '1w' }, [
+      '0',
+      '30000',
+    ]);
+    await act(async () => finishWeek(week));
+    await act(async () => failMonth(new Error('late failure')));
+    expect(totalButton()).toHaveTextContent('CHF12.00');
+    expect(screen.queryByTestId('passkey-chart-error')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1Y' })).toHaveAttribute('aria-pressed', 'true');
+
+    // The late week answer was cached: going back to 1W paints it before the fresh one arrives.
+    mockGetBalanceHistory.mockImplementationOnce(() => new Promise(() => undefined));
+    await click('1W');
+    expect(totalButton()).toHaveTextContent('CHF24.00');
+  });
+
+  it('keeps the chart space while the config loads and drops the chart without a Bitcoin wallet', async () => {
+    mockGetConfig.mockReturnValueOnce(new Promise(() => undefined));
+    open();
+    const loading = await renderDesk();
+    expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
+    loading.unmount();
+
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
+    open();
+    const first = await renderDesk();
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument());
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    first.unmount();
+
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    open(undefined, { keys: undefined });
+    await renderDesk();
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument());
+    expect(mockGetBalanceHistory).not.toHaveBeenCalled();
   });
 
   it('opens buy from Receive and sell from Send on the DFX API with the passkey login', async () => {

@@ -163,6 +163,10 @@ const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CRE
 
 const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat/vB', rates: { fast: 3, normal: 2, slow: 1 } };
 
+// Fixed BTC prices so the total is stable in the screenshots, in the shape of the CoinGecko simple price
+// answer that wallet-api GET /v1/wallet/prices passes through unchanged. The values are not real prices.
+const DESK_PRICES = { bitcoin: { chf: 80000, eur: 70000, usd: 90000 } };
+
 // POST /account echoes the asked addresses; the first one received 0.0015 BTC in one confirmed transaction.
 function deskAccount(addresses: string[]): Record<string, unknown> {
   return {
@@ -227,6 +231,7 @@ async function installDeskRoutes(page: Page, options: { prepareError?: Record<st
       return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
+    if (method === 'GET' && path.endsWith('/prices')) return fulfillJson(route, DESK_PRICES);
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepareError) {
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
     }
@@ -961,12 +966,29 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-settings-danger.png');
   });
 
+  test('shows the currency and language choice of the settings', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(dialog.getByRole('group', { name: 'Currency' })).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Language' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveScreenshot('passkey-wallet-settings-display.png');
+  });
+
   test('shows the wallet with EUR selected', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
-    const eur = page.getByRole('button', { name: 'EUR', exact: true });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    const eur = dialog.getByRole('button', { name: 'EUR', exact: true });
     await eur.click();
     await expect(eur).toHaveAttribute('aria-pressed', 'true');
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    // 150 000 sats at the mocked EUR 70 000 per BTC, marked as a test value on regtest.
+    await expect(page.getByRole('button', { name: /Total balance/ })).toContainText('105');
+    await expect(page.getByTestId('passkey-test-value')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-start-eur.png');
   });
 
