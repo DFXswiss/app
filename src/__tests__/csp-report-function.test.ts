@@ -285,6 +285,126 @@ describe('csp report function', () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  describe('with a streamed body', () => {
+    // jsdom provides no TextDecoder; the Workers runtime does. Node's is the same WHATWG decoder.
+    const original = (global as any).TextDecoder;
+    const { TextDecoder, TextEncoder } = jest.requireActual('util');
+
+    beforeAll(() => {
+      Object.assign(global, { TextDecoder });
+    });
+
+    afterAll(() => {
+      (global as any).TextDecoder = original;
+    });
+
+    function streamed(chunks: unknown[], text?: () => Promise<string>): any {
+      let index = 0;
+      return {
+        request: {
+          method: 'POST',
+          headers: new Headers({ 'content-type': 'application/csp-report' }),
+          body: {
+            getReader: () => ({
+              read: async () =>
+                index < chunks.length ? { done: false, value: chunks[index++] } : { done: true, value: undefined },
+              cancel: async () => undefined,
+            }),
+          },
+          ...(text ? { text } : {}),
+        },
+      };
+    }
+
+    it('joins the chunks of a stream, also a character split between them, and logs the report', async () => {
+      // Copied into this realm's Uint8Array, which the Function checks with instanceof.
+      const bytes = Uint8Array.from(
+        new TextEncoder().encode(
+          cspReport({ 'effective-directive': 'img-src', 'document-uri': 'https://partner.example/€' }),
+        ) as Uint8Array,
+      );
+      const split = bytes.indexOf(0xe2) + 1; // inside the three bytes of €
+      const second = bytes.slice(split);
+      const text = jest.fn(async () => '');
+
+      const result = await onRequest(
+        streamed(
+          [
+            bytes.slice(0, split),
+            // A chunk that is not a Uint8Array is read as its bytes.
+            second.buffer.slice(second.byteOffset, second.byteOffset + second.byteLength),
+          ],
+          text,
+        ),
+      );
+
+      expect(result.status).toBe(204);
+      expect(text).not.toHaveBeenCalled();
+      expect(logged()).toEqual([
+        { event: 'csp-violation', directive: 'img-src', documentUrl: 'https://partner.example/%E2%82%AC' },
+      ]);
+    });
+
+    it('reads the text of a request whose stream delivers nothing', async () => {
+      const text = jest.fn(async () => cspReport({ 'effective-directive': 'img-src' }));
+
+      const result = await onRequest(streamed([], text));
+
+      expect(result.status).toBe(204);
+      expect(text).toHaveBeenCalledTimes(1);
+      expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src' }]);
+    });
+
+    it('refuses an empty stream of a request that has no text', async () => {
+      const result = await onRequest(streamed([]));
+
+      expect(result.status).toBe(400);
+      expect(log).not.toHaveBeenCalled();
+    });
+  });
+
+  function noStream(text: string): any {
+    return {
+      request: {
+        method: 'POST',
+        headers: new Headers({ 'content-type': 'application/csp-report' }),
+        body: {},
+        text: async () => text,
+      },
+    };
+  }
+
+  it('counts a surrogate pair as four UTF-8 bytes, so a body of emoji under the cap is accepted', async () => {
+    const emoji = '😀'.repeat(60_000);
+    const text = `{"csp-report":{"effective-directive":"img-src","x":"${emoji}"}}`;
+    const wrapper = text.length - emoji.length;
+    // 4 bytes per pair stays under the cap; counting each half as 3 bytes (6 per pair) would exceed it.
+    expect(wrapper + 60_000 * 4).toBeLessThanOrEqual(256 * 1024);
+    expect(wrapper + 60_000 * 6).toBeGreaterThan(256 * 1024);
+
+    const result = await onRequest(noStream(text));
+
+    expect(result.status).toBe(204);
+    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src' }]);
+  });
+
+  it('accepts two-byte characters and lone or unpaired surrogates inside the cap', async () => {
+    // ä (2 bytes), a lone low surrogate, and a high surrogate followed by a non-low surrogate.
+    const text = `{"csp-report":{"effective-directive":"img-src","x":"ä\uDC00\uD800"}}`;
+
+    const result = await onRequest(noStream(text));
+
+    expect(result.status).toBe(204);
+    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src' }]);
+  });
+
+  it('refuses a body that ends in a lone high surrogate as no JSON', async () => {
+    const result = await onRequest(noStream(`{"csp-report":{}}\uD800`));
+
+    expect(result.status).toBe(400);
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it('shortens a very long path', async () => {
     await onRequest(
       post(cspReport({ 'blocked-uri': `https://images.example/${'a'.repeat(1000)}` }), 'application/csp-report'),
