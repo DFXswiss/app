@@ -76,15 +76,25 @@ describe('passkey payment', () => {
   it('refuses a sell payment whose PSBT pays above the fast rate or whose fee is out of proportion', async () => {
     setOpenPasskey(session);
     const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
-    // wallet-api reports 3 sat/vB, but the PSBT pays 1000 sats over 141 vB (one P2WPKH input, two
-    // P2WPKH outputs), above fast × 141 = 705 sats. The fee is still inside MAX_FEE_SHARE of 12345 sats.
+    // wallet-api reports 3 sat/vB, but the PSBT pays 1000 sats for one P2WPKH input and two P2WPKH
+    // outputs: at least 125 vB with the shortest signature, so above fast × 125 = 625 sats. The fee is
+    // still inside MAX_FEE_SHARE of 12345 sats.
     let sample = prepared([20000], 1000, 3);
     mockSend.mockImplementation(async (_params: unknown, confirm: (p: unknown) => Promise<boolean>) => {
       await confirm(sample);
-      return { txid: 'never' };
+      return { txid: 'sent' };
     });
 
     await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+
+    // The fast rate over the 72-byte vsize (5 × 141 = 705 sats) could pay above it with shorter
+    // signatures and is refused; 625 sats, the fast rate over the smallest vsize, is the most it signs.
+    sample = prepared([20000], 705, 3);
+    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    sample = prepared([20000], 626, 3);
+    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    sample = prepared([20000], 625, 3);
+    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).resolves.toBe('sent');
 
     // 141 sats is inside the fast rate, but above MAX_FEE_SHARE of a 1000-sat payment.
     sample = prepared([20000], 141, 3);

@@ -39,25 +39,46 @@ export function outputScriptLength(address: string | undefined): number {
   throw new Error(OUTPUT_TYPE_UNKNOWN);
 }
 
-// Witness bytes of one P2WPKH input: item count, signature length, a DER signature with sighash
-// byte (72 bytes at most), public key length and the 33-byte compressed public key.
-const P2WPKH_WITNESS = 1 + 1 + 72 + 1 + 33;
+// Length in bytes of a P2WPKH signature: a DER-encoded secp256k1 ECDSA signature plus the sighash
+// byte. DER is 0x30, total length, then 0x02, length and value for r and again for s; r and s are
+// positive integers below the curve order, minimally encoded, with a leading zero byte when the top
+// bit is set. The longest is 33-byte r and s: 6 + 33 + 33 + 1 = 73 bytes, but the low-S rule
+// (BIP 146) keeps s at 32 bytes, so 6 + 33 + 32 + 1 = 72 at most. The shortest valid encoding is
+// one-byte r and s: 6 + 1 + 1 + 1 = 9 bytes. The signer does not grind for a low R and r and s are
+// not otherwise bounded below, so 9 is the only length no valid signature can undercut; with
+// RFC 6979 nonces a signature that short is astronomically unlikely, but not excluded.
+export const MAX_SIGNATURE_LENGTH = 72;
+export const MIN_SIGNATURE_LENGTH = 9;
 // Non-witness bytes of one input: previous txid (32), vout (4), empty scriptSig length (1), sequence (4).
 const INPUT_BASE = 32 + 4 + 1 + 4;
 
-// vsize in vB of the signed transaction, from the inputs it spends and the scripts it pays to. The
-// ring spends P2WPKH inputs only; each output is sized by the script its address pays to. weight =
-// 4 × non-witness bytes (version, counts, inputs, outputs, locktime) + witness bytes (segwit marker
-// and flag, one P2WPKH witness per input); vsize = ⌈weight ÷ 4⌉, as the network counts it. The only
-// part not known before signing is the signature length: it is counted at its 72-byte maximum, so
-// the vsize is exact for such signatures and at most 0.25 vB per input above it for shorter ones.
-export function transactionVsize(inputs: number, outputScripts: number[]): number {
+// vsize in vB of the signed transaction, from the inputs it spends, the scripts it pays to and the
+// length of each signature. The ring spends P2WPKH inputs only; each output is sized by the script its
+// address pays to. weight = 4 × non-witness bytes (version, counts, inputs, outputs, locktime) +
+// witness bytes (segwit marker and flag, one P2WPKH witness per input: item count, signature length,
+// signature, public key length and the 33-byte compressed public key); vsize = ⌈weight ÷ 4⌉, as the
+// network counts it. The only part not known before signing is the signature length. By default it
+// is counted at its 72-byte maximum, so the result is an upper bound: exact for such signatures and
+// 0.25 vB per byte each shorter signature saves above the real vsize.
+export function transactionVsize(
+  inputs: number,
+  outputScripts: number[],
+  signatureLength: number = MAX_SIGNATURE_LENGTH,
+): number {
   const outputs = outputScripts.reduce((total, script) => total + 8 + compactSizeLength(script) + script, 0);
   const counts = compactSizeLength(inputs) + compactSizeLength(outputScripts.length);
   // version (4) + counts + inputs + outputs + locktime (4)
   const base = 4 + counts + INPUT_BASE * inputs + outputs + 4;
-  const witness = 2 + P2WPKH_WITNESS * inputs;
+  const witness = 2 + (1 + 1 + signatureLength + 1 + 33) * inputs;
   return Math.ceil((4 * base + witness) / 4);
+}
+
+// Lower bound of the vsize: every signature counted at MIN_SIGNATURE_LENGTH. The weight grows with
+// every signature byte and ⌈weight ÷ 4⌉ never falls when the weight grows, so no signed transaction
+// with these inputs and outputs is smaller. A fee within rate × this vsize therefore pays at most that
+// rate, whatever signatures the signer produces.
+export function minTransactionVsize(inputs: number, outputScripts: number[]): number {
+  return transactionVsize(inputs, outputScripts, MIN_SIGNATURE_LENGTH);
 }
 
 const sats = (value: number | string | bigint): string => value.toString();
@@ -69,8 +90,16 @@ function requestedSats(amount: string): bigint | 'max' {
   return BigInt(amount);
 }
 
-function psbtVsize({ summary }: PreparedBitcoinSend): number {
-  return transactionVsize(summary.inputs.length, summary.outputs.map((output) => outputScriptLength(output.address)));
+function psbtOutputScripts({ summary }: PreparedBitcoinSend): number[] {
+  return summary.outputs.map((output) => outputScriptLength(output.address));
+}
+
+function psbtVsize(prepared: PreparedBitcoinSend): number {
+  return transactionVsize(prepared.summary.inputs.length, psbtOutputScripts(prepared));
+}
+
+function psbtMinVsize(prepared: PreparedBitcoinSend): number {
+  return minTransactionVsize(prepared.summary.inputs.length, psbtOutputScripts(prepared));
 }
 
 // Fee rate in sat/vB the PSBT pays: its fee over the vsize of the signed transaction.
@@ -83,8 +112,9 @@ function psbtFeeRate(prepared: PreparedBitcoinSend): BigNumber {
 // change) to the requested destination and the rest back to the own change address. So destination
 // and amount are the request's, the fee is the PSBT's (inputs minus outputs), and the change is what
 // is left of the PSBT inputs. The fee rate (sat/vB) is the PSBT's too: its fee divided by
-// transactionVsize(), rounded to one decimal. The rate in wallet-api's prepare response is not used,
-// because nothing ties it to the PSBT.
+// transactionVsize() with 72-byte signatures, rounded to one decimal; shorter signatures make the
+// rate actually paid slightly higher. The rate in wallet-api's prepare response is not used, because
+// nothing ties it to the PSBT.
 export function sendReview(prepared: PreparedBitcoinSend, input: Pick<SendInput, 'destination' | 'amount'>): SendReview {
   const { summary } = prepared;
   const spent = summary.inputs.reduce((total, row) => total + row.amount, BigInt(0)) - summary.fee;
@@ -102,10 +132,12 @@ export function sendReview(prepared: PreparedBitcoinSend, input: Pick<SendInput,
 }
 
 // Sell and swap sign without the desk's review screen, so the PSBT must stay inside what wallet-api
-// itself quotes. Both limits are taken from the PSBT, not from the prepare response: the rate it pays
-// (fee ÷ transactionVsize(), unrounded) may not be above the `fast` rate, and its fee may not exceed
-// MAX_FEE_SHARE of the amount. Fails closed when the fast rate is not a usable number or an output
-// address has no known script type. Returns the review it checked.
+// itself quotes. Both limits are taken from the PSBT, not from the prepare response: its fee may not
+// exceed `fast` × minTransactionVsize(), and it may not exceed MAX_FEE_SHARE of the amount. Measured
+// against the lower bound of the vsize, the rate the signed transaction really pays is not above
+// `fast` for any signature length; a fee at the fast rate over the 72-byte vsize is refused. Fails
+// closed when the fast rate is not a usable number or an output address has no known script type.
+// Returns the review it checked (its fee rate uses the 72-byte vsize, as on the confirm screen).
 export function checkPaymentFee(
   prepared: PreparedBitcoinSend,
   input: Pick<SendInput, 'destination' | 'amount'>,
@@ -113,8 +145,8 @@ export function checkPaymentFee(
 ): SendReview {
   const review = sendReview(prepared, input);
   const fast = new BigNumber(fees.rates.fast);
-  // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division.
-  if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtVsize(prepared)))) {
+  // fee > fast × minVsize is fee ÷ minVsize > fast without the rounding of a division.
+  if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtMinVsize(prepared)))) {
     throw new Error(FEE_RATE_TOO_HIGH);
   }
   if (new BigNumber(review.fee).gt(new BigNumber(review.amount).times(MAX_FEE_SHARE))) throw new Error(FEE_TOO_HIGH);
