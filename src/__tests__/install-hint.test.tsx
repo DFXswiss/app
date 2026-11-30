@@ -32,39 +32,51 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, key: string) => key }),
 }));
 
-jest.mock('../contexts/wallet.context', () => ({
-  WalletType: {
-    META_MASK: 'MetaMask',
-    LEDGER_BTC: 'LedgerBtc',
-    LEDGER_ETH: 'LedgerEth',
-    BITBOX_BTC: 'BitBoxBtc',
-    BITBOX_ETH: 'BitBoxEth',
-    TREZOR_BTC: 'TrezorBtc',
-    TREZOR_ETH: 'TrezorEth',
-    CLI_BTC: 'CliBtc',
-    CLI_SPARK: 'CliSpark',
-    CLI_ARK: 'CliArk',
-    CLI_FIRO: 'CliFiro',
-    CLI_XMR: 'CliXmr',
-    CLI_ZANO: 'CliZano',
-    CLI_ICP: 'CliIcp',
-    CLI_ETH: 'CliEth',
-    CLI_ADA: 'CliAda',
-    CLI_AR: 'CliAr',
-    CLI_LN: 'CliLn',
-    CLI_SOL: 'CliSol',
-    CLI_TRX: 'CliTrx',
-    DFX_TARO: 'DfxTaro',
-    WALLET_CONNECT: 'WalletConnect',
-    CAKE: 'Cake',
-    MONERO: 'Monero',
-    PHANTOM_SOL: 'PhantomSol',
-    TRUST_SOL: 'TrustSol',
-    TRUST_TRX: 'TrustTrx',
-    TRONLINK_TRX: 'TronLinkTrx',
-    MAIL: 'Mail',
-    ADDRESS: 'Address',
-  },
+// The real WalletType enum is used, so the dependencies of wallet.context are stubbed.
+jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
+  AuthWalletType: { METAMASK: 'MetaMask', WALLET_BROWSER: 'WalletBrowser', RABBY: 'Rabby' },
+}));
+
+jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { ETHEREUM: 'Ethereum', BITCOIN: 'Bitcoin' },
+  Utils: { isJwt: () => false },
+  useApiSession: () => ({ updateSession: () => undefined }),
+  useAuth: () => ({ getSignMessage: () => undefined }),
+  useSessionContext: () => ({
+    isInitialized: false,
+    isLoggedIn: false,
+    logout: () => undefined,
+    authenticate: () => undefined,
+  }),
+  useUserContext: () => ({ addSpecialCode: () => undefined, reloadUser: () => undefined }),
+}));
+
+jest.mock('../hooks/wallets/metamask.hook', () => ({
+  WalletType: { META_MASK: 'MetaMask', RABBY: 'Rabby', IN_APP_BROWSER: 'InAppBrowser' },
+  useMetaMask: () => ({ getWalletType: () => undefined }),
+}));
+
+jest.mock('../hooks/store.hook', () => ({
+  useStore: () => ({
+    activeWallet: { get: () => undefined, set: () => undefined, remove: () => undefined },
+  }),
+}));
+
+jest.mock('../contexts/balance.context', () => ({
+  useBalanceContext: () => ({ readBalances: () => undefined }),
+}));
+
+jest.mock('browser-lang', () => ({
+  __esModule: true,
+  default: () => 'en',
+}));
+
+jest.mock('jwt-decode', () => ({
+  jwtDecode: () => ({}),
+}));
+
+jest.mock('../contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ isInitialized: true, params: {}, setRedirectPath: () => undefined }),
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -80,6 +92,73 @@ function renderHint(type: WalletType) {
 function clickOk(onConfirm: jest.Mock) {
   fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   expect(onConfirm).toHaveBeenCalledTimes(1);
+}
+
+function expectedHeading(type: WalletType): string | undefined {
+  switch (type) {
+    case WalletType.META_MASK:
+      return 'Please install MetaMask or Rabby!';
+    case WalletType.LEDGER_BTC:
+    case WalletType.LEDGER_ETH:
+    case WalletType.BITBOX_BTC:
+    case WalletType.BITBOX_ETH:
+      return mockIsMobile ? 'Mobile not supported!' : 'Browser not supported!';
+    case WalletType.TREZOR_BTC:
+    case WalletType.TREZOR_ETH:
+      return 'Trezor Bridge not installed!';
+    case WalletType.PHANTOM_SOL:
+      return 'Please install Phantom!';
+    case WalletType.TRUST_SOL:
+    case WalletType.TRUST_TRX:
+      return 'Please install Trust!';
+    case WalletType.TRONLINK_TRX:
+      return 'Please install TronLink!';
+    case WalletType.PASSKEY:
+    case WalletType.CLI_BTC:
+    case WalletType.CLI_LN:
+    case WalletType.CLI_FIRO:
+    case WalletType.CLI_XMR:
+    case WalletType.CLI_ZANO:
+    case WalletType.CLI_ICP:
+    case WalletType.CLI_ETH:
+    case WalletType.CLI_ADA:
+    case WalletType.CLI_AR:
+    case WalletType.CLI_SOL:
+    case WalletType.CLI_TRX:
+    case WalletType.CLI_SPARK:
+    case WalletType.CLI_ARK:
+    case WalletType.DFX_TARO:
+    case WalletType.WALLET_CONNECT:
+    case WalletType.CAKE:
+    case WalletType.MONERO:
+    case WalletType.MAIL:
+    case WalletType.ADDRESS:
+      return undefined;
+  }
+}
+
+function expectedLinks(type: WalletType): string[] {
+  switch (type) {
+    case WalletType.META_MASK:
+      return ['metamask.io', 'rabby.io'];
+    case WalletType.LEDGER_BTC:
+    case WalletType.LEDGER_ETH:
+    case WalletType.BITBOX_BTC:
+    case WalletType.BITBOX_ETH:
+      return ['caniuse.com'];
+    case WalletType.TREZOR_BTC:
+    case WalletType.TREZOR_ETH:
+      return ['trezor.io'];
+    case WalletType.PHANTOM_SOL:
+      return ['phantom.app'];
+    case WalletType.TRUST_SOL:
+    case WalletType.TRUST_TRX:
+      return ['trustwallet.com'];
+    case WalletType.TRONLINK_TRX:
+      return ['tronlink.org'];
+    default:
+      return [];
+  }
 }
 
 beforeEach(() => {
@@ -192,6 +271,7 @@ describe('InstallHint TronLink', () => {
 
 describe('InstallHint without an install hint', () => {
   it.each<WalletType>([
+    WalletType.PASSKEY,
     WalletType.CLI_BTC,
     WalletType.CLI_LN,
     WalletType.CLI_FIRO,
@@ -221,5 +301,32 @@ describe('InstallHint without an install hint', () => {
     const onConfirm = jest.fn();
 
     expect(InstallHint({ type: 'Unknown' as WalletType, onConfirm })).toBeUndefined();
+  });
+
+  it('shows no Alby install hint any more', () => {
+    const { container } = renderHint('Alby' as WalletType);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('getalby.com')).toBeNull();
+  });
+});
+
+describe('InstallHint for every WalletType', () => {
+  it('renders the matching hint or an empty fragment for every WalletType', () => {
+    for (const type of Object.values(WalletType) as WalletType[]) {
+      const { unmount } = renderHint(type);
+      const heading = expectedHeading(type);
+
+      if (heading) {
+        expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+        for (const label of expectedLinks(type)) {
+          expect(screen.getByText(label)).toBeInTheDocument();
+        }
+      } else {
+        expect(screen.queryByRole('heading')).toBeNull();
+      }
+
+      unmount();
+    }
   });
 });

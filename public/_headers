@@ -16,7 +16,7 @@
 # reaches the client as max-age=3600, exactly as written below — same rule, two
 # outcomes, depending only on whether that particular response gets cached.
 # Changing that is a CDN configuration matter; it cannot be fixed in this file.
-#
+
 # Fingerprinted build assets (content-hashed filenames) never change -> cache hard. The
 # max-age therefore stays at a year, but immutable is deliberately NOT set: immutable stops
 # a normal user-triggered reload from sending a conditional revalidation while max-age is
@@ -44,7 +44,10 @@
 # Security headers for every statically served response, which includes the app shell on every
 # route. A response built by functions/[[path]].js (the 404 for a missing asset) does not get
 # them: Pages does not apply this file to Function responses. The edge merges this rule with the
-# more specific ones below; none of them sets these header names, so nothing is duplicated.
+# more specific ones below; none of them sets these header names, so nothing is duplicated (only
+# /widget/* detaches one, see there). Each security header is set in this one /* rule alone,
+# because a header that several matching rules set reaches the client with the values joined by
+# commas.
 #
 # Strict-Transport-Security: the app is served over HTTPS only. No includeSubDomains and no
 # preload, so the policy stays limited to the host that sends it.
@@ -58,16 +61,31 @@
 # keeps blob: because PDFs are previewed in an <embed> of a blob: URL (openPdfFromString in
 # src/util/utils.ts, the compliance file preview); plugin content from any other origin is refused.
 #
+# Content-Security-Policy-Report-Only: the stricter policy is not enforced. Browsers block nothing
+# and send what it would have refused to /csp-report (functions/csp-report.js, listed in
+# public/_routes.json), which logs one line per violation. Those logs are the inventory a stricter
+# enforced policy can be built from. Browsers with the Reporting API send to the
+# Reporting-Endpoints entry named by report-to and ignore report-uri; the others use report-uri.
+# Its frame-ancestors 'self' https: only reports: partners embed the app in iframes and no list of
+# their origins exists, so an allowlist has to come from the logged frame requests first.
+#
 # Permissions-Policy: switches off device and tracking features that neither the app nor the frames
 # it embeds use. Everything else stays at the browser default (self, plus frames the app delegates
 # a feature to with allow=), notably camera and microphone (KYC identification), hid (hardware
 # wallets), usb (left alone because the hardware-wallet bridge frame may need it), clipboard-write
-# (copy buttons) and fullscreen (KYC frame).
+# (copy buttons) and fullscreen (KYC frame). WebAuthn (publickey-credentials-get/-create, used by
+# the passkey wallet) is allowed for the app document only and never delegated into a frame.
+#
+# X-Content-Type-Options and Referrer-Policy apply to every path; /widget/* detaches nosniff.
 # Verify with: curl -sI https://app.dfx.swiss/
 /*
   Strict-Transport-Security: max-age=31536000
   Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests
-  Permissions-Policy: serial=(), bluetooth=(), midi=(), display-capture=(), browsing-topics=()
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://dfx.swiss https://assets.website-files.com https://uploads-ssl.webflow.com https://explorer-api.walletconnect.com https://miro.medium.com https://logowik.com; font-src 'self'; connect-src 'self' https: wss:; frame-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https:; report-uri /csp-report; report-to csp-endpoint
+  Reporting-Endpoints: csp-endpoint="/csp-report"
+  Permissions-Policy: serial=(), bluetooth=(), midi=(), display-capture=(), browsing-topics=(), publickey-credentials-get=(self), publickey-credentials-create=(self)
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
 
 /static/*
   Cache-Control: public, max-age=31536000
@@ -75,9 +93,15 @@
 
 # The embeddable widget is loaded cross-origin from third-party sites -> needs CORS.
 # Versioned in the path; match the previous CDN's 1h cache.
+#
+# X-Content-Type-Options from /* is detached here: the widget script /widget/v1.0 has no file
+# extension and is served as application/octet-stream, and browsers refuse to run a script with
+# that type under nosniff -- every partner page that loads the widget would break. The header can
+# return here once that file is served with a JavaScript content type.
 /widget/*
   Cache-Control: public, max-age=3600
   Access-Control-Allow-Origin: *
+  ! X-Content-Type-Options
 
 # Entry points must always revalidate so a new deploy goes live immediately. / and
 # index.html ARE the SPA fallback that functions/[[path]].js exists to catch elsewhere in

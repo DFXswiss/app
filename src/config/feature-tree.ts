@@ -33,6 +33,13 @@ export const FeatureTree: Page[] = [
           },
         },
       },
+      {
+        id: 'wallet',
+        img: '/images/wallet.jpg',
+        title: 'Wallet',
+        feature: 'passkey',
+        link: '/wallet',
+      },
     ],
   },
   {
@@ -44,7 +51,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'cli'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet', 'cli'],
           options: {
             service: 'buy',
             query: { blockchain: Blockchain.BITCOIN, assetOut: 'BTC' },
@@ -850,7 +857,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet', 'cli'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet', 'cli'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -1625,6 +1632,13 @@ export const FeatureTree: Page[] = [
         img: 'mail',
         wallet: { type: WalletType.MAIL },
       },
+
+      {
+        id: 'login-with-passkey',
+        img: '/images/login-passkey.jpg',
+        feature: 'passkey',
+        wallet: { type: WalletType.PASSKEY },
+      },
     ],
   },
 
@@ -1633,9 +1647,15 @@ export const FeatureTree: Page[] = [
     id: 'wallets',
     tiles: [
       {
-        id: 'dfx-wallet',
-        img: 'bitcoinapp',
-        wallet: { type: WalletType.DFX_TARO, blockchain: Blockchain.LIGHTNING },
+        // The passkey wallet: on DEV/STG/localhost always, on PRD only with ?feature=Passkey.
+        id: 'dfx-passkey-wallet',
+        img: '/images/wallet.jpg',
+        title: 'DFX Wallet',
+        feature: 'passkey',
+        openOnTestNetwork: true,
+        link: '/wallet',
+        // Lets the integrator's `wallets` allowlist hide this tile like a wallet tile.
+        walletType: WalletType.PASSKEY,
       },
       {
         id: 'metamask',
@@ -1886,7 +1906,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'buy',
             query: { blockchain: Blockchain.BITCOIN, assetOut: 'BTC' },
@@ -1903,7 +1923,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -1940,7 +1960,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'buy',
             query: { blockchain: Blockchain.BITCOIN, assetOut: 'BTC' },
@@ -1957,7 +1977,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },
@@ -2019,7 +2039,7 @@ export const FeatureTree: Page[] = [
         img: 'bitcoinlightning',
         next: {
           page: 'wallets',
-          tiles: ['dfx-wallet', 'hw-wallet'],
+          tiles: ['dfx-passkey-wallet', 'hw-wallet'],
           options: {
             service: 'sell',
             query: { blockchain: Blockchain.BITCOIN, assetIn: 'BTC' },

@@ -4,6 +4,12 @@ Reusable web widget to buy, sell and swap crypto assets
 
 ![ ](https://dfx.swiss/images/app/iframe.png)
 
+## Where wallet logic lives
+
+Wallet logic, data preparation, and calculations belong in
+[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). This repository stays a thin client for that wallet.
+The binding rule is [CONTRIBUTING.md](CONTRIBUTING.md#where-the-logic-lives).
+
 ## Local Development
 
 ### Prerequisites
@@ -120,8 +126,11 @@ For selling or swapping, the integrator should provide the available asset balan
 
 If no credentials are provided during opening, the user will be presented with a guided tour. He will be asked to connect a wallet of his choice, which will be used to log in to DFX. The following wallets are currently supported (depending on the crypto asset the user selects).
 
+- DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
+  dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
+  (or one of its subpages) directly works on every environment without the flag
 - Mobile apps
-  - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc)
+  - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc) (only in integrations that select it via `mode`)
   - All apps compatible with [WalletConnect](https://walletconnect.com/explorer?type=wallet)
 - Browser extensions
   - [MetaMask](https://metamask.io/)
