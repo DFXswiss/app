@@ -17,7 +17,6 @@ import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wa
 import { useAppParams } from '../hooks/app-params.hook';
 import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
-import { useIframe } from '../hooks/iframe.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { loginTarget } from '../util/login-redirect';
@@ -84,8 +83,9 @@ function HomeScreenContent(): JSX.Element {
   const { getPage, getWallet, setOptions } = useFeatureTree();
   const appParams = useAppParams();
   const { rootRef } = useLayoutContext();
-  // In a frame of another site the passkey wallet never opens: no form, no desk, no entry tiles.
-  const { isUsedByIframe: framed } = useIframe();
+  // Embedded in another site (a frame or the widget) the passkey wallet never opens: no form, no desk, no
+  // entry tiles.
+  const framed = isEmbedded;
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
@@ -93,6 +93,9 @@ function HomeScreenContent(): JSX.Element {
   const connectToRef = useRef<Wallet>();
   const previousLogin = useRef(isLoggedIn);
   const closedPasskey = useRef<typeof openPasskey>();
+  // A DFX sign-in completed while this wallet page was shown (for example the mail login switched to from
+  // the form). It closes the form; a DFX session that already existed when the page opened does not.
+  const signedInHere = useRef(false);
   const shownLocation = useRef(locationKey);
 
   const currentPageId = pages.current?.page;
@@ -101,7 +104,7 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
-  // A transaction page needs the passkey wallet, so it keeps the unlock form even with a DFX session.
+  // A transaction page needs the passkey wallet, so it keeps the unlock form even after a DFX sign-in here.
   const walletTx = isWalletTxPath(pathname);
   // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload, the key ring does not:
   // that session keeps the unlock form, so the wallet can be opened again.
@@ -115,10 +118,12 @@ function HomeScreenContent(): JSX.Element {
     if (shownLocation.current !== locationKey) {
       shownLocation.current = locationKey;
       closedPasskey.current = undefined;
+      signedInHere.current = false;
     }
     if (closedPasskey.current && !sameSession(openPasskey, closedPasskey.current)) closedPasskey.current = undefined;
     const justLoggedIn = !previousLogin.current && isLoggedIn;
     previousLogin.current = isLoggedIn;
+    if (justLoggedIn) signedInHere.current = true;
     const isConnectAddress = connectTo?.type === WalletType.ADDRESS;
 
     if (
@@ -137,7 +142,7 @@ function HomeScreenContent(): JSX.Element {
       specialMode === SpecialMode.WALLET &&
       !framed &&
       isSessionInitialized &&
-      (openPasskey || !isLoggedIn || walletTx || passkeySession) &&
+      (openPasskey || !isLoggedIn || !signedInHere.current || walletTx || passkeySession) &&
       (!openPasskey || !closedPasskey.current || !sameSession(openPasskey, closedPasskey.current))
     ) {
       setConnectTo({ type: WalletType.PASSKEY });

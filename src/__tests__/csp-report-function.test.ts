@@ -211,6 +211,22 @@ describe('csp report function', () => {
   });
 
   it.each([
+    ['/wallet/receive/address', '/wallet/receive/address'],
+    ['/wallet/send/address', '/wallet/send/address'],
+    ['/wallet/pay', '/wallet/pay'],
+    ['/wallet/tx/abcdef0123', '/wallet/tx/:id'],
+  ])('keeps the passkey wallet page %s apart and drops its transaction id', async (path, expected) => {
+    await onRequest(
+      post(
+        cspReport({ 'document-uri': `https://app.dfx.swiss${path}`, 'effective-directive': 'img-src' }),
+        'application/csp-report',
+      ),
+    );
+
+    expect(logged()[0].documentUrl).toBe(`https://app.dfx.swiss${expected}`);
+  });
+
+  it.each([
     'https://dfx-app-prd.pages.dev/tx/T123/secret-value',
     'https://abc123.dfx-app-stg.pages.dev/tx/T123/secret-value',
     'https://preview.dfx-app-dev.pages.dev/tx/T123/secret-value',

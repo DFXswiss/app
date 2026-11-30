@@ -7,11 +7,6 @@ let mockSession: { role?: string } | undefined;
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
 const mockCloseServices = jest.fn();
-let mockFramed = false;
-
-jest.mock('src/hooks/iframe.hook', () => ({
-  useIframe: () => ({ isUsedByIframe: mockFramed, sendMessage: jest.fn() }),
-}));
 
 jest.mock('src/util/web-component-mode', () => ({
   isWebComponent: () => mockWebComponent,
@@ -141,7 +136,6 @@ describe('Navigation', () => {
     mockHasCustody = false;
     mockIsLoggedIn = false;
     mockSession = undefined;
-    mockFramed = false;
     mockLogout.mockReset().mockResolvedValue(undefined);
     mockNavigate.mockReset();
     mockCloseServices.mockReset();
@@ -399,6 +393,11 @@ describe('Navigation', () => {
         return screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Wallet');
       }
 
+      // The standalone app; embedded (a frame or the widget) the entry never shows.
+      beforeEach(() => {
+        mockIsEmbedded = false;
+      });
+
       it('is hidden without the passkey feature flag', () => {
         window.history.replaceState({}, '', '/?feature=Other');
         renderNavigation({ title: 'Login' });
@@ -430,8 +429,8 @@ describe('Navigation', () => {
         expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
       });
 
-      it('is hidden in a frame of another site even with the flag', () => {
-        mockFramed = true;
+      it('is hidden in a frame or the widget of another site even with the flag', () => {
+        mockIsEmbedded = true;
         window.history.replaceState({}, '', '/?feature=Passkey');
         renderNavigation({ title: 'Login' });
         openMenu();

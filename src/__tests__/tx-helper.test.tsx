@@ -112,6 +112,8 @@ jest.mock('../hooks/wallets/tronlink-trx.hook', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import type { Asset, Sell, Swap } from '@dfx.swiss/react';
+import { dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
+import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WalletType } from '../contexts/wallet.context';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { TranslatedError } from '../util/translated-error';
@@ -566,12 +568,49 @@ describe('useTxHelper canSendTransaction', () => {
     WalletType.WALLET_CONNECT,
     WalletType.PHANTOM_SOL,
     WalletType.TRUST_SOL,
-    WalletType.PASSKEY,
   ])('allows sending for %s', (wallet) => {
     mockActiveWallet = wallet;
     const { result } = renderHook(() => useTxHelper());
 
     expect(result.current.canSendTransaction()).toBe(true);
+  });
+
+  describe('the passkey wallet', () => {
+    const keys = {} as NonNullable<OpenPasskey['keys']>;
+
+    beforeEach(() => {
+      mockActiveWallet = WalletType.PASSKEY;
+      jest.mocked(dfxLoginAddress).mockReturnValue('session-address');
+    });
+
+    afterEach(() => {
+      act(() => setOpenPasskey(undefined));
+      jest.mocked(dfxLoginAddress).mockReset();
+    });
+
+    it('allows sending only while the wallet is open with its own DFX session', () => {
+      const { result } = renderHook(() => useTxHelper());
+      // Locked: after a reload the DFX session survives, the key ring does not.
+      expect(result.current.canSendTransaction()).toBe(false);
+
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' }));
+      expect(result.current.canSendTransaction()).toBe(false);
+
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest', keys }));
+      expect(result.current.canSendTransaction()).toBe(true);
+      expect(dfxLoginAddress).toHaveBeenCalledWith(keys);
+    });
+
+    it('does not allow sending for a DFX session of another address or without an address', () => {
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest', keys }));
+      jest.mocked(dfxLoginAddress).mockReturnValue('other-address');
+      const { result, rerender } = renderHook(() => useTxHelper());
+      expect(result.current.canSendTransaction()).toBe(false);
+
+      mockSession = {};
+      rerender();
+      expect(result.current.canSendTransaction()).toBe(false);
+    });
   });
 
   it.each([WalletType.MAIL, WalletType.TRUST_TRX, 'Alby', 'LedgerBtc', 'CliBtc'])(

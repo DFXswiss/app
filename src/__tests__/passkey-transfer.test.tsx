@@ -12,13 +12,9 @@ jest.mock('../hooks/clipboard.hook', () => ({
 }));
 // passkey-host reads RP_IDS at runtime; mock the package like the other passkey specs so this panel
 // spec does not load the wallet bundle.
-jest.mock(
-  '@dfx.swiss/wallet',
-  () => ({
-    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
-  }),
-  { virtual: true },
-);
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
+}));
 jest.mock('../components/payment/qr-code', () => ({
   QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
 }));

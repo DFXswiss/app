@@ -18,8 +18,8 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 let mockFramed = false;
-jest.mock('../hooks/iframe.hook', () => ({
-  useIframe: () => ({ isUsedByIframe: mockFramed, sendMessage: jest.fn() }),
+jest.mock('../contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ isEmbedded: mockFramed }),
 }));
 
 let mockParams: { txid?: string } = {};
@@ -40,15 +40,11 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   ),
 }));
 
-jest.mock(
-  '@dfx.swiss/wallet',
-  () => ({
-    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
-    checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
-    openInSystemBrowser: (...args: unknown[]) => mockOpenInSystemBrowser(...args),
-  }),
-  { virtual: true },
-);
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
+  checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
+  openInSystemBrowser: (...args: unknown[]) => mockOpenInSystemBrowser(...args),
+}));
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ login: () => mockLogin(), register: (name: string) => mockRegister(name) }),
@@ -115,6 +111,7 @@ import {
   passkeyUnknownCredential,
 } from '../components/home/wallet/passkey-host';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { appOrigin } from '../util/app-origin';
 
 const READY = { available: true, prf: 'yes' };
 const GENERIC = 'Something went wrong. Please try again.';
@@ -180,10 +177,10 @@ describe('ConnectPasskey', () => {
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
   });
 
-  describe('in a frame of another site', () => {
+  describe('embedded in another site (a frame or the widget)', () => {
     function expectOnlyFrameNote(): void {
       const link = screen.getByRole('link', { name: 'Open in its own tab' });
-      expect(link).toHaveAttribute('href', '/wallet');
+      expect(link).toHaveAttribute('href', `${appOrigin()}/wallet`);
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener');
       expect(

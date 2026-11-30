@@ -110,8 +110,9 @@ function portOpen(port: number): Promise<boolean> {
 
 /**
  * The wallet package maps the page host onto its relying-party environments; only `localhost` is the
- * loc relying party. The `/wallet` unlock-form cases therefore open the page through this forwarder;
- * other specs stay on `http://frontend.e2e.test`.
+ * loc relying party, and only a local, DEV or STG page host shows the payment simulations
+ * (src/util/test-network.ts). The `/wallet` unlock-form cases and the simulation cases therefore open
+ * the page through this forwarder; other specs stay on `http://frontend.e2e.test`.
  */
 export async function ensurePasskeyPage(): Promise<void> {
   if (await portOpen(3001)) return;

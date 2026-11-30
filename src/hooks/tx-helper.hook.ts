@@ -190,8 +190,15 @@ export function useTxHelper(): TxHelperInterface {
       case WalletType.WALLET_CONNECT:
       case WalletType.PHANTOM_SOL:
       case WalletType.TRUST_SOL:
-      case WalletType.PASSKEY:
         return true;
+
+      case WalletType.PASSKEY: {
+        // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
+        // survives, the key ring does not) or with a session of someone else, the screen offers the manual
+        // transfer instead of a payment that sendTransaction would refuse.
+        const keys = passkey?.keys;
+        return Boolean(keys && session?.address && session.address === dfxLoginAddress(keys));
+      }
 
       default:
         return false;
@@ -214,6 +221,7 @@ export function useTxHelper(): TxHelperInterface {
       confirmSell,
       confirmSwap,
       walletApi,
+      passkey,
     ],
   );
 }

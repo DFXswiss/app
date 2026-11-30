@@ -878,10 +878,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `exportMnemonic` on the replaced wallet client resolves fixed words or rejects with `PasskeyInvalid`. A green run proves that the desk calls it only after every warning is confirmed and drops the words on Done, Cancel, Escape and a ring change; it does not prove the real passkey prompt, the real seed export of the SDK or a real browser error.
 - **The history unit test replaces the settings context.**
   `src/__tests__/passkey-wallet-history.test.tsx` stubs `useSettingsContext` so `translate` returns the key. A green run does not prove a real translation.
-- **`src/__tests__/connect-passkey.test.tsx` spies on React state.**
-  These tests replace `useState` with a spy: `ignores passkey status after the desk unmounts`, `discards a diagnostic success after the desk unmounts`, `discards a diagnostic error after the desk unmounts`, `never writes recovery words after the keys disappear into React state`, `does not report a link success after the desk unmounts during refresh`, `ignores a platform report that arrives after the tile unmounts`, `ignores a late QR detection after the send dialog closes`, and `ignores a camera rejection after the send dialog closes`. A green run does not prove that behaviour without the spy.
-- **`src/__tests__/connect-passkey.test.tsx` replaces `window.PublicKeyCredential`.**
-  `sends prf, os and client capabilities from the platform report` installs an object whose `getClientCapabilities` resolves, `passes prf false and omits os and capabilities when the method is missing` sets an empty object, and `omits prf and capabilities when the report is unknown and no credential exists` deletes the property. A green run does not prove a real browser report.
+- **`src/__tests__/passkey-desk.test.tsx` replaces `window.PublicKeyCredential`.**
+  `records prf false, omits a missing os and reads client capabilities` installs an object whose `getClientCapabilities` resolves, then an empty object without that method. A green run does not prove a real browser report.
 - **`e2e/passkey-login.spec.ts`: geolocation and bootstrap fixtures.**
   `e2e/passkey-login.spec.ts` answers geolocation with `CH`, bootstrap GETs with fixtures and every `/v2/**` call with 401; a green run does not prove the real geolocation, API payloads or DFX session.
 - **`e2e/passkey-login.spec.ts`: public wallet background.**
@@ -988,6 +986,25 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   DFX sign-in of the passkey address. The earlier case against the retired DFX API passkey routes
   (`/v1/auth/passkey/*`) was removed together with its harness configuration; starting wallet-api in
   the stack is a declared follow-up.
+- **The framing full-stack case uses a routed embedder page and a counting WebAuthn wrapper.**
+  In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
+  the embedding page on `http://embedder.e2e.test` from a Playwright route (an iframe with
+  `allow="publickey-credentials-get *; publickey-credentials-create *"`), and an init script wraps
+  `navigator.credentials.create`/`get` to count WebAuthn requests. The stack's nginx serves no `public/_headers`, so a
+  green run proves the app's own refusal (no Wallet tile, no menu entry Wallet, only the note after
+  `?session=…&redirect=/wallet` and on a wallet page loaded into the frame, no WebAuthn request, the link opens
+  `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
+  (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
+  widget build, which the case does not load.
+- **The embedded unit cases replace the embedding flag.**
+  `src/__tests__/wallet-entry.test.tsx`, `connect-passkey.test.tsx` and `navigation.test.tsx` set `isEmbedded` of the
+  replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
+  iframe detection (`useIframe`) or the widget mode that set it.
+- **The payment simulation full-stack case runs on the forwarded local host.**
+  In `e2e-stack/specs/buy.spec.ts`, `/buy on a test host: Simulate payment …` opens the buy through
+  `http://localhost:3001`, because only a local, DEV or STG page host shows the simulation. A green run proves the
+  button, the API call and the booked `bank_tx` credit of the confirmed buy; it does not prove the purchase that
+  follows, because the stack's processing chain stays off.
 - **The wallet route full-stack case opens the passkey form on the loc relying party.**
   In `e2e-stack/specs/auth.spec.ts`, the `/wallet` test installs a Chromium virtual
   authenticator (`e2e-stack/specs/passkey-virtual-authenticator.ts`), which removes the PRF

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
-import { useIframe } from '../../../hooks/iframe.hook';
+import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
 import PasskeyFrameNote from './passkey-frame-note';
@@ -104,8 +104,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   // A third-party page can frame the app and reach this screen by in-app navigation, past the /wallet
-  // frame-ancestors header. In a frame neither the ceremony nor the desk runs.
-  const { isUsedByIframe: framed } = useIframe();
+  // frame-ancestors header, or embed it as the widget. Embedded, neither the ceremony nor the desk runs.
+  const { isEmbedded: framed } = useAppHandlingContext();
   const { txid } = useParams();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const [report, setReport] = useState<PlatformReport | undefined>();
