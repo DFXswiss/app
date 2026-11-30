@@ -305,9 +305,7 @@ jobs:
           fi
 
       # An empty api_ref follows the pull-request base, so staging checks out DFXswiss/backend
-      # at staging and requires the passkey registration route; every other base stays on
-      # develop and may still skip a 404; an explicit api_ref wins for both the checkout ref
-      # and the flag.
+      # at staging; every other base stays on develop; an explicit api_ref wins.
       - name: Choose the API ref
         id: api_ref
         if: steps.scope.outputs.mode != 'none' && steps.api_cred.outputs.available == 'yes'
@@ -325,11 +323,6 @@ jobs:
             fi
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          if [ "$ref" = "staging" ]; then
-            echo "require_passkey=1" >> "$GITHUB_OUTPUT"
-          else
-            echo "require_passkey=" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Checkout API
         if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
@@ -435,7 +428,6 @@ jobs:
         env:
           MODE: ${{ steps.scope.outputs.mode }}
           API_CRED: ${{ steps.api_cred.outputs.available }}
-          E2E_REQUIRE_PASSKEY: ${{ steps.api_ref.outputs.require_passkey }}
         run: |
           set -euo pipefail
           case "$MODE" in
@@ -456,8 +448,8 @@ jobs:
               fi
               # Every spec is in scope here, so the coverage gate checks navigations, not just claims.
               # E2E_FULL_RUN is inline on this command only — not a static step env that would also
-              # apply to mode=none. E2E_REQUIRE_PASSKEY is passed the same way.
-              E2E_FULL_RUN=1 E2E_REQUIRE_PASSKEY="${E2E_REQUIRE_PASSKEY:-}" docker compose \
+              # apply to mode=none.
+              E2E_FULL_RUN=1 docker compose \
                 -p dfx-e2e-stack \
                 --env-file e2e-stack/.env.generated \
                 -f e2e-stack/compose.yml \

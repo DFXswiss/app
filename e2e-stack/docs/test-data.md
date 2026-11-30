@@ -15,13 +15,12 @@ factories, auth, db, and the other helpers) or from a specific module such as
 
 A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
 
-The passkey ceremony opens `http://localhost:3001` and relays that port to the frontend. The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`.
+The `/wallet` unlock-form cases open `http://localhost:3001` and relay that port to the frontend. The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
-`env/api.env` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PasskeyRegistration`. `Scorechain`,
-`UserDataRiskStatus`, `Buy` and `Sell` are request-path gates, not jobs, so still no cron runs. `PasskeyRegistration`
-is exempted on purpose, so the loc passkey ceremony can register. Swap stays off through the
+`env/api.env` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell`. `Scorechain`, `UserDataRiskStatus`,
+`Buy` and `Sell` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
 API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
@@ -244,7 +243,7 @@ The self-reference check is deliberately conservative for a key spanning several
 
 | Goal                                                             | Why not                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real bank/crypto **arrival** → auto process                      | Crons disabled (`DISABLED_PROCESSES` lists them; `PasskeyRegistration` stays enabled)                                                                                                                                                                                   |
+| Real bank/crypto **arrival** → auto process                      | Crons disabled (`DISABLED_PROCESSES=*`)                                                                                                                                                                                                                                 |
 | Live **price-based** payment infos                               | Outbound HTTP is mocked. `global.setup.ts` backfills `price_rule` timestamps so `PUT /buy/paymentInfos` can complete from seed prices; without that backfill the path hangs or fails. Customer `WaitingForPayment` bank buys use this path (`waiting_for_payment_buy`). |
 | Full **Sumsub / IdNow** KYC completion                           | External ident providers mocked; use `createKycStep` + SQL `kycLevel`                                                                                                                                                                                                   |
 | Mail **verification codes** after first mail                     | Mail sending disabled; first `PUT /v2/user/mail` applies immediately when mail was null                                                                                                                                                                                 |

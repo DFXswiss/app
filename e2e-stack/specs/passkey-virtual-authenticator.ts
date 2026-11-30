@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import type { Page } from '@playwright/test';
-import { queryOne, queryRows } from './fixtures';
 
 /** Loc relying party. The stack hostname `frontend` is not that host. */
 export const PASSKEY_PAGE_ORIGIN = 'http://localhost:3001';
@@ -110,8 +109,9 @@ function portOpen(port: number): Promise<boolean> {
 }
 
 /**
- * The ceremony has to run on the loc relying party. Other specs stay on `http://frontend`.
- * This forwarder exists only for the passkey page.
+ * The wallet package maps the page host onto its relying-party environments; only `localhost` is the
+ * loc relying party. The `/wallet` unlock-form cases therefore open the page through this forwarder;
+ * other specs stay on `http://frontend.e2e.test`.
  */
 export async function ensurePasskeyPage(): Promise<void> {
   if (await portOpen(3001)) return;
@@ -131,51 +131,4 @@ export async function ensurePasskeyPage(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error('The passkey page forwarder is not listening on 127.0.0.1:3001');
-}
-
-/** `absent` means this API image has no passkey controller. Any other status must run the ceremony. */
-export async function passkeyRegistrationRoute(): Promise<'absent' | 'present'> {
-  const base = process.env.E2E_API_URL ?? 'http://api:3000';
-  const response = await fetch(`${base}/v1/auth/passkey/register/begin`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-  });
-  await response.arrayBuffer();
-  if (response.status === 404) return 'absent';
-  return 'present';
-}
-
-/**
- * Synchronize creates the wallet table and does not run the passkey wallet migration.
- * Copy the default wallet's compliance columns and name the row the API looks up.
- * Returns the new wallet id, or undefined when the row already exists and must not be tracked.
- */
-export async function ensurePasskeyWallet(): Promise<number | undefined> {
-  const existing = await queryOne<{ id: number }>(`SELECT id FROM wallet WHERE name = $1`, ['DFX Passkey']);
-  if (existing) return undefined;
-
-  const columns = await queryRows<{ column_name: string }>(
-    `SELECT column_name FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'wallet' AND column_name <> 'id'
-     ORDER BY ordinal_position`,
-  );
-  const names = columns.map((row) => row.column_name);
-  if (!names.includes('name') || !names.includes('displayName') || !names.includes('autoTradeApproval')) {
-    throw new Error('wallet table is missing name, displayName or autoTradeApproval');
-  }
-
-  const quoted = names.map((name) => `"${name.replace(/"/g, '')}"`);
-  const selected = names.map((name) => {
-    if (name === 'name' || name === 'displayName') return `'DFX Passkey'`;
-    if (name === 'autoTradeApproval') return 'true';
-    if (name === 'ownerId' || name === 'address') return 'NULL';
-    if (name === 'created' || name === 'updated') return 'NOW()';
-    return `"${name.replace(/"/g, '')}"`;
-  });
-  const inserted = await queryRows<{ id: number }>(
-    `INSERT INTO wallet (${quoted.join(', ')}) SELECT ${selected.join(', ')} FROM wallet WHERE id = 1 RETURNING id`,
-  );
-  const id = inserted[0]?.id;
-  if (typeof id !== 'number') throw new Error('passkey wallet insert returned no id');
-  return id;
 }

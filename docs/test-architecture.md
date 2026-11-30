@@ -23,9 +23,6 @@ coordinator instead of starting it in either repository's local job; a release p
 `main` always runs the full stack. See
 [Paired app and backend pull requests](#paired-app-and-backend-pull-requests).
 
-In the full-stack harness `PasskeyRegistration` is enabled as well (`!PasskeyRegistration` in
-`DISABLED_PROCESSES`), so the loc passkey ceremony can register.
-
 The processing chain behind the API — incoming transfers, AML, purchase calculation, liquidity,
 payout, ledger booking — is **not** testable from this repository. It belongs to the integration
 layer in `DFXswiss/backend`, which runs against a real database. Do not try to cover it from here.
@@ -984,52 +981,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   stack does not start wallet-api.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
   The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone. Their baselines (`passkey-login-welcome.png`, `passkey-login-welcome-invalid.png`) are not committed yet and are a declared follow-up.
-- **The passkey ceremony full-stack case is skipped.**
-  The passkey wallet now runs against DFXswiss/wallet-api, which the stack does not start, so
-  `e2e-stack/specs/auth.spec.ts` skips this case unconditionally. A green full-stack run does not
-  prove passkey registration, login, the desk, the wallet-api routes or the DFX sign-in of the
-  passkey address. The description below is the case as it stood against the DFX API passkey
-  routes; it runs again only once the stack starts wallet-api and the case is rewritten for it.
-  In `e2e-stack/specs/auth.spec.ts`, `passkeyRegistrationRoute` posts
-  `POST /v1/auth/passkey/register/begin` to `E2E_API_URL` (default `http://api:3000`).
-  HTTP 404 returns `absent`; any other status returns `present`. Unless
-  `E2E_REQUIRE_PASSKEY` is `1`, the test skips when the route is `absent`.
-  When that variable is `1`, a 404 fails `expect(route).toBe('present')`.
-  Any other status runs the ceremony. The test copies the default wallet row to the passkey
-  wallet name because synchronize does not run the wallet migration. It installs a Chromium
-  virtual authenticator, removes the PRF extension from the options passed to native
-  `credentials.create` and `credentials.get`, and adds fixed PRF output only when that
-  authenticator omits it. The page opens at `http://localhost:3001` through a forwarder to the
-  frontend, because the relying party is `localhost` and the stack hostname is not that host.
-  When that route does not answer 404, a green run proves the device
-  card, the rejected first login without an existing credential, then `Open a new account`, the
-  email and Continue, then the unlocked desk and the later login, the credential row is `Active`,
-  and credential status plus the wallet list come from the API. It also proves that
-  `passkey_address` together with `"user".address` stores one mainnet `bc1q` address
-  for the registered mail at path `m/84'/0'/0'/0/0`, that the titled Bitcoin row on the
-  expanded list is a testnet receive
-  address (`tb1q`) and is not that login address, that no element has the stored login address
-  as its `title` attribute, that Receive and then `Receive Bitcoin to my address` shows the same receive address, and that after
-  Reload data in Settings and after `Use another passkey` plus a second login, the titled
-  Bitcoin row is still that receive address. A green run does not prove that visible page text
-  omits the stored login address or that the stored `bc1q` address equals an independently
-  derived login address; the test only reads that address from the database and checks title
-  attributes. It also proves that the EVM address on the Receive page
-  matches the derived list row. It does not prove that the list row is the server login
-  address, or that a hardware authenticator derived the receive address.
-  It does not prove a production sign-in, a real hardware-authenticator PRF, or a transaction
-  or purchase.
-  It does not prove the ceremony
-  when the test skips, the wallet
-  migration (the row is copied with SQL, forces `autoTradeApproval`, and clears `ownerId` and
-  `address`), authenticator PRF handling (the wrapper removes the PRF request before native
-  `credentials.create` and `credentials.get`, inserts fixed bytes when output is missing, and
-  forces `extension:prf` when the browser reports false), a real user activation (the harness
-  reports it active), a hardware authenticator, the production relying party, or that
-  background jobs run.
+- **No full-stack case runs the passkey ceremony.**
+  The passkey wallet runs against DFXswiss/wallet-api, which the stack does not start, so
+  `e2e-stack/specs/auth.spec.ts` has no case that registers or unlocks a passkey. A green
+  full-stack run does not prove passkey registration, login, the desk, the wallet-api routes or the
+  DFX sign-in of the passkey address. The earlier case against the retired DFX API passkey routes
+  (`/v1/auth/passkey/*`) was removed together with its harness configuration; starting wallet-api in
+  the stack is a declared follow-up.
 - **The wallet route full-stack case opens the passkey form on the loc relying party.**
-  In `e2e-stack/specs/auth.spec.ts`, the `/wallet` test installs the same Chromium virtual
-  authenticator as the ceremony, including fixed PRF bytes when that output is missing, and
+  In `e2e-stack/specs/auth.spec.ts`, the `/wallet` test installs a Chromium virtual
+  authenticator (`e2e-stack/specs/passkey-virtual-authenticator.ts`), which removes the PRF
+  extension from the options passed to native `credentials.create` and `credentials.get` and adds
+  fixed PRF bytes when that output is missing, and
   opens `http://localhost:3001` through the forwarder, because the relying party is
   `localhost` and the stack hostname is not that host. The init script forces
   `extension:prf` when the browser reports false and reports user activation as active.
@@ -1284,7 +1247,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** `e2e-stack/env/api.env`
   enables the Scorechain, risk-status, buy-gate and sell-gate processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PasskeyRegistration`) and maps the address of
+  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell`) and maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy` and `Sell` are the request gates the API checks on the buy and sell routes, not
   jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
@@ -1561,7 +1524,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PasskeyRegistration` (`e2e-stack/env/api.env`); what that
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell` (`e2e-stack/env/api.env`); what that
   switches off in the API is described in the companion document there — every process-gated cron
   job — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
@@ -1570,9 +1533,8 @@ All five points below concern the full-stack harness.
   Four processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
   risk-status endpoint, and `Buy` and `Sell` only open the request gates of the buy and sell routes;
-  none of the four runs a job, so the processing chain stays off. `PasskeyRegistration` is enabled too,
-  so the loc passkey ceremony can register. A process added to the API later is off under the star unless
-  it is exempted here.
+  none of the four runs a job, so the processing chain stays off. A process added to the API later is off
+  under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
   and payment-info cases end at the unavailable answer, HTTP 404 while the routes are unmounted or HTTP 503
