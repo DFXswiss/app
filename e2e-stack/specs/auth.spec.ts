@@ -1048,7 +1048,9 @@ test.describe('Auth area e2e', () => {
 
     // App initialisation strips the one-shot session parameter; waiting for that keeps the clicks
     // below away from the remount it triggers.
-    await expect.poll(() => new URL(page.url()).searchParams.has('session'), { timeout: 15000 }).toBe(false);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.has('session'), { timeout: 15000 })
+      .toBe(false);
     await page.waitForLoadState('networkidle');
 
     // The app no longer knows Alby, so initialisation must drop the stored key instead of keeping

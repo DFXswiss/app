@@ -1377,9 +1377,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the contact data, and the case checks that body and that the merge mail's `return-url` equals it (backend
   `develop` since DFXswiss/backend#6352). The case reads the merge mail from the `notification` table and opens its
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
-  `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. There
-  the case asserts the confirmation and that "My account" opens `/account` with the verified account's `code`, not
-  the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
+  `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
+  the link only shows the preview; the case clicks "Add address", then asserts the confirmation and that
+  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
   `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
   `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
   `GET /v2/user` answers 401 "User is merged". The wait models a person who confirms the mail in another app and
@@ -1394,8 +1394,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   launch with `address`, `signature`, amount, asset and partner redirect URI, the mail form on `/link`, the
   `redirectUri` check and the merge mail from the `notification` table), but opens the mail's link in a new page of
   the WebView's own browser context (`page.context().newPage()`). That page shares the cookies and `localStorage`,
-  and with them the signed-in session, but starts with its own empty `sessionStorage`. The case asserts the
-  confirmation and the completed `account_merge` row, then clicks "My account" and expects `/sell` with the amount,
+  and with them the signed-in session, but starts with its own empty `sessionStorage`. The case clicks
+  "Add address" on the preview, asserts the confirmation and the completed `account_merge` row, then clicks
+  "My account" and expects `/sell` with the amount,
   the partner redirect URI in `sessionStorage`, no `session` left in the address bar and a session whose `account` is
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
   where the partner WebView is signed in, that a mail reaches a mailbox, or what the WebView page itself shows after
@@ -1432,12 +1433,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
-  `/v1/setting/infoBanner` with `null`), `GET /v1/auth/mail/confirm?code=synthetic-merge-otp` with a synthetic
-  `kycHash` and no `accessToken` (a confirmation from a mail app where nobody is signed in), and
-  `POST /v1/log/clientError`. Unmatched `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no
-  user, KYC or bank accounts. A green run proves how `/account-merge` renders "Wallet address added" and the
-  "My account" button for that answer. It does not prove production auth, that the API answers a real merge link that
-  way, or where "My account" leads; the full-stack merge cases in `e2e-stack/specs/sell-swap.spec.ts` cover that.
+  `/v1/setting/infoBanner` with `null`), `GET /v1/auth/merge?code=synthetic-merge-otp` with a synthetic open
+  preview (one masked address, a masked account mail, reason `Mail`) or a `Completed` status,
+  `POST /v1/auth/merge/confirm` with a synthetic `kycHash` and no `accessToken` (a confirmation from a mail app where
+  nobody is signed in), `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
+  `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
+  proves how `/account-merge` renders the preview without calling confirm or reject, that "Add address" sends one
+  confirm and shows "Wallet address added" with the "My account" button, that "Reject address" sends one reject and
+  shows that nothing was merged, and that a used request shows no buttons. It does not prove production auth, that
+  the API answers a real merge link that way, or where "My account" leads; the full-stack merge cases in
+  `e2e-stack/specs/auth.spec.ts` and `e2e-stack/specs/sell-swap.spec.ts` cover that.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,
