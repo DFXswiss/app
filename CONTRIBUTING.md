@@ -76,6 +76,23 @@ request that moves the seed or the private key off the device is incomplete.
 
 Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
 
+### Wallet client rule
+
+**The passkey wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
+The wallet code (`src/components/home/wallet/passkey-*`, `wallet-client.ts`, `connect-passkey.tsx`) gets every wallet
+datum through `WalletApi` of `@dfx.swiss/core` (built in `wallet-client.ts`) or `useWalletApi` of `@dfx.swiss/react`,
+both below `<api>/v1/wallet/`. It calls no other service directly: no Esplora, no mempool.space, no CoinGecko, no RPC
+node, no third-party SDK with its own connections, no other DFX API client or hook, and no `fetch`, `WebSocket`, or
+socket of its own. wallet-api answers from its own database; only its separate sync service talks to providers. Links
+the user opens (for example a transaction on a block explorer) are not calls. The DFX customer part around the wallet
+(buy, sell, swap, KYC, banking, and the DFX login for them in `passkey-dfx-account.ts`) stays on the DFX API as above.
+Spark through the Breez SDK contradicts this rule and waits for the owner's decision; the Spark sentence above does not
+override it.
+
+The full rule is the architecture rule of DFXswiss/wallet-api
+([docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md)).
+`src/__tests__/passkey-wallet-api-only.test.ts` checks it. A pull request that breaks it is rejected.
+
 ## Compliance AML UI
 
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
