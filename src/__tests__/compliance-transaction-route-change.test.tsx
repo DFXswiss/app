@@ -195,39 +195,34 @@ describe('TransactionsTable route change', () => {
     expect(screen.getByRole('option', { name: '#701 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '#702 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /#703/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Diese Transaktion ist gestoppt/)).not.toBeInTheDocument();
   });
 
-  it('offers the change for a stopped BuyCrypto and warns that it resumes the transaction', async () => {
+  it('does not offer the change for a stopped BuyCrypto, which the change would resume', async () => {
     const stoppedTx = { ...pendingTx, buyCryptoStatus: 'Stopped' };
     mockGetTransactionByUid.mockResolvedValue({ uid: stoppedTx.uid, state: 'Stopped' } as unknown as Transaction);
     renderTable({ rows: [stoppedTx] });
 
-    await openRouteChangeDialog();
-
-    expect(
-      screen.getByText(
-        'Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.',
-      ),
-    ).toBeInTheDocument();
+    await click(screen.getByText(stoppedTx.uid));
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
-  it('warns for a transaction the loaded detail shows as stopped before the list knows it', async () => {
+  it('does not offer the change while the loaded detail already says stopped and the list does not yet', async () => {
     mockGetTransactionByUid.mockResolvedValue({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
     renderTable();
 
-    await openRouteChangeDialog();
-
-    expect(screen.getByText(/Diese Transaktion ist gestoppt/)).toBeInTheDocument();
+    await click(screen.getByText(pendingTx.uid));
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
-  it('warns for a transaction the list shows as stopped while the loaded detail is older', async () => {
+  it('does not offer the change while the list already says stopped and the loaded detail does not yet', async () => {
     const stoppedTx = { ...pendingTx, buyCryptoStatus: 'Stopped' };
     renderTable({ rows: [stoppedTx] });
 
-    await openRouteChangeDialog();
-
-    expect(screen.getByText(/Diese Transaktion ist gestoppt/)).toBeInTheDocument();
+    await click(screen.getByText(stoppedTx.uid));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
   it('says that the customer mail is sent again for a transaction with an open AML check', async () => {

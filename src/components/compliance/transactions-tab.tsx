@@ -86,7 +86,7 @@ export function TransactionsTable({
   const [chargebackTxId, setChargebackTxId] = useState<number>();
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
-  const [routeChange, setRouteChange] = useState<{ tx: RouteChangeableTransaction; isStopped: boolean }>();
+  const [routeChangeTx, setRouteChangeTx] = useState<RouteChangeableTransaction>();
   const [isChangingRoute, setIsChangingRoute] = useState(false);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
@@ -157,11 +157,9 @@ export function TransactionsTable({
     }
   }
 
-  // The loaded transaction detail (which drives Stop/Resume) can already say Stopped while the dossier list still
-  // carries the old BuyCrypto status, and the other way round right after a reload: either one marks it stopped.
-  function openRouteChange(tx: RouteChangeableTransaction, detailStopped: boolean): void {
+  function openRouteChange(tx: RouteChangeableTransaction): void {
     setRouteChangeError(undefined);
-    setRouteChange({ tx, isStopped: detailStopped || tx.buyCryptoStatus === 'Stopped' });
+    setRouteChangeTx(tx);
   }
 
   async function confirmRouteChange(tx: RouteChangeableTransaction, buyId: number): Promise<void> {
@@ -177,7 +175,7 @@ export function TransactionsTable({
       setIsChangingRoute(false);
     }
 
-    setRouteChange(undefined);
+    setRouteChangeTx(undefined);
     onStatusChanged?.();
     await refreshTxDetail(tx.uid);
   }
@@ -603,8 +601,10 @@ export function TransactionsTable({
                                   const showResume = canResume && canPerformActions;
                                   const showChargeback = canChargeback && canPerformActions;
                                   const showRecall = canRecall && canPerformActions;
+                                  // The loaded detail (which drives Stop/Resume) can say Stopped before the
+                                  // reloaded dossier list does; a stopped transaction is never offered.
                                   const routeChangeableTx =
-                                    canPerformActions && canChangeBuyCryptoRoute(tx) ? tx : undefined;
+                                    canPerformActions && !isStopped && canChangeBuyCryptoRoute(tx) ? tx : undefined;
                                   const ramp: 'onramp' | 'offramp' | undefined =
                                     tx.type === 'BuyCrypto' ? 'onramp' : tx.type === 'BuyFiat' ? 'offramp' : undefined;
                                   const showRampPdf = ramp != null;
@@ -669,7 +669,7 @@ export function TransactionsTable({
                                       {routeChangeableTx && (
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors"
-                                          onClick={() => openRouteChange(routeChangeableTx, isStopped)}
+                                          onClick={() => openRouteChange(routeChangeableTx)}
                                         >
                                           Change route
                                         </button>
@@ -745,16 +745,15 @@ export function TransactionsTable({
           onCancel={() => setResumeConfirmTxId(undefined)}
         />
       )}
-      {routeChange && (
+      {routeChangeTx && (
         <ChangeRouteDialog
-          buyCryptoId={routeChange.tx.buyCryptoId}
-          isStopped={routeChange.isStopped}
-          resendsCustomerMail={routeChangeResendsCustomerMail(routeChange.tx)}
+          buyCryptoId={routeChangeTx.buyCryptoId}
+          resendsCustomerMail={routeChangeResendsCustomerMail(routeChangeTx)}
           routes={getRouteChangeTargets(buyRoutes)}
           isLoading={isChangingRoute}
           error={routeChangeError}
-          onConfirm={(buyId) => confirmRouteChange(routeChange.tx, buyId)}
-          onCancel={() => setRouteChange(undefined)}
+          onConfirm={(buyId) => confirmRouteChange(routeChangeTx, buyId)}
+          onCancel={() => setRouteChangeTx(undefined)}
         />
       )}
       <ChargebackModal

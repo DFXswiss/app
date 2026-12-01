@@ -1,6 +1,7 @@
 import type { BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 import {
   BUY_CRYPTO_ROUTE_LOCKED_STATUSES,
+  BUY_CRYPTO_STOPPED_STATUS,
   canChangeBuyCryptoRoute,
   formatBuyRouteOption,
   getRouteChangeErrorMessage,
@@ -39,7 +40,12 @@ describe('canChangeBuyCryptoRoute', () => {
     expect(canChangeBuyCryptoRoute(pendingBuyCrypto)).toBe(true);
   });
 
-  it.each(['Created', 'MissingLiquidity', 'PriceInvalid', 'WaitingForLowerFee', 'Stopped'])(
+  it('refuses a stopped BuyCrypto, which the change would resume', () => {
+    expect(BUY_CRYPTO_STOPPED_STATUS).toBe('Stopped');
+    expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: 'Stopped' })).toBe(false);
+  });
+
+  it.each(['Created', 'MissingLiquidity', 'PriceInvalid', 'WaitingForLowerFee', 'PendingLiquidity'])(
     'allows the status %s',
     (status) => {
       expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status })).toBe(true);

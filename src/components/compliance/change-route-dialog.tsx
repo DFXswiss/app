@@ -5,7 +5,6 @@ import { formatBuyRouteOption } from 'src/util/buy-crypto-route-change.util';
 
 interface ChangeRouteDialogProps {
   buyCryptoId: number;
-  isStopped: boolean;
   resendsCustomerMail: boolean;
   routes: BuyRouteInfo[];
   isLoading: boolean;
@@ -16,7 +15,6 @@ interface ChangeRouteDialogProps {
 
 export function ChangeRouteDialog({
   buyCryptoId,
-  isStopped,
   resendsCustomerMail,
   routes,
   isLoading,
@@ -37,11 +35,6 @@ export function ChangeRouteDialog({
       onConfirm={() => onConfirm(Number(selectedRouteId))}
       onCancel={onCancel}
     >
-      {isStopped && (
-        <p className="mb-2 text-sm font-semibold text-primary-red">
-          Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.
-        </p>
-      )}
       {resendsCustomerMail && (
         <p className="mb-2 text-sm text-dfxBlue-800">
           Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück, die

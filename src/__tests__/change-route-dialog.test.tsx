@@ -55,7 +55,6 @@ function renderDialog(props: Partial<Parameters<typeof ChangeRouteDialog>[0]> = 
   return render(
     <ChangeRouteDialog
       buyCryptoId={11}
-      isStopped={false}
       resendsCustomerMail={false}
       routes={routes}
       isLoading={false}
@@ -84,7 +83,7 @@ describe('ChangeRouteDialog', () => {
     expect(screen.getByRole('option', { name: '#22 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
   });
 
-  it('says that every change resets the fees and the status, and warns nothing more for a running transaction', () => {
+  it('says that every change resets fees, referral data and status, and nothing about the mail by default', () => {
     renderDialog();
 
     expect(
@@ -92,7 +91,6 @@ describe('ChangeRouteDialog', () => {
         /Jede Änderung, auch auf die aktuelle Route, setzt die Gebühren und die Referral-Daten zurück und den Status auf Created/,
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Diese Transaktion ist gestoppt/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
   });
 
@@ -102,16 +100,6 @@ describe('ChangeRouteDialog', () => {
     expect(
       screen.getByText(
         'Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück, die Kunden-Mail zu dieser Transaktion wird erneut versendet.',
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it('warns that a stopped transaction is resumed by the change', () => {
-    renderDialog({ isStopped: true });
-
-    expect(
-      screen.getByText(
-        'Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.',
       ),
     ).toBeInTheDocument();
   });

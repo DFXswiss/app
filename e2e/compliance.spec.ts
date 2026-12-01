@@ -856,27 +856,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     });
 
-    test('warns in the change route dialog that a stopped transaction is resumed', async ({ page }) => {
-      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
-      await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(2000);
-
-      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
-      await transactionsTab.click();
-      await page.getByText(TEST_STOPPED_TX_UID, { exact: true }).click();
-      await page.getByRole('button', { name: 'Change route', exact: true }).click();
-      await expect(page.getByText(/Diese Transaktion ist gestoppt/)).toBeVisible();
-      await page.waitForTimeout(300);
-
-      await expect(page).toHaveScreenshot('compliance-user-30-change-route-stopped.png', {
-        fullPage: true,
-        maxDiffPixels: 5000,
-      });
-
-      // Close without confirming — visual test must not mutate server state
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    });
-
     test('shows Users tab', async ({ page }) => {
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');

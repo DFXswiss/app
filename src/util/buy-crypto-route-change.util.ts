@@ -11,9 +11,15 @@ export const BUY_CRYPTO_ROUTE_LOCKED_STATUSES: readonly string[] = [
   'Complete',
 ];
 
+/**
+ * The API accepts a route change for a stopped BuyCrypto, but the change sets its status back to Created and so
+ * resumes it without the Resume confirmation. The screen therefore does not offer it: resume first, then change.
+ */
+export const BUY_CRYPTO_STOPPED_STATUS = 'Stopped';
+
 export type RouteChangeableTransaction = TransactionInfo & { buyCryptoId: number };
 
-/** A BuyCrypto whose payout has not started yet and that is not completed. */
+/** A BuyCrypto whose payout has not started yet, that is not completed and that is not stopped. */
 export function canChangeBuyCryptoRoute(tx: TransactionInfo): tx is RouteChangeableTransaction {
   return (
     tx.type === 'BuyCrypto' &&
@@ -21,6 +27,7 @@ export function canChangeBuyCryptoRoute(tx: TransactionInfo): tx is RouteChangea
     !tx.isCompleted &&
     tx.buyCryptoIsComplete === false &&
     tx.buyCryptoStatus != null &&
+    tx.buyCryptoStatus !== BUY_CRYPTO_STOPPED_STATUS &&
     !BUY_CRYPTO_ROUTE_LOCKED_STATUSES.includes(tx.buyCryptoStatus)
   );
 }
