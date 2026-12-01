@@ -1,7 +1,15 @@
 # Review
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The check below rejects the pull
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The checks below reject the pull
 request. The other guidelines in that file stay in force.
+
+## Wallet client rule
+
+The passkey wallet talks to wallet-api only, as defined under
+[Wallet client rule](CONTRIBUTING.md#wallet-client-rule). Any deviation is a defect. Reject a pull request in which
+wallet code calls another service directly (Esplora, mempool.space, CoinGecko, an RPC node, a third-party SDK with
+its own connections, another DFX API client or hook, or its own `fetch`, `WebSocket`, or socket), or whose `WalletApi`
+leaves `<api>/v1/wallet/`. `src/__tests__/passkey-wallet-api-only.test.ts` must stay green.
 
 ## Where the logic lives
 
