@@ -50,7 +50,7 @@ Bei blockierter Kamera stehen **Paste**, **Enter** und die Bankkachel weiterhin 
 
 Gib den Betrag in Sats ein oder halte **Send everything** gedrückt, bis die Leiste vollständig gefüllt ist.
 
-![Betragseingabe mit Empfänger, Betrag in Sats und der Schaltfläche zum Senden des verfügbaren Guthabens](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-amount-chromium-darwin.png)
+![Mobile Betragseingabe mit Empfänger, Betrag in Sats und den Schaltflächen für das gesamte Guthaben und zum Weitergehen](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
 
 Unter **Check the payment** siehst du die Zieladresse, den Betrag und die Netzwerkgebühr. Wähle die Geschwindigkeit
 und bestätige mit **Send**. Die Bestätigung zeigt die Transaktions-ID.

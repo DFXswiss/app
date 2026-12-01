@@ -325,17 +325,54 @@ export function bindReceiveMain(scroll: HTMLElement | null | undefined, main: HT
   return () => observer.disconnect();
 }
 
-// Phone amount, review and sent fill the layout scrollport from the stage's own top. The action
-// row's padding is the bottom inset. A desk viewport leaves the inline size unset so the sm rules
-// keep the tested coordinates. Content taller than the host scrolls inside the stage.
+// Amount, review and sent fill the layout scrollport from the stage's own top. The action row's
+// padding is the 24px bottom inset. Done uses that measurement at every width, so a short host does
+// not keep a 100dvh stage: on a desktop page the stage already starts 24px down, and the measured
+// remainder is the old calc(100dvh - 24px) when the scrollport is the viewport. A wide host at least
+// 720px tall is a normal desktop window. Amount and review then leave the inline size unset and set
+// data-send-desk, which turns the fixed spacers back on for the measured 1280×720 coordinates.
+// A negative margin-bottom removes blank scroll below the stage. Taller content scrolls inside it.
+// A software keyboard can shrink only the visual viewport on Android, iOS and iPadOS. When scale is 1
+// and offsetTop + height clips the scrollport, the stage stops at that visual bottom in layout
+// coordinates and the negative margin is cleared so the page can still scroll. Pinch zoom is ignored.
+const SEND_DESK_HOST_HEIGHT = 720;
+
 function sendStagePhone(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia(RECEIVE_PHONE_MEDIA).matches;
 }
 
+function sendHostIsDesk(scroll: HTMLElement): boolean {
+  return !sendStagePhone() && scroll.clientHeight >= SEND_DESK_HOST_HEIGHT;
+}
+
+function sendStageMeasures(stage: HTMLElement, desk: boolean): boolean {
+  return stage.dataset.testid === 'passkey-send-done' || !desk;
+}
+
+// Layout-viewport coordinates: getBoundingClientRect() of the unpanned page, plus the visual
+// viewport's own offsetTop. The bottom is offsetTop + height, not height alone, so a browser pan
+// keeps the visible edge. Scale other than 1 is pinch zoom and does not clip.
+function sendStageFrameBox(scroll: HTMLElement, stage: HTMLElement): { available: number; clipped: boolean } {
+  const scrollRect = scroll.getBoundingClientRect();
+  const stageRect = stage.getBoundingClientRect();
+  const scrollBottom = scrollRect.top + scroll.clientHeight;
+  const viewport = window.visualViewport;
+  let bottom = scrollBottom;
+  let clipped = false;
+  if (viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight) {
+    const visualBottom = viewport.offsetTop + viewport.height;
+    if (Math.round(visualBottom) < Math.round(scrollBottom)) {
+      bottom = visualBottom;
+      clipped = true;
+    }
+  }
+  return { available: Math.max(0, bottom - stageRect.top), clipped };
+}
+
 export function sendStageMinHeight(scroll: HTMLElement, stage: HTMLElement): string {
-  if (!sendStagePhone()) return '';
-  const available = scroll.clientHeight - (stage.getBoundingClientRect().top - scroll.getBoundingClientRect().top);
-  return cameraPx(Math.max(0, available));
+  const frame = sendStageFrameBox(scroll, stage);
+  const desk = !frame.clipped && sendHostIsDesk(scroll);
+  return sendStageMeasures(stage, desk) ? cameraPx(frame.available) : '';
 }
 
 export function clearSendStageFrame(stage: HTMLElement | null): void {
@@ -349,13 +386,17 @@ export function clearSendStageFrame(stage: HTMLElement | null): void {
 export function bindSendStageFrame(scroll: HTMLElement | null | undefined, stage: HTMLElement | null): () => void {
   if (!scroll || !stage) return () => undefined;
   const apply = (): void => {
-    if (!sendStagePhone()) {
+    // Drop the previous correction only. Clearing min-height moves the measured top and loops.
+    stage.style.marginBottom = '0px';
+    const frame = sendStageFrameBox(scroll, stage);
+    const desk = !frame.clipped && sendHostIsDesk(scroll);
+    if (desk) stage.dataset.sendDesk = '';
+    else delete stage.dataset.sendDesk;
+    if (!sendStageMeasures(stage, desk)) {
       clearSendStageFrame(stage);
       return;
     }
-    // Drop the previous correction only. Clearing min-height moves the measured top and loops.
-    stage.style.marginBottom = '0px';
-    const minHeight = sendStageMinHeight(scroll, stage);
+    const minHeight = cameraPx(frame.available);
     stage.style.minHeight = minHeight;
     const available = Number.parseFloat(minHeight);
     if (stage.scrollHeight > available + 1) {
@@ -365,14 +406,25 @@ export function bindSendStageFrame(scroll: HTMLElement | null | undefined, stage
       stage.style.removeProperty('max-height');
       stage.style.removeProperty('overflow-y');
     }
+    if (frame.clipped) return;
     const overflow = scroll.scrollHeight - scroll.clientHeight;
     stage.style.marginBottom = cameraPx(-Math.max(0, overflow));
   };
   apply();
-  if (typeof ResizeObserver !== 'function') return () => undefined;
-  const observer = new ResizeObserver(apply);
-  observer.observe(scroll);
-  return () => observer.disconnect();
+  let observer: ResizeObserver | undefined;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(apply);
+    observer.observe(scroll);
+  }
+  const viewport = window.visualViewport;
+  const onVisual = (): void => apply();
+  viewport?.addEventListener('resize', onVisual);
+  viewport?.addEventListener('scroll', onVisual);
+  return () => {
+    observer?.disconnect();
+    viewport?.removeEventListener('resize', onVisual);
+    viewport?.removeEventListener('scroll', onVisual);
+  };
 }
 
 function SendStageFrame({
@@ -389,7 +441,7 @@ function SendStageFrame({
   const barHidden = useSendPageStep()?.barHidden;
   useLayoutEffect(() => bindSendStageFrame(scrollRef?.current, stageRef.current), [className, scrollRef, barHidden]);
   return (
-    <div ref={stageRef} className={className} data-testid={testId}>
+    <div ref={stageRef} className={`group ${className}`} data-testid={testId}>
       {children}
     </div>
   );
@@ -987,15 +1039,15 @@ export function PasskeySendPanel({
     'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
   const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
   const actions =
-    'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 sm:mt-0 sm:bg-none sm:pt-5';
+    'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none group-data-[send-desk]:pt-5';
 
   if (stage === 'done' && result && review) {
     return (
       <SendStageFrame
-        className={`${flow} sm:min-h-[calc(100dvh-24px)] sm:justify-center sm:gap-0`}
+        className={`${flow} data-[send-desk]:justify-center data-[send-desk]:gap-0`}
         testId="passkey-send-done"
       >
-        <div className="grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] sm:flex-none sm:place-content-start">
+        <div className="grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
             <svg viewBox="0 0 24 24" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
               <path d="M5 12l5 5 9-10" />
@@ -1048,7 +1100,7 @@ export function PasskeySendPanel({
     ];
     return (
       <SendStageFrame
-        className={`${flow} gap-4 [container-type:inline-size] sm:min-h-0 sm:gap-0`}
+        className={`${flow} gap-4 [container-type:inline-size] data-[send-desk]:min-h-0 data-[send-desk]:gap-0`}
         testId="passkey-send-review"
       >
         {sendPageStep ? null : (
@@ -1060,14 +1112,16 @@ export function PasskeySendPanel({
             {t('Check the payment')}
           </h2>
         )}
-        <div className="grid justify-items-center gap-1 pb-6 pt-8 text-center sm:min-h-[163px] sm:content-start">
+        <div className="grid justify-items-center gap-1 pb-6 pt-8 text-center group-data-[send-desk]:min-h-[163px] group-data-[send-desk]:content-start">
           <p className="font-bold leading-[1.1] tabular-nums text-dfxBlue-800" style={reviewValue}>
             {formatBtc(review.amount)}
           </p>
           <p className="max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
         </div>
-        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 sm:mt-4">
-          <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 sm:mb-4">{t('Speed')}</legend>
+        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 group-data-[send-desk]:mt-4">
+          <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 group-data-[send-desk]:mb-4">
+            {t('Speed')}
+          </legend>
           <div className="grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
             {FEE_CHOICES.map((choice) => (
               <button
@@ -1089,7 +1143,7 @@ export function PasskeySendPanel({
             ))}
           </div>
         </fieldset>
-        <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300 sm:mt-4">
+        <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300 group-data-[send-desk]:mt-4">
           {rows.map(([label, value]) => (
             <div
               key={label}
@@ -1114,7 +1168,7 @@ export function PasskeySendPanel({
 
   if (stage === 'amount' || stage === 'preparing') {
     return (
-      <SendStageFrame className={`${flow} gap-4 sm:min-h-0 sm:gap-0`} testId="passkey-send-amount">
+      <SendStageFrame className={`${flow} gap-4 data-[send-desk]:min-h-0 data-[send-desk]:gap-0`} testId="passkey-send-amount">
         <div className="grid min-h-[68px] grid-cols-[40px_1fr] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
@@ -1125,9 +1179,9 @@ export function PasskeySendPanel({
             {shortAddress(destination)}
           </span>
         </div>
-        {/* 218px and the 53px before the hold keep the reference gaps. Fiat, the unit switch and the available balance are omitted. */}
-        <div className="my-auto grid w-full min-w-0 justify-items-center gap-2 py-6 [container-type:inline-size] sm:mb-0 sm:mt-4 sm:min-h-[218px] sm:content-start sm:py-8">
-          <label className="inline-flex max-w-full min-w-0 items-baseline justify-center gap-2">
+        {/* 218px and the 53px before the hold keep the desktop reference gaps. On a phone the number area grows as 1fr / auto / 2fr so the hold meets the footer. Fiat, the unit switch and the available balance are omitted. */}
+        <div className="my-auto grid w-full min-w-0 justify-items-center gap-2 py-6 [container-type:inline-size] max-sm:my-0 max-sm:flex-1 max-sm:grid-rows-[minmax(0,1fr)_auto_minmax(0,2fr)] group-data-[send-desk]:mb-0 group-data-[send-desk]:mt-4 group-data-[send-desk]:min-h-[218px] group-data-[send-desk]:content-start group-data-[send-desk]:py-8">
+          <label className="inline-flex max-w-full min-w-0 items-baseline justify-center gap-2 max-sm:row-start-2">
             <span className="sr-only">{t('Amount (sats)')}</span>
             <input
               type="text"
@@ -1156,7 +1210,7 @@ export function PasskeySendPanel({
             </span>
           </label>
         </div>
-        <div className="grid justify-items-center gap-4 sm:mt-[53px]">
+        <div className="grid justify-items-center gap-4 max-sm:mb-4 group-data-[send-desk]:mt-[53px]">
           <button
             type="button"
             aria-describedby="passkey-send-max-hint"
@@ -1204,14 +1258,16 @@ export function PasskeySendPanel({
           </span>
         </div>
         {feesFailed ? (
-          <p className="text-sm leading-[1.43] text-dfxGray-800 sm:mt-4">{t('Fee estimates are not available.')}</p>
+          <p className="text-sm leading-[1.43] text-dfxGray-800 group-data-[send-desk]:mt-4">
+            {t('Fee estimates are not available.')}
+          </p>
         ) : null}
         {sendError ? (
-          <p role="alert" className="break-words text-dfxRed-150 sm:mt-4">
+          <p role="alert" className="break-words text-dfxRed-150 group-data-[send-desk]:mt-4">
             {t(sendError)}
           </p>
         ) : null}
-        <div className={actions}>
+        <div className={`${actions} max-sm:mt-0`}>
           <button
             type="button"
             className={primary}

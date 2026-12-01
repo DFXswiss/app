@@ -391,6 +391,27 @@ async function openSend(page: Page): Promise<void> {
 
 const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 
+// Override only the geometry. Chromium still delivers the events to the real listener.
+async function setSendVisualViewport(
+  page: Page,
+  keyboard: { height: number; offsetTop: number } | null,
+): Promise<void> {
+  await page.evaluate((next) => {
+    const viewport = window.visualViewport;
+    if (!viewport) throw new Error('VisualViewport is missing');
+    if (next) {
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: next.height },
+        offsetTop: { configurable: true, value: next.offsetTop },
+      });
+    } else {
+      Reflect.deleteProperty(viewport, 'height');
+      Reflect.deleteProperty(viewport, 'offsetTop');
+    }
+    viewport.dispatchEvent(new Event('resize'));
+  }, keyboard);
+}
+
 async function fillSendAmount(page: Page): Promise<Locator> {
   const send = walletPage(page, SEND_PAGE);
   await send.getByRole('button', { name: 'Enter' }).click();
@@ -518,6 +539,47 @@ async function expectStageMinHeight(stage: Locator, expected: number): Promise<v
   expect(value.endsWith('px')).toBe(true);
   expect(value).not.toContain('dvh');
   nearReceive(Number.parseFloat(value), expected);
+}
+
+// A short wide host can scroll inside the stage when the text is taller. The page scrollport itself
+// stays tight, and a control that already fits sits in the bottom band rather than on a fixed gap.
+async function expectSendControlInHost(
+  control: Locator,
+  stage: Locator,
+  host: Locator,
+  pinned: boolean,
+): Promise<void> {
+  const hostBox = await host.boundingBox();
+  let box = await control.boundingBox();
+  if (hostBox === null || box === null) throw new Error('send host geometry is missing');
+  const fullyInside =
+    box.y >= hostBox.y - 1 &&
+    box.y + box.height <= hostBox.y + hostBox.height + 1 &&
+    box.x >= hostBox.x - 1 &&
+    box.x + box.width <= hostBox.x + hostBox.width + 1;
+  if (!fullyInside) {
+    await stage.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    box = await control.boundingBox();
+    if (box === null) throw new Error('scrolled send control is missing');
+  }
+  expect(box.y).toBeGreaterThanOrEqual(hostBox.y - 1);
+  expect(box.y + box.height).toBeLessThanOrEqual(hostBox.y + hostBox.height + 1);
+  expect(box.x).toBeGreaterThanOrEqual(hostBox.x - 1);
+  expect(box.x + box.width).toBeLessThanOrEqual(hostBox.x + hostBox.width + 1);
+  if (pinned && fullyInside) expect(box.y).toBeGreaterThan(hostBox.y + hostBox.height - 180);
+  const frame = await stage.evaluate((node) => {
+    const scroll = node.closest('#app-root')?.querySelector(':scope > div.overflow-auto');
+    const minHeight = node.style.minHeight;
+    const slack = scroll instanceof HTMLElement ? scroll.scrollHeight - scroll.clientHeight : 999;
+    return { minHeight, slack, desk: node.hasAttribute('data-send-desk') };
+  });
+  expect(frame.desk).toBe(false);
+  expect(frame.minHeight.endsWith('px')).toBe(true);
+  expect(frame.minHeight).not.toContain('dvh');
+  expect(Number.parseFloat(frame.minHeight)).toBeGreaterThan(0);
+  expect(frame.slack).toBeLessThan(2);
 }
 
 // The outer address card, not the QR frame. A missing border or a desk top/bottom shift fails here.
@@ -1442,6 +1504,7 @@ test.describe('Passkey login', () => {
     nearReceive(continueBox.width, 520);
     nearReceive(continueBox.height, 52);
     nearReceive(continueBox.x - amountHeader.x, 20);
+    await expect(amountPage.getByTestId('passkey-send-amount')).toHaveAttribute('data-send-desk', '');
     // The stage just focused the amount field. Blur it so this neutral shot shows the resting control.
     await amount.blur();
     await shoot(page, 'passkey-desk-send-amount.png', [
@@ -1505,6 +1568,7 @@ test.describe('Passkey login', () => {
     nearReceive(sendBox.y, 495);
     nearReceive(sendBox.width, 520);
     nearReceive(sendBox.height, 52);
+    await expect(review).toHaveAttribute('data-send-desk', '');
     const cancel = review.getByRole('button', { name: 'Cancel' });
     await expect(cancel).toHaveCSS('border-top-width', '0px');
     // Step focus just landed on the live page heading. Blur it so this neutral shot is the resting review.
@@ -1527,6 +1591,18 @@ test.describe('Passkey login', () => {
     nearReceive(doneBox.x, 380);
     nearReceive(doneBox.width, 520);
     nearReceive(doneBox.height, 52);
+    const doneStage = done.getByTestId('passkey-send-done');
+    await expect(doneStage).toHaveAttribute('data-send-desk', '');
+    const doneMin = await doneStage.evaluate((node) => node.style.minHeight);
+    expect(doneMin.endsWith('px')).toBe(true);
+    expect(doneMin).not.toContain('dvh');
+    const doneMinPx = Number.parseFloat(doneMin);
+    expect(doneMinPx).toBeGreaterThan(640);
+    expect(doneMinPx).toBeLessThan(720);
+    const doneSlack = await page
+      .locator('#app-root > div.overflow-auto')
+      .evaluate((node) => node.scrollHeight - node.clientHeight);
+    expect(doneSlack).toBeLessThan(2);
     await expect(done.getByTestId('passkey-send-txid')).toHaveText('a'.repeat(64));
     await expect(page).toHaveScreenshot('passkey-desk-send-done.png', { fullPage: true });
   });
@@ -1598,17 +1674,27 @@ test.describe('Passkey login', () => {
     if (!amountHeadingBox) throw new Error('amount heading geometry is missing');
     nearReceive(amountHeadingBox.x, 60);
     await amount.press('Tab');
-    await expect(amountPage.getByRole('button', { name: 'Send everything' })).toBeFocused();
+    const holdButton = amountPage.getByRole('button', { name: 'Send everything' });
+    await expect(holdButton).toBeFocused();
+    const amountBox = await amount.boundingBox();
+    const holdBox = await holdButton.boundingBox();
     const continueButton = amountPage.getByRole('button', { name: 'Continue' });
     const continueBox = await continueButton.boundingBox();
-    if (continueBox === null) throw new Error('amount stage geometry is missing');
+    if (amountBox === null || holdBox === null || continueBox === null) {
+      throw new Error('amount stage geometry is missing');
+    }
+    nearReceive(amountBox.y, 290.72);
+    nearReceive(holdBox.x, 85);
+    nearReceive(holdBox.y, 639.98);
+    nearReceive(holdBox.width, 220);
+    nearReceive(holdBox.height, 44);
     nearReceive(continueBox.x, 20);
     nearReceive(continueBox.y, 768);
     nearReceive(continueBox.width, 350);
     nearReceive(continueBox.height, 52);
     await expect(continueButton).toHaveCSS('border-top-width', '1px');
     await expectStageMinHeight(amountPage.getByTestId('passkey-send-amount'), 792);
-    await amountPage.getByRole('button', { name: 'Send everything' }).blur();
+    await holdButton.blur();
     await expect(page).toHaveScreenshot('passkey-phone-send-amount.png');
     await continueButton.click();
 
@@ -1746,6 +1832,188 @@ test.describe('Passkey login', () => {
     expect(stageBox.y + stageBox.height).toBeLessThanOrEqual(shrunkRoot.y + shrunkRoot.height + 1);
     expect(stageBox.x).toBeGreaterThanOrEqual(shrunkRoot.x - 1);
     expect(stageBox.x + stageBox.width).toBeLessThanOrEqual(shrunkRoot.x + shrunkRoot.width + 1);
+  });
+
+  test('keeps landscape send actions inside the scrollport', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.addInitScript(() => {
+      (window as unknown as HistoryWindow).__dfxHandbookPasskeySend = async (input, confirm) => {
+        const accepted = await confirm({
+          destination: input.destination,
+          amount: Number(input.amount),
+          fee: 141,
+          feeRate: 2,
+          change: 134859,
+        });
+        if (!accepted) throw new Error('Payment cancelled');
+        return { txid: 'a'.repeat(64) };
+      };
+    });
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const host = page.locator('#root');
+    const amountPage = await fillSendAmount(page);
+    const amountStage = amountPage.getByTestId('passkey-send-amount');
+    await expectSendControlInHost(amountPage.getByRole('button', { name: 'Continue' }), amountStage, host, true);
+    await amountPage.getByRole('button', { name: 'Continue' }).click();
+    const reviewPage = page.getByRole('region', { name: 'Check the payment', exact: true });
+    const reviewStage = reviewPage.getByTestId('passkey-send-review');
+    await expectSendControlInHost(reviewPage.getByRole('button', { name: 'Send' }), reviewStage, host, true);
+    await reviewPage.getByRole('button', { name: 'Send' }).click();
+    const done = page.getByRole('region', { name: 'Sent', exact: true });
+    await expectSendControlInHost(done.getByRole('button', { name: 'Done' }), done.getByTestId('passkey-send-done'), host, true);
+  });
+
+  test('measures send actions inside a 700px borderless host', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await page.addInitScript(() => {
+      (window as unknown as HistoryWindow).__dfxHandbookPasskeySend = async (input, confirm) => {
+        const accepted = await confirm({
+          destination: input.destination,
+          amount: Number(input.amount),
+          fee: 141,
+          feeRate: 2,
+          change: 134859,
+        });
+        if (!accepted) throw new Error('Payment cancelled');
+        return { txid: 'a'.repeat(64) };
+      };
+    });
+    await registerUnlockedDesk(page, { borderless: true });
+    await page.evaluate(() => {
+      const root = document.getElementById('root');
+      if (!root) throw new Error('root is missing');
+      root.style.height = '700px';
+      root.style.maxHeight = '700px';
+      root.style.maxWidth = '600px';
+      root.style.overflow = 'hidden';
+    });
+    await openSend(page);
+    const host = page.locator('#root');
+    const amountPage = await fillSendAmount(page);
+    const amountStage = amountPage.getByTestId('passkey-send-amount');
+    await expectSendControlInHost(amountPage.getByRole('button', { name: 'Continue' }), amountStage, host, true);
+    await amountPage.getByRole('button', { name: 'Continue' }).click();
+    const reviewPage = page.getByRole('region', { name: 'Check the payment', exact: true });
+    const reviewStage = reviewPage.getByTestId('passkey-send-review');
+    await expectSendControlInHost(reviewPage.getByRole('button', { name: 'Send' }), reviewStage, host, true);
+    await reviewPage.getByRole('button', { name: 'Send' }).click();
+    const done = page.getByRole('region', { name: 'Sent', exact: true });
+    const doneButton = done.getByRole('button', { name: 'Done' });
+    const doneStage = done.getByTestId('passkey-send-done');
+    await expectSendControlInHost(doneButton, doneStage, host, true);
+    const doneBox = await doneButton.boundingBox();
+    const hostBox = await host.boundingBox();
+    if (doneBox === null || hostBox === null) throw new Error('done stage geometry is missing');
+    nearReceive(hostBox.width, 600);
+    nearReceive(doneBox.x - hostBox.x, 40);
+    nearReceive(doneBox.width, 520);
+    nearReceive(doneBox.height, 52);
+  });
+
+  test('keeps focused send actions above a stubbed visual keyboard', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const amountPage = await fillSendAmount(page);
+    const amount = amountPage.getByLabel('Amount (sats)');
+    const continueButton = amountPage.getByRole('button', { name: 'Continue' });
+    const stage = amountPage.getByTestId('passkey-send-amount');
+    await expect(amount).toBeFocused();
+    const closedBox = await continueButton.boundingBox();
+    if (closedBox === null) throw new Error('closed amount stage geometry is missing');
+    nearReceive(closedBox.x, 20);
+    nearReceive(closedBox.y, 768);
+    nearReceive(closedBox.width, 350);
+    nearReceive(closedBox.height, 52);
+    await expectStageMinHeight(stage, 792);
+    const closedSlack = await page.locator('#app-root > div.overflow-auto').evaluate((node) => {
+      return node.scrollHeight - node.clientHeight;
+    });
+    expect(closedSlack).toBeLessThan(2);
+    expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+
+    const keyboard = { height: 520, offsetTop: 96 };
+    await amount.focus();
+    await setSendVisualViewport(page, keyboard);
+    await expect(amount).toBeFocused();
+    expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+    const openBox = await continueButton.boundingBox();
+    const inputBox = await amount.boundingBox();
+    if (openBox === null || inputBox === null) throw new Error('keyboard amount stage geometry is missing');
+    const visualBottom = keyboard.offsetTop + keyboard.height;
+    const open = await stage.evaluate((node) => {
+      const scroll = node.closest('#app-root')?.querySelector(':scope > div.overflow-auto');
+      const viewport = window.visualViewport;
+      if (!(scroll instanceof HTMLElement) || viewport === null) return null;
+      const stageTop = node.getBoundingClientRect().top;
+      const scrollBottom = scroll.getBoundingClientRect().top + scroll.clientHeight;
+      const bottom = viewport.offsetTop + viewport.height;
+      const clipped = Math.round(bottom) < Math.round(scrollBottom);
+      const available = Math.max(0, (clipped ? bottom : scrollBottom) - stageTop);
+      return {
+        minHeight: node.style.minHeight,
+        marginBottom: node.style.marginBottom,
+        expected: `${Math.round(available)}px`,
+        windowSized: `${Math.round(window.innerHeight - stageTop)}px`,
+        noOffset: `${Math.round(Math.max(0, Math.min(scrollBottom, viewport.height) - stageTop))}px`,
+        innerHeight: window.innerHeight,
+        overflowY: getComputedStyle(scroll).overflowY,
+      };
+    });
+    if (open === null) throw new Error('keyboard scrollport is missing');
+    expect(open.innerHeight).toBe(844);
+    expect(open.expected).not.toBe(open.windowSized);
+    expect(open.expected).not.toBe(open.noOffset);
+    expect(open.minHeight).toBe(open.expected);
+    expect(open.marginBottom).toBe('0px');
+    expect(open.overflowY).toBe('auto');
+    nearReceive(openBox.x, 20);
+    nearReceive(openBox.width, 350);
+    nearReceive(openBox.height, 52);
+    expect(openBox.y).toBeLessThan(closedBox.y - 40);
+    expect(openBox.y + openBox.height).toBeLessThanOrEqual(visualBottom + 1);
+    expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(visualBottom + 1);
+
+    await setSendVisualViewport(page, null);
+    await expect(amount).toBeFocused();
+    const restoredBox = await continueButton.boundingBox();
+    if (restoredBox === null) throw new Error('restored amount stage geometry is missing');
+    nearReceive(restoredBox.x, 20);
+    nearReceive(restoredBox.y, 768);
+    nearReceive(restoredBox.width, 350);
+    nearReceive(restoredBox.height, 52);
+    await expectStageMinHeight(stage, 792);
+    const restoredSlack = await page.locator('#app-root > div.overflow-auto').evaluate((node) => {
+      return node.scrollHeight - node.clientHeight;
+    });
+    expect(restoredSlack).toBeLessThan(2);
+  });
+
+  test('uses the visual scrollport when the keyboard opens on a wide layout', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 760 });
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const amountPage = await fillSendAmount(page);
+    const stage = amountPage.getByTestId('passkey-send-amount');
+    await expect(stage).toHaveAttribute('data-send-desk', '');
+
+    await setSendVisualViewport(page, { height: 370, offsetTop: 34 });
+    await expect(stage).not.toHaveAttribute('data-send-desk', '');
+    const stageBox = await stage.boundingBox();
+    if (!stageBox) throw new Error('wide keyboard stage geometry is missing');
+    await expectStageMinHeight(stage, 404 - stageBox.y);
+    await stage.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    const advanceBox = await amountPage.getByRole('button', { name: 'Continue' }).boundingBox();
+    if (!advanceBox) throw new Error('wide keyboard Continue geometry is missing');
+    expect(advanceBox.y + advanceBox.height).toBeLessThanOrEqual(405);
+    expect(page.viewportSize()).toEqual({ width: 844, height: 760 });
+
+    await setSendVisualViewport(page, null);
+    await expect(stage).toHaveAttribute('data-send-desk', '');
+    expect(await stage.evaluate((node) => node.style.minHeight)).toBe('');
   });
 
   test('shows the paste failure without hiding the alternate entry', async ({ page }) => {

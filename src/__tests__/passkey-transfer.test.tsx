@@ -606,15 +606,23 @@ describe('send stage scrollport frame', () => {
     }
   });
 
-  it('leaves a desk viewport unset, including a narrow scrollport', () => {
+  it('measures a short desk scrollport and leaves a 720px form unset', () => {
     const restore = setReceivePhone(false);
     try {
       const scroll = document.createElement('div');
       const stage = document.createElement('div');
-      placeReceive(scroll, 0, 0, 390, 480);
-      placeReceive(stage, 0, 52, 350, 200);
-      setStageHeights(scroll, () => 480, () => 480);
+      placeReceive(scroll, 0, 0, 844, 390);
+      placeReceive(stage, 0, 52, 520, 200);
+      setStageHeights(scroll, () => 390, () => 390);
+      expect(sendStageMinHeight(scroll, stage)).toBe('338px');
+      setStageHeights(scroll, () => 719, () => 719);
+      expect(sendStageMinHeight(scroll, stage)).toBe('667px');
+      setStageHeights(scroll, () => 720, () => 720);
+      placeReceive(scroll, 0, 0, 1280, 720);
+      placeReceive(stage, 360, 76, 520, 400);
       expect(sendStageMinHeight(scroll, stage)).toBe('');
+      stage.dataset.testid = 'passkey-send-done';
+      expect(sendStageMinHeight(scroll, stage)).toBe('644px');
     } finally {
       restore();
     }
@@ -660,8 +668,10 @@ describe('send stage scrollport frame', () => {
     placeReceive(stage, 20, 52, 350, 400);
     setStageHeights(scroll, () => 844, () => 900);
     setStageHeights(stage, () => 792, () => 400);
+    stage.dataset.sendDesk = '';
     try {
       const stop = bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBeUndefined();
       expect(stage.style.minHeight).toBe('792px');
       expect(stage.style.maxHeight).toBe('');
       expect(stage.style.overflowY).toBe('');
@@ -717,10 +727,77 @@ describe('send stage scrollport frame', () => {
     setStageHeights(scroll, () => 720, () => 720);
     try {
       bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBe('');
       expect(stage.style.minHeight).toBe('');
       expect(stage.style.maxHeight).toBe('');
       expect(stage.style.marginBottom).toBe('');
       expect(stage.style.overflowY).toBe('');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('scrolls a short wide form inside the host and withholds desktop spacers', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(false);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    const chrome = 36;
+    const client = 390;
+    placeReceive(scroll, 0, 0, 844, client);
+    placeReceive(stage, 0, 52, 520, 200);
+    setStageHeights(stage, () => 200, () => 700);
+    setStageHeights(
+      scroll,
+      () => client,
+      () => client + chrome + (stage.style.maxHeight === '' ? 200 : 0),
+    );
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('338px');
+      expect(stage.style.maxHeight).toBe('338px');
+      expect(stage.style.overflowY).toBe('auto');
+      expect(stage.style.marginBottom).toBe('-36px');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('measures done from the scrollport on a tall desk and again inside a 700px host', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(false);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    stage.dataset.testid = 'passkey-send-done';
+    let client = 720;
+    let overflow = 72;
+    scroll.getBoundingClientRect = () => receiveBox(0, 0, 1280, client);
+    stage.getBoundingClientRect = () => receiveBox(380, 24, 520, 400);
+    setStageHeights(
+      scroll,
+      () => client,
+      () => client + overflow,
+    );
+    setStageHeights(stage, () => 400, () => 400);
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBe('');
+      expect(stage.style.minHeight).toBe('696px');
+      expect(stage.style.maxHeight).toBe('');
+      expect(stage.style.overflowY).toBe('');
+      expect(stage.style.marginBottom).toBe('-72px');
+      client = 700;
+      overflow = 60;
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('676px');
+      expect(stage.style.marginBottom).toBe('-60px');
+      expect(stage.style.maxHeight).toBe('');
     } finally {
       restore();
       global.ResizeObserver = previous as typeof ResizeObserver;
@@ -756,6 +833,7 @@ describe('send stage scrollport frame', () => {
     try {
       const stop = bindSendStageFrame(scroll, stage);
       expect(stage.style.minHeight).toBe('792px');
+      expect(stage.dataset.sendDesk).toBeUndefined();
       expect(seen).toHaveLength(1);
       expect(seen[0].target).toBe(scroll);
       client = 480;
@@ -765,14 +843,103 @@ describe('send stage scrollport frame', () => {
       restore();
       restoreDesk = setReceivePhone(false);
       seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('428px');
+      client = 720;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.dataset.sendDesk).toBe('');
       expect(stage.style.minHeight).toBe('');
       expect(stage.style.marginBottom).toBe('');
+      client = 390;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('338px');
       stop();
       expect(seen[0].disconnected).toBe(true);
     } finally {
       restoreDesk?.();
       restore();
       global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('clips to the unzoomed visual bottom and restores the scrollport when it closes', () => {
+    const previousObserver = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const previousViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    const previousInner = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    const listeners: { type: string; listener: EventListener }[] = [];
+    const visual = {
+      height: 900,
+      offsetTop: 0,
+      scale: 1,
+      addEventListener(type: string, listener: EventListener): void {
+        listeners.push({ type, listener });
+      },
+      removeEventListener(type: string, listener: EventListener): void {
+        const index = listeners.findIndex((entry) => entry.type === type && entry.listener === listener);
+        if (index >= 0) listeners.splice(index, 1);
+      },
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visual });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 960 });
+    const restore = setReceivePhone(true);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    placeReceive(scroll, 0, 40, 390, 700);
+    placeReceive(stage, 20, 92, 350, 100);
+    setStageHeights(scroll, () => 700, () => 756);
+    setStageHeights(stage, () => 100, () => 100);
+    const emit = (type: string): void => {
+      const entry = listeners.find((item) => item.type === type);
+      if (!entry) throw new Error(`missing ${type} listener`);
+      entry.listener(new Event(type));
+    };
+    try {
+      const stop = bindSendStageFrame(scroll, stage);
+      expect(window.innerHeight).toBe(960);
+      expect(listeners.map((entry) => entry.type).sort()).toEqual(['resize', 'scroll']);
+      expect(sendStageMinHeight(scroll, stage)).toBe('648px');
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+      expect(stage.style.maxHeight).toBe('');
+      visual.height = 360;
+      visual.offsetTop = 70;
+      visual.scale = 2;
+      emit('resize');
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+      visual.scale = 1;
+      emit('resize');
+      expect(sendStageMinHeight(scroll, stage)).toBe('338px');
+      expect(stage.style.minHeight).toBe('338px');
+      expect(stage.style.minHeight).not.toBe(`${window.innerHeight - 92}px`);
+      expect(stage.style.minHeight).not.toBe('268px');
+      expect(stage.style.marginBottom).toBe('0px');
+      expect(stage.style.overflowY).toBe('');
+      visual.offsetTop = 110;
+      emit('scroll');
+      expect(stage.style.minHeight).toBe('378px');
+      expect(stage.style.marginBottom).toBe('0px');
+      visual.height = 900;
+      visual.offsetTop = 0;
+      emit('resize');
+      expect(sendStageMinHeight(scroll, stage)).toBe('648px');
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+      stop();
+      expect(listeners).toEqual([]);
+      visual.height = 360;
+      visual.offsetTop = 70;
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+    } finally {
+      restore();
+      if (previousViewport) Object.defineProperty(window, 'visualViewport', previousViewport);
+      else Reflect.deleteProperty(window, 'visualViewport');
+      if (previousInner) Object.defineProperty(window, 'innerHeight', previousInner);
+      else Reflect.deleteProperty(window, 'innerHeight');
+      global.ResizeObserver = previousObserver as typeof ResizeObserver;
     }
   });
 
@@ -816,7 +983,9 @@ describe('send stage scrollport frame', () => {
       const stage = screen.getByTestId('passkey-send-amount');
       const amount = screen.getByLabelText('Amount (sats)');
       expect(amount).toHaveFocus();
+      expect(stage.className).toContain('group');
       expect(stage.className).not.toContain('100dvh');
+      expect(stage).not.toHaveAttribute('data-send-desk');
       expect(stage.style.minHeight).toBe('792px');
       expect(stage.style.maxHeight).toBe('');
       expect(screen.getByRole('button', { name: 'Continue' }).className).toContain('border-[transparent]');
@@ -859,7 +1028,16 @@ describe('PasskeySendPanel', () => {
       'max-w-full',
     );
     expect(amount.parentElement).not.toHaveClass('[container-type:inline-size]');
-    expect(amount.parentElement?.parentElement).toHaveClass('w-full', '[container-type:inline-size]');
+    expect(amount.parentElement?.parentElement).toHaveClass(
+      'w-full',
+      '[container-type:inline-size]',
+      'group-data-[send-desk]:min-h-[218px]',
+    );
+    expect(amount.parentElement?.parentElement).not.toHaveClass('sm:min-h-[218px]');
+    expect(screen.getByRole('button', { name: 'Send everything' }).parentElement).toHaveClass(
+      'group-data-[send-desk]:mt-[53px]',
+    );
+    expect(screen.getByRole('button', { name: 'Send everything' }).parentElement).not.toHaveClass('sm:mt-[53px]');
     expect(amount).toHaveClass(
       'min-w-[1ch]',
       'max-w-full',
@@ -1537,6 +1715,9 @@ describe('PasskeySendPanel', () => {
     expect(reviewHeading).toHaveFocus();
     expect(screen.getAllByRole('heading')).toHaveLength(1);
     expect(screen.getByTestId('passkey-send-review')).not.toContainElement(reviewHeading);
+    expect(screen.getByTestId('passkey-send-review')).toHaveClass('group', 'data-[send-desk]:min-h-0');
+    expect(screen.getByTestId('passkey-send-review')).not.toHaveClass('sm:min-h-0');
+    expect(screen.getByText('Speed').closest('fieldset')).toHaveClass('group-data-[send-desk]:mt-4');
     expect(screen.getByText('Network fee')).toBeInTheDocument();
     expect(screen.getByText('Change back to your wallet')).toBeInTheDocument();
     expect(screen.getByText(REVIEW.destination)).toBeInTheDocument();
@@ -1548,6 +1729,10 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByRole('region', { name: 'Sent' })).toBeInTheDocument();
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('kept-tx');
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-done')).toHaveClass('group', 'data-[send-desk]:justify-center');
+    expect(screen.getByTestId('passkey-send-done').className).not.toContain('100dvh');
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement).toHaveClass('group-data-[send-desk]:mt-0');
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement).not.toHaveClass('sm:mt-0');
     expect(screen.getByRole('button', { name: 'Save address to address book' })).toBeInTheDocument();
     expect(document.title).toBe('Sent · DFX Wallet');
 
