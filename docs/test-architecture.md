@@ -580,6 +580,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   inserts an `account_merge` row between two synthetic accounts with reason `Iban` and a 30-day
   expiry. A green run does **not** prove that the backend creates such a request from a real
   trigger.
+- **The name-mismatch merge test writes both customers' verified names itself.**
+  `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id merges accounts with different verified names …`)
+  sets `user_data.verifiedName` of both synthetic accounts by SQL before the merge, because no
+  identification runs in the stack. A green run proves that the API refuses the merge of the stored names
+  until the clerk confirms it and then keeps the master's name, not that an identification sets those names.
 - **The onboarding-fee full-stack cases write the ref, the fee setting and the starting status
   themselves.** `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id sets and removes an
 onboarding fee …`, `… refuses an onboarding fee outside the allowed range …` and `… shows the
