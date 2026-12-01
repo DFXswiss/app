@@ -203,7 +203,15 @@ jest.mock('src/components/payment/add-bank-account', () => ({
     </div>
   ),
 }));
-jest.mock('copy-to-clipboard', () => (...args: unknown[]) => mockCopy(...args));
+jest.mock('src/components/settings/optional-mails-setting', () => ({
+  OptionalMailsSetting: () => null,
+}));
+jest.mock(
+  'copy-to-clipboard',
+  () =>
+    (...args: unknown[]) =>
+      mockCopy(...args),
+);
 jest.mock('react-i18next', () => ({
   Trans: ({ children }: any) => children,
 }));
@@ -582,9 +590,7 @@ describe('Settings screen remaining coverage', () => {
     const explorerUrl = 'https://explorer.example/address/0xexplore';
     const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
     loadUser();
-    mockUserAddresses = [
-      { address: '0xexplore', wallet: 'MetaMask', label: 'Explore', explorerUrl, isCustody: false },
-    ];
+    mockUserAddresses = [{ address: '0xexplore', wallet: 'MetaMask', label: 'Explore', explorerUrl, isCustody: false }];
     render(<SettingsScreen />);
 
     fireEvent.click(screen.getByTestId('menu-0xexplore-Open Explorer'));
@@ -623,9 +629,7 @@ describe('Settings screen remaining coverage', () => {
 
   it('deletes the active address and clears the wallet', async () => {
     loadUser({ activeAddress: { address: '0xactive', wallet: 'MetaMask', label: 'Active', isCustody: false } });
-    mockUserAddresses = [
-      { address: '0xactive', wallet: 'MetaMask', label: 'Active', isCustody: false },
-    ];
+    mockUserAddresses = [{ address: '0xactive', wallet: 'MetaMask', label: 'Active', isCustody: false }];
     render(<SettingsScreen />);
 
     fireEvent.click(screen.getByTestId('menu-0xactive-Delete'));

@@ -103,6 +103,7 @@ function analytics(overrides: Partial<NewsletterAnalytics> = {}): NewsletterAnal
       ],
     },
     unsubscribes: { count: 9, rate: 0.0096 },
+    optionalMailOptOuts: { count: 3, rate: 0.0032 },
     spamReports: { measured: true, count: 2 },
     ...overrides,
   };
@@ -114,7 +115,9 @@ function preflight(overrides: Partial<NewsletterPreflight> = {}): NewsletterPref
     hardBounced: 40,
     unsubscribed: 25,
     invalidAddress: 5,
-    recipients: 1130,
+    optedOut: 12,
+    recipients: 1118,
+    requiredNotice: false,
     consentStored: true,
     withoutConsent: 17,
     ...overrides,
@@ -309,16 +312,45 @@ describe('DashboardNewsletterDetailScreen', () => {
     expect(value(title, 'Spam reports')).toBe('2');
   });
 
-  it('shows the preflight with the number of recipients without consent', async () => {
+  it('shows the opt-outs from all e-mails apart from the unsubscribes', async () => {
+    await renderLoaded();
+
+    const title = 'T:Unsubscribes and spam reports';
+    expect(value(title, 'Unsubscribed from all e-mails')).toBe('3');
+    expect(value(title, 'Rate unsubscribed from all e-mails')).toBe('0.3%');
+    expect(value(title, 'Unsubscribes')).toBe('9');
+  });
+
+  it('shows a dash for an opt-out rate the API could not compute', async () => {
+    await renderLoaded({ analytics: analytics({ optionalMailOptOuts: { count: 0, rate: null } }) });
+
+    const title = 'T:Unsubscribes and spam reports';
+    expect(value(title, 'Unsubscribed from all e-mails')).toBe('0');
+    expect(value(title, 'Rate unsubscribed from all e-mails')).toBe('–');
+  });
+
+  it('shows the preflight with the opted-out addresses and the number of recipients without consent', async () => {
     await renderLoaded();
 
     const title = 'T:Preflight (dry run)';
     expect(value(title, 'Addresses')).toBe('1200');
     expect(value(title, 'Hard bounced')).toBe('40');
     expect(value(title, 'Unsubscribed')).toBe('25');
+    expect(value(title, 'Unsubscribed from all e-mails')).toBe('12');
     expect(value(title, 'Invalid address')).toBe('5');
-    expect(value(title, 'Recipients')).toBe('1130');
+    expect(value(title, 'Recipients')).toBe('1118');
     expect(value(title, 'Without consent')).toBe('17');
+    expect(screen.queryByText(/legally required notice/)).not.toBeInTheDocument();
+  });
+
+  it('says that a legally required notice is sent regardless of unsubscribes and opt-outs', async () => {
+    await renderLoaded({ preflight: preflight({ requiredNotice: true }) });
+
+    expect(
+      within(section('T:Preflight (dry run)')).getByText(
+        'T:This newsletter is a legally required notice: it is sent regardless of unsubscribes and opt-outs.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows a stored count of 0 without consent as 0', async () => {

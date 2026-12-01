@@ -1115,7 +1115,10 @@
     "No, don't call me": "No, non chiamatemi",
     "Verification may require a phone call. Should we call you?": "La verifica potrebbe richiedere una telefonata. Dobbiamo chiamarti?",
     "Phone verification": "Verifica telefonica",
-    "Danger Zone": "Zona pericolosa"
+    "Danger Zone": "Zona pericolosa",
+    "E-mails": "E-mail",
+    "Optional e-mails (newsletters, announcements, invitations)": "E-mail facoltative (newsletter, annunci, inviti)",
+    "E-mails about your transactions, KYC and security, and legally required notices are always sent.": "Le e-mail sulle tue transazioni, sul KYC e sulla sicurezza e le comunicazioni previste dalla legge vengono sempre inviate."
   },
   "screens/safe": {
     "My DFX Safe": "Il mio DFX Safe",
@@ -1447,7 +1450,10 @@
     "Unsubscribed": "Disiscritti",
     "Invalid address": "Indirizzo non valido",
     "Without consent": "Senza consenso",
-    "Not stored": "Non salvato"
+    "Not stored": "Non salvato",
+    "Unsubscribed from all e-mails": "Disiscritti da tutte le e-mail",
+    "Rate unsubscribed from all e-mails": "Tasso di disiscrizione da tutte le e-mail",
+    "This newsletter is a legally required notice: it is sent regardless of unsubscribes and opt-outs.": "Questa newsletter è una comunicazione prevista dalla legge: viene inviata indipendentemente dalle disiscrizioni."
   },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",

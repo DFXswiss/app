@@ -30,7 +30,11 @@ export interface NewsletterPreflight {
   hardBounced: number;
   unsubscribed: number;
   invalidAddress: number;
+  // addresses whose account unsubscribed from all optional e-mails; excluded from the send
+  optedOut: number;
   recipients: number;
+  // a legally required notice goes out regardless of unsubscribes and opt-outs
+  requiredNotice: boolean;
   consentStored: boolean;
   withoutConsent: number | null;
 }
@@ -77,5 +81,7 @@ export interface NewsletterAnalytics {
     links: NewsletterLinkAnalytics[];
   };
   unsubscribes: { count: number; rate: number | null };
+  // recipients that clicked "Unsubscribe from all emails" in this newsletter, counted apart from unsubscribes
+  optionalMailOptOuts: { count: number; rate: number | null };
   spamReports: { measured: boolean; count: number | null };
 }

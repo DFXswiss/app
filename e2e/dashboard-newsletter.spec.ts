@@ -78,6 +78,7 @@ const ANALYTICS: Record<string, unknown> = {
       ],
     },
     unsubscribes: { count: 7, rate: 0.0074 },
+    optionalMailOptOuts: { count: 4, rate: 0.0042 },
     spamReports: { measured: true, count: 1 },
   },
   [NEW]: {
@@ -104,26 +105,31 @@ const ANALYTICS: Record<string, unknown> = {
     },
     clicks: { unique: 0, total: 0, clickToOpenRate: null, links: [] },
     unsubscribes: { count: 0, rate: null },
+    optionalMailOptOuts: { count: 0, rate: null },
     spamReports: { measured: false, count: null },
   },
 };
 
 const PREFLIGHT: Record<string, unknown> = {
   [SENT]: {
-    addresses: 1042,
+    addresses: 1051,
     hardBounced: 21,
     unsubscribed: 15,
     invalidAddress: 6,
+    optedOut: 9,
     recipients: 1000,
+    requiredNotice: false,
     consentStored: true,
     withoutConsent: 0,
   },
   [NEW]: {
     addresses: 1050,
     hardBounced: 34,
-    unsubscribed: 22,
+    unsubscribed: 0,
     invalidAddress: 6,
-    recipients: 988,
+    optedOut: 0,
+    recipients: 1010,
+    requiredNotice: true,
     consentStored: false,
     withoutConsent: null,
   },
@@ -203,6 +209,7 @@ test.describe('Newsletter analytics - Visual Regression Tests', () => {
   test('newsletter not sent yet, not measured, consent not stored', async ({ page }) => {
     await open(page, `/dashboard/newsletter/${NEW}`, 'Addresses');
     await expect(page.getByText('Not stored')).toBeVisible();
+    await expect(page.getByText(/legally required notice/)).toBeVisible();
     await expect(page).toHaveScreenshot('newsletter-03-not-sent.png', shot);
   });
 });

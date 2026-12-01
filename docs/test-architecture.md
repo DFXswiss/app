@@ -379,6 +379,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   spam reports not measured, consent not stored) render those fixtures. It does not prove production
   auth or that the API returns these numbers; `e2e-stack/specs/dashboard-newsletter.spec.ts` checks the
   screens against the real API.
+- **The optional e-mails visual spec answers the mail preference itself.**
+  `e2e/settings-optional-mails.spec.ts` uses a synthetic unsigned User JWT, fulfils the settings bootstrap
+  GETs and `/v2/user` with synthetic fixtures, answers `GET /v1/mailPreference` with a fixed value or a `500`,
+  and echoes the body of `PUT /v1/mailPreference`; other `/v1/**` and `/v2/**` calls get `501`. A green run
+  proves the switch renders on and off, sends the PUT on a click, and shows the read error. It does not prove
+  production auth or that the API stores the preference; `e2e-stack/specs/account.spec.ts` checks that against
+  the real API. The Danger Zone and Verification Call visual specs answer `GET /v1/mailPreference` with
+  `{ optionalMails: true }` for the same reason.
 - **Two specs force KYC completeness.** Both collection-invoice cases — the refused QR and the
   stored-detail error — override `**/v2/user` so that `kyc.dataComplete` is read as `true`, because
   the invoice button is gated on that value. A green run therefore proves nothing about the gate for

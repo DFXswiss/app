@@ -17,7 +17,8 @@ import { test, expect, Page, Route } from '@playwright/test';
  * `lang=en` (same pattern as realunit-quotes) so the consent copy is stable.
  *
  * Intercepted endpoints:
- *   - GET  /v1/language, /v1/fiat, /v1/asset, /v1/bankAccount, /v1/country, /v1/setting/infoBanner
+ *   - GET  /v1/language, /v1/fiat, /v1/asset, /v1/bankAccount, /v1/country, /v1/setting/infoBanner,
+ *          /v1/mailPreference
  *   - GET  /v2/user   (three synthetic kyc consent payloads)
  *   - PUT/PATCH /v1/user, /v2/user  (empty body so updateCallSettings cannot hit a real API)
  *
@@ -79,6 +80,10 @@ async function installSettingsRoutes(page: Page, kycOverride: KycOverride = {}):
 
     if (method === 'GET' && path === '/v1/setting/infoBanner') {
       return json(route, null);
+    }
+
+    if (method === 'GET' && path === '/v1/mailPreference') {
+      return json(route, { optionalMails: true });
     }
 
     await route.fulfill({

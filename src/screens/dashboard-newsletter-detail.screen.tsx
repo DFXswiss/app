@@ -75,7 +75,7 @@ function OpensOverTime({ analytics }: { analytics: NewsletterAnalytics }): JSX.E
 
 function AnalyticsSections({ analytics }: { analytics: NewsletterAnalytics }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { delivery, opens, clicks, unsubscribes, spamReports } = analytics;
+  const { delivery, opens, clicks, unsubscribes, optionalMailOptOuts, spamReports } = analytics;
   const notMeasured = translate(T, 'Not measured');
   const measured = (value: string | number) => (delivery.measured ? value : notMeasured);
 
@@ -160,6 +160,11 @@ function AnalyticsSections({ analytics }: { analytics: NewsletterAnalytics }): J
         <Stats>
           <Stat label={translate(T, 'Unsubscribes')} value={unsubscribes.count} />
           <Stat label={translate(T, 'Unsubscribe rate')} value={formatRate(unsubscribes.rate)} />
+          <Stat label={translate(T, 'Unsubscribed from all e-mails')} value={optionalMailOptOuts.count} />
+          <Stat
+            label={translate(T, 'Rate unsubscribed from all e-mails')}
+            value={formatRate(optionalMailOptOuts.rate)}
+          />
           <Stat
             label={translate(T, 'Spam reports')}
             value={spamReports.measured && spamReports.count !== null ? spamReports.count : notMeasured}
@@ -183,14 +188,25 @@ function PreflightSection({ preflight, error }: { preflight?: NewsletterPrefligh
       {error ? (
         <ErrorHint message={error} />
       ) : preflight ? (
-        <Stats>
-          <Stat label={translate(T, 'Addresses')} value={preflight.addresses} />
-          <Stat label={translate(T, 'Hard bounced')} value={preflight.hardBounced} />
-          <Stat label={translate(T, 'Unsubscribed')} value={preflight.unsubscribed} />
-          <Stat label={translate(T, 'Invalid address')} value={preflight.invalidAddress} />
-          <Stat label={translate(T, 'Recipients')} value={preflight.recipients} />
-          <Stat label={translate(T, 'Without consent')} value={withoutConsent(preflight)} />
-        </Stats>
+        <>
+          <Stats>
+            <Stat label={translate(T, 'Addresses')} value={preflight.addresses} />
+            <Stat label={translate(T, 'Hard bounced')} value={preflight.hardBounced} />
+            <Stat label={translate(T, 'Unsubscribed')} value={preflight.unsubscribed} />
+            <Stat label={translate(T, 'Unsubscribed from all e-mails')} value={preflight.optedOut} />
+            <Stat label={translate(T, 'Invalid address')} value={preflight.invalidAddress} />
+            <Stat label={translate(T, 'Recipients')} value={preflight.recipients} />
+            <Stat label={translate(T, 'Without consent')} value={withoutConsent(preflight)} />
+          </Stats>
+          {preflight.requiredNotice && (
+            <Note>
+              {translate(
+                T,
+                'This newsletter is a legally required notice: it is sent regardless of unsubscribes and opt-outs.',
+              )}
+            </Note>
+          )}
+        </>
       ) : (
         <StyledLoadingSpinner size={SpinnerSize.MD} />
       )}

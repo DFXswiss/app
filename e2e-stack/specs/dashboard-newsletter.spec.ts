@@ -32,7 +32,9 @@ interface NewsletterPreflight {
   hardBounced: number;
   unsubscribed: number;
   invalidAddress: number;
+  optedOut: number;
   recipients: number;
+  requiredNotice: boolean;
   consentStored: boolean;
   withoutConsent: number | null;
 }
@@ -62,6 +64,7 @@ interface NewsletterAnalytics {
     links: { url: string; label: string; total: number; unique: number; clickToOpenRate: number | null }[];
   };
   unsubscribes: { count: number; rate: number | null };
+  optionalMailOptOuts: { count: number; rate: number | null };
   spamReports: { measured: boolean; count: number | null };
 }
 
@@ -201,17 +204,32 @@ test.describe('Newsletter analytics', () => {
     await expectStats(section(page, 'Unsubscribes and spam reports'), {
       Unsubscribes: unsubscribes.count,
       'Unsubscribe rate': rate(unsubscribes.rate),
+      'Unsubscribed from all e-mails': analytics.optionalMailOptOuts.count,
+      'Rate unsubscribed from all e-mails': rate(analytics.optionalMailOptOuts.rate),
       'Spam reports': spamReports.measured && spamReports.count !== null ? spamReports.count : 'Not measured',
     });
 
-    await expectStats(section(page, 'Preflight (dry run)'), {
+    const preflightSection = section(page, 'Preflight (dry run)');
+    await expectStats(preflightSection, {
       Addresses: preflight.addresses,
       'Hard bounced': preflight.hardBounced,
       Unsubscribed: preflight.unsubscribed,
+      'Unsubscribed from all e-mails': preflight.optedOut,
       'Invalid address': preflight.invalidAddress,
       Recipients: preflight.recipients,
       'Without consent': preflight.withoutConsent ?? (preflight.consentStored ? '–' : 'Not stored'),
     });
+    expect(
+      preflight.addresses,
+      'addresses = recipients + invalid address + hard bounced + unsubscribed + opted out',
+    ).toBe(
+      preflight.recipients +
+        preflight.invalidAddress +
+        preflight.hardBounced +
+        preflight.unsubscribed +
+        preflight.optedOut,
+    );
+    await expect(preflightSection.getByText(/legally required notice/)).toHaveCount(preflight.requiredNotice ? 1 : 0);
 
     expect(pageErrors, `uncaught pageerror: ${pageErrors.join('; ')}`).toEqual([]);
   });
