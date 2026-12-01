@@ -13,18 +13,28 @@ jest.mock('../hooks/clipboard.hook', () => ({
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
 }));
-jest.mock('../components/payment/qr-code', () => ({
-  QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
+jest.mock('react-qr-code', () => ({
+  __esModule: true,
+  default: ({ value, fgColor, bgColor }: { value: string; fgColor?: string; bgColor?: string }) => (
+    <svg data-testid="qr" data-fg={fgColor} data-bg={bgColor}>
+      {value}
+    </svg>
+  ),
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
+  PASSKEY_ACTION_TILE_WIDTH,
   PasskeyReceivePanel,
   PasskeySendPanel,
   SEND_AMOUNT_FONT_SIZE,
   SEND_MAX_HOLD_MS,
+  bindReceiveMain,
+  clearReceiveMainFrame,
   receiveAddress,
+  receiveMainStyle,
   type SendFees,
   type SendInput,
   type SendPayment,
@@ -50,9 +60,16 @@ async function renderSend(
   loadFees: () => Promise<SendFees> = async () => FEES,
   onDone: (() => void) | null = jest.fn(),
   addressBook?: Parameters<typeof PasskeySendPanel>[0]['addressBook'],
+  extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled'>,
 ) {
   const view = render(
-    <PasskeySendPanel loadFees={loadFees} send={send} onDone={onDone ?? undefined} addressBook={addressBook} />,
+    <PasskeySendPanel
+      loadFees={loadFees}
+      send={send}
+      onDone={onDone ?? undefined}
+      addressBook={addressBook}
+      {...extra}
+    />,
   );
   await act(async () => undefined);
   return { ...view, onDone };
@@ -94,22 +111,42 @@ describe('PasskeyReceivePanel', () => {
   it('opens the only family immediately, groups the full address and lets the user copy it', () => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
     const address = 'bcrt1qreceive123';
+    const onBuy = jest.fn();
     const view = render(
       <PasskeyReceivePanel
         families={['bitcoin']}
         bitcoinLabel="Bitcoin Regtest"
         readReceive={() => address}
         onReceiveError={jest.fn()}
+        onBuy={onBuy}
       />,
     );
     expect(screen.queryByRole('button', { name: 'Bitcoin Regtest' })).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', address);
     expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('bcrt1qreceive123');
-    expect(screen.getByTestId('qr')).toHaveTextContent(address);
+    expect(screen.getByTestId('passkey-receive-address').children).toHaveLength(4);
+    const qr = screen.getByTestId('qr');
+    expect(qr).toHaveTextContent(address);
+    expect(qr).toHaveAttribute('data-fg', '#072440');
+    expect(qr).toHaveAttribute('data-bg', '#ffffff');
+    expect(screen.getByTestId('passkey-receive-card')).toHaveClass('passkey-receive-card');
     const copy = screen.getByRole('button', { name: 'Copy' });
-    expect(copy.parentElement).toHaveClass('grid-cols-1');
+    expect(copy.parentElement).toHaveClass('justify-center');
+    expect(copy.parentElement).toHaveAttribute('data-columns', '2');
+    expect(copy.parentElement).not.toHaveClass('grid-cols-1');
+    expect(copy).toHaveClass('passkey-receive-tile');
+    expect(copy.style.width).toBe('');
+    expect(copy.querySelector('svg')).toHaveClass('h-6', 'w-6');
+    const bank = screen.getByRole('button', { name: 'Bank purchase' });
+    expect(bank.querySelectorAll('svg')).toHaveLength(1);
+    expect(bank.querySelector('path')).toHaveAttribute(
+      'd',
+      'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
+    );
     fireEvent.click(copy);
     expect(mockCopy).toHaveBeenCalledWith(address);
+    fireEvent.click(bank);
+    expect(onBuy).toHaveBeenCalledTimes(1);
     mockIsCopying = true;
     view.rerender(
       <PasskeyReceivePanel
@@ -117,9 +154,12 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin Regtest"
         readReceive={() => address}
         onReceiveError={jest.fn()}
+        onBuy={onBuy}
+        buyDisabled
       />,
     );
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
   });
 
   it('derives the open Bitcoin family again when its receive index changes', () => {
@@ -150,6 +190,8 @@ describe('PasskeyReceivePanel', () => {
       />,
     );
     expect(screen.getByTestId('passkey-receive-address')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('passkey-receive-qr').querySelector('svg')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Bank purchase' }));
   });
 
   it('shares when the browser supports it', async () => {
@@ -163,7 +205,16 @@ describe('PasskeyReceivePanel', () => {
         onReceiveError={jest.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    const shareButton = screen.getByRole('button', { name: 'Share' });
+    expect(shareButton).toHaveClass('bg-white', 'pt-[14px]');
+    expect(shareButton.parentElement).toHaveClass('justify-center');
+    expect(shareButton.parentElement).toHaveAttribute('data-columns', '3');
+    expect(
+      within(shareButton.parentElement as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Copy', 'Share', 'Bank purchase']);
+    fireEvent.click(shareButton);
     await waitFor(() => expect(share).toHaveBeenCalledWith({ text: 'bc1qshare' }));
     share.mockRejectedValueOnce(new Error('dismissed'));
     fireEvent.click(screen.getByRole('button', { name: 'Share' }));
@@ -213,6 +264,303 @@ describe('PasskeyReceivePanel', () => {
 
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-receive-qr')).not.toBeInTheDocument();
+  });
+});
+
+function receiveBox(left: number, top: number, width: number, height: number): DOMRect {
+  return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height } as DOMRect;
+}
+
+function placeReceive(element: HTMLElement, left: number, top: number, width: number, height: number): void {
+  element.getBoundingClientRect = () => receiveBox(left, top, width, height);
+}
+
+function setReceivePhone(phone: boolean): () => void {
+  const previous = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: phone && query === '(max-width: 639px)',
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = previous;
+  };
+}
+
+function withReceiveMetrics(marginTop: string, run: () => void): void {
+  const original = window.getComputedStyle;
+  window.getComputedStyle = ((element: Element) => {
+    const node = element as HTMLElement;
+    const style = original(element);
+    const left = node.style?.paddingLeft ?? '';
+    const right = node.style?.paddingRight ?? '';
+    const paddingFallback =
+      (left !== '' || right !== '') && (style.paddingLeft !== left || style.paddingRight !== right);
+    const base = paddingFallback ? node.style : style;
+    if (!node.classList.contains('receive-main-metrics')) return base;
+    return new Proxy(base, {
+      get(target, prop, receiver) {
+        if (prop === 'marginTop') return marginTop;
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    });
+  }) as typeof window.getComputedStyle;
+  try {
+    run();
+  } finally {
+    window.getComputedStyle = original;
+  }
+}
+
+function framedReceive(pad: { left: string; right: string } | undefined): {
+  scroll: HTMLDivElement;
+  main: HTMLDivElement;
+} {
+  const scroll = document.createElement('div');
+  const column = document.createElement('div');
+  const main = document.createElement('div');
+  main.classList.add('receive-main-metrics');
+  if (pad) {
+    column.className = 'p-5';
+    column.style.paddingLeft = pad.left;
+    column.style.paddingRight = pad.right;
+  }
+  scroll.appendChild(column);
+  column.appendChild(main);
+  return { scroll, main };
+}
+
+describe('receive scrollport frame', () => {
+  it('bleeds a phone stage only when padded layout reaches the scrollport', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 20, 0, 350, 844);
+      placeReceive(main, 20, 0, 350, 100);
+      withReceiveMetrics('-20px', () => {
+        expect(receiveMainStyle(scroll, main)).toEqual({
+          marginTop: '-20px',
+          marginLeft: '-20px',
+          marginRight: '-20px',
+          width: '390px',
+          height: '844px',
+          maxWidth: 'none',
+        });
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps the desk width and a 24px top inset on a wide page', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 1280, 720);
+      placeReceive(main.parentElement as HTMLElement, 360, 20, 560, 680);
+      placeReceive(main, 360, 24, 560, 100);
+      withReceiveMetrics('4px', () => {
+        expect(receiveMainStyle(scroll, main)).toEqual({
+          marginTop: '4px',
+          marginLeft: '',
+          marginRight: '',
+          width: '',
+          height: '696px',
+          maxWidth: '',
+        });
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('cancels the phone top pull on a borderless layout and does not bleed', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive(undefined);
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 0, 0, 390, 844);
+      placeReceive(main, 0, -20, 390, 100);
+      withReceiveMetrics('-20px', () => {
+        const frame = receiveMainStyle(scroll, main);
+        expect(frame.marginTop).toBe('0px');
+        expect(frame.marginLeft).toBe('');
+        expect(frame.width).toBe('');
+        expect(frame.height).toBe('844px');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not bleed a borderless shell and still insets the desk top', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const { scroll, main } = framedReceive(undefined);
+      placeReceive(scroll, 10, 0, 600, 700);
+      placeReceive(main.parentElement as HTMLElement, 30, 0, 560, 700);
+      placeReceive(main, 30, 4, 560, 100);
+      withReceiveMetrics('4px', () => {
+        expect(receiveMainStyle(scroll, main)).toEqual({
+          marginTop: '24px',
+          marginLeft: '',
+          marginRight: '',
+          width: '',
+          height: '676px',
+          maxWidth: '',
+        });
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not treat a narrow scrollport as a phone when the viewport is a desk', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 20, 20, 350, 800);
+      placeReceive(main, 20, 24, 350, 100);
+      withReceiveMetrics('4px', () => {
+        const frame = receiveMainStyle(scroll, main);
+        expect(frame.width).toBe('');
+        expect(frame.marginLeft).toBe('');
+        expect(frame.marginTop).toBe('4px');
+        expect(frame.height).toBe('820px');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not bleed when computed padding is not a positive length', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive({ left: 'auto', right: 'auto' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 0, 0, 390, 844);
+      placeReceive(main, 0, 0, 390, 100);
+      withReceiveMetrics('0px', () => {
+        const frame = receiveMainStyle(scroll, main);
+        expect(frame.width).toBe('');
+        expect(frame.marginLeft).toBe('');
+        expect(frame.maxWidth).toBe('');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not bleed when the padded parent stops short of the scrollport', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 40, 0, 300, 800);
+      placeReceive(main, 40, 0, 300, 100);
+      withReceiveMetrics('0px', () => {
+        expect(receiveMainStyle(scroll, main).width).toBe('');
+        expect(receiveMainStyle(scroll, main).marginLeft).toBe('');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('returns a disconnected cleanup when there is nothing to measure and clears a frame', () => {
+    expect(bindReceiveMain(null, document.createElement('div'))()).toBeUndefined();
+    expect(bindReceiveMain(document.createElement('div'), null)()).toBeUndefined();
+    expect(clearReceiveMainFrame(null)).toBeUndefined();
+    const main = document.createElement('div');
+    main.style.width = '10px';
+    main.style.marginLeft = '-20px';
+    clearReceiveMainFrame(main);
+    expect(main.style.width).toBe('');
+    expect(main.style.marginLeft).toBe('');
+  });
+
+  it('applies the phone frame once when ResizeObserver is missing and cancels leftover overflow', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(true);
+    const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+    placeReceive(scroll, 0, 0, 390, 844);
+    placeReceive(main.parentElement as HTMLElement, 20, 0, 350, 844);
+    placeReceive(main, 20, 0, 350, 100);
+    main.style.width = '999px';
+    main.style.marginLeft = '-40px';
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 900 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    try {
+      withReceiveMetrics('-20px', () => {
+        const stop = bindReceiveMain(scroll, main);
+        expect(main.style.width).toBe('390px');
+        expect(main.style.marginLeft).toBe('-20px');
+        expect(main.style.marginRight).toBe('-20px');
+        expect(main.style.height).toBe('844px');
+        expect(main.style.marginBottom).toBe('-56px');
+        stop();
+      });
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('drops a stale bleed on a desk page and follows a later scrollport change', () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{ emit: ResizeObserverCallback; disconnected: boolean; target: Element | null }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const restore = setReceivePhone(false);
+    const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+    placeReceive(scroll, 0, 0, 1280, 720);
+    placeReceive(main.parentElement as HTMLElement, 360, 20, 560, 680);
+    placeReceive(main, 360, 24, 560, 100);
+    main.style.width = '390px';
+    main.style.marginLeft = '-20px';
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 720 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 720 });
+    try {
+      withReceiveMetrics('4px', () => {
+        const stop = bindReceiveMain(scroll, main);
+        expect(main.style.width).toBe('');
+        expect(main.style.marginLeft).toBe('');
+        expect(main.style.marginTop).toBe('4px');
+        expect(main.style.height).toBe('696px');
+        expect(main.style.marginBottom).toBe('0px');
+        expect(seen).toHaveLength(1);
+        expect(seen[0].target).toBe(scroll);
+        placeReceive(scroll, 0, 0, 1280, 700);
+        seen[0].emit([], seen[0] as unknown as ResizeObserver);
+        expect(main.style.height).toBe('676px');
+        stop();
+        expect(seen[0].disconnected).toBe(true);
+      });
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
   });
 });
 
@@ -268,6 +616,23 @@ describe('PasskeySendPanel', () => {
       '--chars': '17',
       fontSize: 'clamp(20px, min(14.5cqw, calc((100cqw - 52px) / (var(--chars) * 0.62))), 60px)',
     });
+  });
+
+  it('returns focus to Enter after the manual sheet closes even when the address field was focused', async () => {
+    await renderSend(jest.fn());
+    const enter = screen.getByRole('button', { name: 'Enter' });
+    fireEvent.click(enter);
+    const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
+    const field = within(dialog).getByLabelText('Address or payment request');
+    field.focus();
+    expect(field).toHaveFocus();
+    expect(dialog.parentElement?.parentElement).toHaveClass(
+      '[@media(max-height:440px)]:overflow-y-auto',
+      '[@media(max-height:440px)]:[&_[role=dialog]]:max-h-full',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(enter).toHaveFocus();
   });
 
   it('rejects fractional sats before continuing', async () => {
@@ -396,13 +761,66 @@ describe('PasskeySendPanel', () => {
     }
   });
 
-  it('uses two entry columns without an address book and three with one', async () => {
+  it('centers compact camera tiles and adds the address book only when a source is supplied', async () => {
     const withoutAddressBook = await renderSend(jest.fn());
-    expect(screen.getByRole('button', { name: 'Paste' }).parentElement).toHaveClass('grid-cols-2');
+    const paste = screen.getByRole('button', { name: 'Paste' });
+    const stage = screen.getByTestId('passkey-send-camera').firstElementChild;
+    expect(stage).toHaveClass('overflow-y-auto', '[container-type:size]');
+    expect(paste.parentElement).toHaveClass(
+      'justify-center',
+      'px-4',
+      'gap-2',
+      'pb-4',
+      '[container-type:inline-size]',
+      '[@container(max-height:440px)]:!mt-0',
+    );
+    expect(paste.parentElement).not.toHaveClass('grid-cols-2');
+    expect(paste.parentElement).not.toHaveClass('grid-flow-col');
+    expect(paste.parentElement).not.toHaveClass('auto-cols-fr');
+    expect(paste).toHaveStyle({ width: PASSKEY_ACTION_TILE_WIDTH, maxWidth: '100%' });
+    expect(screen.getByRole('button', { name: 'Enter' })).toHaveStyle({
+      width: PASSKEY_ACTION_TILE_WIDTH,
+      maxWidth: '100%',
+    });
+    expect(paste.querySelector('svg')).toHaveClass('h-6', 'w-6', 'block');
+    expect(screen.queryByRole('button', { name: 'Address book' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Paste',
+      'Enter',
+      'Bank account',
+    ]);
+    expect(screen.getByRole('button', { name: 'Bank account' }).querySelector('path')).toHaveAttribute(
+      'd',
+      'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Bank account' }));
+    const alert = screen.getByRole('alert');
+    expect(alert.parentElement).toHaveClass('top-[22%]', '[@container(max-height:440px)]:!static');
+    expect(screen.queryByTestId('passkey-send-finder')).not.toBeInTheDocument();
     withoutAddressBook.unmount();
 
-    await renderSend(jest.fn(), undefined, null, { entries: [], save: jest.fn() });
-    expect(screen.getByRole('button', { name: 'Paste' }).parentElement).toHaveClass('grid-cols-3');
+    const booked = await renderSend(jest.fn(), undefined, null, { entries: [], save: jest.fn() });
+    const withBook = screen.getByRole('button', { name: 'Paste' });
+    expect(withBook.parentElement).toHaveClass('justify-center', 'px-4', 'gap-2', 'pb-4');
+    expect(withBook.parentElement).not.toHaveClass('grid-cols-3');
+    expect(screen.getByRole('button', { name: 'Address book' })).toHaveStyle({
+      width: PASSKEY_ACTION_TILE_WIDTH,
+      maxWidth: '100%',
+    });
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Paste',
+      'Enter',
+      'Address book',
+      'Bank account',
+    ]);
+    booked.unmount();
+    const onSell = jest.fn();
+    const selling = await renderSend(jest.fn(), undefined, null, undefined, { onSell, sellDisabled: true });
+    expect(screen.getByRole('button', { name: 'Bank account' })).toBeDisabled();
+    selling.unmount();
+    await renderSend(jest.fn(), undefined, null, undefined, { onSell });
+    fireEvent.click(screen.getByRole('button', { name: 'Bank account' }));
+    expect(onSell).toHaveBeenCalledTimes(1);
   });
 
   it('selects an address-book entry and saves the sent recipient through the supplied source', async () => {
@@ -814,5 +1232,93 @@ describe('PasskeySendPanel', () => {
     if (!confirmAfterUnmount) throw new Error('Missing confirmation callback');
     view.unmount();
     await expect(confirmAfterUnmount(REVIEW)).resolves.toBe(false);
+  });
+
+  it('puts one send step title in the page bar and drops that bar after sending', async () => {
+    const onBack = jest.fn();
+    const send: SendPayment = async (_input, confirm) => {
+      const accepted = await confirm(REVIEW);
+      if (!accepted) throw new Error('cancelled');
+      return { txid: 'kept-tx' };
+    };
+    const view = render(
+      <PasskeyWalletPage title="Send Bitcoin to an address" onBack={onBack}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={send}
+          addressBook={{ entries: [], save: jest.fn() }}
+        />
+      </PasskeyWalletPage>,
+    );
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Send' })).toHaveFocus();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'Send Bitcoin to an address' })).not.toBeInTheDocument();
+    expect(document.title).toBe('Send · DFX Wallet');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    enterAmount(REVIEW.destination, '15000');
+    expect(screen.getByRole('heading', { level: 1, name: 'Amount' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(REVIEW.destination)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    const reviewHeading = screen.getByRole('heading', { level: 1, name: 'Check the payment' });
+    expect(reviewHeading).toHaveFocus();
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-send-review')).not.toContainElement(reviewHeading);
+    expect(screen.getByText('Network fee')).toBeInTheDocument();
+    expect(screen.getByText('Change back to your wallet')).toBeInTheDocument();
+    expect(screen.getByText(REVIEW.destination)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sent' })).toHaveFocus();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Sent' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('kept-tx');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save address to address book' })).toBeInTheDocument();
+    expect(document.title).toBe('Sent · DFX Wallet');
+
+    view.unmount();
+  });
+
+  it('keeps the review heading and a disabled Back while a restored send is still submitting', () => {
+    const onBack = jest.fn();
+    const view = render(
+      <PasskeyWalletPage title="Send Bitcoin to an address" busy onBack={onBack}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+        />
+      </PasskeyWalletPage>,
+    );
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-send-review')).not.toContainElement(
+      screen.getByRole('heading', { name: 'Check the payment' }),
+    );
+    const back = screen.getByRole('button', { name: 'Back' });
+    expect(back).toBeDisabled();
+    fireEvent.click(back);
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    expect(screen.getByText(REVIEW.destination)).toBeInTheDocument();
+    expect(screen.getByText('Network fee')).toBeInTheDocument();
+    expect(screen.getByText('Change back to your wallet')).toBeInTheDocument();
+
+    view.rerender(
+      <PasskeyWalletPage title="Send Bitcoin to an address" onBack={onBack}>
+        <p>left the send flow</p>
+      </PasskeyWalletPage>,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Send Bitcoin to an address' })).toBeInTheDocument();
+    expect(screen.getByText('left the send flow')).toBeInTheDocument();
   });
 });

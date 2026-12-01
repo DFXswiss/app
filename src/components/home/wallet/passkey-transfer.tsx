@@ -1,13 +1,15 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import QRCode from 'react-qr-code';
 import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
-import { QrBasic } from '../../payment/qr-code';
 import PasskeyAddressBook, { type PasskeyAddressBookSource } from './passkey-address-book';
+import './passkey-receive.css';
 import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
 import PasskeySheet from './passkey-sheet';
+import { useSendPageStep } from './passkey-wallet-page';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
@@ -70,16 +72,108 @@ const CLIPBOARD_EMPTY = 'The clipboard is empty.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
 const CAMERA_BLOCKED = 'Camera access is blocked. Allow it in your browser settings or choose another way below.';
 
+// Four equal slots across a stage of at most 560px: 16px inset on each side and three 8px gaps.
+// The row already carries the 16px inset, so the query width is the content box (at most 528px).
+// Camera and send footers only. Receive tile widths live in passkey-receive.css.
+export const PASSKEY_ACTION_TILE_WIDTH = 'clamp(72px, calc((min(100cqi, 528px) - 24px) / 4), 126px)';
+
+const PASSKEY_TILE_STYLE: CSSProperties = { width: PASSKEY_ACTION_TILE_WIDTH, maxWidth: '100%' };
+
+const ACTION_TILE =
+  'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+
 // Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
-const CAMERA_TILE =
-  'grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/20 bg-[rgba(7,36,64,0.72)] px-2 text-sm font-semibold text-white backdrop-blur-[8px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+const CAMERA_TILE = `${ACTION_TILE} border border-white/20 bg-[rgba(7,36,64,0.72)] text-white backdrop-blur-[8px] focus-visible:outline-white`;
+
+const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
+
+const ACTION_ROW = 'flex flex-wrap items-stretch justify-center gap-2 px-4 [container-type:inline-size]';
+
+const TILE_ICON = 'block h-6 w-6 shrink-0';
+
+function BankMark(): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={TILE_ICON}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18" />
+    </svg>
+  );
+}
 
 // Width and height come from the layout scrollport, not the host viewport. Layout p-5 is cancelled
-// only when the padded column reaches that edge. 16px stays under the panel. A negative
-// margin-bottom removes page padding that would otherwise stick out past that gap and grow a scrollbar.
-const CAMERA_BOTTOM_GAP = 16;
+// only when the padded column reaches that edge. A phone scrollport (under 640px) runs the camera
+// through the bottom edge; the tiles keep their own 16px inset. A desk scrollport starts the page
+// 24px down and stops the camera 24px above the bottom. A negative margin-bottom removes page
+// padding that would otherwise stick out past that edge and grow a scrollbar.
+const CAMERA_DESK_INSET = 24;
+const CAMERA_PHONE_MAX_WIDTH = 640;
 const CAMERA_SURFACE =
   'relative flex min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-[#04121f] text-white max-sm:rounded-none sm:rounded-[20px]';
+
+// The stage is the size container. Below 440px the 46% finder and the 22% warning meet the footer,
+// so those anchors drop into the column and the footer stops using the free-space margin.
+const CAMERA_STAGE = 'relative flex min-h-0 w-full flex-1 flex-col overflow-y-auto [container-type:size]';
+const CAMERA_FINDER_LAYER = [
+  'pointer-events-none absolute inset-0 z-[1] overflow-hidden',
+  '[@container(max-height:440px)]:!static',
+  '[@container(max-height:440px)]:!inset-auto',
+  '[@container(max-height:440px)]:flex',
+  '[@container(max-height:440px)]:min-h-0',
+  '[@container(max-height:440px)]:flex-1',
+  '[@container(max-height:440px)]:items-center',
+  '[@container(max-height:440px)]:justify-center',
+].join(' ');
+const CAMERA_FINDER = [
+  'absolute left-1/2 top-[46%] aspect-square w-[min(236px,55cqh,62cqw)] -translate-x-1/2 -translate-y-1/2 rounded-[22px]',
+  'sm:w-[min(220px,40cqh)]',
+  '[@container(max-height:440px)]:!relative',
+  '[@container(max-height:440px)]:!left-auto',
+  '[@container(max-height:440px)]:!top-auto',
+  '[@container(max-height:440px)]:!translate-x-0',
+  '[@container(max-height:440px)]:!translate-y-0',
+  '[@container(max-height:440px)]:!h-auto',
+  '[@container(max-height:440px)]:!max-h-full',
+  '[@container(max-height:440px)]:!max-w-full',
+  '[@container(max-height:440px)]:!w-[min(100%,168px,60cqmin)]',
+].join(' ');
+const CAMERA_WARNING = [
+  'absolute left-6 right-6 top-[22%] z-10 text-center',
+  '[@container(max-height:440px)]:!static',
+  '[@container(max-height:440px)]:!inset-auto',
+  '[@container(max-height:440px)]:shrink-0',
+  '[@container(max-height:440px)]:px-6',
+  '[@container(max-height:440px)]:pt-5',
+].join(' ');
+const CAMERA_HINT = [
+  'absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/60 to-transparent px-6 pb-8 pt-5 text-center text-[20px] font-semibold leading-[1.3]',
+  '[@container(max-height:440px)]:!static',
+  '[@container(max-height:440px)]:!inset-auto',
+  '[@container(max-height:440px)]:shrink-0',
+  '[@container(max-height:440px)]:bg-none',
+  '[@container(max-height:440px)]:pb-3',
+].join(' ');
+const CAMERA_STATUS =
+  'relative z-10 mt-auto shrink-0 px-6 pb-2 text-center text-sm leading-[1.43] [@container(max-height:440px)]:!mt-0';
+const CAMERA_SHORT_SPACER =
+  'pointer-events-none hidden min-h-0 [@container(max-height:440px)]:block [@container(max-height:440px)]:flex-1';
+const CAMERA_ACTIONS = `${ACTION_ROW} relative z-20 shrink-0 pb-4 [@container(max-height:440px)]:!mt-0`;
+// A short viewport traps the sheet in the camera scrollport. A tall one leaves it on the window.
+const MANUAL_SHEET_ANCHOR = [
+  '[@media(max-height:440px)]:absolute',
+  '[@media(max-height:440px)]:inset-0',
+  '[@media(max-height:440px)]:z-50',
+  '[@media(max-height:440px)]:overflow-y-auto',
+  '[@media(max-height:440px)]:[transform:translateZ(0)]',
+  '[@media(max-height:440px)]:[&_[role=dialog]]:max-h-full',
+].join(' ');
 
 function cameraPx(value: number): string {
   return `${Math.round(value)}px`;
@@ -100,13 +194,34 @@ function paddingPx(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function cameraPhone(scrollRect: Pick<DOMRect, 'width'>): boolean {
+  return scrollRect.width < CAMERA_PHONE_MAX_WIDTH;
+}
+
+// The send page main owns the heading. Only the camera stage mounts this surface, so amount, review
+// and the sent result keep the page's own margin. The offset is from the scrollport, not the window:
+// a narrow widget inside a wide viewport stays a phone.
+export function cameraHeaderStyle(scroll: HTMLElement, host: HTMLElement): { marginTop: string } {
+  const scrollRect = scroll.getBoundingClientRect();
+  const hostRect = host.getBoundingClientRect();
+  const desiredTop = scrollRect.top + (cameraPhone(scrollRect) ? 0 : CAMERA_DESK_INSET);
+  const marginTop = paddingPx(getComputedStyle(host).marginTop) + (desiredTop - hostRect.top);
+  return { marginTop: cameraPx(marginTop) };
+}
+
+function cameraPageHost(panel: HTMLElement): HTMLElement | null {
+  const host = panel.closest('main');
+  return host instanceof HTMLElement ? host : null;
+}
+
 // Measured box for the camera stage only. Amount, review and result do not render this surface.
 export function cameraSurfaceStyle(
   scroll: HTMLElement,
   panel: HTMLElement,
 ): { marginLeft: string; width: string; height: string; maxWidth: string } {
   const scrollRect = scroll.getBoundingClientRect();
-  const height = cameraPx(Math.max(0, scrollRect.bottom - panel.getBoundingClientRect().top - CAMERA_BOTTOM_GAP));
+  const endInset = cameraPhone(scrollRect) ? 0 : CAMERA_DESK_INSET;
+  const height = cameraPx(Math.max(0, scrollRect.bottom - panel.getBoundingClientRect().top - endInset));
   const parent = panel.parentElement;
   const padded = paddedColumn(panel, scroll);
   if (!parent || !padded) return { marginLeft: '0px', width: '100%', height, maxWidth: '100%' };
@@ -124,11 +239,102 @@ export function cameraSurfaceStyle(
   };
 }
 
+// Receive uses the viewport, not the scrollport width: a narrow shell inside a desk viewport stays a desk.
+const RECEIVE_PHONE_MEDIA = '(max-width: 639px)';
+const RECEIVE_DESK_TOP = 24;
+
+function receivePhone(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(RECEIVE_PHONE_MEDIA).matches;
+}
+
+export interface ReceiveMainFrame {
+  marginTop: string;
+  marginLeft: string;
+  marginRight: string;
+  width: string;
+  height: string;
+  maxWidth: string;
+}
+
+// Height follows the layout scrollport. On a phone, both inline margins cancel the shell's measured
+// padding when that padding is a real length and the padded column reaches the scrollport. One side
+// alone shifts a centered column. A borderless or short parent keeps the CSS width. Desk stays inset
+// 24px from the scrollport top and does not bleed, even when the scrollport itself is narrow.
+export function receiveMainStyle(scroll: HTMLElement, main: HTMLElement): ReceiveMainFrame {
+  const scrollRect = scroll.getBoundingClientRect();
+  const mainRect = main.getBoundingClientRect();
+  const phone = receivePhone();
+  const desiredTop = scrollRect.top + (phone ? 0 : RECEIVE_DESK_TOP);
+  const marginTop = paddingPx(getComputedStyle(main).marginTop) + (desiredTop - mainRect.top);
+  const frame: ReceiveMainFrame = {
+    marginTop: cameraPx(marginTop),
+    marginLeft: '',
+    marginRight: '',
+    width: '',
+    height: cameraPx(Math.max(0, scrollRect.bottom - desiredTop)),
+    maxWidth: '',
+  };
+  if (!phone) return frame;
+  const parent = main.parentElement;
+  const padded = paddedColumn(main, scroll);
+  if (!parent || !padded) return frame;
+  const padStyle = getComputedStyle(padded);
+  const padLeft = paddingPx(padStyle.paddingLeft);
+  const padRight = paddingPx(padStyle.paddingRight);
+  if (padLeft <= 0 || padRight <= 0) return frame;
+  const parentRect = parent.getBoundingClientRect();
+  if (parentRect.width + padLeft + padRight < scrollRect.width - 1) return frame;
+  return {
+    ...frame,
+    marginLeft: cameraPx(-padLeft),
+    marginRight: cameraPx(-padRight),
+    width: cameraPx(scrollRect.width),
+    maxWidth: 'none',
+  };
+}
+
+export function clearReceiveMainFrame(main: HTMLElement | null): void {
+  if (!main) return;
+  main.style.removeProperty('margin-top');
+  main.style.removeProperty('margin-right');
+  main.style.removeProperty('margin-bottom');
+  main.style.removeProperty('margin-left');
+  main.style.removeProperty('width');
+  main.style.removeProperty('max-width');
+  main.style.removeProperty('height');
+}
+
+export function bindReceiveMain(scroll: HTMLElement | null | undefined, main: HTMLElement | null): () => void {
+  if (!scroll || !main) return () => undefined;
+  const apply = (): void => {
+    clearReceiveMainFrame(main);
+    const next = receiveMainStyle(scroll, main);
+    main.style.marginTop = next.marginTop;
+    if (next.marginLeft !== '') main.style.marginLeft = next.marginLeft;
+    if (next.marginRight !== '') main.style.marginRight = next.marginRight;
+    if (next.width !== '') main.style.width = next.width;
+    if (next.maxWidth !== '') main.style.maxWidth = next.maxWidth;
+    main.style.height = next.height;
+    const overflow = scroll.scrollHeight - scroll.clientHeight;
+    main.style.marginBottom = cameraPx(-Math.max(0, overflow));
+  };
+  apply();
+  if (typeof ResizeObserver !== 'function') return () => undefined;
+  const observer = new ResizeObserver(apply);
+  observer.observe(scroll);
+  return () => observer.disconnect();
+}
+
 export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel: HTMLElement | null): () => void {
   if (!scroll || !panel) return () => undefined;
+  // Captured while the panel is still mounted. Cleanup runs after React detaches it, so closest()
+  // would no longer see the page main and the heading margin would stick into amount and review.
+  const host = cameraPageHost(panel);
   const apply = (): void => {
     // Reset first so the overflow below is the real one, not a correction already applied.
     panel.style.marginBottom = '0px';
+    host?.style.removeProperty('margin-top');
+    if (host) host.style.marginTop = cameraHeaderStyle(scroll, host).marginTop;
     const next = cameraSurfaceStyle(scroll, panel);
     panel.style.marginLeft = next.marginLeft;
     panel.style.width = next.width;
@@ -138,10 +344,15 @@ export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel:
     panel.style.marginBottom = cameraPx(-Math.max(0, overflow));
   };
   apply();
-  if (typeof ResizeObserver !== 'function') return () => undefined;
-  const observer = new ResizeObserver(apply);
-  observer.observe(scroll);
-  return () => observer.disconnect();
+  let observer: ResizeObserver | undefined;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(apply);
+    observer.observe(scroll);
+  }
+  return () => {
+    observer?.disconnect();
+    host?.style.removeProperty('margin-top');
+  };
 }
 
 function CameraSurface({ children }: { children: ReactNode }): JSX.Element {
@@ -165,6 +376,8 @@ export function PasskeyReceivePanel({
   receiveIndex,
   readReceive,
   onReceiveError,
+  onBuy,
+  buyDisabled = false,
 }: {
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
@@ -172,6 +385,8 @@ export function PasskeyReceivePanel({
   receiveIndex?: number;
   readReceive: (family: ReceiveFamily) => string;
   onReceiveError: (message?: string) => void;
+  onBuy?: () => void;
+  buyDisabled?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
@@ -209,9 +424,9 @@ export function PasskeyReceivePanel({
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden pt-1">
+    <div className="passkey-receive-stage" data-testid="passkey-receive-stage">
       {families.length > 1 ? (
-        <div className="flex shrink-0 items-center justify-center gap-2">
+        <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3">
           {families.map((item) => (
             <button
               key={item}
@@ -234,41 +449,70 @@ export function PasskeyReceivePanel({
         </div>
       ) : null}
       {family !== undefined && address !== undefined ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-[16px] border border-dfxGray-400 bg-white px-4 py-3">
-            <div
-              data-testid="passkey-receive-qr"
-              className="flex aspect-square min-h-[120px] w-auto max-w-full flex-1 items-center justify-center [&>div]:h-full [&>div]:max-h-[232px] [&>div]:max-w-[232px]"
-            >
-              <QrBasic data={address} />
+        <div className="passkey-receive-fit">
+          <div className="passkey-receive-card" data-testid="passkey-receive-card">
+            <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+              {address !== '' ? (
+                <QRCode
+                  value={address}
+                  fgColor="#072440"
+                  bgColor="#ffffff"
+                  style={{ width: '100%', height: '100%' }}
+                />
+              ) : null}
             </div>
-            <p
-              data-testid="passkey-receive-address"
-              aria-label={address}
-              className="flex max-w-full flex-wrap justify-center gap-x-3 font-mono text-[15px] leading-6 text-dfxBlue-800 [font-feature-settings:'calt'_0]"
-            >
+            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
               {addressGroups(address).map((group, index) => (
                 <span key={`${index}:${group}`}>{group}</span>
               ))}
             </p>
           </div>
-          <div className={`grid shrink-0 gap-2 ${typeof share === 'function' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            <button
-              type="button"
-              onClick={() => copy(address)}
-              className="min-h-[52px] rounded-xl border border-dfxGray-400 bg-white px-4 font-semibold text-dfxBlue-800"
-            >
+          <div className="passkey-receive-tiles justify-center" data-columns={typeof share === 'function' ? 3 : 2}>
+            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 9h10v10H9zM5 15V5h10" />
+              </svg>
               {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
             </button>
             {typeof share === 'function' ? (
               <button
                 type="button"
                 onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
-                className="min-h-[52px] rounded-xl bg-dfxBlue-800 px-4 font-semibold text-white"
+                className={`passkey-receive-tile ${RECEIVE_TILE}`}
               >
+                <svg
+                  viewBox="0 0 24 24"
+                  className={TILE_ICON}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+                </svg>
                 {translate('screens/home', 'Share')}
               </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => onBuy?.()}
+              disabled={buyDisabled}
+              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            >
+              <BankMark />
+              {translate('screens/home', 'Bank purchase')}
+            </button>
           </div>
         </div>
       ) : null}
@@ -277,6 +521,14 @@ export function PasskeyReceivePanel({
 }
 
 type SendStage = 'camera' | 'amount' | 'preparing' | 'review' | 'submitting' | 'done';
+
+// One visible page heading. Camera and recipient entry stay on Send. The sent result has no page bar.
+function sendStepHeading(stage: SendStage): 'Send' | 'Amount' | 'Check the payment' | null {
+  if (stage === 'done') return null;
+  if (stage === 'review' || stage === 'submitting') return 'Check the payment';
+  if (stage === 'camera') return 'Send';
+  return 'Amount';
+}
 
 export const SEND_MAX_HOLD_MS = 1200;
 export const SEND_AMOUNT_FONT_SIZE =
@@ -293,15 +545,21 @@ export function PasskeySendPanel({
   progress,
   addressBook,
   onDone = () => undefined,
+  onSell,
+  sellDisabled = false,
 }: {
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
   progress?: SendProgress;
   addressBook?: PasskeyAddressBookSource;
   onDone?: () => void;
+  onSell?: () => void;
+  sellDisabled?: boolean;
 }): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  const sendPageStep = useSendPageStep();
+  const reportSendStep = sendPageStep?.report;
   const [destination, setDestination] = useState(progress?.review.destination ?? '');
   const [manualOpen, setManualOpen] = useState(false);
   const [addressBookOpen, setAddressBookOpen] = useState(false);
@@ -338,6 +596,7 @@ export function PasskeySendPanel({
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
   const addressBookButtonRef = useRef<HTMLButtonElement>(null);
+  const enterButtonRef = useRef<HTMLButtonElement>(null);
   const loadFeesRef = useRef(loadFees);
   const progressStatusRef = useRef(progress?.status);
   loadFeesRef.current = loadFees;
@@ -390,6 +649,20 @@ export function PasskeySendPanel({
     else if (stage === 'review') reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
   }, [stage]);
+
+  useLayoutEffect(() => {
+    reportSendStep?.(sendStepHeading(stage));
+  }, [stage, reportSendStep]);
+
+  useLayoutEffect(() => {
+    if (!reportSendStep) return undefined;
+    return () => reportSendStep(undefined);
+  }, [reportSendStep]);
+
+  useEffect(() => {
+    if (!reportSendStep || stage !== 'review') return;
+    document.getElementById('passkey-wallet-page-title')?.focus();
+  }, [stage, reportSendStep]);
 
   async function prepareSend(choice: FeeChoice, requested: string, keepReview = false): Promise<void> {
     const generation = ++sendGenerationRef.current;
@@ -573,7 +846,7 @@ export function PasskeySendPanel({
     } catch {
       if (generation !== scanGenRef.current) return;
       setCameraBlocked(true);
-      setPanelMessage(SCAN_UNAVAILABLE);
+      setPanelMessage(undefined);
       return;
     }
     if (generation !== scanGenRef.current) {
@@ -633,37 +906,54 @@ export function PasskeySendPanel({
     }, SEND_MAX_HOLD_MS);
   }
 
+  const sendCameraRadial: CSSProperties = {
+    background:
+      'radial-gradient(120% 70% at 30% 35%, rgba(90, 129, 187, 0.35), transparent 60%), radial-gradient(90% 60% at 80% 80%, rgba(18, 67, 112, 0.55), transparent 65%), linear-gradient(180deg, #0a1c2f, #04121f)',
+  };
+  const reviewValue: CSSProperties = { fontSize: 'clamp(36px, 11cqw, 52px)' };
   const primary =
-    'min-h-[52px] w-full rounded-xl bg-dfxBlue-800 px-5 py-3 font-semibold text-white disabled:bg-dfxGray-400';
-  const quiet = 'min-h-[44px] w-full rounded-xl px-5 py-2 font-semibold text-dfxBlue-800 disabled:text-dfxGray-700';
+    'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+  const quiet =
+    'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+  const flow = 'mx-auto flex min-h-[calc(100dvh-12rem)] w-full max-w-[520px] flex-col';
+  const actions =
+    'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 sm:mt-0 sm:bg-none sm:pt-5';
 
   if (stage === 'done' && result && review) {
     return (
-      <div className="flex min-h-[calc(100dvh-12rem)] w-full flex-col" data-testid="passkey-send-done">
-        <div className="grid flex-1 place-content-center justify-items-center gap-2 text-center">
-          <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-[#196f3d]">
-            <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M5 12l4 4L19 6" />
+      <div className={`${flow} sm:min-h-[calc(100dvh-24px)] sm:justify-center sm:gap-0`} data-testid="passkey-send-done">
+        <div className="grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] sm:flex-none sm:place-content-start">
+          <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
+            <svg viewBox="0 0 24 24" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
+              <path d="M5 12l5 5 9-10" />
             </svg>
           </span>
-          <h2
-            ref={doneHeadingRef}
-            tabIndex={-1}
-            className="pt-2 text-base font-semibold text-dfxBlue-800 focus:outline-none"
-          >
-            <span role="status">{t('Sent')}</span>
-          </h2>
-          <p className="text-[36px] font-bold leading-tight text-dfxBlue-800">{formatBtc(review.amount)}</p>
-          {result.alreadySubmitted ? <p>{t('This payment was already submitted.')}</p> : null}
-          <p className="pt-2 text-sm text-dfxGray-800">{t('Transaction ID')}</p>
-          <p data-testid="passkey-send-txid" className="max-w-full select-all break-all font-mono text-sm">
+          <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
+            <h2
+              ref={doneHeadingRef}
+              id={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
+              tabIndex={-1}
+              className="text-base font-normal leading-[1.5] text-dfxBlue-800 focus:outline-none"
+            >
+              <span role="status">{t('Sent')}</span>
+            </h2>
+            <p className="font-bold leading-[1.1] tabular-nums text-dfxBlue-800" style={reviewValue}>
+              {formatBtc(review.amount)}
+            </p>
+            <p className="max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
+          </div>
+          {result.alreadySubmitted ? (
+            <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
+          ) : null}
+          <p className="pt-2 text-sm leading-[1.43] text-dfxGray-800">{t('Transaction ID')}</p>
+          <p data-testid="passkey-send-txid" className="max-w-full select-all break-all font-mono text-sm leading-[1.43]">
             {result.txid}
           </p>
-          <p className="max-w-sm text-sm text-dfxGray-700">
+          <p className="max-w-sm text-sm leading-[1.43] text-dfxGray-800">
             {t('It appears in the history once the network has seen it.')}
           </p>
         </div>
-        <div className="grid gap-1">
+        <div className={actions}>
           <button type="button" className={primary} onClick={onDone}>
             {t('Done')}
           </button>
@@ -684,48 +974,60 @@ export function PasskeySendPanel({
       [t('Change back to your wallet'), formatBtc(review.change)],
     ];
     return (
-      <div className="flex w-full flex-col gap-4 pt-2" data-testid="passkey-send-review">
-        <h2
-          ref={reviewHeadingRef}
-          tabIndex={-1}
-          className="text-center text-[20px] font-bold text-dfxBlue-800 focus:outline-none"
-        >
-          {t('Check the payment')}
-        </h2>
-        <div className="grid justify-items-center gap-1 py-5 text-center">
-          <p className="text-[36px] font-bold leading-tight text-dfxBlue-800">{formatBtc(review.amount)}</p>
-          <p className="max-w-full break-all font-mono text-sm text-dfxGray-800">{review.destination}</p>
+      <div
+        className={`${flow} gap-4 pt-2 [container-type:inline-size] sm:min-h-0 sm:gap-0 sm:pt-0`}
+        data-testid="passkey-send-review"
+      >
+        {sendPageStep ? null : (
+          <h2
+            ref={reviewHeadingRef}
+            tabIndex={-1}
+            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+          >
+            {t('Check the payment')}
+          </h2>
+        )}
+        <div className="grid justify-items-center gap-1 pb-6 pt-8 text-center sm:min-h-[163px] sm:content-start">
+          <p className="font-bold leading-[1.1] tabular-nums text-dfxBlue-800" style={reviewValue}>
+            {formatBtc(review.amount)}
+          </p>
+          <p className="max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
         </div>
-        <fieldset disabled={disabled}>
-          <legend className="mb-2 text-sm font-semibold text-dfxBlue-800">{t('Speed')}</legend>
-          <div className="grid grid-cols-3 gap-1 rounded-[16px] bg-dfxGray-300 p-1">
+        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 sm:mt-4">
+          <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 sm:mb-4">{t('Speed')}</legend>
+          <div className="grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
             {FEE_CHOICES.map((choice) => (
               <button
                 key={choice}
                 type="button"
                 aria-pressed={feeRate === choice}
                 onClick={() => changeFee(choice)}
-                className={
-                  feeRate === choice
-                    ? 'min-h-[56px] rounded-xl bg-dfxBlue-800 px-1 text-sm text-white'
-                    : 'min-h-[56px] rounded-xl px-1 text-sm text-dfxBlue-800'
-                }
+                className={`grid h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700 ${
+                  feeRate === choice ? 'bg-dfxBlue-800 text-white' : 'bg-transparent text-dfxBlue-400'
+                }`}
               >
                 <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
-                {fees ? <small className="block">{t('{{rate}} sat/vB', { rate: fees.rates[choice] })}</small> : null}
+                {fees ? (
+                  <small className="block text-sm font-normal leading-[1.43]">
+                    {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                  </small>
+                ) : null}
               </button>
             ))}
           </div>
         </fieldset>
-        <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+        <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300 sm:mt-4">
           {rows.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-4 border-b border-white px-4 py-3 last:border-b-0">
-              <dt className="text-sm text-dfxGray-800">{label}</dt>
-              <dd className="text-right text-dfxBlue-800">{value}</dd>
+            <div
+              key={label}
+              className="grid min-h-[52px] grid-cols-[1fr_auto] items-center gap-3 border-t border-dfxGray-400 px-4 py-3 first:border-t-0"
+            >
+              <dt className="text-base text-dfxBlue-400">{label}</dt>
+              <dd className="text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
             </div>
           ))}
         </dl>
-        <div className="mt-auto grid gap-1">
+        <div className={actions}>
           <button type="button" className={primary} disabled={disabled} onClick={() => decide(true)}>
             {t(stage === 'submitting' ? 'Sending…' : 'Send')}
           </button>
@@ -739,16 +1041,19 @@ export function PasskeySendPanel({
 
   if (stage === 'amount' || stage === 'preparing') {
     return (
-      <div className="flex min-h-[calc(100dvh-12rem)] w-full flex-col gap-4 pt-2">
-        <div className="flex items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white">
+      <div className={`${flow} gap-4 pt-2 sm:min-h-0 sm:gap-0 sm:pt-0`}>
+        <div className="grid min-h-[68px] grid-cols-[40px_1fr] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
-              <path d="M12 12a4 4 0 100-8 4 4 0 000 8zM5 21a7 7 0 0114 0" />
+              <path d="M12 4a4 4 0 110 8 4 4 0 010-8zM4.5 20c1.2-3.3 4-5 7.5-5s6.3 1.7 7.5 5" />
             </svg>
           </span>
-          <span className="min-w-0 font-mono text-sm">{shortAddress(destination)}</span>
+          <span className="min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-400">
+            {shortAddress(destination)}
+          </span>
         </div>
-        <div className="my-auto grid w-full min-w-0 justify-items-center gap-2 py-6 [container-type:inline-size]">
+        {/* 218px and the 53px before the hold keep the reference gaps. Fiat, the unit switch and the available balance are omitted. */}
+        <div className="my-auto grid w-full min-w-0 justify-items-center gap-2 py-6 [container-type:inline-size] sm:mb-0 sm:mt-4 sm:min-h-[218px] sm:content-start sm:py-8">
           <label className="inline-flex max-w-full min-w-0 items-baseline justify-center gap-2">
             <span className="sr-only">{t('Amount (sats)')}</span>
             <input
@@ -770,15 +1075,20 @@ export function PasskeySendPanel({
               }
               className="min-w-[1ch] max-w-full border-0 bg-transparent text-center font-bold leading-[1.1] tabular-nums text-dfxBlue-800 [field-sizing:content] placeholder:text-dfxGray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-dfxBlue-800 disabled:bg-transparent"
             />
-            <span className="shrink-0 text-xl font-semibold text-dfxGray-800">sats</span>
+            <span
+              className="shrink-0 text-xl font-semibold text-dfxGray-800"
+              style={{ fontSize: 'clamp(20px, 6cqw, 28px)' }}
+            >
+              sats
+            </span>
           </label>
         </div>
-        <div className="grid justify-items-center gap-1">
+        <div className="grid justify-items-center gap-4 sm:mt-[53px]">
           <button
             type="button"
             aria-describedby="passkey-send-max-hint"
             disabled={stage === 'preparing'}
-            className={`relative min-h-[44px] min-w-[220px] touch-none select-none overflow-hidden rounded-xl border border-dfxGray-400 bg-white px-4 font-semibold text-dfxBlue-800 disabled:cursor-not-allowed disabled:bg-dfxGray-300 disabled:text-dfxGray-700 ${
+            className={`relative isolate min-h-[44px] min-w-[220px] touch-none select-none overflow-hidden rounded-[12px] border border-dfxGray-500 bg-white px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-300 disabled:text-dfxGray-700 ${
               sendMax ? 'is-done' : holding ? 'is-holding' : ''
             }`}
             onPointerDown={() => {
@@ -806,120 +1116,196 @@ export function PasskeySendPanel({
           >
             <span
               aria-hidden="true"
-              className={`absolute inset-0 origin-left bg-dfxBlue-800/15 motion-reduce:transition-none ${
+              className={`absolute inset-0 z-[-1] origin-left motion-reduce:transition-none ${
                 sendMax
-                  ? 'scale-x-100'
+                  ? 'scale-x-100 bg-dfxBlue-800/[0.22]'
                   : holding
-                    ? 'scale-x-100 transition-transform duration-[1200ms] ease-linear'
-                    : 'scale-x-0 transition-transform duration-200'
+                    ? 'scale-x-100 bg-dfxBlue-800/[0.14] transition-transform duration-[1200ms] ease-linear'
+                    : 'scale-x-0 bg-dfxBlue-800/[0.14] transition-transform duration-200'
               }`}
             />
             <span className="relative">{t(sendMax ? 'Everything spendable' : 'Send everything')}</span>
           </button>
-          <span id="passkey-send-max-hint" className="text-center text-xs text-dfxGray-700">
+          <span id="passkey-send-max-hint" className="text-center text-sm leading-[1.43] text-dfxGray-800">
             {t('Hold until the bar is full')}
           </span>
         </div>
-        {feesFailed ? <p className="text-sm text-dfxGray-700">{t('Fee estimates are not available.')}</p> : null}
+        {feesFailed ? (
+          <p className="text-sm leading-[1.43] text-dfxGray-800 sm:mt-4">{t('Fee estimates are not available.')}</p>
+        ) : null}
         {sendError ? (
-          <p role="alert" className="break-words text-dfxRed-150">
+          <p role="alert" className="break-words text-dfxRed-150 sm:mt-4">
             {t(sendError)}
           </p>
         ) : null}
-        <button
-          type="button"
-          className={primary}
-          disabled={!canContinue}
-          onClick={() => void prepareSend(feeRate, satsAmount as string)}
-        >
-          {t(stage === 'preparing' ? 'Preparing the payment…' : 'Continue')}
-        </button>
+        <div className={actions}>
+          <button
+            type="button"
+            className={primary}
+            disabled={!canContinue}
+            onClick={() => void prepareSend(feeRate, satsAmount as string)}
+          >
+            {t(stage === 'preparing' ? 'Preparing the payment…' : 'Continue')}
+          </button>
+        </div>
       </div>
     );
   }
 
+  const pinActions = cameraBlocked || !panelMessage;
+
   return (
     <CameraSurface>
-      {cameraOpen ? (
-        <video
-          ref={videoRef}
-          data-testid="passkey-send-scan"
-          autoPlay
-          muted
-          playsInline
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-      ) : null}
-      <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col">
+      <div className={CAMERA_STAGE}>
+        {!cameraBlocked ? (
+          <div
+            aria-hidden="true"
+            data-testid="passkey-send-radial"
+            className="pointer-events-none absolute inset-0"
+            style={sendCameraRadial}
+          />
+        ) : null}
+        {cameraOpen ? (
+          <video
+            ref={videoRef}
+            data-testid="passkey-send-scan"
+            autoPlay
+            muted
+            playsInline
+            className="absolute inset-0 z-0 h-full w-full object-cover"
+          />
+        ) : null}
         {cameraBlocked ? (
-          <>
-            <div aria-hidden="true" className="min-h-0 w-full flex-[0_1_22%]" />
-            <p role="alert" className="shrink-0 px-6 text-center text-[20px] font-semibold leading-[1.3]">
+          <div className={CAMERA_WARNING}>
+            <p role="alert" className="text-[20px] font-semibold leading-[1.3]">
               {t(CAMERA_BLOCKED)}
             </p>
-          </>
+            {panelMessage ? (
+              <p role="status" className="mt-3 text-sm leading-[1.43]">
+                {t(panelMessage)}
+              </p>
+            ) : null}
+          </div>
         ) : (
-          <>
-            <p className="shrink-0 px-6 pt-6 text-center text-sm">{t('Point the camera at a QR code')}</p>
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6">
-              <div className="relative aspect-square w-[min(68vw,260px)] max-h-full max-w-full" aria-hidden="true">
-                <i className="absolute left-0 top-0 h-10 w-10 border-l-4 border-t-4 border-white" />
-                <i className="absolute right-0 top-0 h-10 w-10 border-r-4 border-t-4 border-white" />
-                <i className="absolute bottom-0 left-0 h-10 w-10 border-b-4 border-l-4 border-white" />
-                <i className="absolute bottom-0 right-0 h-10 w-10 border-b-4 border-r-4 border-white" />
-              </div>
-            </div>
-          </>
+          <p className={CAMERA_HINT}>{t('Point the camera at a QR code')}</p>
         )}
-        {panelMessage ? <p role="status" className="mt-3 shrink-0 px-6 text-center text-sm">{t(panelMessage)}</p> : null}
-        <div className={`mt-auto grid w-full shrink-0 gap-2 px-4 pb-4 ${addressBook ? 'grid-cols-3' : 'grid-cols-2'}`}>
-          <button type="button" onClick={() => void onPaste()} className={CAMERA_TILE}>
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
-              <path d="M9 5h6M9 3h6v4H9zM7 5H5v16h14V5h-2" />
+        {!cameraBlocked ? (
+          <div className={CAMERA_FINDER_LAYER}>
+            <div
+              aria-hidden="true"
+              data-testid="passkey-send-finder"
+              className={CAMERA_FINDER}
+              style={{ boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.35)' }}
+            >
+              <i className="absolute left-0 top-0 h-11 w-11 rounded-tl-[22px] border-l-4 border-t-4 border-white" />
+              <i className="absolute right-0 top-0 h-11 w-11 rounded-tr-[22px] border-r-4 border-t-4 border-white" />
+              <i className="absolute bottom-0 left-0 h-11 w-11 rounded-bl-[22px] border-b-4 border-l-4 border-white" />
+              <i className="absolute bottom-0 right-0 h-11 w-11 rounded-br-[22px] border-b-4 border-r-4 border-white" />
+            </div>
+          </div>
+        ) : (
+          <div aria-hidden="true" className={CAMERA_SHORT_SPACER} />
+        )}
+        {!cameraBlocked && panelMessage ? <p role="status" className={CAMERA_STATUS}>{t(panelMessage)}</p> : null}
+        <div className={`${CAMERA_ACTIONS}${pinActions ? ' mt-auto' : ''}`} lang={locale}>
+          <button type="button" onClick={() => void onPaste()} className={CAMERA_TILE} style={PASSKEY_TILE_STYLE}>
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
             </svg>
             {t('Paste')}
           </button>
-          <button type="button" onClick={openManual} className={CAMERA_TILE}>
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
-              <path d="M4 6h16v12H4zM7 10h1m3 0h1m3 0h1M7 14h10" />
+          <button
+            ref={enterButtonRef}
+            type="button"
+            onClick={openManual}
+            className={CAMERA_TILE}
+            style={PASSKEY_TILE_STYLE}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
             </svg>
             {t('Enter')}
           </button>
           {addressBook ? (
-            <button ref={addressBookButtonRef} type="button" onClick={openAddressBook} className={CAMERA_TILE}>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
-                <path d="M5 4h14v16H5zM9 4v16M12 9h4M12 13h4" />
+            <button
+              ref={addressBookButtonRef}
+              type="button"
+              onClick={openAddressBook}
+              className={CAMERA_TILE}
+              style={PASSKEY_TILE_STYLE}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 8.5a2 2 0 110 4 2 2 0 010-4zM8.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M3 7h2M3 12h2M3 17h2" />
               </svg>
               {t('Address book')}
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => onSell?.()}
+            disabled={sellDisabled}
+            className={CAMERA_TILE}
+            style={PASSKEY_TILE_STYLE}
+          >
+            <BankMark />
+            {t('Bank account')}
+          </button>
         </div>
       </div>
       {manualOpen ? (
-        <PasskeySheet title={t('Enter recipient')} onClose={closeManual}>
-          <div className="grid gap-5">
-            <label className="grid gap-2 text-sm font-semibold">
-              {t('Address or payment request')}
-              <input
-                autoFocus
-                value={destination}
-                aria-label={t('Address or payment request')}
-                onChange={(event) => setDestination(event.target.value)}
-                className="min-h-[52px] rounded-xl border border-dfxGray-500 px-4 text-base font-normal"
-              />
-            </label>
-            <button
-              type="button"
-              className={primary}
-              disabled={destination.trim() === ''}
-              onClick={() => {
-                selectDestination(destination);
-              }}
-            >
-              {t('Continue')}
-            </button>
-          </div>
-        </PasskeySheet>
+        <div className={MANUAL_SHEET_ANCHOR}>
+          <PasskeySheet title={t('Enter recipient')} onClose={closeManual} returnFocus={enterButtonRef.current}>
+            <div className="grid gap-5">
+              <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+                {t('Address or payment request')}
+                <input
+                  autoFocus
+                  value={destination}
+                  aria-label={t('Address or payment request')}
+                  onChange={(event) => setDestination(event.target.value)}
+                  className="h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
+                />
+              </label>
+              <button
+                type="button"
+                className={primary}
+                disabled={destination.trim() === ''}
+                onClick={() => {
+                  selectDestination(destination);
+                }}
+              >
+                {t('Continue')}
+              </button>
+            </div>
+          </PasskeySheet>
+        </div>
       ) : null}
       {addressBookOpen && addressBook ? (
         <PasskeyAddressBook

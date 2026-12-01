@@ -642,6 +642,8 @@
     "Sell": "Vendere",
     "Send": "Invia",
     "Receive": "Ricevi",
+    "Bank purchase": "Acquista via banca",
+    "Bank account": "Conto bancario",
     "Receive Bitcoin to my address": "Ricevi bitcoin al mio indirizzo",
     "Show your address and QR code.": "Mostra il tuo indirizzo e il codice QR.",
     "Buy with a bank transfer": "Compra con un bonifico bancario",

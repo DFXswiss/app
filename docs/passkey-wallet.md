@@ -1,0 +1,77 @@
+# Passkey-Wallet
+
+## Wallet öffnen
+
+Wähle beim DFX-Login **Passkey** und entsperre das Wallet mit dem Passkey deines Geräts.
+
+![Anmeldung mit Wallet-Vorschau und der Schaltfläche für den Passkey](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-darwin.png)
+
+Für ein neues Wallet wählst du **Open a new account**, gibst einen Namen ein und bestätigst **Create wallet**.
+Das Gerät fragt anschließend nach dem neuen Passkey.
+
+![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche zum Erstellen](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
+
+## Guthaben und Verlauf ansehen
+
+Die Startseite zeigt das Gesamtguthaben und den Transaktionsverlauf. Über **Show wallet** öffnest du die
+Guthabengrafik mit Zeitraumauswahl und siehst die verfügbaren Wallet-Adressen. In den Einstellungen kannst du
+die Anzeige zwischen CHF, EUR und USD umstellen.
+
+![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Empfangen und Senden](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-start-chromium-darwin.png)
+
+## Bitcoin empfangen oder per Banküberweisung kaufen
+
+Wähle im Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die vollständige
+Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt.
+
+Über die Bankkachel unter dem QR-Code öffnest du die DFX-Kaufseite. Während der Anmeldung bleibt die Empfangsseite sichtbar.
+
+![Empfangsseite mit QR-Code, gruppierter Bitcoin-Adresse und Kacheln zum Kopieren und Kaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-receive-bitcoin-chromium-darwin.png)
+
+![Mobile Empfangsseite mit QR-Code und Kacheln zum Kopieren, Teilen und Kaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-receive-bitcoin-share-chromium-darwin.png)
+
+## Bitcoin senden oder auf das Bankkonto verkaufen
+
+Wähle im Wallet **Send**, um die Kamera für den QR-Code zu öffnen. Die Bankkachel öffnet nach der Anmeldung
+die DFX-Verkaufsseite für die Auszahlung auf dein Bankkonto.
+
+### Empfänger wählen
+
+Du kannst einen QR-Code scannen, eine Adresse einfügen oder sie von Hand eingeben.
+Bei blockierter Kamera stehen **Paste**, **Enter** und die Bankkachel weiterhin zur Verfügung.
+
+![Mobiler Bildschirm bei blockierter Kamera mit den Kacheln zum Einfügen, Eingeben und Verkaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-mobile-chromium-darwin.png)
+
+Über **Enter** öffnest du das Eingabefeld für die Adresse oder Zahlungsanforderung.
+
+![Dialog für die manuelle Adresseingabe mit Eingabefeld und Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-manual-chromium-darwin.png)
+
+### Betrag und Gebühr prüfen
+
+Gib den Betrag in Sats ein oder halte **Send everything** gedrückt, bis die Leiste vollständig gefüllt ist.
+
+![Betragseingabe mit Empfänger, Betrag in Sats und der Schaltfläche zum Senden des verfügbaren Guthabens](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-amount-chromium-darwin.png)
+
+Unter **Check the payment** siehst du die Zieladresse, den Betrag und die Netzwerkgebühr. Wähle die Geschwindigkeit
+und bestätige mit **Send**. Die Bestätigung zeigt die Transaktions-ID.
+
+![Zahlungsprüfung mit Zieladresse und drei gleich aufgebauten Optionen für die Netzwerkgebühr](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-review-chromium-darwin.png)
+
+![Sendebestätigung mit Betrag und Transaktions-ID](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-chromium-darwin.png)
+
+## Einstellungen und Wiederherstellung
+
+Unter **Settings** siehst du die Einstellungen für Anzeige, Sicherheit und Hilfe. Mit **Reload data** lädst du
+Guthaben und Verlauf neu. Über **Use another passkey** kommst du zurück zur Geräteanmeldung.
+
+Mit **Export recovery phrase** öffnest du die Sicherheitshinweise für die Wiederherstellung.
+Nach den sechs Bestätigungen verlangt **Show recovery phrase** den Passkey. Schreibe die Wörter offline auf
+und bewahre sie sicher auf. Wer die Wörter kennt, kann über das Guthaben verfügen.
+
+![Sicherheitshinweise vor der Anzeige der Wiederherstellungswörter](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-recovery-warnings-chromium-darwin.png)
+
+## Abbildungen
+
+Die Screenshots sind Browseraufnahmen aus dem Testaufbau. In der [Passkey-Screenshotgruppe](../?group=passkey-login)
+findest du auch die Desktop-Ansicht und die Varianten mit geöffneten Dialogen. Das Adressbuch erscheint in den
+Handbuchaufnahmen mit einer Testquelle. In der App wird es nach Anbindung einer Datenquelle verfügbar.

@@ -618,33 +618,22 @@ test.describe('Auth area e2e', () => {
       expect(rows.length).toBe(1);
       await expect(page.locator(`[title="${row.address}"]`)).toHaveCount(0);
 
-      // Receive and Send open their choice page first; the first option is the own address or the send form.
-      // Each is its own page under /wallet, and Back returns to the parent page.
+      // Receive opens the QR page and Send opens the camera. Back returns to the wallet home.
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
-      await page
-        .getByRole('region', { name: 'Receive' })
-        .getByRole('button', { name: /Receive Bitcoin to my address/ })
-        .click();
-      const receive = page.getByRole('region', { name: 'Receive Bitcoin to my address' });
+      const receive = page.getByRole('region', { name: 'Receive' });
       await receive.getByRole('button', { name: 'Bitcoin', exact: true }).click();
       const shownReceive = receive.getByTestId('passkey-receive-address');
       await expect(shownReceive).toHaveText(address);
       await expect(shownReceive).not.toHaveText(row.address);
       await receive.getByRole('button', { name: 'Back' }).click();
-      await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Back' }).click();
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await page
-        .getByRole('region', { name: 'Send' })
-        .getByRole('button', { name: /Send Bitcoin to an address/ })
-        .click();
-      const send = page.getByRole('region', { name: 'Send Bitcoin to an address' });
+      const send = page.getByRole('region', { name: 'Send' });
       await expect(send.getByRole('button', { name: 'Enter' })).toBeVisible();
       await send.getByRole('button', { name: 'Enter' }).click();
       const recipient = page.getByRole('dialog', { name: 'Enter recipient' });
       await expect(recipient.getByLabel('Address or payment request')).toBeVisible();
       await recipient.getByRole('button', { name: 'Close' }).click();
       await send.getByRole('button', { name: 'Back' }).click();
-      await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).click();
 
       await page.getByRole('button', { name: 'Settings' }).click();
       await page.getByRole('button', { name: 'Check passkey status' }).click();
@@ -675,18 +664,15 @@ test.describe('Auth area e2e', () => {
       const evmRow = page.locator('li', { has: page.getByText('Ethereum & EVM', { exact: true }) });
       await expect(evmRow).toHaveCount(1, { timeout: 30000 });
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
-      await page
-        .getByRole('region', { name: 'Receive' })
-        .getByRole('button', { name: /Receive Bitcoin to my address/ })
-        .click();
-      await receive.getByRole('button', { name: 'EVM', exact: true }).click();
-      const receiveAddress = receive.getByTestId('passkey-receive-address');
+      const receiveAgain = page.getByRole('region', { name: 'Receive' });
+      await receiveAgain.getByRole('button', { name: 'EVM', exact: true }).click();
+      const receiveAddress = receiveAgain.getByTestId('passkey-receive-address');
       await expect(receiveAddress).toHaveText(/^0x[0-9a-fA-F]{40}$/, { timeout: 30000 });
       const evmAddress = await receiveAddress.textContent();
       if (evmAddress === null || !/^0x[0-9a-fA-F]{40}$/.test(evmAddress)) throw new Error('Missing EVM address');
       const listEvmAddress = await evmRow.locator('[title]').getAttribute('title');
       expect(listEvmAddress?.toLowerCase()).toBe(evmAddress.toLowerCase());
-      await receive.getByRole('button', { name: 'Back' }).click();
+      await receiveAgain.getByRole('button', { name: 'Back' }).click();
     } finally {
       await trackPasskeyUser();
     }

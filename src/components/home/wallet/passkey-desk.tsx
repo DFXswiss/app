@@ -1,8 +1,9 @@
 import { useWalletApi } from '@dfx.swiss/react';
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
@@ -16,7 +17,6 @@ import {
   walletTxPath,
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
-import PasskeyChoiceList, { type PasskeyChoice } from './passkey-choice-list';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -46,6 +46,8 @@ import {
   PasskeyReceivePanel,
   PasskeySendPanel,
   RECEIVE_FAMILIES,
+  bindReceiveMain,
+  clearReceiveMainFrame,
   receiveAddress,
   type ReceiveFamily,
   type SendPayment,
@@ -86,7 +88,7 @@ const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/b
 type DfxPath = '/buy' | '/sell';
 type DfxMode = 'push' | 'replace';
 
-// The alias shows the choice it belongs to, so its heading is Receive or Send, not a hand-off title.
+// An old bank URL shows the page it belongs to, so its heading is Receive or Send, not a hand-off title.
 function choiceTitle(current: WalletSubpage): WalletSubpage {
   if (current === 'buy') return 'receive';
   if (current === 'sell') return 'send';
@@ -240,6 +242,19 @@ export default function PasskeyDesk({
   currentPage.current = page;
   // The page this render leaves, read before the page effect below records the new one.
   const leftPage = shownPage.current === page ? undefined : shownPage.current;
+  const scrollRef = useLayoutContext()?.scrollRef;
+  const receiveMainRef = useRef<HTMLElement>(null);
+  const receiveStage = page === 'receive' || page === 'receive-address' || page === 'buy';
+  // The same main element is reused for Send. Clear the receive frame when this page closes.
+  useLayoutEffect(() => {
+    if (!receiveStage || !open) return undefined;
+    const main = receiveMainRef.current;
+    const stop = bindReceiveMain(scrollRef?.current, main);
+    return () => {
+      stop();
+      clearReceiveMainFrame(main);
+    };
+  }, [page, scrollRef, open]);
 
   function clearToastTimer(): void {
     if (toastTimer.current !== undefined) {
@@ -258,7 +273,10 @@ export default function PasskeyDesk({
   }
 
   function displayPaymentToast(message: string): void {
-    if (currentPage.current !== 'send-address') displayToast(message);
+    // The send panel shows its own result. The same screen now lives on Send as well as the address route.
+    const current = currentPage.current;
+    if (current === 'send' || current === 'send-address' || current === 'sell') return;
+    displayToast(message);
   }
 
   function dismissToast(): void {
@@ -341,7 +359,7 @@ export default function PasskeyDesk({
       await result;
     } catch (caught) {
       // A run starts from an open sheet or a bank sign-in. Closing the sheet or leaving the page makes
-      // the run stale, so a failure that is still current has the sheet or the choice to show it.
+      // the run stale, so a failure that is still current has the sheet or the open page to show it.
       if (!isCurrent()) return;
       setNote(passkeyMessage(caught));
     } finally {
@@ -397,14 +415,21 @@ export default function PasskeyDesk({
     }
   }
 
-  // Buy and sell stay on the DFX API. The choice signs in with the passkey login address and then
-  // pushes /buy or /sell, so Back returns to that choice. An old /wallet/buy or /wallet/sell address
-  // replaces itself. A sign-in that outlives its page or its passkey does not open another screen.
+  // Buy and sell stay on the DFX API. The bank tile signs in with the passkey login address and then
+  // pushes /buy or /sell, so Back returns to the QR or camera page. An old /wallet/buy or /wallet/sell
+  // address replaces itself. A sign-in that outlives its page or its passkey does not open another screen.
+  // A wallet payment confirmed while sign-in is waiting, including one queued before busy paints, still
+  // holds the passkey: /sell stays closed. The session guard has already kept this passkey, so only a
+  // replace clears its attempt and a later /wallet/sell visit can retry once that payment settles.
   async function openDfx(target: DfxPath, mode: DfxMode): Promise<void> {
     await run(async (_client, session, isCurrent) => {
       if (!canUseKeys(session)) return;
       await dfxAccount.connect(session.keys);
       if (!isCurrent()) return;
+      if (target === '/sell' && sendOperation.current) {
+        if (mode === 'replace') aliasAttempt.current = undefined;
+        return;
+      }
       if (mode === 'replace') navigate(target, { replace: true });
       else navigate(target);
     });
@@ -413,6 +438,8 @@ export default function PasskeyDesk({
   function startDfx(target: DfxPath, mode: DfxMode): void {
     const session = getOpenPasskey();
     if (!session || busyRef.current) return;
+    // A confirmed wallet send still holds this passkey. Refusing here leaves the alias free to try again.
+    if (target === '/sell' && sendOperation.current) return;
     if (mode === 'replace') aliasAttempt.current = `${target}:${session.token}`;
     void openDfx(target, mode);
   }
@@ -597,42 +624,10 @@ export default function PasskeyDesk({
     openPage(action === 'Send' ? 'send' : 'receive');
   }
 
-  // On the choice, success pushes the DFX page. On an old bank URL, success replaces that URL.
+  // On the QR or camera page, success pushes the DFX page. On an old bank URL, success replaces that URL.
   function onBank(target: DfxPath): void {
     startDfx(target, HANDOFF_TARGET[page] === target ? 'replace' : 'push');
   }
-
-  // Address rows open the next page. Bank rows stay here and sign in to the existing DFX page.
-  const receiveChoices: PasskeyChoice[] = [
-    {
-      label: 'Receive Bitcoin to my address',
-      hint: 'Show your address and QR code.',
-      icon: 'M17 7L7 17M15 17H7V9',
-      onSelect: () => openPage('receive-address'),
-    },
-    {
-      label: 'Buy with a bank transfer',
-      hint: 'Transfer francs or euros and receive Bitcoin.',
-      icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
-      onSelect: () => onBank('/buy'),
-      hideTrailing: true,
-    },
-  ];
-  const sendChoices: PasskeyChoice[] = [
-    {
-      label: 'Send Bitcoin to an address',
-      hint: 'Enter, paste or scan the address.',
-      icon: 'M7 17L17 7M9 7h8v8',
-      onSelect: () => openPage('send-address'),
-    },
-    {
-      label: 'Sell to my bank account',
-      hint: 'Get the amount paid out to your bank account.',
-      icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
-      onSelect: () => onBank('/sell'),
-      hideTrailing: true,
-    },
-  ];
 
   const receiveLabel: Record<ReceiveFamily, string> = {
     evm: t('Ethereum & EVM'),
@@ -695,26 +690,20 @@ export default function PasskeyDesk({
     </div>
   );
 
-  function bankChoice(choices: PasskeyChoice[]): JSX.Element {
+  function pageAlert(): JSX.Element | null {
+    if (!note) return null;
     return (
-      <>
-        {note ? (
-          <p role="alert" className="my-3 break-all px-4 text-dfxRed-150">
-            {t(note)}
-          </p>
-        ) : null}
-        <PasskeyChoiceList choices={choices} busy={busy} />
-      </>
+      <p role="alert" className="my-3 shrink-0 break-all px-4 text-dfxRed-150">
+        {t(note)}
+      </p>
     );
   }
 
   function subpage(current: WalletSubpage): JSX.Element {
-    if (current === 'receive' || current === 'buy') return bankChoice(receiveChoices);
-    if (current === 'send' || current === 'sell') return bankChoice(sendChoices);
-    if (current === 'receive-address') {
+    if (current === 'receive' || current === 'receive-address' || current === 'buy') {
       return (
         <>
-          {note && <p role="alert">{t(note)}</p>}
+          {pageAlert()}
           <PasskeyReceivePanel
             families={shownFamilies}
             bitcoinLabel={bitcoinLabel(network)}
@@ -724,43 +713,59 @@ export default function PasskeyDesk({
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
             }}
+            onBuy={() => onBank('/buy')}
+            buyDisabled={busy}
           />
-          {reuseHint('passkey-receive-reuse')}
+          <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
         </>
       );
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
-    return bitcoinEnabled ? (
-      <PasskeySendPanel
-        loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
-        send={handbookSend ?? sendPayment}
-        progress={handbookSend ? undefined : sendProgress}
-        addressBook={addressBook}
-        onDone={() => {
-          setSendProgress(undefined);
-          navigate(WALLET_PATHS.home);
-        }}
-      />
-    ) : (
-      <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
+    if (!bitcoinEnabled) {
+      return (
+        <>
+          {pageAlert()}
+          <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
+        </>
+      );
+    }
+    return (
+      <>
+        {pageAlert()}
+        <PasskeySendPanel
+          loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
+          send={handbookSend ?? sendPayment}
+          progress={handbookSend ? undefined : sendProgress}
+          addressBook={addressBook}
+          onSell={() => onBank('/sell')}
+          sellDisabled={busy || sendProgress?.status === 'submitting'}
+          onDone={() => {
+            setSendProgress(undefined);
+            navigate(WALLET_PATHS.home);
+          }}
+        />
+      </>
     );
   }
 
   if (page !== 'home') {
     const current = page;
+    const sendBusy =
+      (current === 'send' || current === 'send-address' || current === 'sell') &&
+      sendProgress?.status === 'submitting';
     return (
       <main
-        className={`relative mx-auto w-full max-w-[560px] text-left text-dfxBlue-800 ${
-          current === 'receive-address'
-            ? 'flex h-[calc(100dvh-7rem)] min-h-0 flex-col overflow-hidden'
-            : 'pb-10'
+        ref={receiveStage ? receiveMainRef : null}
+        className={`relative text-left text-dfxBlue-800 max-sm:-mt-5 ${
+          receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage
           key={current}
           title={t(WALLET_TITLES[choiceTitle(current)])}
-          busy={busy || (current === 'send-address' && sendProgress?.status === 'submitting')}
-          fit={current === 'receive-address'}
+          heading={receiveStage ? t('Receive') : undefined}
+          busy={busy || sendBusy}
+          fit={receiveStage}
           onBack={() => leavePage(current)}
         >
           {subpage(current)}
@@ -771,7 +776,7 @@ export default function PasskeyDesk({
   }
 
   return (
-    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+    <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:-mt-3 sm:mt-8 sm:[.p-5_&]:mt-3">
       <PasskeyWalletCard
         onHome={onHome}
         total={total}
@@ -800,7 +805,7 @@ export default function PasskeyDesk({
       />
       {expanded && (
         <section id="passkey-wallet-details" className="mt-6">
-          <h2 className="mb-2 text-xl font-bold">{t('Your wallet')}</h2>
+          <h2 className="mb-2 text-[20px] font-bold">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {shownAssets?.map((asset, index) => {
               const fiat = asset[fiatKey(currentSymbol)];

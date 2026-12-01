@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
@@ -182,15 +183,25 @@ const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
 const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
 
-// GET bitcoin/BitcoinRegtest/balance-history?currency=…&period=…: two points, the last one holding the
-// account's 150 000 sats, marked as a test value as wallet-api does for regtest. The wallet holds sats,
-// so the desk never asks for the BTC price history and the spec does not answer it.
-function deskBalanceHistory(url: URL): Record<string, unknown> {
-  const currency = url.searchParams.get('currency') ?? 'chf';
+// POST bitcoin/BitcoinRegtest/balance-history with JSON { currency, period }: two points, the last one
+// holding the account's 150 000 sats, marked as a test value as wallet-api does for regtest. The SDK
+// posts this for CHF and for EUR. The wallet holds sats, so the desk never asks for the BTC price
+// history and the spec does not answer it. The collapsed card hides the chart and the period
+// controls; Show wallet shows them. This posted body is unchanged.
+function deskBalanceHistory(raw: string | null): Record<string, unknown> {
+  let currency = 'chf';
+  let period = '1w';
+  try {
+    const body = JSON.parse(raw ?? '{}') as { currency?: unknown; period?: unknown };
+    if (typeof body.currency === 'string' && body.currency !== '') currency = body.currency;
+    if (typeof body.period === 'string' && body.period !== '') period = body.period;
+  } catch {
+    // A body that is not JSON keeps the CHF week fixture.
+  }
   return {
     blockchain: 'BitcoinRegtest',
     currency,
-    period: url.searchParams.get('period') ?? '1w',
+    period,
     points: [
       { time: 1764201600, btc: '0', fiat: 0 },
       { time: 1764288000, btc: '150000', fiat: DESK_FIAT[currency] ?? DESK_FIAT.chf },
@@ -265,8 +276,8 @@ async function installDeskRoutes(page: Page, options: { prepareError?: Record<st
       return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
-    if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
-      return fulfillJson(route, deskBalanceHistory(url));
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
+      return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepareError) {
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
@@ -275,8 +286,11 @@ async function installDeskRoutes(page: Page, options: { prepareError?: Record<st
   });
 }
 
-// A 500 is not a 4xx, so the client retries begin and finish once. Both finish calls must stay 500.
-// Login posts authenticate/begin before credentials.get. An empty body there is a generic error
+// A 500 is not a 4xx, so the client retries begin and finish once. register/finish stays 500.
+// The SDK then posts authenticate/begin and authenticate/finish. authenticate/begin stays the
+// challenge, so the first mocked credentials.get is still dismissed. authenticate/finish must
+// reject too: the catch-all below is HTTP 200, and a 200 on that finish opens the wallet, so
+// the generic error card is never reached. An empty authenticate/begin body is a generic error
 // and never reaches the dismissed prompt that opens the account choice.
 async function installRegisterErrorRoutes(page: Page): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
@@ -284,7 +298,7 @@ async function installRegisterErrorRoutes(page: Page): Promise<void> {
     const method = route.request().method();
     if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
-    if (method === 'POST' && path.endsWith('/register/finish')) {
+    if (method === 'POST' && (path.endsWith('/register/finish') || path.endsWith('/authenticate/finish'))) {
       await route.fulfill({
         status: 500,
         contentType: 'application/json',
@@ -347,7 +361,9 @@ async function deskControls(page: Page): Promise<Locator[]> {
   return ['Settings', 'Receive', 'Send'].map((name) => page.getByRole('button', { name, exact: true }));
 }
 
-const SEND_PAGE = 'Send Bitcoin to an address';
+// Camera, blocked camera, manual entry and the address book use the Send heading.
+const SEND_PAGE = 'Send';
+const RECEIVE_PAGE = 'Receive';
 
 // A wallet subpage: its own route, a heading with the page title and a Back button.
 function walletPage(page: Page, title: string): Locator {
@@ -359,24 +375,278 @@ async function pageControls(page: Page, title: string): Promise<Locator[]> {
   return [region.getByRole('button', { name: 'Back' }), region.getByRole('heading', { level: 1, name: title })];
 }
 
-// Receive and Send open their choice page first; the option opens the page of the flow behind it.
-// The assertions keep the feature flag but do not assume the router preserves the language parameter.
+// Receive opens the QR page and Send opens the camera. The assertions keep the feature flag but do
+// not assume the router preserves the language parameter.
 async function openReceive(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
-  await walletPage(page, 'Receive')
-    .getByRole('button', { name: /Receive Bitcoin to my address/ })
-    .click();
-  await expect(page).toHaveURL(/\/wallet\/receive\/address\?feature=Passkey(?:&|$)/);
+  await expect(page).not.toHaveURL(/\/wallet\/receive\/address/);
 }
 
 async function openSend(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
-  await walletPage(page, 'Send')
-    .getByRole('button', { name: /Send Bitcoin to an address/ })
-    .click();
-  await expect(page).toHaveURL(/\/wallet\/send\/address\?feature=Passkey(?:&|$)/);
+  await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
+}
+
+async function denyCameraForScreenshot(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    class BarcodeDetectorStub {
+      detect() {
+        return Promise.resolve([]);
+      }
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: BarcodeDetectorStub });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')) },
+    });
+    (window as unknown as HistoryWindow).__dfxHandbookPasskeyAddressBook = { entries: [], save: () => undefined };
+  });
+}
+
+async function openCameraFixture(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    class BarcodeDetectorStub {
+      detect() {
+        return Promise.resolve([]);
+      }
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: BarcodeDetectorStub });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop() {} }] }) },
+    });
+  });
+}
+
+// Compact stacked tiles: four-slot width at 390px, 24px icon, 14px from the top.
+async function expectCompactTile(tile: Locator, tone: 'camera' | 'light'): Promise<void> {
+  const box = await tile.boundingBox();
+  if (box === null) throw new Error('action tile is missing');
+  expect(box.width).toBeGreaterThan(76);
+  expect(box.width).toBeLessThan(96);
+  expect(box.height).toBeGreaterThanOrEqual(72);
+  const metrics = await tile.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const svg = node.querySelector('svg');
+    const svgBox = svg?.getBoundingClientRect();
+    const buttonBox = node.getBoundingClientRect();
+    return {
+      paddingTop: style.paddingTop,
+      radius: style.borderTopLeftRadius,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      color: style.color,
+      background: style.backgroundColor,
+      svgWidth: svgBox?.width ?? 0,
+      svgTop: svgBox === undefined ? -1 : svgBox.y - buttonBox.y,
+    };
+  });
+  expect(metrics.paddingTop).toBe('14px');
+  expect(metrics.radius).toBe('16px');
+  expect(metrics.fontSize).toBe('14px');
+  expect(Number(metrics.fontWeight)).toBe(600);
+  expect(metrics.svgWidth).toBeGreaterThan(22);
+  expect(metrics.svgWidth).toBeLessThan(26);
+  expect(metrics.svgTop).toBeGreaterThan(12);
+  expect(metrics.svgTop).toBeLessThan(18);
+  if (tone === 'camera') {
+    expect(metrics.color).toBe('rgb(255, 255, 255)');
+    expect(metrics.background).toBe('rgba(7, 36, 64, 0.72)');
+  } else {
+    expect(metrics.color).toBe('rgb(7, 36, 64)');
+    expect(metrics.background).toBe('rgb(255, 255, 255)');
+  }
+}
+
+// Receive tiles use the reference columns, not the camera four-slot window.
+async function expectReceiveTile(tile: Locator, width: { min: number; max: number }): Promise<void> {
+  const box = await tile.boundingBox();
+  if (box === null) throw new Error('receive tile is missing');
+  expect(box.width).toBeGreaterThan(width.min);
+  expect(box.width).toBeLessThan(width.max);
+  expect(box.height).toBeGreaterThanOrEqual(72);
+  const metrics = await tile.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const svg = node.querySelector('svg');
+    const svgBox = svg?.getBoundingClientRect();
+    const buttonBox = node.getBoundingClientRect();
+    return {
+      paddingTop: style.paddingTop,
+      radius: style.borderTopLeftRadius,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      color: style.color,
+      background: style.backgroundColor,
+      svgWidth: svgBox?.width ?? 0,
+      svgTop: svgBox === undefined ? -1 : svgBox.y - buttonBox.y,
+    };
+  });
+  expect(metrics.paddingTop).toBe('14px');
+  expect(metrics.radius).toBe('16px');
+  expect(metrics.fontSize).toBe('14px');
+  expect(Number(metrics.fontWeight)).toBe(600);
+  expect(metrics.svgWidth).toBeGreaterThan(22);
+  expect(metrics.svgWidth).toBeLessThan(26);
+  expect(metrics.svgTop).toBeGreaterThan(12);
+  expect(metrics.svgTop).toBeLessThan(18);
+  expect(metrics.color).toBe('rgb(7, 36, 64)');
+  expect(metrics.background).toBe('rgb(255, 255, 255)');
+}
+
+function nearReceive(actual: number, expected: number): void {
+  expect(Math.abs(actual - expected)).toBeLessThan(2);
+}
+
+// The outer address card, not the QR frame. A missing border or a desk top/bottom shift fails here.
+async function expectReceiveCanvas(page: Page, receive: Locator, kind: 'desk' | 'phone'): Promise<void> {
+  const card = receive.getByTestId('passkey-receive-card');
+  const qr = receive.getByTestId('passkey-receive-qr');
+  const copy = receive.getByRole('button', { name: 'Copy' });
+  const heading = receive.getByRole('heading', { level: 1, name: RECEIVE_PAGE });
+  await expect(heading).toHaveText('Receive');
+  await expect(page).toHaveTitle(/^Receive · DFX Wallet$/);
+  const chrome = await card.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      borderTopWidth: style.borderTopWidth,
+      borderTopStyle: style.borderTopStyle,
+      borderTopColor: style.borderTopColor,
+      background: style.backgroundColor,
+      radius: style.borderTopLeftRadius,
+      paddingTop: style.paddingTop,
+      paddingRight: style.paddingRight,
+      paddingBottom: style.paddingBottom,
+      paddingLeft: style.paddingLeft,
+    };
+  });
+  expect(chrome.borderTopWidth).toBe('1px');
+  expect(chrome.borderTopStyle).toBe('solid');
+  expect(chrome.borderTopColor).toBe('rgb(234, 236, 240)');
+  expect(chrome.background).toBe('rgb(255, 255, 255)');
+  expect(chrome.radius).toBe('16px');
+  expect(chrome.paddingTop).toBe('20px');
+  expect(chrome.paddingRight).toBe('20px');
+  expect(chrome.paddingBottom).toBe('20px');
+  expect(chrome.paddingLeft).toBe('20px');
+  const qrChrome = await qr.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      paddingTop: style.paddingTop,
+      radius: style.borderTopLeftRadius,
+      borderTopWidth: style.borderTopWidth,
+    };
+  });
+  expect(qrChrome.paddingTop).toBe('10px');
+  expect(qrChrome.radius).toBe('12px');
+  expect(qrChrome.borderTopWidth).toBe('1px');
+  const fitPad = await receive.locator('.passkey-receive-fit').evaluate((node) => getComputedStyle(node).paddingBottom);
+  expect(fitPad).toBe('24px');
+  const cardBox = await card.boundingBox();
+  const copyBox = await copy.boundingBox();
+  const headingBox = await heading.boundingBox();
+  const headerBox = await heading.locator('..').boundingBox();
+  const qrBox = await qr.boundingBox();
+  const viewport = page.viewportSize();
+  if (
+    cardBox === null ||
+    copyBox === null ||
+    headingBox === null ||
+    headerBox === null ||
+    qrBox === null ||
+    viewport === null
+  ) {
+    throw new Error('receive canvas geometry is missing');
+  }
+  nearReceive(qrBox.width, 232);
+  nearReceive(qrBox.height, 232);
+  if (kind === 'desk') {
+    nearReceive(cardBox.x, 380);
+    nearReceive(cardBox.width, 520);
+    nearReceive(cardBox.y, 76);
+    nearReceive(cardBox.y + cardBox.height, 608);
+    nearReceive(copyBox.y, 624);
+    nearReceive(copyBox.y + copyBox.height, 696);
+    nearReceive(headingBox.x, 420);
+    nearReceive(headerBox.y, 24);
+  } else {
+    nearReceive(cardBox.x, 20);
+    nearReceive(cardBox.width, 350);
+    nearReceive(headerBox.y, 0);
+    nearReceive(headingBox.x, 60);
+    nearReceive(copyBox.y + copyBox.height, viewport.height - 24);
+  }
+  for (const control of [copy, receive.getByRole('button', { name: 'Back' })]) {
+    await control.focus();
+    const ring = await control.evaluate((node) => {
+      const style = getComputedStyle(node);
+      const box = node.getBoundingClientRect();
+      const extra = (Number.parseFloat(style.outlineWidth) || 0) + (Number.parseFloat(style.outlineOffset) || 0);
+      return {
+        top: box.top - extra,
+        left: box.left - extra,
+        right: box.right + extra,
+        bottom: box.bottom + extra,
+      };
+    });
+    expect(ring.top).toBeGreaterThanOrEqual(-1);
+    expect(ring.left).toBeGreaterThanOrEqual(-1);
+    expect(ring.right).toBeLessThanOrEqual(viewport.width + 1);
+    expect(ring.bottom).toBeLessThanOrEqual(viewport.height + 1);
+  }
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+    window.scrollTo(0, 0);
+  });
+}
+
+// Fixed-viewport capture. The receive stage fits 1280×720 and 390×844, so the shot must not grow the page.
+async function shootReceive(
+  page: Page,
+  name: string,
+  size: { width: number; height: number },
+  controls: Locator[],
+): Promise<void> {
+  const viewport = page.viewportSize();
+  if (viewport === null || viewport.width !== size.width || viewport.height !== size.height) {
+    throw new Error(
+      `viewport ${viewport?.width ?? 'missing'}×${viewport?.height ?? 'missing'} ` +
+        `is not ${size.width}×${size.height} before ${name}`,
+    );
+  }
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  if (overflow > 1) throw new Error(`horizontal overflow ${overflow} before ${name}`);
+  for (let index = 0; index < controls.length; index += 1) {
+    const control = controls[index];
+    if (control === undefined) throw new Error(`required control is missing (${name} #${index})`);
+    const box = await control.boundingBox();
+    if (box === null) throw new Error(`required control bounding box is null (${name} #${index})`);
+    const outside =
+      box.y < 0 || box.y + box.height > viewport.height || box.x < 0 || box.x + box.width > viewport.width + 1;
+    if (outside) {
+      throw new Error(
+        `required control is outside the viewport (${name} #${index}): ` +
+          `x=${box.x} y=${box.y} width=${box.width} height=${box.height} viewport=${viewport.width}×${viewport.height}`,
+      );
+    }
+  }
+  await expect(page).toHaveScreenshot(name, { fullPage: false });
+}
+
+async function enableReceiveShare(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: (data?: ShareData) => {
+        (window as unknown as HistoryWindow).__dfxHandbookShared = data;
+        return Promise.resolve();
+      },
+    });
+  });
 }
 
 // The login layout clips inside overflow-auto. Expanding those nodes and growing the viewport is
@@ -422,6 +692,30 @@ async function shoot(page: Page, name: string, controls: Locator[]): Promise<voi
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
+// Opaque neutral cover. A public baseline must not show recovery words, including these fixture words.
+// The box is drawn only into the screenshot. The test still asserts the words are on screen.
+const RECOVERY_WORD_MASK = '#808080';
+
+function maskRecoveryWords(page: Page): { mask: Locator[]; maskColor: string } {
+  return { mask: [page.getByTestId('passkey-recovery-words')], maskColor: RECOVERY_WORD_MASK };
+}
+
+// The mask covers the list only in the PNG. Each row must already show a rendered word, not only its index.
+// The word stays in the page: this check does not record it or write it out.
+async function expectRevealedRecoveryWords(page: Page): Promise<void> {
+  const items = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+  await expect(items).toHaveCount(12);
+  for (let index = 0; index < 12; index++) {
+    const item = items.nth(index);
+    const position = String(index + 1);
+    await expect(item).toBeVisible();
+    await expect(item.getByText(position, { exact: true })).toBeVisible();
+    const rendered = (await item.innerText()).replace(/\s+/g, ' ').trim();
+    const word = rendered.startsWith(position) ? rendered.slice(position.length).trim() : '';
+    if (!/^[a-z]+$/.test(word)) throw new Error(`recovery list item ${position} has no rendered word`);
+  }
+}
+
 // wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
 // name; its "Create wallet" button starts the passkey ceremony.
 async function registerThroughGuidance(page: Page): Promise<void> {
@@ -431,6 +725,11 @@ async function registerThroughGuidance(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
+
+// Context routes only, so page-level fixture routes stay untouched. Both describes below share this.
+test.beforeEach(async ({ context }) => {
+  await installPasskeyBrandAssets(context);
+});
 
 test.describe('Passkey login', () => {
   test('shows the passkey tile when the feature flag is set', async ({ page }) => {
@@ -512,53 +811,62 @@ test.describe('Passkey login', () => {
     await shoot(page, 'passkey-desk-unlocked.png', await deskControls(page));
   });
 
-  test('shows the Receive choice page with the own address and a bank transfer purchase', async ({ page }) => {
+  test('opens the QR page from Receive and returns Back to the wallet', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
-    const choice = walletPage(page, 'Receive');
-    await expect(choice.getByRole('heading', { level: 1, name: 'Receive' })).toBeFocused();
+    await expect(page).not.toHaveURL(/\/wallet\/receive\/address/);
+    const receive = walletPage(page, RECEIVE_PAGE);
+    await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeFocused();
     await expect(page).toHaveTitle(/^Receive · DFX Wallet$/);
-    const own = choice.getByRole('button', { name: /Receive Bitcoin to my address/ });
-    const buy = choice.getByRole('button', { name: /Buy with a bank transfer/ });
-    await expect(own).toBeEnabled();
+    const buy = receive.getByRole('button', { name: 'Bank purchase' });
+    await expect(receive.getByRole('button', { name: 'Copy' })).toBeEnabled();
     await expect(buy).toBeEnabled();
-    await expect(own.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(1);
+    await expect(buy.locator('svg')).toHaveCount(1);
     await expect(buy.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
-    await shoot(page, 'passkey-desk-receive-choice.png', [...(await pageControls(page, 'Receive')), own, buy]);
+    await expect(receive.getByRole('button', { name: /Receive Bitcoin to my address/ })).toHaveCount(0);
+    await expect(receive.getByRole('button', { name: /Buy with a bank transfer/ })).toHaveCount(0);
 
     // Back returns to /wallet. The desk was opened on /login, so Back replaces the page instead of
     // walking history back to the login screen.
-    await choice.getByRole('button', { name: 'Back' }).click();
+    await receive.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\?feature=Passkey(?:&|$)/);
     await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeFocused();
   });
 
-  test('shows the Send choice page with exactly an address and a sale to the bank account', async ({ page }) => {
+  test('opens the camera from Send and keeps browser history with the wallet', async ({ page }) => {
     await registerUnlockedDesk(page);
+    // The registration starts on /login. Use the Receive page's Back control to enter /wallet.
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await walletPage(page, RECEIVE_PAGE).getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\?feature=Passkey(?:&|$)/);
+    const source = page.url();
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
-    const choice = walletPage(page, 'Send');
-    const address = choice.getByRole('button', { name: /Send Bitcoin to an address/ });
-    const sell = choice.getByRole('button', { name: /Sell to my bank account/ });
-    await expect(address).toBeEnabled();
-    await expect(sell).toBeEnabled();
-    await expect(address.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(1);
-    await expect(sell.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
-    await expect(choice.getByRole('button')).toHaveCount(3);
-    await shoot(page, 'passkey-desk-send-choice.png', [...(await pageControls(page, 'Send')), address, sell]);
+    await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
+    const send = walletPage(page, SEND_PAGE);
+    const bank = send.getByRole('button', { name: 'Bank account' });
+    await expect(send.getByRole('button', { name: 'Paste' })).toBeEnabled();
+    await expect(send.getByRole('button', { name: 'Enter' })).toBeEnabled();
+    await expect(bank).toBeEnabled();
+    await expect(bank.locator('svg')).toHaveCount(1);
+    await expect(bank.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
+    await expect(send.getByRole('button', { name: /Send Bitcoin to an address/ })).toHaveCount(0);
+    await expect(send.getByRole('button', { name: /Sell to my bank account/ })).toHaveCount(0);
 
-    // Browser back and forward move between the wallet pages without leaving the unlocked desk.
-    await address.click();
-    await expect(page).toHaveURL(/\/wallet\/send\/address\?feature=Passkey(?:&|$)/);
-    await expect(walletPage(page, SEND_PAGE).getByRole('button', { name: 'Enter' })).toBeVisible();
+    // Genuine browser Back returns to the entry captured above. The wallet view stays on it.
+    // In-app Back is a separate control and is not this path.
     await page.goBack();
-    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
+    expect(page.url()).toBe(source);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     await page.goForward();
-    await expect(walletPage(page, SEND_PAGE)).toBeVisible();
+    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
+    await expect(walletPage(page, SEND_PAGE).getByRole('button', { name: 'Enter' })).toBeVisible();
   });
 
-  test('stays on the Receive choice while a bank purchase sign-in waits', async ({ page }) => {
+  test('stays on the QR page while a bank purchase sign-in waits', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.route('**/v1/**', async (route) => {
       if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
@@ -566,17 +874,21 @@ test.describe('Passkey login', () => {
     });
     await page.route('**/v2/**', async () => new Promise(() => undefined));
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await walletPage(page, 'Receive').getByRole('button', { name: /Buy with a bank transfer/ }).click();
-    const choice = walletPage(page, 'Receive');
+    const receive = walletPage(page, RECEIVE_PAGE);
+    const buy = receive.getByRole('button', { name: 'Bank purchase' });
+    await buy.click();
     await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
     await expect(page).not.toHaveURL(/\/wallet\/buy/);
-    await expect(choice.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-    await expect(choice.getByRole('heading', { level: 1, name: 'Buy with a bank transfer' })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/\/buy/);
+    await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
+    await expect(receive.getByTestId('passkey-receive-qr')).toBeVisible();
+    await expect(receive.getByRole('heading', { level: 1, name: 'Buy with a bank transfer' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
     await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
+    await expect(buy).toBeDisabled();
   });
 
-  test('stays on the Send choice while a bank sale sign-in waits', async ({ page }) => {
+  test('stays on the camera page while a bank sale sign-in waits', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.route('**/v1/**', async (route) => {
       if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
@@ -584,74 +896,217 @@ test.describe('Passkey login', () => {
     });
     await page.route('**/v2/**', async () => new Promise(() => undefined));
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await walletPage(page, 'Send').getByRole('button', { name: /Sell to my bank account/ }).click();
-    const choice = walletPage(page, 'Send');
+    const send = walletPage(page, SEND_PAGE);
+    const bank = send.getByRole('button', { name: 'Bank account' });
+    await bank.click();
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
     await expect(page).not.toHaveURL(/\/wallet\/sell/);
-    await expect(choice.getByRole('heading', { level: 1, name: 'Send' })).toBeVisible();
-    await expect(choice.getByRole('heading', { level: 1, name: 'Sell to my bank account' })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/\/sell(?:\?|$)/);
+    await expect(send.getByRole('heading', { level: 1, name: 'Send' })).toBeVisible();
+    await expect(send.getByRole('button', { name: 'Paste' })).toBeVisible();
+    await expect(send.getByRole('heading', { level: 1, name: 'Sell to my bank account' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
     await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
+    await expect(bank).toBeDisabled();
   });
 
   test('shows the Bitcoin Regtest receive address on the unlocked desk', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openReceive(page);
-    const receive = walletPage(page, 'Receive Bitcoin to my address');
-    // Bitcoin is the only enabled family, so its address shows without a choice.
+    const receive = walletPage(page, RECEIVE_PAGE);
+    // Bitcoin is the only enabled family, so its address shows without a family row.
     await expect(receive.getByRole('button', { name: 'Bitcoin Regtest', exact: true })).toHaveCount(0);
     await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toHaveCount(0);
     await expect(receive.getByRole('button', { name: 'Spark', exact: true })).toHaveCount(0);
     const address = page.getByTestId('passkey-receive-address');
     expect(await address.getAttribute('aria-label')).toMatch(BCRT1_ADDRESS);
-    await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible();
+    const copy = page.getByRole('button', { name: 'Copy' });
+    const bank = page.getByRole('button', { name: 'Bank purchase' });
+    await expect(copy).toBeVisible();
+    await expect(bank).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0);
+    await expect(bank.locator('svg')).toHaveCount(1);
     const qr = page.locator('[data-testid=passkey-receive-qr]');
     await expect(qr).toBeVisible();
-    await shoot(page, 'passkey-desk-receive-bitcoin.png', [
-      ...(await pageControls(page, 'Receive Bitcoin to my address')),
-      page.getByRole('button', { name: 'Copy' }),
-      qr,
-    ]);
+    await expect(qr.locator('svg')).toBeVisible();
+    await expectReceiveTile(copy, { min: 248, max: 264 });
+    await expectReceiveTile(bank, { min: 248, max: 264 });
+    const copyBox = await copy.boundingBox();
+    const bankBox = await bank.boundingBox();
+    const receiveBox = await receive.boundingBox();
+    const qrBox = await qr.boundingBox();
+    if (copyBox === null || bankBox === null || receiveBox === null || qrBox === null) {
+      throw new Error('receive tile geometry is missing');
+    }
+    expect(copyBox.height).toBeLessThan(80);
+    expect(bankBox.height).toBeLessThan(80);
+    const tileGap = bankBox.x - (copyBox.x + copyBox.width);
+    expect(tileGap).toBeGreaterThan(6);
+    expect(tileGap).toBeLessThan(10);
+    const groupRight = receiveBox.x + receiveBox.width - (bankBox.x + bankBox.width);
+    const groupLeft = copyBox.x - receiveBox.x;
+    expect(Math.abs(groupLeft - groupRight)).toBeLessThan(2);
+    expect(groupLeft).toBeGreaterThan(16);
+    expect(groupLeft).toBeLessThan(28);
+    expect(Math.abs(qrBox.width - qrBox.height)).toBeLessThan(2);
+    const frame = await qr.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        paddingTop: style.paddingTop,
+        borderTopWidth: style.borderTopWidth,
+        radius: style.borderTopLeftRadius,
+        borderTopColor: style.borderTopColor,
+        background: style.backgroundColor,
+      };
+    });
+    expect(frame.paddingTop).toBe('10px');
+    expect(frame.borderTopWidth).toBe('1px');
+    expect(frame.radius).toBe('12px');
+    expect(frame.borderTopColor).toBe('rgb(234, 236, 240)');
+    expect(frame.background).toBe('rgb(255, 255, 255)');
+    const addressStyle = await address.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        fontSize: style.fontSize,
+        columnGap: style.columnGap,
+        lineHeight: style.lineHeight,
+        columns: style.gridTemplateColumns.split(' ').filter((part) => part !== '').length,
+        color: style.color,
+        fontFamily: style.fontFamily,
+      };
+    });
+    expect(addressStyle.fontSize).toBe('15px');
+    expect(addressStyle.columnGap).toBe('12px');
+    expect(addressStyle.lineHeight).toBe('24px');
+    expect(addressStyle.columns).toBe(4);
+    expect(addressStyle.color).toBe('rgb(7, 36, 64)');
+    expect(addressStyle.fontFamily.toLowerCase()).toContain('source code pro');
+    await expectReceiveCanvas(page, receive, 'desk');
+    await shootReceive(
+      page,
+      'passkey-desk-receive-bitcoin.png',
+      { width: 1280, height: 720 },
+      [
+        ...(await pageControls(page, RECEIVE_PAGE)),
+        page.getByRole('button', { name: 'Copy' }),
+        page.getByRole('button', { name: 'Bank purchase' }),
+        qr,
+      ],
+    );
   });
 
   test('shows the receive address with Copy and Share when the browser can share', async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'share', {
-        configurable: true,
-        value: (data?: ShareData) => {
-          (window as unknown as HistoryWindow).__dfxHandbookShared = data;
-          return Promise.resolve();
-        },
-      });
-    });
+    await enableReceiveShare(page);
     await registerUnlockedDesk(page);
     await openReceive(page);
-    await expect(page).toHaveURL(/\/wallet\/receive\/address\?feature=Passkey(?:&|$)/);
+    await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
+    await expect(page).not.toHaveURL(/\/address/);
     const copy = page.getByRole('button', { name: 'Copy' });
     const share = page.getByRole('button', { name: 'Share' });
+    const bank = page.getByRole('button', { name: 'Bank purchase' });
     await expect(copy).toBeVisible();
     await expect(share).toBeVisible();
+    await expect(bank).toBeVisible();
     const qr = page.locator('[data-testid=passkey-receive-qr]');
-    await shoot(page, 'passkey-desk-receive-bitcoin-share.png', [
-      ...(await pageControls(page, 'Receive Bitcoin to my address')),
-      copy,
-      share,
-      qr,
-    ]);
+    await expect(qr).toBeVisible();
+    await expectReceiveTile(copy, { min: 160, max: 176 });
+    await expectReceiveTile(share, { min: 160, max: 176 });
+    await expectReceiveTile(bank, { min: 160, max: 176 });
+    const copyBox = await copy.boundingBox();
+    const shareBox = await share.boundingBox();
+    const bankBox = await bank.boundingBox();
+    const receive = walletPage(page, RECEIVE_PAGE);
+    const receiveBox = await receive.boundingBox();
+    if (copyBox === null || shareBox === null || bankBox === null || receiveBox === null) {
+      throw new Error('receive tile geometry is missing');
+    }
+    const gap = shareBox.x - (copyBox.x + copyBox.width);
+    const bankGap = bankBox.x - (shareBox.x + shareBox.width);
+    expect(gap).toBeGreaterThan(6);
+    expect(gap).toBeLessThan(10);
+    expect(bankGap).toBeGreaterThan(6);
+    expect(bankGap).toBeLessThan(10);
+    const groupRight = receiveBox.x + receiveBox.width - (bankBox.x + bankBox.width);
+    const groupLeft = copyBox.x - receiveBox.x;
+    expect(Math.abs(groupLeft - groupRight)).toBeLessThan(2);
+    expect(groupLeft).toBeGreaterThan(16);
+    expect(groupLeft).toBeLessThan(28);
+    await expectReceiveCanvas(page, receive, 'desk');
+    await shootReceive(
+      page,
+      'passkey-desk-receive-bitcoin-share.png',
+      { width: 1280, height: 720 },
+      [...(await pageControls(page, RECEIVE_PAGE)), copy, share, bank, qr],
+    );
+  });
+
+  test('shows the 390 phone receive address with Copy and Share when sharing is supported', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await enableReceiveShare(page);
+    await registerUnlockedDesk(page);
+    await openReceive(page);
+    const receive = walletPage(page, RECEIVE_PAGE);
+    const copy = receive.getByRole('button', { name: 'Copy' });
+    const share = receive.getByRole('button', { name: 'Share' });
+    const bank = receive.getByRole('button', { name: 'Bank purchase' });
+    await expect(copy).toBeVisible();
+    await expect(share).toBeVisible();
+    await expect(bank).toBeVisible();
+    const qr = receive.locator('[data-testid=passkey-receive-qr]');
+    await expect(qr.locator('svg')).toBeVisible();
+    await expectReceiveTile(copy, { min: 104, max: 120 });
+    await expectReceiveTile(share, { min: 104, max: 120 });
+    await expectReceiveTile(bank, { min: 104, max: 120 });
+    const copyBox = await copy.boundingBox();
+    const shareBox = await share.boundingBox();
+    const bankBox = await bank.boundingBox();
+    const receiveBox = await receive.boundingBox();
+    if (copyBox === null || shareBox === null || bankBox === null || receiveBox === null) {
+      throw new Error('receive tile geometry is missing');
+    }
+    const gap = shareBox.x - (copyBox.x + copyBox.width);
+    const bankGap = bankBox.x - (shareBox.x + shareBox.width);
+    expect(gap).toBeGreaterThan(6);
+    expect(gap).toBeLessThan(10);
+    expect(bankGap).toBeGreaterThan(6);
+    expect(bankGap).toBeLessThan(10);
+    const groupRight = receiveBox.x + receiveBox.width - (bankBox.x + bankBox.width);
+    expect(Math.abs(copyBox.x - receiveBox.x - groupRight)).toBeLessThan(12);
+    expect(copyBox.x - receiveBox.x).toBeGreaterThan(12);
+    expect(copyBox.x - receiveBox.x).toBeLessThan(28);
+    await expectReceiveCanvas(page, receive, 'phone');
+    await shootReceive(
+      page,
+      'passkey-phone-receive-bitcoin-share.png',
+      { width: 390, height: 844 },
+      [...(await pageControls(page, RECEIVE_PAGE)), copy, share, bank, qr],
+    );
   });
 
   test('shows the blocked-camera send entry with Paste and Enter', async ({ page }) => {
+    await denyCameraForScreenshot(page);
     await registerUnlockedDesk(page);
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
     const paste = send.getByRole('button', { name: 'Paste' });
     const enter = send.getByRole('button', { name: 'Enter' });
+    const bank = send.getByRole('button', { name: 'Bank account' });
     const alert = send.getByRole('alert');
     await expect(alert).toContainText('Camera access is blocked.');
-    await shoot(page, 'passkey-desk-send-denied.png', [...(await pageControls(page, SEND_PAGE)), alert, paste, enter]);
+    await expect(send.getByTestId('passkey-send-radial')).toHaveCount(0);
+    await expect(bank.locator('svg')).toHaveCount(1);
+    await shoot(page, 'passkey-desk-send-denied.png', [
+      ...(await pageControls(page, SEND_PAGE)),
+      alert,
+      paste,
+      enter,
+      send.getByRole('button', { name: 'Address book' }),
+      bank,
+    ]);
   });
 
   test('places the blocked-camera warning above the footer tools', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
     await registerUnlockedDesk(page);
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
@@ -659,9 +1114,11 @@ test.describe('Passkey login', () => {
     const alert = send.getByRole('alert');
     const paste = send.getByRole('button', { name: 'Paste' });
     const enter = send.getByRole('button', { name: 'Enter' });
+    const bank = send.getByRole('button', { name: 'Bank account' });
     await expect(alert).toBeVisible();
     await expect(paste).toBeVisible();
     await expect(enter).toBeVisible();
+    await expect(bank).toBeVisible();
     const panelBox = await panel.boundingBox();
     const alertBox = await alert.boundingBox();
     const pasteBox = await paste.boundingBox();
@@ -673,13 +1130,39 @@ test.describe('Passkey login', () => {
     expect(footerGap).toBeGreaterThan(8);
     expect(footerGap).toBeLessThan(28);
     expect(pasteBox.y).toBeGreaterThan(alertBox.y + alertBox.height);
+    const enterBox = await enter.boundingBox();
+    const bankBox = await bank.boundingBox();
+    if (enterBox === null || bankBox === null) throw new Error('camera geometry is missing');
+    expect(pasteBox.width).toBeGreaterThan(110);
+    expect(pasteBox.width).toBeLessThan(140);
+    const tileGap = enterBox.x - (pasteBox.x + pasteBox.width);
+    const bankGap = bankBox.x - (enterBox.x + enterBox.width);
+    expect(tileGap).toBeGreaterThan(4);
+    expect(tileGap).toBeLessThan(12);
+    expect(bankGap).toBeGreaterThan(4);
+    expect(bankGap).toBeLessThan(12);
     const pasteInset = pasteBox.x - panelBox.x;
-    expect(pasteInset).toBeGreaterThan(12);
-    expect(pasteInset).toBeLessThan(24);
+    const bankInset = panelBox.x + panelBox.width - (bankBox.x + bankBox.width);
+    expect(Math.abs(pasteInset - bankInset)).toBeLessThan(8);
+    expect(pasteInset).toBeGreaterThan(16);
+    const header = send.getByRole('heading', { level: 1 }).locator('..');
+    const headerBox = await header.boundingBox();
+    const viewport = page.viewportSize();
+    if (viewport === null || headerBox === null) throw new Error('camera head is missing');
+    expect(viewport.width).toBe(1280);
+    expect(viewport.height).toBe(720);
+    expect(Math.abs(headerBox.y - 24)).toBeLessThan(2);
+    expect(Math.abs(headerBox.x - 360)).toBeLessThan(2);
+    expect(Math.abs(headerBox.width - 560)).toBeLessThan(2);
+    expect(Math.abs(panelBox.x - 360)).toBeLessThan(2);
+    expect(Math.abs(panelBox.width - 560)).toBeLessThan(2);
+    expect(Math.abs(panelBox.y - 76)).toBeLessThan(2);
+    expect(Math.abs(panelBox.y + panelBox.height - 696)).toBeLessThan(2);
   });
 
   test('fills the phone width with the blocked camera and keeps its controls in view', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await denyCameraForScreenshot(page);
     await registerUnlockedDesk(page);
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
@@ -687,14 +1170,19 @@ test.describe('Passkey login', () => {
     const alert = send.getByRole('alert');
     const paste = send.getByRole('button', { name: 'Paste' });
     const enter = send.getByRole('button', { name: 'Enter' });
+    const book = send.getByRole('button', { name: 'Address book' });
+    const bank = send.getByRole('button', { name: 'Bank account' });
     await expect(alert).toBeVisible();
     await expect(paste).toBeVisible();
     await expect(enter).toBeVisible();
+    await expect(bank).toBeVisible();
     const viewport = page.viewportSize();
     const panelBox = await panel.boundingBox();
     const pasteBox = await paste.boundingBox();
     const enterBox = await enter.boundingBox();
-    if (viewport === null || panelBox === null || pasteBox === null || enterBox === null) {
+    const bookBox = await book.boundingBox();
+    const bankBox = await bank.boundingBox();
+    if (!viewport || !panelBox || !pasteBox || !enterBox || !bookBox || !bankBox) {
       throw new Error('camera geometry is missing');
     }
     expect(Math.abs(panelBox.width - viewport.width)).toBeLessThan(2);
@@ -704,9 +1192,49 @@ test.describe('Passkey login', () => {
     expect(enterBox.y).toBeGreaterThanOrEqual(0);
     expect(pasteBox.y + pasteBox.height).toBeLessThanOrEqual(viewport.height);
     expect(enterBox.y + enterBox.height).toBeLessThanOrEqual(viewport.height);
+    expect(bankBox.y + bankBox.height).toBeLessThanOrEqual(viewport.height);
     const bottomGap = viewport.height - (panelBox.y + panelBox.height);
     expect(bottomGap).toBeGreaterThan(-2);
-    expect(bottomGap).toBeLessThan(24);
+    expect(bottomGap).toBeLessThan(2);
+    const tileInset = viewport.height - (pasteBox.y + pasteBox.height);
+    expect(tileInset).toBeGreaterThan(12);
+    expect(tileInset).toBeLessThan(20);
+    await expectCompactTile(paste, 'camera');
+    await expectCompactTile(enter, 'camera');
+    await expectCompactTile(book, 'camera');
+    await expectCompactTile(bank, 'camera');
+    const tileGap = enterBox.x - (pasteBox.x + pasteBox.width);
+    const bookGap = bookBox.x - (enterBox.x + enterBox.width);
+    const bankGap = bankBox.x - (bookBox.x + bookBox.width);
+    expect(tileGap).toBeGreaterThan(6);
+    expect(tileGap).toBeLessThan(10);
+    expect(bookGap).toBeGreaterThan(6);
+    expect(bookGap).toBeLessThan(10);
+    expect(bankGap).toBeGreaterThan(6);
+    expect(bankGap).toBeLessThan(10);
+    const groupRight = panelBox.x + panelBox.width - (bankBox.x + bankBox.width);
+    expect(Math.abs(pasteBox.x - panelBox.x - groupRight)).toBeLessThan(8);
+    expect(Math.abs(pasteBox.x - panelBox.x - 16)).toBeLessThan(2);
+    const row = await paste.evaluate((node) => {
+      const parent = node.parentElement;
+      if (!parent) return null;
+      const style = getComputedStyle(parent);
+      return { paddingLeft: style.paddingLeft, paddingBottom: style.paddingBottom, columnGap: style.columnGap };
+    });
+    if (row === null) throw new Error('camera tile row is missing');
+    expect(row.paddingLeft).toBe('16px');
+    expect(row.paddingBottom).toBe('16px');
+    expect(row.columnGap).toBe('8px');
+    const header = send.getByRole('heading', { level: 1 }).locator('..');
+    const headerBox = await header.boundingBox();
+    if (headerBox === null) throw new Error('camera head is missing');
+    expect(headerBox.height).toBeGreaterThanOrEqual(52);
+    expect(headerBox.height).toBeLessThan(60);
+    expect(Math.abs(headerBox.y)).toBeLessThan(2);
+    expect(Math.abs(panelBox.x)).toBeLessThan(2);
+    expect(Math.abs(panelBox.width - 390)).toBeLessThan(2);
+    expect(Math.abs(panelBox.y - 52)).toBeLessThan(2);
+    expect(Math.abs(panelBox.y - (headerBox.y + headerBox.height))).toBeLessThan(2);
     await expect(page).toHaveScreenshot('passkey-desk-send-denied-mobile.png');
   });
 
@@ -748,28 +1276,20 @@ test.describe('Passkey login', () => {
   });
 
   test('shows the live camera entry immediately', async ({ page }) => {
-    await page.addInitScript(() => {
-      class BarcodeDetectorStub {
-        detect() {
-          return Promise.resolve([]);
-        }
-      }
-      Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: BarcodeDetectorStub });
-      Object.defineProperty(navigator, 'mediaDevices', {
-        configurable: true,
-        value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop() {} }] }) },
-      });
-    });
+    await openCameraFixture(page);
     await registerUnlockedDesk(page);
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
     const video = send.locator('[data-testid="passkey-send-scan"]');
+    const radial = send.getByTestId('passkey-send-radial');
     await expect(video).toBeVisible();
+    await expect(radial).toBeVisible();
     await expect(send.getByText('Point the camera at a QR code')).toBeVisible();
     await shoot(page, 'passkey-desk-send-camera.png', [
       ...(await pageControls(page, SEND_PAGE)),
       send.getByRole('button', { name: 'Paste' }),
       send.getByRole('button', { name: 'Enter' }),
+      send.getByRole('button', { name: 'Bank account' }),
       video,
     ]);
   });
@@ -795,11 +1315,42 @@ test.describe('Passkey login', () => {
       };
     });
     await registerUnlockedDesk(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
+    const paste = send.getByRole('button', { name: 'Paste' });
+    const enter = send.getByRole('button', { name: 'Enter' });
     const addressBook = send.getByRole('button', { name: 'Address book' });
+    const bank = send.getByRole('button', { name: 'Bank account' });
     await expect(addressBook).toBeVisible();
+    await expect(bank).toBeVisible();
+    await expectCompactTile(paste, 'camera');
+    await expectCompactTile(enter, 'camera');
+    await expectCompactTile(addressBook, 'camera');
+    await expectCompactTile(bank, 'camera');
+    const panelBox = await send.locator('[data-testid=passkey-send-camera]').boundingBox();
+    const pasteBox = await paste.boundingBox();
+    const enterBox = await enter.boundingBox();
+    const bookBox = await addressBook.boundingBox();
+    const bankBox = await bank.boundingBox();
+    if (panelBox === null || pasteBox === null || enterBox === null || bookBox === null || bankBox === null) {
+      throw new Error('camera geometry is missing');
+    }
+    const gaps = [
+      enterBox.x - (pasteBox.x + pasteBox.width),
+      bookBox.x - (enterBox.x + enterBox.width),
+      bankBox.x - (bookBox.x + bookBox.width),
+    ];
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThan(6);
+      expect(gap).toBeLessThan(10);
+    }
+    const groupRight = panelBox.x + panelBox.width - (bankBox.x + bankBox.width);
+    expect(Math.abs(pasteBox.x - panelBox.x - groupRight)).toBeLessThan(8);
+    expect(pasteBox.x - panelBox.x).toBeGreaterThan(8);
+    expect(pasteBox.x - panelBox.x).toBeLessThan(28);
     await expect(page).toHaveScreenshot('passkey-desk-send-camera-address-book.png', { fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await addressBook.click();
     const dialog = page.getByRole('dialog', { name: 'Address book' });
     await expect(dialog.getByRole('button', { name: /Anna/ })).toBeVisible();
@@ -820,23 +1371,62 @@ test.describe('Passkey login', () => {
   });
 
   test('shows the manual-recipient sheet and amount screen', async ({ page }) => {
+    await openCameraFixture(page);
     await registerUnlockedDesk(page);
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
+    await expect(send.getByTestId('passkey-send-scan')).toBeVisible();
     await send.getByRole('button', { name: 'Enter' }).click();
     const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
     await expect(dialog).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-send-manual.png', { fullPage: true });
     await dialog.getByLabel('Address or payment request').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await dialog.getByRole('button', { name: 'Continue' }).click();
-    const amount = send.getByLabel('Amount (sats)');
+    const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
+    const amount = amountPage.getByLabel('Amount (sats)');
     await amount.fill('15000');
-    await expect(send.getByText('Hold until the bar is full')).toBeVisible();
+    await expect(amountPage.getByText('Hold until the bar is full')).toBeVisible();
+    const amountHeading = amountPage.getByRole('heading', { level: 1, name: 'Amount' });
+    const amountHeader = await amountHeading.locator('..').boundingBox();
+    const amountHeadingBox = await amountHeading.boundingBox();
+    const amountBox = await amount.boundingBox();
+    const hold = amountPage.getByRole('button', { name: 'Send everything' });
+    const holdBox = await hold.boundingBox();
+    const continueButton = amountPage.getByRole('button', { name: 'Continue' });
+    const continueBox = await continueButton.boundingBox();
+    if (
+      amountHeader === null ||
+      amountHeadingBox === null ||
+      amountBox === null ||
+      holdBox === null ||
+      continueBox === null
+    ) {
+      throw new Error('amount stage geometry is missing');
+    }
+    nearReceive(amountHeader.x, 360);
+    nearReceive(amountHeader.y, 24);
+    nearReceive(amountHeader.width, 560);
+    nearReceive(amountHeader.height, 52);
+    nearReceive(amountHeadingBox.x, 420);
+    nearReceive(amountHeadingBox.y, 37);
+    nearReceive(amountHeadingBox.height, 26);
+    nearReceive(amountBox.y, 192);
+    nearReceive(holdBox.x, 530);
+    nearReceive(holdBox.y, 431);
+    nearReceive(holdBox.width, 220);
+    nearReceive(holdBox.height, 44);
+    nearReceive(continueBox.x, 380);
+    nearReceive(continueBox.y, 531);
+    nearReceive(continueBox.width, 520);
+    nearReceive(continueBox.height, 52);
+    nearReceive(continueBox.x - amountHeader.x, 20);
+    // The stage just focused the amount field. Blur it so this neutral shot shows the resting control.
+    await amount.blur();
     await shoot(page, 'passkey-desk-send-amount.png', [
-      ...(await pageControls(page, SEND_PAGE)),
+      ...(await pageControls(page, 'Amount')),
       amount,
-      send.getByRole('button', { name: 'Send everything' }),
-      send.getByRole('button', { name: 'Continue' }),
+      amountPage.getByRole('button', { name: 'Send everything' }),
+      amountPage.getByRole('button', { name: 'Continue' }),
     ]);
   });
 
@@ -866,10 +1456,37 @@ test.describe('Passkey login', () => {
     const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
     await dialog.getByLabel('Address or payment request').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await dialog.getByRole('button', { name: 'Continue' }).click();
-    await send.getByLabel('Amount (sats)').fill('15000');
-    await send.getByRole('button', { name: 'Continue' }).click();
-    const review = send.getByTestId('passkey-send-review');
-    await expect(review.getByRole('heading', { name: 'Check the payment' })).toBeVisible();
+    const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
+    await amountPage.getByLabel('Amount (sats)').fill('15000');
+    await amountPage.getByRole('button', { name: 'Continue' }).click();
+    const reviewPage = page.getByRole('region', { name: 'Check the payment', exact: true });
+    const review = reviewPage.getByTestId('passkey-send-review');
+    const reviewHeading = reviewPage.getByRole('heading', { level: 1, name: 'Check the payment', exact: true });
+    await expect(reviewHeading).toBeVisible();
+    await expect(review.getByRole('heading')).toHaveCount(0);
+    const reviewHeader = await reviewHeading.locator('..').boundingBox();
+    const fast = review.getByRole('button', { name: /Fast/ });
+    const fastBox = await fast.boundingBox();
+    const sendButton = review.getByRole('button', { name: 'Send' });
+    const sendBox = await sendButton.boundingBox();
+    if (reviewHeader === null || fastBox === null || sendBox === null) {
+      throw new Error('review stage geometry is missing');
+    }
+    nearReceive(reviewHeader.x, 360);
+    nearReceive(reviewHeader.y, 24);
+    nearReceive(reviewHeader.width, 560);
+    nearReceive(fastBox.x, 384);
+    nearReceive(fastBox.y, 295);
+    nearReceive(fastBox.height, 56);
+    nearReceive(fastBox.width, 170.65625);
+    nearReceive(sendBox.x, 380);
+    nearReceive(sendBox.y, 495);
+    nearReceive(sendBox.width, 520);
+    nearReceive(sendBox.height, 52);
+    const cancel = review.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toHaveCSS('border-top-width', '0px');
+    // Step focus just landed on the live page heading. Blur it so this neutral shot is the resting review.
+    await reviewHeading.blur();
     await expect(page).toHaveScreenshot('passkey-desk-send-review.png', { fullPage: true });
     await review.getByRole('button', { name: /Fast/ }).click();
     await expect(review.getByText('0.00000213 BTC (3 sat/vB)')).toBeVisible();
@@ -878,8 +1495,16 @@ test.describe('Passkey login', () => {
     await expect(review.getByText('0.00000071 BTC (1 sat/vB)')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-send-review-slow.png', { fullPage: true });
     await review.getByRole('button', { name: 'Send' }).click();
-    const done = send.getByTestId('passkey-send-done');
+    const done = page.getByRole('region', { name: 'Sent', exact: true });
     await expect(done.getByRole('status')).toHaveText('Sent');
+    await expect(done.getByRole('heading', { level: 1 })).toHaveCount(0);
+    const doneButton = done.getByRole('button', { name: 'Done' });
+    await expect(doneButton).toBeVisible();
+    const doneBox = await doneButton.boundingBox();
+    if (doneBox === null) throw new Error('done stage geometry is missing');
+    nearReceive(doneBox.x, 380);
+    nearReceive(doneBox.width, 520);
+    nearReceive(doneBox.height, 52);
     await expect(done.getByTestId('passkey-send-txid')).toHaveText('a'.repeat(64));
     await expect(page).toHaveScreenshot('passkey-desk-send-done.png', { fullPage: true });
   });
@@ -905,10 +1530,16 @@ test.describe('Passkey login', () => {
     const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
     await dialog.getByLabel('Address or payment request').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await dialog.getByRole('button', { name: 'Continue' }).click();
-    await send.getByLabel('Amount (sats)').fill('15000');
-    await send.getByRole('button', { name: 'Continue' }).click();
-    await send.getByTestId('passkey-send-review').getByRole('button', { name: 'Send' }).click();
-    await expect(send.getByRole('button', { name: 'Save address to address book' })).toBeVisible();
+    const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
+    await amountPage.getByLabel('Amount (sats)').fill('15000');
+    await amountPage.getByRole('button', { name: 'Continue' }).click();
+    await page
+      .getByRole('region', { name: 'Check the payment', exact: true })
+      .getByRole('button', { name: 'Send' })
+      .click();
+    const done = page.getByRole('region', { name: 'Sent', exact: true });
+    await expect(done.getByRole('button', { name: 'Done' })).toBeVisible();
+    await expect(done.getByRole('button', { name: 'Save address to address book' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-send-done-save-address.png', { fullPage: true });
   });
 
@@ -966,11 +1597,12 @@ test.describe('Passkey login', () => {
     const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
     await dialog.getByLabel('Address or payment request').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await dialog.getByRole('button', { name: 'Continue' }).click();
-    await send.getByLabel('Amount (sats)').fill('900000');
-    await send.getByRole('button', { name: 'Continue' }).click();
-    const alert = send.getByRole('alert');
+    const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
+    await amountPage.getByLabel('Amount (sats)').fill('900000');
+    await amountPage.getByRole('button', { name: 'Continue' }).click();
+    const alert = amountPage.getByRole('alert');
     await expect(alert).toContainText('Insufficient funds');
-    await shoot(page, 'passkey-desk-send-error.png', [...(await pageControls(page, SEND_PAGE)), alert]);
+    await shoot(page, 'passkey-desk-send-error.png', [...(await pageControls(page, 'Amount')), alert]);
   });
 
   test('returns to the form when starting another ceremony', async ({ page }) => {
@@ -1035,9 +1667,9 @@ test.describe('Passkey login', () => {
     await expect(reveal).toBeEnabled();
     await expect(page).toHaveScreenshot('passkey-desk-recovery-confirmed.png', { fullPage: true });
     await reveal.click();
-    await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
-    await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true });
+    await expectRevealedRecoveryWords(page);
+    await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true, ...maskRecoveryWords(page) });
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-hidden.png', { fullPage: true });
@@ -1232,8 +1864,84 @@ test.describe('Passkey wallet design', () => {
   test('shows the wallet, expanded addresses and settings', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByTestId('passkey-test-value')).toBeVisible();
+    await expect(page.getByTestId('passkey-chart')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-chart-skeleton')).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Period' })).toHaveCount(0);
+    // The card header sits inside main, so it has no banner role.
+    const card = page.locator('main header');
+    const box = await card.boundingBox();
+    if (box === null) throw new Error('wallet card is missing');
+    expect(Math.abs(box.x - 20)).toBeLessThan(2);
+    expect(Math.abs(box.y - 8)).toBeLessThan(2);
+    expect(Math.abs(box.width - 350)).toBeLessThan(2);
+    expect(box.height).toBeGreaterThan(200);
+    expect(box.height).toBeLessThan(320);
+    const pad = await card.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        top: style.paddingTop,
+        right: style.paddingRight,
+        bottom: style.paddingBottom,
+        left: style.paddingLeft,
+      };
+    });
+    expect(pad).toEqual({ top: '20px', right: '20px', bottom: '20px', left: '20px' });
+    const stripBox = await page.getByRole('button', { name: 'Show wallet' }).first().boundingBox();
+    if (stripBox === null) throw new Error('expand strip is missing');
+    expect(stripBox.height).toBeGreaterThanOrEqual(48);
+    expect(stripBox.height).toBeLessThan(56);
+    const settings = page.getByRole('button', { name: 'Settings' });
+    const settingsBox = await settings.boundingBox();
+    if (settingsBox === null) throw new Error('settings button is missing');
+    expect(settingsBox.width).toBeLessThanOrEqual(48);
+    const weights = await page.evaluate(() => {
+      const weight = (selector: string): string => {
+        const node = document.querySelector(selector);
+        return node ? getComputedStyle(node).fontWeight : '';
+      };
+      const wallet = Array.from(document.querySelectorAll('h1 span')).find((node) => node.textContent === 'Wallet');
+      return {
+        wallet: wallet ? getComputedStyle(wallet).fontWeight : '',
+        integer: weight('.text-4xl'),
+        fraction: weight('.text-xl'),
+        strip: weight('[aria-expanded]'),
+        receive: weight('nav[aria-label="Actions"] button'),
+        history: weight('section[aria-label="History"] h2'),
+      };
+    });
+    expect(weights).toEqual({
+      wallet: '600',
+      integer: '700',
+      fraction: '400',
+      strip: '600',
+      receive: '600',
+      history: '700',
+    });
+    const historyBox = await page.getByRole('heading', { name: 'History', level: 2 }).boundingBox();
+    if (historyBox === null) throw new Error('history heading is missing');
+    expect(historyBox.y).toBeLessThan(480);
+    expect(historyBox.y).toBeGreaterThan(box.y + box.height);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const wide = await card.boundingBox();
+    const wideSettings = await settings.boundingBox();
+    if (wide === null || wideSettings === null) throw new Error('wide wallet card is missing');
+    expect(Math.abs(wide.x - 380)).toBeLessThan(2);
+    expect(Math.abs(wide.y - 32)).toBeLessThan(2);
+    expect(Math.abs(wide.width - 520)).toBeLessThan(2);
+    expect(wideSettings.width).toBeGreaterThan(80);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const restored = await card.boundingBox();
+    if (restored === null) throw new Error('wallet card is missing after restoring 390');
+    expect(Math.abs(restored.x - 20)).toBeLessThan(2);
+    expect(Math.abs(restored.y - 8)).toBeLessThan(2);
+    expect(Math.abs(restored.width - 350)).toBeLessThan(2);
     await expect(page).toHaveScreenshot('passkey-wallet-start.png');
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
+    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
     await expect(page.getByText('Addresses', { exact: true })).toBeVisible();
     await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
     await expectBitcoinOnlyRows(page);
@@ -1482,8 +2190,8 @@ test.describe('Passkey wallet design', () => {
     await expect(boxes).toHaveCount(6);
     for (let index = 0; index < 6; index++) await boxes.nth(index).check();
     await wordsDialog.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
-    await expect(page).toHaveScreenshot('passkey-wallet-words.png');
+    await expectRevealedRecoveryWords(page);
+    await expect(page).toHaveScreenshot('passkey-wallet-words.png', maskRecoveryWords(page));
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();

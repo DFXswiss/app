@@ -24,7 +24,7 @@ describe('passkey wallet routes', () => {
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
 
-  it('returns each flow to its choice page and each choice page to /wallet', () => {
+  it('returns an address or old bank URL to its flow page and each flow page to /wallet', () => {
     expect(WALLET_PARENT).toEqual({
       receive: 'home',
       'receive-address': 'receive',

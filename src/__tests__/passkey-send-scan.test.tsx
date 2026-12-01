@@ -8,7 +8,12 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { bindCameraSurface, cameraSurfaceStyle, PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
+import {
+  bindCameraSurface,
+  cameraHeaderStyle,
+  cameraSurfaceStyle,
+  PasskeySendPanel,
+} from '../components/home/wallet/passkey-transfer';
 import { LayoutContextProvider } from '../contexts/layout.context';
 
 const loadFees = () => Promise.resolve({ rates: { fast: 3, normal: 2, slow: 1 } });
@@ -44,10 +49,17 @@ describe('passkey send camera and paste', () => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
     try {
       render(<PasskeySendPanel loadFees={loadFees} send={send} />);
-      expect(await screen.findByRole('alert')).toHaveTextContent(
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
         'Camera access is blocked. Allow it in your browser settings or choose another way below.',
       );
-      expect(screen.getByText('QR scanning is not available in this browser.')).toBeInTheDocument();
+      const unavailable = screen.getByText('QR scanning is not available in this browser.');
+      expect(unavailable.parentElement).toBe(alert.parentElement);
+      expect(alert.parentElement).toHaveClass('top-[22%]', '[@container(max-height:440px)]:!static');
+      expect(screen.getByTestId('passkey-send-camera').firstElementChild).toHaveClass(
+        'overflow-y-auto',
+        '[container-type:size]',
+      );
       expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
     } finally {
@@ -68,6 +80,8 @@ describe('passkey send camera and paste', () => {
     try {
       render(<PasskeySendPanel loadFees={loadFees} send={send} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('Camera access is blocked.');
+      expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
     } finally {
       restore(previous);
@@ -85,6 +99,7 @@ describe('passkey send camera and paste', () => {
     try {
       render(<PasskeySendPanel loadFees={loadFees} send={send} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('Camera access is blocked.');
+      expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
     } finally {
       restore(previous);
     }
@@ -107,10 +122,35 @@ describe('passkey send camera and paste', () => {
         configurable: true,
         value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
       });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: jest.fn().mockResolvedValue('   ') },
+      });
       window.requestAnimationFrame = jest.fn(() => 7);
       try {
         const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
-        expect(await screen.findByTestId('passkey-send-scan')).toBeVisible();
+        const video = await screen.findByTestId('passkey-send-scan');
+        const radial = screen.getByTestId('passkey-send-radial');
+        expect(video).toBeVisible();
+        expect(video).toHaveClass('object-cover', 'z-0');
+        expect(radial.compareDocumentPosition(video) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        const finder = screen.getByTestId('passkey-send-finder');
+        expect(finder).toHaveClass('top-[46%]', '[@container(max-height:440px)]:!relative');
+        expect(finder.parentElement).toHaveClass('overflow-hidden', '[@container(max-height:440px)]:!static');
+        expect(finder).toHaveStyle({ boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.35)' });
+        expect(screen.getByText('Point the camera at a QR code')).toHaveClass(
+          'top-0',
+          '[@container(max-height:440px)]:!static',
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+        const status = await screen.findByRole('status');
+        expect(status).toHaveTextContent('The clipboard is empty.');
+        expect(status).toHaveClass('mt-auto', '[@container(max-height:440px)]:!mt-0');
+        expect(status).not.toHaveClass('absolute');
+        expect(status.parentElement).toBe(video.parentElement);
+        expect(screen.getByRole('button', { name: 'Paste' }).parentElement).not.toHaveClass('mt-auto');
         expect(play).toHaveBeenCalled();
         view.unmount();
         expect(stop).toHaveBeenCalled();
@@ -620,13 +660,24 @@ describe('camera scrollport frame', () => {
       expect(cameraSurfaceStyle(scroll, panel)).toEqual({
         marginLeft: '-20px',
         width: '390px',
-        height: '740px',
+        height: '756px',
         maxWidth: 'none',
       });
     });
+    const host = document.createElement('main');
+    place(host, 20, 20, 350, 700);
+    expect(cameraHeaderStyle(scroll, host)).toEqual({ marginTop: '-20px' });
+    host.style.marginTop = '-20px';
+    place(host, 0, 0, 350, 700);
+    expect(cameraHeaderStyle(scroll, host).marginTop).toBe('-20px');
+    const widget = document.createElement('div');
+    place(widget, 40, 30, 390, 800);
+    host.style.marginTop = '0px';
+    place(host, 40, 50, 350, 700);
+    expect(cameraHeaderStyle(widget, host)).toEqual({ marginTop: '-20px' });
   });
 
-  it('keeps the card width on a wide page and leaves a 16px gap', () => {
+  it('keeps the card width on a wide page and leaves a 24px end inset', () => {
     const { scroll, panel } = framed({ left: '20px', right: '20px' });
     place(scroll, 0, 0, 1280, 720);
     place(panel.parentElement as HTMLElement, 360, 80, 560, 600);
@@ -635,10 +686,16 @@ describe('camera scrollport frame', () => {
       expect(cameraSurfaceStyle(scroll, panel)).toEqual({
         marginLeft: '0px',
         width: '100%',
-        height: '616px',
+        height: '608px',
         maxWidth: '100%',
       });
     });
+    const host = document.createElement('main');
+    place(host, 360, 20, 560, 640);
+    expect(cameraHeaderStyle(scroll, host)).toEqual({ marginTop: '4px' });
+    host.style.marginTop = '4px';
+    place(host, 360, 24, 560, 640);
+    expect(cameraHeaderStyle(scroll, host).marginTop).toBe('4px');
   });
 
   it('stays full width of its parent when the layout has no padding', () => {
@@ -650,7 +707,7 @@ describe('camera scrollport frame', () => {
       expect(cameraSurfaceStyle(scroll, panel)).toEqual({
         marginLeft: '0px',
         width: '100%',
-        height: '596px',
+        height: '612px',
         maxWidth: '100%',
       });
     });
@@ -690,7 +747,7 @@ describe('camera scrollport frame', () => {
     expect(cameraSurfaceStyle(scroll, panel)).toEqual({
       marginLeft: '0px',
       width: '100%',
-      height: '740px',
+      height: '756px',
       maxWidth: '100%',
     });
   });
@@ -713,6 +770,9 @@ describe('camera scrollport frame', () => {
     const previous = global.ResizeObserver;
     Reflect.deleteProperty(global, 'ResizeObserver');
     const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    const host = document.createElement('main');
+    host.appendChild(scroll);
+    place(host, 0, 20, 390, 844);
     place(scroll, 0, 0, 390, 844);
     place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
     place(panel, 20, 88, 350, 100);
@@ -722,9 +782,12 @@ describe('camera scrollport frame', () => {
       withComputedPadding(() => {
         const stop = bindCameraSurface(scroll, panel);
         expect(panel.style.width).toBe('390px');
-        expect(panel.style.height).toBe('740px');
+        expect(panel.style.height).toBe('756px');
         expect(panel.style.marginBottom).toBe('0px');
+        expect(host.style.marginTop).toBe('-20px');
+        scroll.remove();
         stop();
+        expect(host.style.marginTop).toBe('');
       });
     } finally {
       global.ResizeObserver = previous as typeof ResizeObserver;
@@ -743,7 +806,7 @@ describe('camera scrollport frame', () => {
     try {
       withComputedPadding(() => {
         const stop = bindCameraSurface(scroll, panel);
-        expect(panel.style.height).toBe('740px');
+        expect(panel.style.height).toBe('756px');
         expect(panel.style.marginBottom).toBe('-76px');
         stop();
       });
@@ -774,6 +837,9 @@ describe('camera scrollport frame', () => {
     }
     global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
     const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    const host = document.createElement('main');
+    host.appendChild(scroll);
+    place(host, 0, 20, 390, 844);
     place(scroll, 0, 0, 390, 844);
     place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
     place(panel, 20, 88, 350, 100);
@@ -781,13 +847,20 @@ describe('camera scrollport frame', () => {
       withComputedPadding(() => {
         const stop = bindCameraSurface(scroll, panel);
         expect(panel.style.marginLeft).toBe('-20px');
+        expect(host.style.marginTop).toBe('-20px');
         expect(seen).toHaveLength(1);
         expect(seen[0].target).toBe(scroll);
         place(scroll, 0, 0, 390, 700);
         seen[0].emit([], seen[0] as unknown as ResizeObserver);
-        expect(panel.style.height).toBe('596px');
+        expect(panel.style.height).toBe('612px');
+        expect(host.style.marginTop).toBe('-20px');
+        place(scroll, 0, 0, 1280, 720);
+        seen[0].emit([], seen[0] as unknown as ResizeObserver);
+        expect(panel.style.height).toBe('608px');
+        expect(host.style.marginTop).toBe('4px');
         stop();
         expect(seen[0].disconnected).toBe(true);
+        expect(host.style.marginTop).toBe('');
       });
     } finally {
       global.ResizeObserver = previous as typeof ResizeObserver;
@@ -848,12 +921,12 @@ describe('camera scrollport frame', () => {
       expect(paste.className).toContain('focus-visible:outline-white');
       expect(paste.className).not.toContain('border-white/60');
       expect(panel.style.width).toBe('390px');
-      expect(panel.style.height).toBe('740px');
+      expect(panel.style.height).toBe('756px');
       expect(seen).toHaveLength(1);
       expect(seen[0].target).toBe(scroll);
       scrollHeight = 700;
       seen[0].emit([], seen[0] as unknown as ResizeObserver);
-      expect(panel.style.height).toBe('596px');
+      expect(panel.style.height).toBe('612px');
       fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
       const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
       fireEvent.change(within(dialog).getByLabelText('Address or payment request'), {

@@ -53,9 +53,16 @@ describe('PasskeyWelcome', () => {
     expect(field().value).toBe('DFX Wallet 2026-11-28 09:05');
     expect(field()).toHaveAttribute('aria-invalid', 'false');
     expect(field()).toHaveAttribute('aria-describedby', 'passkey-wallet-name-hint');
-    expect(screen.getByText('1 to 64 characters.')).toBeInTheDocument();
+    expect(screen.getByText('1 to 64 characters.')).toHaveClass('text-dfxGray-800');
+    expect(screen.getByText('We are now creating your new DFX wallet, secured with a passkey.')).toHaveClass(
+      'text-dfxGray-800',
+    );
     expect(screen.getByRole('button', { name: 'Create wallet' })).toHaveClass('bg-dfxBlue-800');
-    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('border-dfxGray-400', 'bg-white');
+    expect(screen.getByRole('button', { name: 'Create wallet' }).querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('border-dfxGray-500', 'bg-white');
+    expect(screen.getByRole('button', { name: 'Back' }).querySelector('svg')).toBeNull();
+    expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'signup');
+    expect(screen.getByTestId('passkey-flow')).toHaveClass('max-w-[560px]');
 
     const card = screen.getByTestId('passkey-welcome-card');
     expect(card).toHaveAttribute('aria-hidden', 'true');

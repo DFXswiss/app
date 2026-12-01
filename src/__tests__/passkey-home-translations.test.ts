@@ -63,6 +63,8 @@ const addedHomeKeys = [
   'Sell',
   'Send',
   'Receive',
+  'Bank purchase',
+  'Bank account',
   'Receive Bitcoin to my address',
   'Show your address and QR code.',
   'Buy with a bank transfer',

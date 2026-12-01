@@ -17,7 +17,7 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   sell: `${WALLET_ROOT}/sell`,
 };
 
-// Back on a page returns to this one: a choice page for a flow, /wallet for a choice page.
+// Back on a page returns to this one: the QR or camera page for an address or old bank URL, /wallet for those pages.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',

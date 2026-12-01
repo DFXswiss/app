@@ -1,19 +1,44 @@
-import { PropsWithChildren, useEffect, useRef } from 'react';
+import {
+  createContext,
+  PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 interface PasskeyWalletPageProps {
-  // Already translated: it is the visible heading and the start of the document title.
+  // Already translated. Accessible page name and the start of the document title.
   title: string;
+  // Visible heading when it should differ from the accessible page name. Omit to show the title.
+  heading?: string;
   busy?: boolean;
   titleInContent?: boolean;
   fit?: boolean;
   onBack: () => void;
 }
 
+// Send steps report an English source key and replace the route heading in this bar.
+// `null` removes the bar (the sent result has none). `undefined` restores the route heading.
+export interface SendPageStep {
+  report: (heading: string | null | undefined) => void;
+  barHidden: boolean;
+}
+
+const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
+
+export function useSendPageStep(): SendPageStep | undefined {
+  return useContext(SendPageStepContext);
+}
+
 // One wallet subpage (Receive, Send and the flows behind them). The page names itself in the document
 // title and moves focus to its heading, so a screen reader announces the new page after navigation.
 export default function PasskeyWalletPage({
   title,
+  heading: headingText,
   busy,
   titleInContent = false,
   fit = false,
@@ -23,59 +48,83 @@ export default function PasskeyWalletPage({
   const { translate } = useSettingsContext();
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const [stepHeading, setStepHeading] = useState<string | null | undefined>(undefined);
+  const sendBarHidden = stepHeading === null;
+  const reportSendStep = useCallback((next: string | null | undefined) => {
+    setStepHeading(next);
+  }, []);
+  const sendPageStep = useMemo(
+    () => ({ report: reportSendStep, barHidden: sendBarHidden }),
+    [reportSendStep, sendBarHidden],
+  );
+  const shownTitle =
+    stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Sent' : stepHeading);
+  const visibleHeading = headingText ?? title;
+  // The column is already 20px from the viewport. Amount, review and the sent result move down 4px
+  // from sm so the stage matches the 24px desktop inset. Camera stays put; Receive has its own offset.
+  const deskStageInset = stepHeading === 'Amount' || stepHeading === 'Check the payment' || stepHeading === null;
+  const titleLeading = fit || (deskStageInset && stepHeading !== null);
+  // aria-labelledby wins over aria-label, so a shorter visible heading names the page from the title alone.
+  const splitName = headingText !== undefined && headingText !== title;
 
   useEffect(() => {
-    // The heading is mounted when this runs.
     const target = titleInContent ? section.current?.querySelector<HTMLHeadingElement>('h1') : heading.current;
     target?.focus();
   }, [titleInContent]);
 
   useEffect(() => {
     const previous = document.title;
-    document.title = `${title} · DFX ${translate('screens/home', 'Wallet')}`;
+    document.title = `${shownTitle} · DFX ${translate('screens/home', 'Wallet')}`;
     return () => {
       document.title = previous;
     };
-  }, [title]);
+  }, [shownTitle]);
 
   return (
-    <section
-      ref={section}
-      aria-labelledby="passkey-wallet-page-title"
-      className={`${fit ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : ''} text-left text-dfxBlue-800`}
-    >
-      <div className="relative z-10 flex items-center gap-2 py-3">
-        <button
-          className="grid min-h-[44px] min-w-[44px] place-items-center rounded focus-visible:outline focus-visible:outline-2"
-          aria-label={translate('screens/home', 'Back')}
-          disabled={busy}
-          onClick={onBack}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="h-6 w-6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </button>
-        {!titleInContent ? (
-          <h1
-            id="passkey-wallet-page-title"
-            ref={heading}
-            tabIndex={-1}
-            className="text-[20px] font-bold focus:outline-none"
-          >
-            {title}
-          </h1>
-        ) : null}
-      </div>
-      <div className={fit ? 'flex min-h-0 flex-1 flex-col pb-2' : 'pb-8'}>{children}</div>
-    </section>
+    <SendPageStepContext.Provider value={sendPageStep}>
+      <section
+        ref={section}
+        {...(splitName ? { 'aria-label': title } : { 'aria-labelledby': 'passkey-wallet-page-title' })}
+        className={`${fit ? 'flex min-h-0 flex-1 flex-col overflow-x-hidden' : ''}${
+          deskStageInset ? ' sm:mt-1' : ''
+        } text-left text-dfxBlue-800`}
+      >
+        {sendBarHidden ? null : (
+          <div className={`relative z-10 flex min-h-[52px] items-center gap-2 px-2${fit ? ' shrink-0' : ''}`}>
+            <button
+              className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
+              aria-label={translate('screens/home', 'Back')}
+              disabled={busy}
+              onClick={onBack}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-[18px] w-[18px]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            {!titleInContent ? (
+              <h1
+                id="passkey-wallet-page-title"
+                ref={heading}
+                tabIndex={-1}
+                aria-label={splitName ? title : undefined}
+                className={`text-[20px] font-bold focus:outline-none${titleLeading ? ' leading-[1.3]' : ''}`}
+              >
+                {stepHeading === undefined ? visibleHeading : shownTitle}
+              </h1>
+            ) : null}
+          </div>
+        )}
+        <div className={fit ? 'flex min-h-0 flex-1 flex-col' : 'pb-8'}>{children}</div>
+      </section>
+    </SendPageStepContext.Provider>
   );
 }

@@ -89,6 +89,8 @@ jest.mock('@dfx.swiss/react-components', () => ({
       {label}
     </button>
   ),
+  StyledLoadingSpinner: () => <div data-testid="styled-loading-spinner" />,
+  SpinnerSize: { SM: 'SM', MD: 'MD', LG: 'LG' },
   StyledButtonWidth: { FULL: 'FULL' },
   StyledButtonColor: { GRAY: 'GRAY', RED: 'RED' },
 }));
@@ -178,6 +180,9 @@ describe('ConnectPasskey', () => {
     mockLogin.mockResolvedValue(opened);
     await renderReady();
     expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-login-card')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('passkey-login-card')).not.toHaveTextContent('DFX Wallet');
+    expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
     expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
@@ -189,6 +194,9 @@ describe('ConnectPasskey', () => {
   it('shows preparing with Close while the platform check is open', () => {
     renderPasskey();
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.getByTestId('passkey-dfx-spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'preparing');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('border-dfxGray-500');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(mockCheckPasskeyPlatform).toHaveBeenCalledWith('loc');
@@ -362,6 +370,7 @@ describe('ConnectPasskey', () => {
     await renderReady();
     await click('Log in');
     expect(screen.getByRole('alert')).toHaveTextContent(DID_NOT_UNLOCK);
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
     expect(getOpenPasskey()).toBeUndefined();
   });
 
@@ -547,6 +556,10 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce({ code: 'UnknownCredential' });
     await renderReady();
     await click('Log in');
+    const notice = screen.getByTestId('passkey-login-notice');
+    expect(notice).toHaveTextContent('This passkey is not an account');
+    expect(notice).toHaveClass('bg-[#eef2f8]');
+    expect(notice.querySelector('svg')).not.toBeNull();
     expect(screen.getByText('This passkey is not an account')).toBeInTheDocument();
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await click('Try again');
@@ -600,6 +613,7 @@ describe('ConnectPasskey', () => {
       if (entry === 'register') await click('Create wallet');
     }
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
     const opened = session();
     mockLogin.mockResolvedValue(opened);
     mockRegister.mockResolvedValue(opened);
