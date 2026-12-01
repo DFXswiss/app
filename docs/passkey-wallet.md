@@ -57,6 +57,8 @@ und bestätige mit **Send**. Die Bestätigung zeigt die Transaktions-ID.
 
 ![Zahlungsprüfung mit Zieladresse und drei gleich aufgebauten Optionen für die Netzwerkgebühr](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
+![Mobile Zahlungsprüfung mit Gebührenauswahl und den Aktionen zum Senden und Abbrechen am unteren Bildschirmrand](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-review-chromium-darwin.png)
+
 ![Sendebestätigung mit Betrag und Transaktions-ID](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-chromium-darwin.png)
 
 ## Einstellungen und Wiederherstellung

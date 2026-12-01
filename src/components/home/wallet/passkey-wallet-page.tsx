@@ -90,7 +90,11 @@ export default function PasskeyWalletPage({
         } text-left text-dfxBlue-800`}
       >
         {sendBarHidden ? null : (
-          <div className={`relative z-10 flex min-h-[52px] items-center gap-2 px-2${fit ? ' shrink-0' : ''}`}>
+          <div
+            className={`relative z-10 flex min-h-[52px] items-center gap-2 px-2${
+              fit ? ' shrink-0' : ' max-sm:[.p-5_&]:-mx-5'
+            }`}
+          >
             <button
               className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
               aria-label={translate('screens/home', 'Back')}

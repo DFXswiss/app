@@ -325,6 +325,76 @@ export function bindReceiveMain(scroll: HTMLElement | null | undefined, main: HT
   return () => observer.disconnect();
 }
 
+// Phone amount, review and sent fill the layout scrollport from the stage's own top. The action
+// row's padding is the bottom inset. A desk viewport leaves the inline size unset so the sm rules
+// keep the tested coordinates. Content taller than the host scrolls inside the stage.
+function sendStagePhone(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(RECEIVE_PHONE_MEDIA).matches;
+}
+
+export function sendStageMinHeight(scroll: HTMLElement, stage: HTMLElement): string {
+  if (!sendStagePhone()) return '';
+  const available = scroll.clientHeight - (stage.getBoundingClientRect().top - scroll.getBoundingClientRect().top);
+  return cameraPx(Math.max(0, available));
+}
+
+export function clearSendStageFrame(stage: HTMLElement | null): void {
+  if (!stage) return;
+  stage.style.removeProperty('min-height');
+  stage.style.removeProperty('max-height');
+  stage.style.removeProperty('margin-bottom');
+  stage.style.removeProperty('overflow-y');
+}
+
+export function bindSendStageFrame(scroll: HTMLElement | null | undefined, stage: HTMLElement | null): () => void {
+  if (!scroll || !stage) return () => undefined;
+  const apply = (): void => {
+    if (!sendStagePhone()) {
+      clearSendStageFrame(stage);
+      return;
+    }
+    // Drop the previous correction only. Clearing min-height moves the measured top and loops.
+    stage.style.marginBottom = '0px';
+    const minHeight = sendStageMinHeight(scroll, stage);
+    stage.style.minHeight = minHeight;
+    const available = Number.parseFloat(minHeight);
+    if (stage.scrollHeight > available + 1) {
+      stage.style.maxHeight = minHeight;
+      stage.style.overflowY = 'auto';
+    } else {
+      stage.style.removeProperty('max-height');
+      stage.style.removeProperty('overflow-y');
+    }
+    const overflow = scroll.scrollHeight - scroll.clientHeight;
+    stage.style.marginBottom = cameraPx(-Math.max(0, overflow));
+  };
+  apply();
+  if (typeof ResizeObserver !== 'function') return () => undefined;
+  const observer = new ResizeObserver(apply);
+  observer.observe(scroll);
+  return () => observer.disconnect();
+}
+
+function SendStageFrame({
+  className,
+  testId,
+  children,
+}: {
+  className: string;
+  testId?: string;
+  children: ReactNode;
+}): JSX.Element {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useLayoutContext()?.scrollRef;
+  const barHidden = useSendPageStep()?.barHidden;
+  useLayoutEffect(() => bindSendStageFrame(scrollRef?.current, stageRef.current), [className, scrollRef, barHidden]);
+  return (
+    <div ref={stageRef} className={className} data-testid={testId}>
+      {children}
+    </div>
+  );
+}
+
 export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel: HTMLElement | null): () => void {
   if (!scroll || !panel) return () => undefined;
   // Captured while the panel is still mounted. Cleanup runs after React detaches it, so closest()
@@ -915,13 +985,16 @@ export function PasskeySendPanel({
     'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const quiet =
     'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
-  const flow = 'mx-auto flex min-h-[calc(100dvh-12rem)] w-full max-w-[520px] flex-col';
+  const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
   const actions =
     'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 sm:mt-0 sm:bg-none sm:pt-5';
 
   if (stage === 'done' && result && review) {
     return (
-      <div className={`${flow} sm:min-h-[calc(100dvh-24px)] sm:justify-center sm:gap-0`} data-testid="passkey-send-done">
+      <SendStageFrame
+        className={`${flow} sm:min-h-[calc(100dvh-24px)] sm:justify-center sm:gap-0`}
+        testId="passkey-send-done"
+      >
         <div className="grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] sm:flex-none sm:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
             <svg viewBox="0 0 24 24" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
@@ -963,7 +1036,7 @@ export function PasskeySendPanel({
             </button>
           ) : null}
         </div>
-      </div>
+      </SendStageFrame>
     );
   }
 
@@ -974,9 +1047,9 @@ export function PasskeySendPanel({
       [t('Change back to your wallet'), formatBtc(review.change)],
     ];
     return (
-      <div
-        className={`${flow} gap-4 pt-2 [container-type:inline-size] sm:min-h-0 sm:gap-0 sm:pt-0`}
-        data-testid="passkey-send-review"
+      <SendStageFrame
+        className={`${flow} gap-4 [container-type:inline-size] sm:min-h-0 sm:gap-0`}
+        testId="passkey-send-review"
       >
         {sendPageStep ? null : (
           <h2
@@ -1035,13 +1108,13 @@ export function PasskeySendPanel({
             {t('Cancel')}
           </button>
         </div>
-      </div>
+      </SendStageFrame>
     );
   }
 
   if (stage === 'amount' || stage === 'preparing') {
     return (
-      <div className={`${flow} gap-4 pt-2 sm:min-h-0 sm:gap-0 sm:pt-0`}>
+      <SendStageFrame className={`${flow} gap-4 sm:min-h-0 sm:gap-0`} testId="passkey-send-amount">
         <div className="grid min-h-[68px] grid-cols-[40px_1fr] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
@@ -1148,7 +1221,7 @@ export function PasskeySendPanel({
             {t(stage === 'preparing' ? 'Preparing the payment…' : 'Continue')}
           </button>
         </div>
-      </div>
+      </SendStageFrame>
     );
   }
 

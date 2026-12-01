@@ -24,6 +24,7 @@ jest.mock('react-qr-code', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import { LayoutContextProvider } from '../contexts/layout.context';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   PASSKEY_ACTION_TILE_WIDTH,
@@ -32,9 +33,12 @@ import {
   SEND_AMOUNT_FONT_SIZE,
   SEND_MAX_HOLD_MS,
   bindReceiveMain,
+  bindSendStageFrame,
   clearReceiveMainFrame,
+  clearSendStageFrame,
   receiveAddress,
   receiveMainStyle,
+  sendStageMinHeight,
   type SendFees,
   type SendInput,
   type SendPayment,
@@ -560,6 +564,269 @@ describe('receive scrollport frame', () => {
     } finally {
       restore();
       global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+});
+
+function setStageHeights(
+  element: HTMLElement,
+  client: () => number,
+  scroll: () => number,
+): void {
+  Object.defineProperty(element, 'clientHeight', { configurable: true, get: client });
+  Object.defineProperty(element, 'scrollHeight', { configurable: true, get: scroll });
+}
+
+describe('send stage scrollport frame', () => {
+  it('fills a phone stage from below the page bar to the scrollport bottom', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(stage, 20, 52, 350, 400);
+      setStageHeights(scroll, () => 844, () => 844);
+      expect(sendStageMinHeight(scroll, stage)).toBe('792px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('fills a phone sent stage that starts at the scrollport top', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(stage, 20, 0, 350, 400);
+      setStageHeights(scroll, () => 844, () => 844);
+      expect(sendStageMinHeight(scroll, stage)).toBe('844px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('leaves a desk viewport unset, including a narrow scrollport', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 480);
+      placeReceive(stage, 0, 52, 350, 200);
+      setStageHeights(scroll, () => 480, () => 480);
+      expect(sendStageMinHeight(scroll, stage)).toBe('');
+    } finally {
+      restore();
+    }
+  });
+
+  it('uses no height when the stage is already below the scrollport', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 320);
+      placeReceive(stage, 0, 900, 350, 40);
+      setStageHeights(scroll, () => 320, () => 320);
+      expect(sendStageMinHeight(scroll, stage)).toBe('0px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('returns a disconnected cleanup when there is nothing to measure and clears a frame', () => {
+    expect(bindSendStageFrame(null, document.createElement('div'))()).toBeUndefined();
+    expect(bindSendStageFrame(document.createElement('div'), null)()).toBeUndefined();
+    expect(clearSendStageFrame(null)).toBeUndefined();
+    const stage = document.createElement('div');
+    stage.style.minHeight = '792px';
+    stage.style.maxHeight = '792px';
+    stage.style.marginBottom = '-40px';
+    stage.style.overflowY = 'auto';
+    clearSendStageFrame(stage);
+    expect(stage.style.minHeight).toBe('');
+    expect(stage.style.maxHeight).toBe('');
+    expect(stage.style.marginBottom).toBe('');
+    expect(stage.style.overflowY).toBe('');
+  });
+
+  it('cancels trailing overflow on a phone stage that already fits', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(true);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    placeReceive(scroll, 0, 0, 390, 844);
+    placeReceive(stage, 20, 52, 350, 400);
+    setStageHeights(scroll, () => 844, () => 900);
+    setStageHeights(stage, () => 792, () => 400);
+    try {
+      const stop = bindSendStageFrame(scroll, stage);
+      expect(stage.style.minHeight).toBe('792px');
+      expect(stage.style.maxHeight).toBe('');
+      expect(stage.style.overflowY).toBe('');
+      expect(stage.style.marginBottom).toBe('-56px');
+      stop();
+      expect(stage.style.minHeight).toBe('792px');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('scrolls a taller phone stage inside the host and cancels only the trailing overflow', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(true);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    const chrome = 36;
+    const client = 480;
+    placeReceive(scroll, 0, 0, 390, client);
+    placeReceive(stage, 0, 52, 350, 200);
+    setStageHeights(stage, () => 200, () => 700);
+    setStageHeights(
+      scroll,
+      () => client,
+      () => client + chrome + (stage.style.maxHeight === '' ? 272 : 0),
+    );
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.style.minHeight).toBe('428px');
+      expect(stage.style.maxHeight).toBe('428px');
+      expect(stage.style.overflowY).toBe('auto');
+      expect(stage.style.marginBottom).toBe('-36px');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('drops a stale phone frame on a desk page', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(false);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    stage.style.minHeight = '792px';
+    stage.style.maxHeight = '792px';
+    stage.style.marginBottom = '-56px';
+    stage.style.overflowY = 'auto';
+    placeReceive(scroll, 0, 0, 1280, 720);
+    placeReceive(stage, 360, 76, 520, 400);
+    setStageHeights(scroll, () => 720, () => 720);
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.style.minHeight).toBe('');
+      expect(stage.style.maxHeight).toBe('');
+      expect(stage.style.marginBottom).toBe('');
+      expect(stage.style.overflowY).toBe('');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('follows a shorter host and then a desk viewport', () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{ emit: ResizeObserverCallback; disconnected: boolean; target: Element | null }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const restore = setReceivePhone(true);
+    let restoreDesk: (() => void) | undefined;
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    let client = 844;
+    scroll.getBoundingClientRect = () => receiveBox(0, 0, 390, client);
+    stage.getBoundingClientRect = () => receiveBox(20, 52, 350, 100);
+    setStageHeights(scroll, () => client, () => client);
+    setStageHeights(stage, () => 100, () => 100);
+    try {
+      const stop = bindSendStageFrame(scroll, stage);
+      expect(stage.style.minHeight).toBe('792px');
+      expect(seen).toHaveLength(1);
+      expect(seen[0].target).toBe(scroll);
+      client = 480;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.style.minHeight).toBe('428px');
+      expect(stage.style.maxHeight).toBe('');
+      restore();
+      restoreDesk = setReceivePhone(false);
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.style.minHeight).toBe('');
+      expect(stage.style.marginBottom).toBe('');
+      stop();
+      expect(seen[0].disconnected).toBe(true);
+    } finally {
+      restoreDesk?.();
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('measures the mounted amount stage from the layout scrollport', async () => {
+    const previousRect = HTMLElement.prototype.getBoundingClientRect;
+    const previousObserver = global.ResizeObserver;
+    const restore = setReceivePhone(true);
+    class RecordingResizeObserver {
+      observe(): void {
+        return undefined;
+      }
+      disconnect(): void {
+        return undefined;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const scroll = document.createElement('div');
+    document.body.appendChild(scroll);
+    setStageHeights(scroll, () => 844, () => 900);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.dataset.testid === 'passkey-send-amount') return receiveBox(20, 52, 350, 400);
+      return receiveBox(0, 0, 390, 844);
+    };
+    let unmount: (() => void) | undefined;
+    try {
+      ({ unmount } = render(
+        <LayoutContextProvider
+          modalRootRef={{ current: null }}
+          scrollRef={{ current: scroll }}
+          rootRef={{ current: null }}
+        >
+          <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} />
+        </LayoutContextProvider>,
+      ));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
+      fireEvent.change(within(dialog).getByLabelText('Address or payment request'), {
+        target: { value: 'bcrt1qdest' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+      const stage = screen.getByTestId('passkey-send-amount');
+      const amount = screen.getByLabelText('Amount (sats)');
+      expect(amount).toHaveFocus();
+      expect(stage.className).not.toContain('100dvh');
+      expect(stage.style.minHeight).toBe('792px');
+      expect(stage.style.maxHeight).toBe('');
+      expect(screen.getByRole('button', { name: 'Continue' }).className).toContain('border-[transparent]');
+      expect(within(stage).queryByRole('heading')).not.toBeInTheDocument();
+    } finally {
+      unmount?.();
+      scroll.remove();
+      restore();
+      HTMLElement.prototype.getBoundingClientRect = previousRect;
+      global.ResizeObserver = previousObserver as typeof ResizeObserver;
     }
   });
 });

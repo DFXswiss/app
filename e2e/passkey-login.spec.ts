@@ -389,6 +389,20 @@ async function openSend(page: Page): Promise<void> {
   await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
 }
 
+const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
+
+async function fillSendAmount(page: Page): Promise<Locator> {
+  const send = walletPage(page, SEND_PAGE);
+  await send.getByRole('button', { name: 'Enter' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
+  await dialog.getByLabel('Address or payment request').fill(SEND_DESTINATION);
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
+  const amount = amountPage.getByLabel('Amount (sats)');
+  await amount.fill('15000');
+  return amountPage;
+}
+
 async function denyCameraForScreenshot(page: Page): Promise<void> {
   await page.addInitScript(() => {
     class BarcodeDetectorStub {
@@ -497,6 +511,13 @@ async function expectReceiveTile(tile: Locator, width: { min: number; max: numbe
 
 function nearReceive(actual: number, expected: number): void {
   expect(Math.abs(actual - expected)).toBeLessThan(2);
+}
+
+async function expectStageMinHeight(stage: Locator, expected: number): Promise<void> {
+  const value = await stage.evaluate((node) => getComputedStyle(node).minHeight);
+  expect(value.endsWith('px')).toBe(true);
+  expect(value).not.toContain('dvh');
+  nearReceive(Number.parseFloat(value), expected);
 }
 
 // The outer address card, not the QR frame. A missing border or a desk top/bottom shift fails here.
@@ -1231,6 +1252,7 @@ test.describe('Passkey login', () => {
     expect(headerBox.height).toBeGreaterThanOrEqual(52);
     expect(headerBox.height).toBeLessThan(60);
     expect(Math.abs(headerBox.y)).toBeLessThan(2);
+    expect(Math.abs(headerBox.x)).toBeLessThan(2);
     expect(Math.abs(panelBox.x)).toBeLessThan(2);
     expect(Math.abs(panelBox.width - 390)).toBeLessThan(2);
     expect(Math.abs(panelBox.y - 52)).toBeLessThan(2);
@@ -1541,6 +1563,189 @@ test.describe('Passkey login', () => {
     await expect(done.getByRole('button', { name: 'Done' })).toBeVisible();
     await expect(done.getByRole('button', { name: 'Save address to address book' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-send-done-save-address.png', { fullPage: true });
+  });
+
+  test('pins the phone send actions to the scrollport bottom', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      (window as unknown as HistoryWindow).__dfxHandbookPasskeySend = async (input, confirm) => {
+        const summary = {
+          fast: { fee: 213, feeRate: 3, change: 134787 },
+          normal: { fee: 141, feeRate: 2, change: 134859 },
+          slow: { fee: 71, feeRate: 1, change: 134929 },
+        }[input.feeRate];
+        const accepted = await confirm({
+          destination: input.destination,
+          amount: Number(input.amount),
+          fee: summary.fee,
+          feeRate: summary.feeRate,
+          change: summary.change,
+        });
+        if (!accepted) throw new Error('Payment cancelled');
+        return { txid: 'a'.repeat(64) };
+      };
+    });
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const amountPage = await fillSendAmount(page);
+    const amount = amountPage.getByLabel('Amount (sats)');
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue('15000');
+    await expect(amount).toHaveAttribute('inputmode', 'numeric');
+    const amountHeading = amountPage.getByRole('heading', { name: 'Amount' });
+    await expect(amountHeading).toHaveCount(1);
+    const amountHeadingBox = await amountHeading.boundingBox();
+    if (!amountHeadingBox) throw new Error('amount heading geometry is missing');
+    nearReceive(amountHeadingBox.x, 60);
+    await amount.press('Tab');
+    await expect(amountPage.getByRole('button', { name: 'Send everything' })).toBeFocused();
+    const continueButton = amountPage.getByRole('button', { name: 'Continue' });
+    const continueBox = await continueButton.boundingBox();
+    if (continueBox === null) throw new Error('amount stage geometry is missing');
+    nearReceive(continueBox.x, 20);
+    nearReceive(continueBox.y, 768);
+    nearReceive(continueBox.width, 350);
+    nearReceive(continueBox.height, 52);
+    await expect(continueButton).toHaveCSS('border-top-width', '1px');
+    await expectStageMinHeight(amountPage.getByTestId('passkey-send-amount'), 792);
+    await amountPage.getByRole('button', { name: 'Send everything' }).blur();
+    await expect(page).toHaveScreenshot('passkey-phone-send-amount.png');
+    await continueButton.click();
+
+    const reviewPage = page.getByRole('region', { name: 'Check the payment', exact: true });
+    const reviewHeading = reviewPage.getByRole('heading', { level: 1, name: 'Check the payment', exact: true });
+    await expect(reviewHeading).toBeFocused();
+    await expect(reviewPage.getByRole('heading')).toHaveCount(1);
+    const reviewHeadingBox = await reviewHeading.boundingBox();
+    if (!reviewHeadingBox) throw new Error('review heading geometry is missing');
+    nearReceive(reviewHeadingBox.x, 60);
+    await expect(reviewPage.getByText('0.00015 BTC')).toBeVisible();
+    await expect(reviewPage.getByText(SEND_DESTINATION)).toBeVisible();
+    await expect(reviewPage.getByText('0.00000141 BTC (2 sat/vB)')).toBeVisible();
+    const sendButton = reviewPage.getByRole('button', { name: 'Send' });
+    const sendBox = await sendButton.boundingBox();
+    const cancel = reviewPage.getByRole('button', { name: 'Cancel' });
+    const cancelBox = await cancel.boundingBox();
+    if (sendBox === null || cancelBox === null) throw new Error('review stage geometry is missing');
+    nearReceive(sendBox.x, 20);
+    nearReceive(sendBox.y, 716);
+    nearReceive(sendBox.width, 350);
+    nearReceive(sendBox.height, 52);
+    nearReceive(cancelBox.y, 776);
+    nearReceive(cancelBox.height, 44);
+    await expect(sendButton).toHaveCSS('border-top-width', '1px');
+    await expect(cancel).toHaveCSS('border-top-width', '0px');
+    await expectStageMinHeight(reviewPage.getByTestId('passkey-send-review'), 792);
+    await reviewHeading.blur();
+    await expect(page).toHaveScreenshot('passkey-phone-send-review.png');
+    await sendButton.click();
+
+    const done = page.getByRole('region', { name: 'Sent', exact: true });
+    await expect(done.getByRole('heading', { level: 1 })).toHaveCount(0);
+    const sentHeading = done.getByRole('heading');
+    await expect(sentHeading).toHaveCount(1);
+    await expect(sentHeading).toBeFocused();
+    await expect(done.getByText('0.00015 BTC')).toBeVisible();
+    await expect(done.getByTestId('passkey-send-txid')).toHaveText('a'.repeat(64));
+    await expect(done.getByRole('button', { name: 'Save address to address book' })).toHaveCount(0);
+    const doneButton = done.getByRole('button', { name: 'Done' });
+    const doneBox = await doneButton.boundingBox();
+    if (doneBox === null) throw new Error('done stage geometry is missing');
+    nearReceive(doneBox.x, 20);
+    nearReceive(doneBox.y, 768);
+    nearReceive(doneBox.width, 350);
+    nearReceive(doneBox.height, 52);
+    await expect(doneButton).toHaveCSS('border-top-width', '1px');
+    await expectStageMinHeight(done.getByTestId('passkey-send-done'), 844);
+    await sentHeading.blur();
+    await expect(page).toHaveScreenshot('passkey-phone-send-done.png');
+
+    await page.evaluate(() => {
+      (window as unknown as HistoryWindow).__dfxHandbookPasskeyAddressBook = { entries: [], save() {} };
+    });
+    await doneButton.click();
+    await openSend(page);
+    const savedAmount = await fillSendAmount(page);
+    await savedAmount.getByRole('button', { name: 'Continue' }).click();
+    await page
+      .getByRole('region', { name: 'Check the payment', exact: true })
+      .getByRole('button', { name: 'Send' })
+      .click();
+    const saved = page.getByRole('region', { name: 'Sent', exact: true });
+    const savedDone = saved.getByRole('button', { name: 'Done' });
+    const saveAddress = saved.getByRole('button', { name: 'Save address to address book' });
+    const savedDoneBox = await savedDone.boundingBox();
+    const saveBox = await saveAddress.boundingBox();
+    if (savedDoneBox === null || saveBox === null) throw new Error('save-address stage geometry is missing');
+    nearReceive(savedDoneBox.x, 20);
+    nearReceive(savedDoneBox.y, 716);
+    nearReceive(savedDoneBox.width, 350);
+    nearReceive(savedDoneBox.height, 52);
+    nearReceive(saveBox.y, 776);
+    nearReceive(saveBox.height, 44);
+    await expect(saveAddress).toHaveCSS('border-top-width', '0px');
+    await expectStageMinHeight(saved.getByTestId('passkey-send-done'), 844);
+    await saved.getByRole('heading').blur();
+    await expect(page).toHaveScreenshot('passkey-phone-send-done-save-address.png');
+  });
+
+  test('keeps the phone send actions inside a shorter borderless host', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await registerUnlockedDesk(page, { borderless: true });
+    await page.evaluate(() => {
+      const root = document.getElementById('root');
+      if (!root) throw new Error('root is missing');
+      root.style.width = '390px';
+      root.style.height = '480px';
+      root.style.maxWidth = '390px';
+      root.style.overflow = 'hidden';
+    });
+    await openSend(page);
+    const amountPage = await fillSendAmount(page);
+    const continueButton = amountPage.getByRole('button', { name: 'Continue' });
+    const stage = amountPage.getByTestId('passkey-send-amount');
+    const root = page.locator('#root');
+    const continueBox = await continueButton.boundingBox();
+    const rootBox = await root.boundingBox();
+    if (continueBox === null || rootBox === null) throw new Error('short host geometry is missing');
+    expect(continueBox.y).toBeGreaterThan(rootBox.y + rootBox.height - 140);
+    expect(continueBox.y + continueBox.height).toBeLessThanOrEqual(rootBox.y + rootBox.height + 1);
+    expect(continueBox.x).toBeGreaterThanOrEqual(rootBox.x - 1);
+    expect(continueBox.x + continueBox.width).toBeLessThanOrEqual(rootBox.x + rootBox.width + 1);
+    const minHeight = await stage.evaluate((node) => node.style.minHeight);
+    expect(minHeight.endsWith('px')).toBe(true);
+    expect(minHeight).not.toContain('dvh');
+    const minPx = Number.parseFloat(minHeight);
+    expect(minPx).toBeLessThan(rootBox.height);
+    expect(minPx).toBeGreaterThan(rootBox.height - 120);
+    expect(minPx).not.toBe(844);
+
+    await page.evaluate(() => {
+      const host = document.getElementById('root');
+      if (!host) throw new Error('root is missing');
+      host.style.height = '280px';
+    });
+    await expect.poll(() => stage.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
+    const scrolled = await stage.evaluate((node) => {
+      const overflows = node.scrollHeight > node.clientHeight;
+      node.scrollTop = node.scrollHeight;
+      return overflows;
+    });
+    expect(scrolled).toBe(true);
+    const shrunkContinue = await continueButton.boundingBox();
+    const shrunkRoot = await root.boundingBox();
+    const stageBox = await stage.boundingBox();
+    if (shrunkContinue === null || shrunkRoot === null || stageBox === null) {
+      throw new Error('shrunk host geometry is missing');
+    }
+    expect(shrunkContinue.y).toBeGreaterThanOrEqual(shrunkRoot.y - 1);
+    expect(shrunkContinue.y + shrunkContinue.height).toBeLessThanOrEqual(shrunkRoot.y + shrunkRoot.height + 1);
+    expect(shrunkContinue.x).toBeGreaterThanOrEqual(shrunkRoot.x - 1);
+    expect(shrunkContinue.x + shrunkContinue.width).toBeLessThanOrEqual(shrunkRoot.x + shrunkRoot.width + 1);
+    expect(stageBox.y).toBeGreaterThanOrEqual(shrunkRoot.y - 1);
+    expect(stageBox.y + stageBox.height).toBeLessThanOrEqual(shrunkRoot.y + shrunkRoot.height + 1);
+    expect(stageBox.x).toBeGreaterThanOrEqual(shrunkRoot.x - 1);
+    expect(stageBox.x + stageBox.width).toBeLessThanOrEqual(shrunkRoot.x + shrunkRoot.width + 1);
   });
 
   test('shows the paste failure without hiding the alternate entry', async ({ page }) => {
