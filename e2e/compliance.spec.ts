@@ -795,9 +795,86 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         maxDiffPixels: 5000,
       });
 
-      // Close without confirming — visual test must not mutate server state
+      // A chosen route enables the confirm button
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-27-change-route-selected.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText('Cannot update route: payout already in progress or completed')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-28-change-route-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByText('Route ändern')).not.toBeVisible();
+    });
+
+    test('shows the change route dialog without an active buy route', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const buyRoutes = Array.isArray(data.buyRoutes)
+          ? data.buyRoutes.map((buyRoute: Record<string, unknown>) => ({ ...buyRoute, active: false }))
+          : [];
+        await route.fulfill({ response, json: { ...data, buyRoutes } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText('Keine aktive Kaufroute vorhanden.')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-29-change-route-no-route.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+
+    test('warns in the change route dialog that a stopped transaction is resumed', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_STOPPED_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText(/Diese Transaktion ist gestoppt/)).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-30-change-route-stopped.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // Close without confirming — visual test must not mutate server state
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     });
 
     test('shows Users tab', async ({ page }) => {

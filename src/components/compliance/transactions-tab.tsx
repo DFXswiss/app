@@ -165,19 +165,18 @@ export function TransactionsTable({
     setIsChangingRoute(true);
     setRouteChangeError(undefined);
     try {
-      try {
-        await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
-      } catch (e) {
-        setRouteChangeError(getRouteChangeErrorMessage(e));
-        return;
-      }
-
-      setRouteChangeTx(undefined);
-      onStatusChanged?.();
-      await refreshTxDetail(tx.uid);
+      await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
+    } catch (e) {
+      setRouteChangeError(getRouteChangeErrorMessage(e));
+      return;
     } finally {
+      // The change itself is over here; the reload below must not keep a reopened dialog locked.
       setIsChangingRoute(false);
     }
+
+    setRouteChangeTx(undefined);
+    onStatusChanged?.();
+    await refreshTxDetail(tx.uid);
   }
 
   async function handleDownloadPdf(): Promise<void> {
@@ -746,6 +745,7 @@ export function TransactionsTable({
       {routeChangeTx && (
         <ChangeRouteDialog
           buyCryptoId={routeChangeTx.buyCryptoId}
+          isStopped={routeChangeTx.buyCryptoStatus === 'Stopped'}
           routes={getRouteChangeTargets(buyRoutes)}
           isLoading={isChangingRoute}
           error={routeChangeError}

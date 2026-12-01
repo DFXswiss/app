@@ -195,6 +195,51 @@ describe('TransactionsTable route change', () => {
     expect(screen.getByRole('option', { name: '#701 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '#702 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /#703/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Diese Transaktion ist gestoppt/)).not.toBeInTheDocument();
+  });
+
+  it('offers the change for a stopped BuyCrypto and warns that it resumes the transaction', async () => {
+    const stoppedTx = { ...pendingTx, buyCryptoStatus: 'Stopped' };
+    mockGetTransactionByUid.mockResolvedValue({ uid: stoppedTx.uid, state: 'Stopped' } as unknown as Transaction);
+    renderTable({ rows: [stoppedTx] });
+
+    await openRouteChangeDialog();
+
+    expect(
+      screen.getByText(
+        'Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('does not lock a reopened dialog while the details of the previous change still reload', async () => {
+    let resolveRefresh: (value: Transaction) => void = () => undefined;
+    mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockReturnValueOnce(
+        new Promise<Transaction>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+      );
+    renderTable({ onStatusChanged: jest.fn() });
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    await waitFor(() => {
+      expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+    });
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+
+    await click(screen.getByRole('button', { name: 'Change route' }));
+    expect(await screen.findByText('Route ändern')).toBeInTheDocument();
+    expect(screen.getByLabelText('Neue Kaufroute')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+
+    await act(async () => {
+      resolveRefresh({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction);
+    });
   });
 
   it.each(['Batched', 'ReadyForPayout', 'PayingOut', 'Complete'])(

@@ -5,6 +5,7 @@ import { formatBuyRouteOption } from 'src/util/buy-crypto-route-change.util';
 
 interface ChangeRouteDialogProps {
   buyCryptoId: number;
+  isStopped: boolean;
   routes: BuyRouteInfo[];
   isLoading: boolean;
   error?: string;
@@ -14,6 +15,7 @@ interface ChangeRouteDialogProps {
 
 export function ChangeRouteDialog({
   buyCryptoId,
+  isStopped,
   routes,
   isLoading,
   error,
@@ -26,13 +28,18 @@ export function ChangeRouteDialog({
     <ConfirmDialog
       isOpen
       title="Route ändern"
-      message={`Neue Kaufroute für BuyCrypto ${buyCryptoId} wählen. Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen; ihre erneute Wahl setzt nur die Gebühren zurück.`}
+      message={`Neue Kaufroute für BuyCrypto ${buyCryptoId} wählen. Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen. Jede Änderung, auch auf die aktuelle Route, setzt die Gebühren und die Referral-Daten zurück und den Status auf Created: die Transaktion geht zurück in die automatische Verarbeitung.`}
       confirmLabel="Change route"
       isLoading={isLoading}
       confirmDisabled={selectedRouteId === ''}
       onConfirm={() => onConfirm(Number(selectedRouteId))}
       onCancel={onCancel}
     >
+      {isStopped && (
+        <p className="mb-2 text-sm font-semibold text-primary-red">
+          Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.
+        </p>
+      )}
       {routes.length > 0 ? (
         <select
           aria-label="Neue Kaufroute"

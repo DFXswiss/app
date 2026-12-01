@@ -639,6 +639,58 @@ test.describe('Compliance area (cases)', () => {
     );
   });
 
+  test('/compliance/user/:id moves a stopped BuyCrypto to another route, which resumes it', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-stopped');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toBeVisible({ timeout: 20000 });
+
+    // Stop the transaction through the screen's own Stop action.
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(page.getByText('Transaktion stoppen', { exact: true })).toBeVisible();
+    const stopResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/stop`,
+    );
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+    expect((await stopResponsePromise).status()).toBeLessThan(300);
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Stopped'`, [tx.buyCryptoId], 15000);
+
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+    await expect(
+      page.getByText(
+        'Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.',
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible();
+    await page.getByLabel('Neue Kaufroute').selectOption(String(to.buyId));
+
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+    expect((await responsePromise).status()).toBe(200);
+
+    // The change resumed the transaction: it is no longer stopped, so Resume is gone.
+    await expect(page.getByText('Route ändern', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0, { timeout: 15000 });
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "buyId" = $2 AND status = 'Created'`,
+      [tx.buyCryptoId, to.buyId],
+      15000,
+    );
+  });
+
   test('/compliance/user/:id shows the API refusal of a route change and keeps the route', async ({ page }) => {
     test.setTimeout(120000);
     const { jwt, userId } = await loginAs('Compliance');

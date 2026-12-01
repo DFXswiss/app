@@ -507,7 +507,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
 - **The full-stack route change specs SQL-seed a pending buy and batch it by SQL.**
-  `e2e-stack/specs/compliance-cases.spec.ts` (the three `/compliance/user/:id` route change cases)
+  `e2e-stack/specs/compliance-cases.spec.ts` (the four `/compliance/user/:id` route change cases)
   writes, through `createTransaction` with state `pending_buy`, a `transaction`, a `bank_tx` and a
   `buy_crypto` row with status `Created` on the customer's first buy route as the starting state; the
   refusal case then sets that `buy_crypto.status` to `Batched` by SQL while the dialog is open. A green

@@ -55,6 +55,7 @@ function renderDialog(props: Partial<Parameters<typeof ChangeRouteDialog>[0]> = 
   return render(
     <ChangeRouteDialog
       buyCryptoId={11}
+      isStopped={false}
       routes={routes}
       isLoading={false}
       onConfirm={onConfirm}
@@ -80,6 +81,27 @@ describe('ChangeRouteDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '#21 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '#22 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
+  });
+
+  it('says that every change resets the fees and the status, and warns nothing more for a running transaction', () => {
+    renderDialog();
+
+    expect(
+      screen.getByText(
+        /Jede Änderung, auch auf die aktuelle Route, setzt die Gebühren und die Referral-Daten zurück und den Status auf Created/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Diese Transaktion ist gestoppt/)).not.toBeInTheDocument();
+  });
+
+  it('warns that a stopped transaction is resumed by the change', () => {
+    renderDialog({ isStopped: true });
+
+    expect(
+      screen.getByText(
+        'Diese Transaktion ist gestoppt. Die Änderung der Route setzt sie ohne weitere Bestätigung fort.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('keeps Change route disabled until a route is chosen, then confirms the chosen route id', () => {
