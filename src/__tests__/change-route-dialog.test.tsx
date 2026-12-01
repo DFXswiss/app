@@ -1,0 +1,126 @@
+const mockRootRef: { current: HTMLElement | null } = { current: null };
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  StyledButton: ({ label, onClick, disabled, isLoading }: any) => (
+    <button type="button" onClick={onClick} disabled={disabled || isLoading}>
+      {label}
+    </button>
+  ),
+  StyledButtonWidth: { FULL: 'full' },
+  StyledButtonColor: { STURDY_WHITE: 'white', BLUE: 'blue', RED: 'red' },
+}));
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_key: string, value: string) => value,
+  }),
+}));
+
+jest.mock('src/contexts/layout.context', () => ({
+  useLayoutContext: () => ({
+    rootRef: mockRootRef,
+    modalRootRef: { current: null },
+  }),
+}));
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
+import type { BuyRouteInfo } from 'src/hooks/compliance.hook';
+
+const routes: BuyRouteInfo[] = [
+  {
+    id: 21,
+    bankUsage: 'AAAA-BBBB-CCCC',
+    assetName: 'BTC',
+    blockchain: 'Lightning',
+    volume: 0,
+    active: true,
+    created: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 22,
+    bankUsage: 'DDDD-EEEE-FFFF',
+    assetName: 'BTC',
+    blockchain: 'Bitcoin',
+    volume: 0,
+    active: true,
+    created: '2026-01-02T00:00:00.000Z',
+  },
+];
+
+const onConfirm = jest.fn();
+const onCancel = jest.fn();
+
+function renderDialog(props: Partial<Parameters<typeof ChangeRouteDialog>[0]> = {}) {
+  return render(
+    <ChangeRouteDialog
+      buyCryptoId={11}
+      routes={routes}
+      isLoading={false}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      {...props}
+    />,
+  );
+}
+
+beforeEach(() => {
+  mockRootRef.current = document.body;
+  jest.clearAllMocks();
+});
+
+describe('ChangeRouteDialog', () => {
+  it('lists every given route and says that the current route may be among them', () => {
+    renderDialog();
+
+    expect(screen.getByText('Route ändern')).toBeInTheDocument();
+    expect(screen.getByText(/Neue Kaufroute für BuyCrypto 11 wählen/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '#21 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '#22 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
+  });
+
+  it('keeps Change route disabled until a route is chosen, then confirms the chosen route id', () => {
+    renderDialog();
+
+    const confirm = screen.getByRole('button', { name: 'Change route' });
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '22' } });
+    expect(confirm).toBeEnabled();
+
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledWith(22);
+  });
+
+  it('cancels', () => {
+    renderDialog();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the customer has no active buy route and offers nothing to confirm', () => {
+    renderDialog({ routes: [] });
+
+    expect(screen.getByText('Keine aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Neue Kaufroute')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
+  });
+
+  it('locks the selection and both buttons while the change runs', () => {
+    renderDialog({ isLoading: true });
+
+    expect(screen.getByLabelText('Neue Kaufroute')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
+  });
+
+  it('shows the error of a failed change', () => {
+    renderDialog({ error: 'Cannot update route: UserData mismatch' });
+
+    expect(screen.getByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+  });
+});

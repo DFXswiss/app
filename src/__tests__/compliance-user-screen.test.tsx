@@ -41,6 +41,7 @@ jest.mock('src/components/compliance/detail-tabs', () => ({
 jest.mock('src/components/compliance/transactions-tab', () => ({
   TransactionsTable: (props: any) => (
     <div data-testid="transactions-table">
+      <span data-testid="buy-route-ids">{(props.buyRoutes ?? []).map((route: any) => route.id).join(',')}</span>
       <span data-testid="expanded-values">
         {[
           props.expandedBankTxId,
@@ -230,6 +231,13 @@ describe('ComplianceUserScreen', () => {
     render(<ComplianceUserScreen />);
 
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+  });
+
+  it('hands the buy routes of the dossier to the transactions tab for the route change', async () => {
+    await renderDossier(dossier({ buyRoutes: [{ id: 31 }, { id: 32 }] }));
+
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+    expect(screen.getByTestId('buy-route-ids')).toHaveTextContent('31,32');
   });
 
   it('shows an error when the route has no customer id', async () => {

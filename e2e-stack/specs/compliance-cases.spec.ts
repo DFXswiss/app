@@ -16,6 +16,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
   decryptPii,
   expect,
   loginAs,
@@ -32,6 +33,7 @@ import {
   cleanupCreatedData,
   createBankAccount,
   createBankTx,
+  createBuy,
   createCallQueueEntry,
   createKycStep,
   createTransaction,
@@ -55,6 +57,54 @@ async function ensureStaffReady(userId: number, surname = 'Compliance'): Promise
       [userId, surname],
     );
   });
+}
+
+interface BuyRouteFixture {
+  buyId: number;
+  assetId: number;
+  assetName: string;
+}
+
+/**
+ * A pending BuyCrypto of a fresh customer on one buy route, plus a second buy route of the same customer
+ * with another asset. Both routes are created through POST /buy, the transaction rows are the starting
+ * state the disabled bank-tx cron would write (see createTransaction).
+ */
+async function pendingBuyCryptoWithSecondRoute(tag: string): Promise<{
+  customer: Awaited<ReturnType<typeof createUser>>;
+  from: BuyRouteFixture;
+  to: BuyRouteFixture;
+  tx: Awaited<ReturnType<typeof createTransaction>>;
+}> {
+  const customer = await createUser({ tag, kycLevel: 30, completePersonalData: true, language: 'EN' });
+
+  // The login wallet is EVM, so the customer may only hold buy routes on an EVM chain.
+  const assets =
+    await apiGet<{ id: number; name: string; blockchain?: string; buyable: boolean; comingSoon?: boolean }[]>('asset');
+  const candidates = assets.filter((a) => a.buyable && !a.comingSoon && a.blockchain === 'Ethereum');
+  expect(candidates.length, 'seed must include two buyable Ethereum assets').toBeGreaterThanOrEqual(2);
+  const [fromAsset, toAsset] = candidates;
+
+  const fromRoute = await createBuy(customer.jwt, { assetId: fromAsset.id });
+  const toRoute = await createBuy(customer.jwt, { assetId: toAsset.id });
+  expect(toRoute.buyId).not.toBe(fromRoute.buyId);
+
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag,
+    userId: customer.userId,
+    userDataId: customer.userDataId,
+    jwt: customer.jwt,
+    buyId: fromRoute.buyId,
+  });
+  expect(tx.buyCryptoId, 'pending buy must have a buy_crypto id').toBeTruthy();
+
+  return {
+    customer,
+    from: { buyId: fromRoute.buyId, assetId: fromAsset.id, assetName: fromAsset.name },
+    to: { buyId: toRoute.buyId, assetId: toAsset.id, assetName: toAsset.name },
+    tx,
+  };
 }
 
 // The `onboardingFeeUsedRef` setting as it was before the first onboarding-fee test wrote it:
@@ -533,6 +583,119 @@ test.describe('Compliance area (cases)', () => {
     if (recall) trackRow('recall', recall.id);
 
     expect(pageErrors, `uncaught pageerror on bank-tx return: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id — change the buy route of a pending BuyCrypto
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id moves a pending BuyCrypto to another buy route of the customer', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    const txRow = page.locator('tr', { hasText: tx.uid }).first();
+    await expect(txRow).toBeVisible({ timeout: 20000 });
+    await expect(txRow).not.toContainText(to.assetName);
+
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+    await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(/Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen/),
+    ).toBeVisible();
+
+    // Both active routes of the customer are offered, the current one included (it is not identifiable).
+    const select = page.getByLabel('Neue Kaufroute');
+    await expect(select.locator('option', { hasText: `#${from.buyId} · ` })).toHaveCount(1);
+    await expect(select.locator('option', { hasText: `#${to.buyId} · ` })).toContainText(`${to.assetName} (Ethereum)`);
+
+    const confirm = page.getByRole('button', { name: 'Change route', exact: true }).last();
+    await expect(confirm).toBeDisabled();
+    await select.selectOption(String(to.buyId));
+    await expect(confirm).toBeEnabled();
+
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await confirm.click();
+    const response = await responsePromise;
+    expect(response.request().postDataJSON()).toEqual({ buyId: to.buyId });
+    expect(response.status()).toBe(200);
+
+    // The dialog closes and the reloaded list shows the asset of the new route as output.
+    await expect(page.getByText('Route ändern', { exact: true })).not.toBeVisible();
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toContainText(to.assetName, { timeout: 15000 });
+
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "buyId" = $2 AND "outputAssetId" = $3 AND "outputReferenceAssetId" = $3`,
+      [tx.buyCryptoId, to.buyId, to.assetId],
+      15000,
+    );
+  });
+
+  test('/compliance/user/:id shows the API refusal of a route change and keeps the route', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-refused');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toBeVisible({ timeout: 20000 });
+
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+    await page.getByLabel('Neue Kaufroute').selectOption(String(to.buyId));
+
+    // The payout starts while the dialog is open: the transaction is batched in the meantime.
+    await queryRows(`UPDATE buy_crypto SET status = 'Batched' WHERE id = $1`, [tx.buyCryptoId]);
+
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+    expect((await responsePromise).status()).toBe(400);
+
+    await expect(
+      page.getByText('Cannot update route: payout already in progress or completed', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
+
+    const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(row?.buyId).toBe(from.buyId);
+
+    // Reloaded, the batched transaction no longer offers the change.
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id does not offer a route change to Support', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Support');
+    await ensureStaffReady(userId);
+
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-support');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------

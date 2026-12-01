@@ -340,6 +340,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               bankTxs={data.bankTxs}
               cryptoInputs={data.cryptoInputs}
               bankDatas={data.bankDatas}
+              buyRoutes={data.buyRoutes}
               userData={data.userData}
               userDataId={numericUserDataId}
               expandedBankTxId={expandedBankTxId}

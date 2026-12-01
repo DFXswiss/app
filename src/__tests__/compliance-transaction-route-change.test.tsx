@@ -1,0 +1,342 @@
+// Wiring test: the "Change route" action of the compliance transactions tab.
+
+const mockGetTransactionByUid = jest.fn();
+const mockChangeBuyCryptoRoute = jest.fn();
+const mockRootRef: { current: HTMLElement | null } = { current: null };
+
+jest.mock('@dfx.swiss/react', () => ({
+  TransactionState: {
+    FAILED: 'Failed',
+    CHECK_PENDING: 'CheckPending',
+    KYC_REQUIRED: 'KycRequired',
+    LIMIT_EXCEEDED: 'LimitExceeded',
+    UNASSIGNED: 'Unassigned',
+    COMPLETED: 'Completed',
+  },
+  useTransaction: () => ({
+    getTransactionByUid: mockGetTransactionByUid,
+  }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  StyledButton: ({ label, onClick, disabled, isLoading }: any) => (
+    <button type="button" onClick={onClick} disabled={disabled || isLoading}>
+      {label}
+    </button>
+  ),
+  StyledLoadingSpinner: () => <div>Loading</div>,
+  SpinnerSize: { SM: 'sm' },
+  StyledButtonWidth: { FULL: 'full' },
+  StyledButtonColor: { STURDY_WHITE: 'white', BLUE: 'blue', RED: 'red' },
+}));
+
+jest.mock('src/hooks/compliance.hook', () => ({
+  useCompliance: () => ({
+    downloadTransactionPdf: jest.fn(),
+    stopTransaction: jest.fn(),
+    resumeTransaction: jest.fn(),
+    changeBuyCryptoRoute: mockChangeBuyCryptoRoute,
+  }),
+}));
+
+jest.mock('src/util/compliance-helpers', () => ({
+  statusBadge: (v: unknown) => v,
+  boolBadge: (v: unknown) => String(v),
+  formatDate: (v: string) => v,
+  DetailRow: () => null,
+  TransactionDetailRows: () => null,
+}));
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_key: string, value: string) => value,
+  }),
+}));
+
+jest.mock('src/contexts/layout.context', () => ({
+  useLayoutContext: () => ({
+    rootRef: mockRootRef,
+    modalRootRef: { current: null },
+  }),
+}));
+
+jest.mock('src/components/compliance/chargeback-modal', () => ({
+  ChargebackModal: () => null,
+}));
+
+jest.mock('src/components/compliance/recall-modal', () => ({
+  RecallModal: () => null,
+}));
+
+jest.mock('src/components/compliance/recall-details-modal', () => ({
+  RecallDetailsModal: () => null,
+}));
+
+import type { Transaction } from '@dfx.swiss/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { TransactionsTable } from 'src/components/compliance/transactions-tab';
+import type { BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
+
+const pendingTx: TransactionInfo = {
+  id: 501,
+  uid: 'T-ROUTE-PENDING',
+  type: 'BuyCrypto',
+  sourceType: 'BankTx',
+  buyCryptoId: 601,
+  buyCryptoIsComplete: false,
+  buyCryptoStatus: 'MissingLiquidity',
+  isCompleted: false,
+  created: '2026-08-01T10:00:00Z',
+};
+
+const routes: BuyRouteInfo[] = [
+  {
+    id: 701,
+    bankUsage: 'AAAA-BBBB-CCCC',
+    assetName: 'BTC',
+    blockchain: 'Lightning',
+    volume: 0,
+    active: true,
+    created: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 702,
+    bankUsage: 'DDDD-EEEE-FFFF',
+    assetName: 'BTC',
+    blockchain: 'Bitcoin',
+    volume: 0,
+    active: true,
+    created: '2026-01-02T00:00:00.000Z',
+  },
+  {
+    id: 703,
+    bankUsage: 'GGGG-HHHH-IIII',
+    assetName: 'ETH',
+    blockchain: 'Ethereum',
+    volume: 0,
+    active: false,
+    created: '2026-01-03T00:00:00.000Z',
+  },
+];
+
+interface RenderOptions {
+  rows?: TransactionInfo[];
+  buyRoutes?: BuyRouteInfo[];
+  canPerformActions?: boolean;
+  onStatusChanged?: () => void;
+}
+
+function renderTable({
+  rows = [pendingTx],
+  buyRoutes = routes,
+  canPerformActions,
+  onStatusChanged,
+}: RenderOptions = {}) {
+  function Wrapper() {
+    const [expandedTxUid, setExpandedTxUid] = useState<string | undefined>();
+    return (
+      <TransactionsTable
+        transactions={rows}
+        bankTxs={[]}
+        cryptoInputs={[]}
+        bankDatas={[]}
+        buyRoutes={buyRoutes}
+        userData={{ id: 1 } as any}
+        userDataId={1}
+        canPerformActions={canPerformActions}
+        onExpandBankTx={jest.fn()}
+        onExpandCryptoInput={jest.fn()}
+        onExpandBankData={jest.fn()}
+        onExpandFiatOutput={jest.fn()}
+        onExpandTxUid={setExpandedTxUid}
+        expandedTxUid={expandedTxUid}
+        onStatusChanged={onStatusChanged}
+      />
+    );
+  }
+
+  return render(<Wrapper />);
+}
+
+async function click(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    userEvent.click(element);
+  });
+}
+
+async function openRouteChangeDialog(uid = pendingTx.uid): Promise<void> {
+  await click(screen.getByText(uid));
+  await click(await screen.findByRole('button', { name: 'Change route' }));
+  await waitFor(() => {
+    expect(screen.getByText('Route ändern')).toBeInTheDocument();
+  });
+}
+
+function dialogConfirmButton(): HTMLElement {
+  const buttons = screen.getAllByRole('button', { name: 'Change route' });
+  return buttons[buttons.length - 1];
+}
+
+beforeEach(() => {
+  mockRootRef.current = document.body;
+  jest.clearAllMocks();
+  mockGetTransactionByUid.mockResolvedValue({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction);
+  mockChangeBuyCryptoRoute.mockReset();
+});
+
+describe('TransactionsTable route change', () => {
+  it('offers the change for a pending BuyCrypto with the active routes of the customer only', async () => {
+    renderTable();
+
+    await openRouteChangeDialog();
+
+    expect(screen.getByRole('option', { name: '#701 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '#702 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /#703/ })).not.toBeInTheDocument();
+  });
+
+  it.each(['Batched', 'ReadyForPayout', 'PayingOut', 'Complete'])(
+    'does not offer the change once the BuyCrypto is %s',
+    async (status) => {
+      const tx = { ...pendingTx, buyCryptoStatus: status };
+      renderTable({ rows: [tx] });
+
+      await click(screen.getByText(tx.uid));
+      await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
+      expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not offer the change to a user who may not perform transaction actions', async () => {
+    renderTable({ canPerformActions: false });
+
+    await click(screen.getByText(pendingTx.uid));
+    await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('changes the route, closes the dialog, refreshes the list and the transaction details', async () => {
+    const onStatusChanged = jest.fn();
+    mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+    renderTable({ onStatusChanged });
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+
+    await waitFor(() => {
+      expect(mockChangeBuyCryptoRoute).toHaveBeenCalledWith(601, 702);
+      expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+  });
+
+  it('works without a refresh callback', async () => {
+    mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+    renderTable();
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '701' } });
+    await click(dialogConfirmButton());
+
+    await waitFor(() => {
+      expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+    });
+    expect(mockChangeBuyCryptoRoute).toHaveBeenCalledWith(601, 701);
+  });
+
+  it('shows the loading state while the change runs', async () => {
+    let resolveChange: () => void = () => undefined;
+    mockChangeBuyCryptoRoute.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveChange = resolve;
+      }),
+    );
+    renderTable();
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+
+    expect(screen.getByLabelText('Neue Kaufroute')).toBeDisabled();
+    expect(dialogConfirmButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await act(async () => {
+      resolveChange();
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows the API error in the open dialog and refreshes nothing', async () => {
+    const onStatusChanged = jest.fn();
+    mockChangeBuyCryptoRoute.mockRejectedValue(
+      new Error('Cannot update route: payout already in progress or completed'),
+    );
+    renderTable({ onStatusChanged });
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+
+    expect(await screen.findByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
+    expect(screen.getByText('Route ändern')).toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeEnabled();
+    expect(onStatusChanged).not.toHaveBeenCalled();
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears an earlier error when the dialog is opened again', async () => {
+    mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Cannot update route: UserData mismatch'));
+    renderTable();
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    expect(await screen.findByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+    });
+
+    await click(screen.getByRole('button', { name: 'Change route' }));
+    expect(await screen.findByText('Route ändern')).toBeInTheDocument();
+    expect(screen.queryByText('Cannot update route: UserData mismatch')).not.toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeDisabled();
+  });
+
+  it('offers no route when the customer data carries no buy routes', async () => {
+    function NoRoutes() {
+      const [expandedTxUid, setExpandedTxUid] = useState<string | undefined>();
+      return (
+        <TransactionsTable
+          transactions={[pendingTx]}
+          bankTxs={[]}
+          cryptoInputs={[]}
+          bankDatas={[]}
+          userData={{ id: 1 } as any}
+          userDataId={1}
+          onExpandBankTx={jest.fn()}
+          onExpandCryptoInput={jest.fn()}
+          onExpandBankData={jest.fn()}
+          onExpandFiatOutput={jest.fn()}
+          onExpandTxUid={setExpandedTxUid}
+          expandedTxUid={expandedTxUid}
+        />
+      );
+    }
+    render(<NoRoutes />);
+
+    await openRouteChangeDialog();
+    expect(screen.getByText('Keine aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeDisabled();
+  });
+});

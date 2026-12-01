@@ -506,6 +506,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The full-stack route change specs SQL-seed a pending buy and batch it by SQL.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (the three `/compliance/user/:id` route change cases)
+  writes, through `createTransaction` with state `pending_buy`, a `transaction`, a `bank_tx` and a
+  `buy_crypto` row with status `Created` on the customer's first buy route as the starting state; the
+  refusal case then sets that `buy_crypto.status` to `Batched` by SQL while the dialog is open. A green
+  run does **not** prove that the bank-tx cron creates such a buy, that the payout pipeline batches it,
+  or any payout on the new route, because those processes are off during the run.
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
