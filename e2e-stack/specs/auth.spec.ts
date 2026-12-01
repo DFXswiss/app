@@ -1565,11 +1565,27 @@ test.describe('Auth area e2e', () => {
     const { userA, userB, code } = await requestMerge(page, 'merge');
     await openPreview(page, code, userB.userDataId);
 
+    // The same link open in a second tab, still showing the preview when the first tab adds the address.
+    const secondTab = await page.context().newPage();
+    await secondTab.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(secondTab.getByRole('button', { name: 'Add address', exact: true })).toBeEnabled({ timeout: 30000 });
+
     await page.getByRole('button', { name: 'Add address', exact: true }).click();
 
     await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('You can now access your account.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'My account' })).toBeVisible();
+
+    // The code is used up: the second tab's click is refused and ends on a final state.
+    await secondTab.getByRole('button', { name: 'Add address', exact: true }).click();
+    await expect(secondTab.getByText('Link already used', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(secondTab.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+    await secondTab.close();
+
+    // Opening the link again shows the completed request instead of the buttons.
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(page.getByText('Request already confirmed', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
 
     const completed = await waitForRow<{ isCompleted: boolean }>(
       `SELECT "isCompleted" AS "isCompleted" FROM account_merge
@@ -1617,5 +1633,31 @@ test.describe('Auth area e2e', () => {
     await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
     await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toHaveCount(0);
+  });
+
+  test('/account-merge?otp=… shows an expired request as final and merges nothing (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { userB, code } = await requestMerge(page, 'merge-expired');
+    // Starting state: the request's validity ran out before the visitor opens the link.
+    await queryRows(`UPDATE account_merge SET expiration = NOW() - INTERVAL '1 minute' WHERE code = $1`, [code]);
+
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+
+    await expect(page.getByText('Link expired', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Nothing was merged. Please request the merge again.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toHaveCount(0);
+
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+
+    const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [userB.userDataId]);
+    expect(slave?.status).not.toBe('Merged');
   });
 });

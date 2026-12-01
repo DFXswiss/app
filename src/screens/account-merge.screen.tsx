@@ -85,7 +85,7 @@ function finalStateOf(error: ApiError): FinalState | undefined {
   return undefined;
 }
 
-export default function AccountMerge() {
+export default function AccountMergeScreen(): JSX.Element {
   const { translate } = useSettingsContext();
   const { setAuthToken } = useAuthContext();
   const { getMergePreview, confirmMerge, rejectMerge } = useAuth();
@@ -103,9 +103,11 @@ export default function AccountMerge() {
 
   // Opening the link only reads the request: nothing is merged or rejected before a button is clicked.
   useEffect(() => {
-    // The cleanup below cancels the run; re-arm here so a second invocation on the same instance
-    // (StrictMode double-invokes effects) applies its result instead of discarding it.
+    // `isCancelled` tells the button calls that the screen is gone. The cleanup sets it, so a second invocation on
+    // the same instance (StrictMode double-invokes effects) re-arms it. The preview answer is bound to its own
+    // invocation instead: an answer of an earlier invocation must not replace the state of a later one.
     isCancelled.current = false;
+    let isStale = false;
 
     if (!otp) {
       navigate('/kyc');
@@ -114,10 +116,10 @@ export default function AccountMerge() {
 
     getMergePreview(otp)
       .then((preview) => {
-        if (!isCancelled.current) setView(previewView(preview));
+        if (!isStale) setView(previewView(preview));
       })
       .catch((error: ApiError) => {
-        if (isCancelled.current) return;
+        if (isStale) return;
 
         setView(
           error.statusCode === 404
@@ -127,11 +129,12 @@ export default function AccountMerge() {
       });
 
     return () => {
+      isStale = true;
       isCancelled.current = true;
     };
   }, []);
 
-  async function run(action: Action, code: string) {
+  async function run(action: Action, code: string): Promise<void> {
     // one call per click: a second click while a call runs is ignored
     if (isRunning.current) return;
     isRunning.current = true;
@@ -172,7 +175,7 @@ export default function AccountMerge() {
   // The return-url comes from whoever started the merge, so any login parameters in it are dropped first: the
   // start would otherwise sign in with a foreign `address`+`signature` or apply a foreign `session`.
   // Only a confirmation that issued an access token (the caller was signed in) continues to the return-url.
-  function continueToAccount({ kycHash, accessToken }: AccountMergeConfirmation) {
+  function continueToAccount({ kycHash, accessToken }: AccountMergeConfirmation): void {
     if (!returnUrl || !accessToken) {
       navigate(`/account?code=${kycHash}`);
       return;
@@ -253,7 +256,7 @@ export default function AccountMerge() {
 
   useLayoutOptions({});
 
-  function message(title: string, text: string) {
+  function message(title: string, text: string): JSX.Element {
     return (
       <div>
         <h2 className="text-dfxBlue-800">{title}</h2>

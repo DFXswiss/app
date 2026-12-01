@@ -58,7 +58,7 @@ const SupportScreen = lazyScreen(() => import('./screens/support.screen'));
 const ChatScreen = lazyScreen(() => import('./screens/chat.screen'));
 const TfaScreen = lazyScreen(() => import('./screens/tfa.screen'));
 const TransactionScreen = lazyScreen(() => import('./screens/transaction.screen'));
-const AccountMerge = lazyScreen(() => import('./screens/account-merge.screen'));
+const AccountMergeScreen = lazyScreen(() => import('./screens/account-merge.screen'));
 const MailLoginScreen = lazyScreen(() => import('./screens/mail-login.screen'));
 const SepaScreen = lazyScreen(() => import('./screens/sepa.screen'));
 const SepaManualScreen = lazyScreen(() => import('./screens/sepa-manual.screen'));
@@ -420,7 +420,7 @@ export const Routes = [
       },
       {
         path: 'account-merge',
-        element: withSuspense(<AccountMerge />),
+        element: withSuspense(<AccountMergeScreen />),
       },
       {
         path: 'sepa',

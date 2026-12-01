@@ -585,6 +585,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   inserts an `account_merge` row between two synthetic accounts with reason `Iban` and a 30-day
   expiry. A green run does **not** prove that the backend creates such a request from a real
   trigger.
+- **The expired account-merge case SQL-ages a real merge request.** `e2e-stack/specs/auth.spec.ts`
+  (`/account-merge?otp=… shows an expired request as final …`) creates the request through the product path
+  (the mail form on `/account/mail`) and then moves its `expiration` one minute into the past by SQL, the
+  visitor's starting state. The visitor then opens the link through the real frontend and API. A green run
+  does **not** prove that a request expires after its real validity period.
 - **The name-mismatch merge test writes both accounts' verified names itself.**
   `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id merges accounts with different verified names …`)
   sets `user_data.verifiedName` on both synthetic accounts by SQL, because no identification runs in the stack.
@@ -1434,15 +1439,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
   `/v1/setting/infoBanner` with `null`), `GET /v1/auth/merge?code=synthetic-merge-otp` with a synthetic open
-  preview (one masked address, a masked account mail, reason `Mail`) or a `Completed` status,
-  `POST /v1/auth/merge/confirm` with a synthetic `kycHash` and no `accessToken` (a confirmation from a mail app where
-  nobody is signed in), `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
+  preview (one masked address, a masked account mail, reason `Mail`), a `Completed`, `Rejected` or `Expired` status,
+  a `404`, a `500`, or no answer at all (the loading state), `POST /v1/auth/merge/confirm` with a synthetic `kycHash`
+  and no `accessToken` (a confirmation from a mail app where nobody is signed in) or with a `409` or one of two
+  `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
-  proves how `/account-merge` renders the preview without calling confirm or reject, that "Add address" sends one
-  confirm and shows "Wallet address added" with the "My account" button, that "Reject address" sends one reject and
-  shows that nothing was merged, and that a used request shows no buttons. It does not prove production auth, that
-  the API answers a real merge link that way, or where "My account" leads; the full-stack merge cases in
-  `e2e-stack/specs/auth.spec.ts` and `e2e-stack/specs/sell-swap.spec.ts` cover that.
+  proves how `/account-merge` renders each of those answers (one baseline per visual state), that opening the link
+  calls neither confirm nor reject, that "Add address" sends one confirm and shows "Wallet address added" with the
+  "My account" button, that "Reject address" sends one reject and shows that nothing was merged, and that the final
+  states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
+  where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
+  `e2e-stack/specs/sell-swap.spec.ts` cover that.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,

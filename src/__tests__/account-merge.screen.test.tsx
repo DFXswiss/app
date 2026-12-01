@@ -55,7 +55,7 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [mockUrlParams, jest.fn()],
 }));
 
-import AccountMerge from '../screens/account-merge.screen';
+import AccountMergeScreen from '../screens/account-merge.screen';
 import { launchCredentials } from '../util/session-renewal';
 
 const OPEN_PREVIEW = {
@@ -84,7 +84,7 @@ function deferred<T>() {
 
 async function renderOpen(preview: object = OPEN_PREVIEW) {
   mockGetMergePreview.mockResolvedValue(preview);
-  const utils = render(<AccountMerge />);
+  const utils = render(<AccountMergeScreen />);
   await screen.findByRole('button', { name: ADD });
   return utils;
 }
@@ -116,7 +116,7 @@ describe('AccountMerge load', () => {
   it('shows a spinner while the preview loads', () => {
     mockGetMergePreview.mockReturnValue(new Promise(() => undefined));
 
-    render(<AccountMerge />);
+    render(<AccountMergeScreen />);
 
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
     expectNoButtons();
@@ -125,7 +125,7 @@ describe('AccountMerge load', () => {
   it('redirects to KYC without an otp and calls nothing', () => {
     mockUrlParams = new URLSearchParams();
 
-    render(<AccountMerge />);
+    render(<AccountMergeScreen />);
 
     expect(mockNavigate).toHaveBeenCalledWith('/kyc');
     expect(mockGetMergePreview).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ describe('AccountMerge load', () => {
 
     render(
       <React.StrictMode>
-        <AccountMerge />
+        <AccountMergeScreen />
       </React.StrictMode>,
     );
 
@@ -152,11 +152,64 @@ describe('AccountMerge load', () => {
     expect(mockConfirmMerge).not.toHaveBeenCalled();
   });
 
+  // The re-armed flag serves the button calls; the preview answer of the first invocation must still be dropped.
+  it('keeps the newer preview when the first invocation answers last', async () => {
+    const first = deferred<object>();
+    const second = deferred<object>();
+    mockGetMergePreview.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(2);
+
+    await act(async () => second.resolve({ status: 'Completed' }));
+    await act(async () => first.resolve(OPEN_PREVIEW));
+
+    expect(screen.getByText('Request already confirmed')).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('keeps the newer preview when the first invocation fails last', async () => {
+    const first = deferred<object>();
+    const second = deferred<object>();
+    mockGetMergePreview.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+
+    await act(async () => second.resolve(OPEN_PREVIEW));
+    await act(async () => first.reject(apiError(404)));
+
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.queryByText('Invalid link')).not.toBeInTheDocument();
+  });
+
+  it('still merges on the click after the effect was invoked twice', async () => {
+    mockGetMergePreview.mockResolvedValue(OPEN_PREVIEW);
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: ADD }));
+
+    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    expect(mockSetAuthToken).toHaveBeenCalledWith('token');
+  });
+
   it('ignores a preview that lands after the screen unmounted', async () => {
     const preview = deferred<object>();
     mockGetMergePreview.mockReturnValue(preview.promise);
 
-    const { unmount } = render(<AccountMerge />);
+    const { unmount } = render(<AccountMergeScreen />);
     unmount();
 
     await act(async () => preview.resolve(OPEN_PREVIEW));
@@ -168,7 +221,7 @@ describe('AccountMerge load', () => {
     const preview = deferred<object>();
     mockGetMergePreview.mockReturnValue(preview.promise);
 
-    const { unmount } = render(<AccountMerge />);
+    const { unmount } = render(<AccountMergeScreen />);
     unmount();
 
     await act(async () => preview.reject(apiError(500)));
@@ -243,7 +296,7 @@ describe('AccountMerge preview', () => {
   ])('shows the final state for a %s request without buttons', async (status, title, text) => {
     mockGetMergePreview.mockResolvedValue({ status });
 
-    render(<AccountMerge />);
+    render(<AccountMergeScreen />);
 
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByText(text)).toBeInTheDocument();
@@ -253,7 +306,7 @@ describe('AccountMerge preview', () => {
   it('shows an invalid link for an unknown code', async () => {
     mockGetMergePreview.mockRejectedValue(apiError(404, 'Account merge information not found'));
 
-    render(<AccountMerge />);
+    render(<AccountMergeScreen />);
 
     expect(await screen.findByText('Invalid link')).toBeInTheDocument();
     expect(screen.getByText('Please check the link in your email.')).toBeInTheDocument();
@@ -263,7 +316,7 @@ describe('AccountMerge preview', () => {
   it('shows the error when the preview cannot be loaded', async () => {
     mockGetMergePreview.mockRejectedValue(apiError(500, 'Network error'));
 
-    render(<AccountMerge />);
+    render(<AccountMergeScreen />);
 
     expect(await screen.findByTestId('error-hint')).toHaveTextContent('Network error');
     expectNoButtons();
