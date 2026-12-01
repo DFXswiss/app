@@ -709,6 +709,43 @@ test.describe('Compliance area (cases)', () => {
     expect(row).toEqual({ buyId: from.buyId, status: 'Stopped' });
   });
 
+  test('/compliance/user/:id does not offer a route change for a BuyCrypto in a payout batch', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-batch');
+
+    // Starting state the disabled batch cron would write: the buy belongs to a payout batch whose
+    // liquidity is ordered, a status the API's route change itself does not refuse.
+    const batch = await queryOne<{ id: number }>(
+      `INSERT INTO buy_crypto_batch (status, blockchain) VALUES ('PendingLiquidity', 'Ethereum') RETURNING id`,
+    );
+    expect(batch?.id, 'seeded batch must have an id').toBeTruthy();
+    trackRow('buy_crypto_batch', batch?.id as number);
+    await queryRows(`UPDATE buy_crypto SET "batchId" = $1, status = 'PendingLiquidity' WHERE id = $2`, [
+      batch?.id,
+      tx.buyCryptoId,
+    ]);
+
+    try {
+      await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+      await page.getByText(tx.uid, { exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+
+      const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+        tx.buyCryptoId,
+      ]);
+      expect(row?.buyId).toBe(from.buyId);
+    } finally {
+      // Unlink so teardown removes the batch without touching the buy through it.
+      await queryRows(`UPDATE buy_crypto SET "batchId" = NULL WHERE id = $1`, [tx.buyCryptoId]);
+    }
+  });
+
   test('/compliance/user/:id shows the API refusal of a route change and keeps the route', async ({ page }) => {
     test.setTimeout(120000);
     const { jwt, userId } = await loginAs('Compliance');

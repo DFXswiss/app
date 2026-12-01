@@ -19,13 +19,20 @@ export const BUY_CRYPTO_STOPPED_STATUS = 'Stopped';
 
 export type RouteChangeableTransaction = TransactionInfo & { buyCryptoId: number };
 
-/** A BuyCrypto whose payout has not started yet, that is not completed and that is not stopped. */
+/**
+ * A BuyCrypto whose payout has not started yet, that is not completed and that is not stopped.
+ *
+ * Not in a payout batch either: once batched, the API's statuses move on (for example PendingLiquidity or
+ * PriceSlippage) while the batch link stays, and a route change would then not be refused although the batch
+ * pays out the amount bought for its own asset.
+ */
 export function canChangeBuyCryptoRoute(tx: TransactionInfo): tx is RouteChangeableTransaction {
   return (
     tx.type === 'BuyCrypto' &&
     tx.buyCryptoId != null &&
     !tx.isCompleted &&
     tx.buyCryptoIsComplete === false &&
+    tx.buyCryptoHasBatch === false &&
     tx.buyCryptoStatus != null &&
     tx.buyCryptoStatus !== BUY_CRYPTO_STOPPED_STATUS &&
     !BUY_CRYPTO_ROUTE_LOCKED_STATUSES.includes(tx.buyCryptoStatus)

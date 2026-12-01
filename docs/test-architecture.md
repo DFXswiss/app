@@ -512,7 +512,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   state `pending_buy`, a `transaction`, a `bank_tx` and a `buy_crypto` row with status `Created` on the
   customer's first buy route as the starting state, with AML check `Pending` (`Pass` for the resume case,
   because the API resumes only a passed transaction); the refusal case then sets that `buy_crypto.status`
-  to `Batched` by SQL while the dialog is open. A green run does **not** prove that the bank-tx cron
+  to `Batched` by SQL while the dialog is open, and the payout-batch case inserts a `buy_crypto_batch`
+  row and links the buy to it with status `PendingLiquidity` by SQL before the screen opens. A green run
+  does **not** prove that the bank-tx cron
   creates such a buy, that the AML pipeline passes or holds it, that the payout pipeline batches it, that
   the customer mail is sent again after a route change, or any payout or refund transfer, because those
   processes are off during the run.

@@ -17,6 +17,7 @@ const pendingBuyCrypto: TransactionInfo = {
   sourceType: 'BankTx',
   buyCryptoId: 11,
   buyCryptoIsComplete: false,
+  buyCryptoHasBatch: false,
   buyCryptoStatus: 'Created',
   isCompleted: false,
   created: '2026-01-01T00:00:00.000Z',
@@ -45,10 +46,19 @@ describe('canChangeBuyCryptoRoute', () => {
     expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: 'Stopped' })).toBe(false);
   });
 
-  it.each(['Created', 'MissingLiquidity', 'PriceInvalid', 'WaitingForLowerFee', 'PendingLiquidity'])(
-    'allows the status %s',
+  it.each(['Created', 'MissingLiquidity', 'PriceInvalid', 'WaitingForLowerFee'])(
+    'allows the status %s outside a payout batch',
     (status) => {
       expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status })).toBe(true);
+    },
+  );
+
+  it.each(['PendingLiquidity', 'PriceSlippage', 'Created'])(
+    'refuses a BuyCrypto in a payout batch with the status %s',
+    (status) => {
+      expect(
+        canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status, buyCryptoHasBatch: true }),
+      ).toBe(false);
     },
   );
 
@@ -66,6 +76,7 @@ describe('canChangeBuyCryptoRoute', () => {
     ['a completed transaction', { isCompleted: true }],
     ['a completed BuyCrypto', { buyCryptoIsComplete: true }],
     ['an unknown completion state', { buyCryptoIsComplete: undefined }],
+    ['an unknown batch link', { buyCryptoHasBatch: undefined }],
     ['a missing status', { buyCryptoStatus: undefined }],
   ])('refuses %s', (_label, overrides) => {
     expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, ...overrides })).toBe(false);

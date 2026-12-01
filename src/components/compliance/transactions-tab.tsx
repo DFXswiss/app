@@ -87,6 +87,8 @@ export function TransactionsTable({
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
   const [routeChangeTx, setRouteChangeTx] = useState<RouteChangeableTransaction>();
+  // Every transaction whose stop is still running or reloading; stopping a second row must not release the first.
+  const [stopsInFlight, setStopsInFlight] = useState<ReadonlySet<number>>(new Set());
   const [isChangingRoute, setIsChangingRoute] = useState(false);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
@@ -120,6 +122,7 @@ export function TransactionsTable({
   async function confirmStop(txId: number): Promise<void> {
     const tx = transactions.find((t) => t.id === txId);
     setStoppingTxId(txId);
+    setStopsInFlight((prev) => new Set(prev).add(txId));
     setStopError(undefined);
     try {
       try {
@@ -134,6 +137,11 @@ export function TransactionsTable({
       if (tx) await refreshTxDetail(tx.uid);
     } finally {
       setStoppingTxId((current) => (current === txId ? undefined : current));
+      setStopsInFlight((prev) => {
+        const next = new Set(prev);
+        next.delete(txId);
+        return next;
+      });
     }
   }
 
@@ -607,7 +615,7 @@ export function TransactionsTable({
                                   const routeChangeableTx =
                                     canPerformActions &&
                                     !isStopped &&
-                                    stoppingTxId !== tx.id &&
+                                    !stopsInFlight.has(tx.id) &&
                                     canChangeBuyCryptoRoute(tx)
                                       ? tx
                                       : undefined;

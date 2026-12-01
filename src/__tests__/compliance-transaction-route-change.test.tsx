@@ -87,6 +87,7 @@ const pendingTx: TransactionInfo = {
   sourceType: 'BankTx',
   buyCryptoId: 601,
   buyCryptoIsComplete: false,
+  buyCryptoHasBatch: false,
   buyCryptoStatus: 'MissingLiquidity',
   isCompleted: false,
   created: '2026-08-01T10:00:00Z',
@@ -199,6 +200,15 @@ describe('TransactionsTable route change', () => {
     expect(screen.queryByRole('option', { name: /#703/ })).not.toBeInTheDocument();
   });
 
+  it('does not offer the change for a BuyCrypto in a payout batch', async () => {
+    const batchedTx = { ...pendingTx, buyCryptoStatus: 'PendingLiquidity', buyCryptoHasBatch: true };
+    renderTable({ rows: [batchedTx] });
+
+    await click(screen.getByText(batchedTx.uid));
+    await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
   it('does not offer the change for a stopped BuyCrypto, which the change would resume', async () => {
     const stoppedTx = { ...pendingTx, buyCryptoStatus: 'Stopped' };
     mockGetTransactionByUid.mockResolvedValue({ uid: stoppedTx.uid, state: 'Stopped' } as unknown as Transaction);
@@ -254,6 +264,47 @@ describe('TransactionsTable route change', () => {
 
     await act(async () => {
       resolveRefresh({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
+    });
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the change hidden for a stopped row while its reload is pending, also after a second stop', async () => {
+    const otherTx = { ...pendingTx, id: 502, uid: 'T-ROUTE-OTHER', buyCryptoId: 602 };
+    let resolveRefreshA: (value: Transaction) => void = () => undefined;
+    mockStopTransaction.mockResolvedValue(undefined);
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockReturnValueOnce(
+        new Promise<Transaction>((resolve) => {
+          resolveRefreshA = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ uid: otherTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockResolvedValueOnce({ uid: otherTx.uid, state: 'Stopped' } as unknown as Transaction);
+    renderTable({ rows: [pendingTx, otherTx], onStatusChanged: jest.fn() });
+
+    // Stop A: the stop succeeds, A's detail reload stays pending.
+    await click(screen.getByText(pendingTx.uid));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    let stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    await waitFor(() => expect(mockStopTransaction).toHaveBeenCalledWith(pendingTx.id));
+
+    // Stop B completely.
+    await click(screen.getByText(otherTx.uid));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+
+    // Back to A: its cached detail still says Processing, but its stop is not settled, so no route change.
+    await click(screen.getByText(pendingTx.uid));
+    expect(await screen.findByRole('button', { name: 'Transaction PDF (DE)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefreshA({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
     });
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
