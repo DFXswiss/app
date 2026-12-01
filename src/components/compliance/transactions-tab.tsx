@@ -398,9 +398,9 @@ export function TransactionsTable({
                     <td className="px-3 py-2 text-sm text-dfxBlue-800">{formatDate(tx.created)}</td>
                     <td className="px-3 py-2 text-sm text-dfxBlue-800 text-center">
                       {tx.isCompleted ? (
-                        <span className="text-green-500">Yes</span>
+                        <span className="text-dfxGreen-100">Yes</span>
                       ) : (
-                        <span className="text-yellow-500">No</span>
+                        <span className="text-dfxYellow-500">No</span>
                       )}
                     </td>
                   </tr>

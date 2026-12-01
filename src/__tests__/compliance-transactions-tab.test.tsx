@@ -274,6 +274,9 @@ describe('TransactionsTable rows', () => {
     expect(fullRow).toHaveTextContent('badge:Pass');
     expect(fullRow).toHaveTextContent('date:2026-08-02MonthlyLimit');
     expect(fullRow).toHaveTextContent('Yes');
+    // Theme colours: Tailwind's default palette is replaced in tailwind.config.js, so green-500 etc. render nothing.
+    expect(screen.getByText('Yes')).toHaveClass('text-dfxGreen-100');
+    for (const no of screen.getAllByText('No')) expect(no).toHaveClass('text-dfxYellow-500');
 
     const sparseRow = screen.getByText('T-SPARSE').closest('tr') as HTMLElement;
     expect(sparseRow.children[2]).toHaveTextContent('-');
