@@ -28,8 +28,6 @@ const claims: RouteClaim[] = [
   { path: '/dashboard/financial/log-validity', spec: 'dashboard-financial.spec.ts' },
   { path: '/dashboard/financial/kundengelder', spec: 'dashboard-financial.spec.ts' },
   { path: '/dashboard/financial/kundengelder/lines', spec: 'dashboard-financial.spec.ts' },
-  { path: '/dashboard/newsletter', spec: 'dashboard-newsletter.spec.ts' },
-  { path: '/dashboard/newsletter/:key', spec: 'dashboard-newsletter.spec.ts' },
 ];
 
 export default claims;

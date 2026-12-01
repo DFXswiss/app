@@ -370,15 +370,6 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
   bookings capture expands the page with injected CSS and stitches viewport slices, so a green run
   does not prove native scrolling or an unmodified screenshot.
-- **The newsletter visual spec answers the newsletter reads itself.**
-  `e2e/dashboard-newsletter.spec.ts` uses a synthetic unsigned Admin JWT and fulfils
-  `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`, `/v1/setting/infoBanner`,
-  `/v2/user`, `GET /v1/newsletter`, `GET /v1/newsletter/:key`, `GET /v1/newsletter/:key/analytics` and
-  `GET /v1/newsletter/:key/preflight` with synthetic numbers; other requests pass through unchanged.
-  A green run proves the list, a measured analytics report and a not yet sent newsletter (delivery and
-  spam reports not measured, consent not stored) render those fixtures. It does not prove production
-  auth or that the API returns these numbers; `e2e-stack/specs/dashboard-newsletter.spec.ts` checks the
-  screens against the real API.
 - **The optional e-mails visual spec answers the mail preference itself.**
   `e2e/settings-optional-mails.spec.ts` uses a synthetic unsigned User JWT, fulfils the settings bootstrap
   GETs and `/v2/user` with synthetic fixtures, answers `GET /v1/mailPreference` with a fixed value or a `500`,

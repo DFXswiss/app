@@ -19,15 +19,6 @@ export default function DashboardScreen(): JSX.Element {
           Balance overview, history, liquidity & expenses
         </div>
       </div>
-      <div
-        className="bg-white rounded-lg shadow p-6 cursor-pointer hover:bg-gray-50"
-        onClick={() => navigate('/dashboard/newsletter')}
-      >
-        <div className="text-lg font-semibold">Newsletter</div>
-        <div className="text-sm mt-1" style={{ color: '#6b7280' }}>
-          Delivery, opens, clicks and unsubscribes of each newsletter, and the dry run before a send
-        </div>
-      </div>
     </div>
   );
 }

@@ -251,10 +251,6 @@
     "title": "Kundengelder-Jahresauszug",
     "description": "Admin-Financial-Dashboard: pro Konto und Jahr ein Kontenblatt, auch für ein laufendes Bankkonto ohne Bewegung, und die Prüfung wenn der Folge-Anfangsbestand abweicht. Eine Kontenzeile öffnet ihre Buchungen auf einer eigenen Seite. Darunter die Abweichung zur Buchhaltung und der CSV-Export."
   },
-  "dashboard-newsletter": {
-    "title": "Newsletter-Auswertung",
-    "description": "Admin-Dashboard: Liste der Newsletter und pro Newsletter Zustellung, Öffnungen (mit Client-Klassen und Verlauf pro Stunde), Klicks pro Link, Abmeldungen und Spam-Meldungen sowie die Vorabprüfung vor dem Versand; dazu ein noch nicht versendeter Newsletter mit „nicht gemessen“ und „nicht gespeichert“."
-  },
   "settings-optional-mails": {
     "title": "Einstellungen: optionale E-Mails",
     "description": "Einstellungen: Schalter für optionale E-Mails (Newsletter, Ankündigungen, Einladungen), eingeschaltet und ausgeschaltet, mit dem Hinweis, dass E-Mails zu Transaktionen, KYC, Sicherheit und gesetzlich vorgeschriebene Mitteilungen immer gesendet werden; dazu der Fehler, wenn die Einstellung nicht gelesen werden kann."

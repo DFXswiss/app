@@ -119,8 +119,6 @@ const PersonalIbanScreen = lazyScreen(() => import('./screens/personal-iban.scre
 const BuyCryptoUpdateScreen = lazyScreen(() => import('./screens/buy-crypto-update.screen'));
 const DashboardScreen = lazyScreen(() => import('./screens/dashboard.screen'));
 const DashboardFinancialScreen = lazyScreen(() => import('./screens/dashboard-financial.screen'));
-const DashboardNewsletterScreen = lazyScreen(() => import('./screens/dashboard-newsletter.screen'));
-const DashboardNewsletterDetailScreen = lazyScreen(() => import('./screens/dashboard-newsletter-detail.screen'));
 const DashboardFinancialOverviewScreen = lazyScreen(() => import('./screens/dashboard-financial-overview.screen'));
 const DashboardFinancialHistoryScreen = lazyScreen(() => import('./screens/dashboard-financial-history.screen'));
 const DashboardFinancialLiveScreen = lazyScreen(() => import('./screens/dashboard-financial-live.screen'));
@@ -688,19 +686,6 @@ export const Routes = [
                     element: withSuspense(<DashboardFinancialKundengelderLinesScreen />),
                   },
                 ],
-              },
-            ],
-          },
-          {
-            path: 'newsletter',
-            children: [
-              {
-                index: true,
-                element: withSuspense(<DashboardNewsletterScreen />),
-              },
-              {
-                path: ':key',
-                element: withSuspense(<DashboardNewsletterDetailScreen />),
               },
             ],
           },
