@@ -278,6 +278,8 @@
     "This request has already been confirmed or rejected.": "Diese Anfrage wurde bereits bestätigt oder abgelehnt.",
     "Accounts changed": "Konten geändert",
     "The accounts have changed since the request. Nothing was merged. Please request the merge again.": "Die Konten haben sich seit der Anfrage geändert. Es wurde nichts zusammengeführt. Bitte fordere die Zusammenführung erneut an.",
+    "Link no longer available": "Link nicht mehr verfügbar",
+    "This request can no longer be confirmed or rejected.": "Diese Anfrage kann nicht mehr bestätigt oder abgelehnt werden.",
     "Upload your SEPA file here": "Lade Deine SEPA-Datei hier hoch",
     "Uploaded": "Hochgeladen",
     "KYC file": "KYC Datei",

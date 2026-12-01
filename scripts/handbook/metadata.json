@@ -225,7 +225,7 @@
   },
   "account-merge": {
     "title": "Wallet-Adresse hinzufügen oder ablehnen (Account-Merge)",
-    "description": "Bestätigungsseite /account-merge nach dem Link aus der Merge-Mail, geöffnet ohne Anmeldung (z. B. in der Mail-App): Die Seite zeigt zuerst nur, welche (maskierte) Wallet-Adresse welchem (maskierten) Konto hinzugefügt wird, mit den Buttons „Add address“ und „Reject address“. Nach „Add address“ erscheint „Wallet address added“ mit dem Button „My account“, nach „Reject address“ die Bestätigung, dass nichts zusammengeführt wurde. Weitere Zustände ohne Buttons: Ladekreis, bereits bestätigte, abgelehnte oder abgelaufene Anfrage, ungültiger Link, bereits verwendeter Link, seit der Anfrage geänderte Konten und ein Fehler beim Laden. Scheitert das Hinzufügen aus einem anderen Grund, bleiben die Vorschau und beide Buttons mit dem Fehlerhinweis stehen."
+    "description": "Bestätigungsseite /account-merge nach dem Link aus der Merge-Mail, geöffnet ohne Anmeldung (z. B. in der Mail-App): Die Seite zeigt zuerst nur, welche (maskierte) Wallet-Adresse welchem (maskierten) Konto hinzugefügt wird, mit den Buttons „Add address“ und „Reject address“. Nach „Add address“ erscheint „Wallet address added“ mit dem Button „My account“, nach „Reject address“ die Bestätigung, dass nichts zusammengeführt wurde. Weitere Zustände ohne Buttons: Ladekreis, bereits bestätigte, abgelehnte oder abgelaufene Anfrage, eine Anfrage mit unbekanntem Status, ungültiger Link, bereits verwendeter Link, seit der Anfrage geänderte Konten und ein Fehler beim Laden. Scheitert das Hinzufügen aus einem anderen Grund, bleiben die Vorschau und beide Buttons mit dem Fehlerhinweis stehen."
   },
   "known-rejections": {
     "title": "Bekannte API-Ablehnungen",

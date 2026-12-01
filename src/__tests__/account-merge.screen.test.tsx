@@ -292,7 +292,7 @@ describe('AccountMerge preview', () => {
     ['Completed', 'Request already confirmed', 'This address has already been added'],
     ['Rejected', 'Request rejected', 'Nothing was merged.'],
     ['Expired', 'Link expired', 'Nothing was merged. Please request the merge again.'],
-    ['SomethingNew', 'Link already used', 'This request has already been confirmed or rejected.'],
+    ['SomethingNew', 'Link no longer available', 'This request can no longer be confirmed or rejected.'],
   ])('shows the final state for a %s request without buttons', async (status, title, text) => {
     mockGetMergePreview.mockResolvedValue({ status });
 

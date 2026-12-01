@@ -35,7 +35,8 @@ type FinalState =
   | AccountMergeStatus.EXPIRED
   | 'Unknown'
   | 'Used'
-  | 'AccountsChanged';
+  | 'AccountsChanged'
+  | 'Unavailable';
 
 type View =
   | { kind: 'Loading' }
@@ -69,8 +70,9 @@ function previewView(preview: AccountMergePreview): View {
     case AccountMergeStatus.EXPIRED:
       return { kind: 'Final', state: preview.status };
 
+    // A status this page does not know says nothing about what happened, only that there is nothing to confirm.
     default:
-      return { kind: 'Final', state: 'Used' };
+      return { kind: 'Final', state: 'Unavailable' };
   }
 }
 
@@ -250,6 +252,11 @@ export default function AccountMergeScreen(): JSX.Element {
             'screens/kyc',
             'The accounts have changed since the request. Nothing was merged. Please request the merge again.',
           ),
+        ];
+      case 'Unavailable':
+        return [
+          translate('screens/kyc', 'Link no longer available'),
+          translate('screens/kyc', 'This request can no longer be confirmed or rejected.'),
         ];
     }
   }

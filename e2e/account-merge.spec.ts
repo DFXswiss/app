@@ -184,6 +184,8 @@ test.describe('Account Merge - UI Flow', () => {
     ['Completed', 'Request already confirmed', 'account-merge-final-completed.png'],
     ['Rejected', 'Request rejected', 'account-merge-final-rejected.png'],
     ['Expired', 'Link expired', 'account-merge-final-expired.png'],
+    // A status this page does not know: neutral, it claims nothing about what happened.
+    ['SomethingNew', 'Link no longer available', 'account-merge-final-unavailable.png'],
   ];
 
   for (const [status, title, screenshot] of FINAL_PREVIEWS) {

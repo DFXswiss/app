@@ -1439,7 +1439,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
   `/v1/setting/infoBanner` with `null`), `GET /v1/auth/merge?code=synthetic-merge-otp` with a synthetic open
-  preview (one masked address, a masked account mail, reason `Mail`), a `Completed`, `Rejected` or `Expired` status,
+  preview (one masked address, a masked account mail, reason `Mail`), a `Completed`, `Rejected`, `Expired` or unknown status,
   a `404`, a `500`, or no answer at all (the loading state), `POST /v1/auth/merge/confirm` with a synthetic `kycHash`
   and no `accessToken` (a confirmation from a mail app where nobody is signed in) or with a `409` or one of two
   `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
