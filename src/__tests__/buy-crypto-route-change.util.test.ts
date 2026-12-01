@@ -56,9 +56,9 @@ describe('canChangeBuyCryptoRoute', () => {
   it.each(['PendingLiquidity', 'PriceSlippage', 'Created'])(
     'refuses a BuyCrypto in a payout batch with the status %s',
     (status) => {
-      expect(
-        canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status, buyCryptoHasBatch: true }),
-      ).toBe(false);
+      expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status, buyCryptoHasBatch: true })).toBe(
+        false,
+      );
     },
   );
 
