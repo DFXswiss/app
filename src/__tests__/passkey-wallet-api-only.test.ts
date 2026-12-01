@@ -27,9 +27,10 @@ import { Api } from '../config/api';
 // own connections, no DFX API client or hook other than WalletApi and useWalletApi. Its WalletApi addresses only
 // `<api>/v1/wallet/`.
 //
-// The one named exception is the DFX customer part around the wallet: buy, sell, swap, KYC and banking stay on the DFX
-// API (CONTRIBUTING.md, "Where the logic lives"), and passkey-dfx-account.ts signs the DFX login for them. It reads
-// the DFX session contexts, not wallet data.
+// The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
+// for the app's existing buy and sell flows and reads the DFX session contexts for it. Wallet data (balances, history,
+// prices, fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is
+// reported like any SDK with its own connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -50,7 +51,7 @@ const ALLOWED_PACKAGE_IMPORTS: Record<string, Set<string>> = {
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
 };
 
-/** The named exception above: the DFX login for buy, sell, swap, KYC and banking. */
+/** The named exception above: only the DFX login for buy and sell, in this one file, with these two hooks. */
 const DFX_CUSTOMER_PART: Record<string, Set<string>> = {
   'passkey-dfx-account.ts': new Set(['useAuthContext', 'useSessionContext']),
 };

@@ -84,10 +84,16 @@ datum through `WalletApi` of `@dfx.swiss/core` (built in `wallet-client.ts`) or 
 both below `<api>/v1/wallet/`. It calls no other service directly: no Esplora, no mempool.space, no CoinGecko, no RPC
 node, no third-party SDK with its own connections, no other DFX API client or hook, and no `fetch`, `WebSocket`, or
 socket of its own. wallet-api answers from its own database; only its separate sync service talks to providers. Links
-the user opens (for example a transaction on a block explorer) are not calls. The DFX customer part around the wallet
-(buy, sell, swap, KYC, banking, and the DFX login for them in `passkey-dfx-account.ts`) stays on the DFX API as above.
-Spark through the Breez SDK contradicts this rule and waits for the owner's decision; the Spark sentence above does not
-override it.
+the user opens (for example a transaction on a block explorer) are not calls.
+
+There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
+not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
+sell flows run against it. Nothing else: wallet data (balances, history, prices, fees, the blocklist) never comes
+through the DFX API, only from wallet-api.
+
+There is no exception for Spark (owner decision of 2026-12-01). The Breez SDK talks to other services itself, so Spark
+stays off until its traffic runs through wallet-api and its sync service; no Spark client code is merged until then.
+This supersedes the Spark sentence above.
 
 The full rule is the architecture rule of DFXswiss/wallet-api
 ([docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md)).
