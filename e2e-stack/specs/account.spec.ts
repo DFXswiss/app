@@ -277,11 +277,11 @@ test.describe('Account area e2e', () => {
 
     await openScreen(page, '/settings', user.jwt);
     const checkbox = page.getByRole('checkbox', {
-      name: 'Optional e-mails (newsletters, marketing, announcements, community invitations)',
+      name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
     });
     await expect(checkbox).toBeChecked({ timeout: 15000 });
     await expect(checkbox).toHaveAccessibleDescription(
-      'E-mails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
+      'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
     );
 
     await checkbox.click();

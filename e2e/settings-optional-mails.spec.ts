@@ -4,8 +4,8 @@ import { expect, Page, Route, test } from '@playwright/test';
  * E2E Visual Regression Tests: optional e-mails on the settings screen
  *
  * Route:
- *   - /settings  (E-mails section: optional e-mails on, turned off, the error when the preference cannot be read,
- *                 and the error when it cannot be saved)
+ *   - /settings  (Emails section: optional emails on, turned off, the error when the preference cannot be read,
+ *                 the error when it cannot be saved, and the busy state while it is saved)
  *
  * Auth is a synthetic unsigned JWT (role User). The settings bootstrap GETs and GET/PUT /v1/mailPreference are
  * mocked with synthetic fixtures (the PUT echoes its body or answers 500); unmatched v1/v2 calls get 501. A green
@@ -27,14 +27,14 @@ function jwt(): string {
   })}.synthetic`;
 }
 
-const LABEL = 'Optional e-mails (newsletters, marketing, announcements, community invitations)';
+const LABEL = 'Optional emails (newsletters, marketing, announcements, community invitations)';
 const NOTE =
-  'E-mails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.';
+  'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.';
 
 async function installRoutes(
   page: Page,
   preference: { optionalMails: boolean } | 'error',
-  save: 'echo' | 'error' = 'echo',
+  save: 'echo' | 'error' | Promise<void> = 'echo',
 ): Promise<string[]> {
   const puts: string[] = [];
 
@@ -61,6 +61,8 @@ async function installRoutes(
     if (method === 'PUT' && path === '/v1/mailPreference') {
       const body = request.postData() ?? '';
       puts.push(body);
+      // a promise holds the answer back until the test releases it, to capture the saving state
+      if (save instanceof Promise) await save;
       return save === 'error'
         ? json(route, { statusCode: 500, message: 'Mail preference not saved' }, 500)
         : json(route, JSON.parse(body));
@@ -148,5 +150,27 @@ test.describe('Settings optional e-mails - Visual Regression Tests', () => {
     expect(puts).toEqual([JSON.stringify({ optionalMails: false })]);
     await page.waitForTimeout(1000);
     await expect(page).toHaveScreenshot('settings-optional-mails-04-save-error.png', shot);
+  });
+
+  test('saving shows a busy state', async ({ page }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const puts = await installRoutes(page, { optionalMails: false }, held);
+
+    await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en`);
+    const checkbox = page.getByRole('checkbox', { name: LABEL });
+    await expect(checkbox).not.toBeChecked({ timeout: 15_000 });
+
+    await checkbox.click();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByTestId('optional-mails-saving')).toBeVisible();
+    await expect(checkbox).toBeFocused();
+    expect(puts).toEqual([JSON.stringify({ optionalMails: true })]);
+    await expect(page).toHaveScreenshot('settings-optional-mails-05-saving.png', { ...shot, animations: 'disabled' });
+
+    release();
+    await expect(checkbox).toBeChecked();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByTestId('optional-mails-saving')).toHaveCount(0);
   });
 });

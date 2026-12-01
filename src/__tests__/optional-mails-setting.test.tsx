@@ -1,10 +1,12 @@
-// Component test of the optional e-mails switch on the settings screen. The API hook is replaced; the real test
+// Component test of the optional emails switch on the settings screen. The API hook is replaced; the real test
 // runs in the full-stack harness (e2e-stack/specs/account.spec.ts, "/settings turns optional e-mails off and back on").
 // The ErrorHint mock renders the message without any role, so the live region asserted below is the component's own.
+// The translate mock returns `<language>:<section>:<text>`, so the section and a language change are visible.
 
 const mockGetMailPreference = jest.fn();
 const mockSetMailPreference = jest.fn();
 let mockIsLoggedIn = true;
+let mockLanguage = 'T';
 
 jest.mock('@dfx.swiss/react', () => ({
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }),
@@ -21,18 +23,21 @@ jest.mock('src/components/error-hint', () => ({
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_section: string, text: string) => `T:${text}` }),
+  useSettingsContext: () => ({
+    translate: (section: string, text: string) => `${mockLanguage}:${section}:${text}`,
+  }),
 }));
 
 jest.mock('src/hooks/mail-preference.hook', () => ({
   useMailPreference: () => ({ getMailPreference: mockGetMailPreference, setMailPreference: mockSetMailPreference }),
 }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   LOAD_ERROR,
   MANDATORY_MAILS_NOTE,
   OPTIONAL_MAILS_LABEL,
+  OPTIONAL_MAILS_TITLE,
   OptionalMailsSetting,
   SAVE_ERROR,
 } from 'src/components/settings/optional-mails-setting';
@@ -40,8 +45,9 @@ import de from 'src/translations/languages/de.json';
 import fr from 'src/translations/languages/fr.json';
 import itLang from 'src/translations/languages/it.json';
 
-const LABEL = `T:${OPTIONAL_MAILS_LABEL}`;
-const NOTE = `T:${MANDATORY_MAILS_NOTE}`;
+const t = (text: string, language = 'T') => `${language}:screens/settings:${text}`;
+const LABEL = t(OPTIONAL_MAILS_LABEL);
+const NOTE = t(MANDATORY_MAILS_NOTE);
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => undefined;
@@ -67,17 +73,19 @@ describe('OptionalMailsSetting', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsLoggedIn = true;
+    mockLanguage = 'T';
   });
 
-  it('names every optional and every mandatory kind of e-mail', () => {
+  it('names every optional and every mandatory kind of email', () => {
+    expect(OPTIONAL_MAILS_TITLE).toBe('Emails');
     expect(OPTIONAL_MAILS_LABEL).toBe(
-      'Optional e-mails (newsletters, marketing, announcements, community invitations)',
+      'Optional emails (newsletters, marketing, announcements, community invitations)',
     );
     expect(MANDATORY_MAILS_NOTE).toBe(
-      'E-mails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
+      'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
     );
-    expect(LOAD_ERROR).toBe('Your e-mail setting could not be loaded.');
-    expect(SAVE_ERROR).toBe('Your e-mail setting could not be saved.');
+    expect(LOAD_ERROR).toBe('Your email setting could not be loaded.');
+    expect(SAVE_ERROR).toBe('Your email setting could not be saved.');
   });
 
   it('waits for the session and shows the title, a spinner, the note and an empty live region', () => {
@@ -86,11 +94,25 @@ describe('OptionalMailsSetting', () => {
     render(<OptionalMailsSetting />);
 
     expect(mockGetMailPreference).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'T:E-mails' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: t(OPTIONAL_MAILS_TITLE) })).toBeInTheDocument();
     expect(screen.getByText('loading')).toBeInTheDocument();
     expect(screen.getByText(NOTE)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeEmptyDOMElement();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('reads the preference once when the login completes after the first render', async () => {
+    mockIsLoggedIn = false;
+    mockGetMailPreference.mockResolvedValue({ optionalMails: true });
+    const { rerender } = render(<OptionalMailsSetting />);
+    expect(mockGetMailPreference).not.toHaveBeenCalled();
+
+    mockIsLoggedIn = true;
+    rerender(<OptionalMailsSetting />);
+
+    expect(await screen.findByRole('checkbox', { name: LABEL })).toBeChecked();
+    rerender(<OptionalMailsSetting />);
+    expect(mockGetMailPreference).toHaveBeenCalledTimes(1);
   });
 
   it.each([true, false])('shows the stored preference optionalMails = %p, described by the note', async (value) => {
@@ -103,9 +125,12 @@ describe('OptionalMailsSetting', () => {
     expect(checkbox).toHaveAccessibleDescription(NOTE);
     expect(screen.getByText(NOTE).id).toBe(checkbox.getAttribute('aria-describedby'));
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('optional-mails-saving')).not.toBeInTheDocument();
+    expect(checkbox.closest('label')).toHaveClass('cursor-pointer');
+    expect(checkbox.closest('label')).not.toHaveClass('opacity-60');
   });
 
-  it('keeps the checkbox focusable while saving, marks it busy and ignores further clicks', async () => {
+  it('shows a busy state, keeps the checkbox focusable and ignores further clicks while saving', async () => {
     const save = deferred<{ optionalMails: boolean }>();
     mockSetMailPreference.mockReturnValue(save.promise);
     const checkbox = await renderLoaded(false);
@@ -114,6 +139,9 @@ describe('OptionalMailsSetting', () => {
     fireEvent.click(checkbox);
 
     expect(mockSetMailPreference).toHaveBeenCalledWith(true);
+    expect(within(screen.getByTestId('optional-mails-saving')).getByText('loading')).toBeInTheDocument();
+    expect(screen.getByTestId('optional-mails-saving')).toHaveAttribute('aria-hidden', 'true');
+    expect(checkbox.closest('label')).toHaveClass('opacity-60', 'cursor-wait');
     expect(checkbox).toBeEnabled();
     expect(checkbox).toHaveFocus();
     expect(checkbox).toHaveAttribute('aria-disabled', 'true');
@@ -130,6 +158,8 @@ describe('OptionalMailsSetting', () => {
     expect(checkbox).toHaveFocus();
     expect(checkbox).toHaveAttribute('aria-disabled', 'false');
     expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByTestId('optional-mails-saving')).not.toBeInTheDocument();
+    expect(checkbox.closest('label')).not.toHaveClass('opacity-60');
   });
 
   it('shows what the API stored, not what was clicked', async () => {
@@ -142,7 +172,7 @@ describe('OptionalMailsSetting', () => {
     expect(checkbox).toHaveProperty('checked', false);
   });
 
-  it('turns optional e-mails off', async () => {
+  it('turns optional emails off', async () => {
     mockSetMailPreference.mockResolvedValue({ optionalMails: false });
     const checkbox = await renderLoaded(true);
 
@@ -165,6 +195,7 @@ describe('OptionalMailsSetting', () => {
     expect(liveRegion).toHaveTextContent('Save failed');
     expect(checkbox).toHaveProperty('checked', false);
     expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByTestId('optional-mails-saving')).not.toBeInTheDocument();
 
     await click(checkbox);
 
@@ -184,7 +215,7 @@ describe('OptionalMailsSetting', () => {
 
     await click(checkbox);
 
-    expect(screen.getByRole('alert')).toHaveTextContent(`T:${SAVE_ERROR}`);
+    expect(screen.getByRole('alert')).toHaveTextContent(t(SAVE_ERROR));
     expect(checkbox).toHaveProperty('checked', true);
   });
 
@@ -208,9 +239,35 @@ describe('OptionalMailsSetting', () => {
 
     render(<OptionalMailsSetting />);
 
-    expect(await screen.findByText(`T:${LOAD_ERROR}`)).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(`T:${LOAD_ERROR}`);
+    expect(await screen.findByText(t(LOAD_ERROR))).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(t(LOAD_ERROR));
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
+  });
+
+  it('translates a save error in the new language after a language change', async () => {
+    mockGetMailPreference.mockResolvedValue({ optionalMails: true });
+    mockSetMailPreference.mockRejectedValue(new Error(''));
+    const { rerender } = render(<OptionalMailsSetting />);
+    await click(await screen.findByRole('checkbox', { name: LABEL }));
+    expect(screen.getByRole('alert')).toHaveTextContent(t(SAVE_ERROR));
+
+    mockLanguage = 'DE';
+    rerender(<OptionalMailsSetting />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(t(SAVE_ERROR, 'DE'));
+    expect(mockSetMailPreference).toHaveBeenCalledTimes(1);
+  });
+
+  it('translates a read error in the new language after a language change', async () => {
+    mockGetMailPreference.mockRejectedValue(undefined);
+    const { rerender } = render(<OptionalMailsSetting />);
+    expect(await screen.findByText(t(LOAD_ERROR))).toBeInTheDocument();
+
+    mockLanguage = 'FR';
+    rerender(<OptionalMailsSetting />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(t(LOAD_ERROR, 'FR'));
+    expect(screen.queryByText(t(LOAD_ERROR))).not.toBeInTheDocument();
   });
 
   it.each([
@@ -218,7 +275,7 @@ describe('OptionalMailsSetting', () => {
       'de',
       de,
       {
-        'E-mails': 'E-Mails',
+        [OPTIONAL_MAILS_TITLE]: 'E-Mails',
         [OPTIONAL_MAILS_LABEL]: 'Optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen)',
         [MANDATORY_MAILS_NOTE]:
           'E-Mails zu Deinen Transaktionen und Auszahlungen, zu KYC und Compliance, zu Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen werden immer gesendet.',
@@ -230,7 +287,7 @@ describe('OptionalMailsSetting', () => {
       'fr',
       fr,
       {
-        'E-mails': 'E-mails',
+        [OPTIONAL_MAILS_TITLE]: 'E-mails',
         [OPTIONAL_MAILS_LABEL]: 'E-mails facultatifs (newsletters, marketing, annonces, invitations de la communauté)',
         [MANDATORY_MAILS_NOTE]:
           'Les e-mails concernant vos transactions et versements, le KYC et la conformité, la connexion et la sécurité ainsi que les avis exigés par la loi sont toujours envoyés.',
@@ -242,7 +299,7 @@ describe('OptionalMailsSetting', () => {
       'it',
       itLang,
       {
-        'E-mails': 'E-mail',
+        [OPTIONAL_MAILS_TITLE]: 'E-mail',
         [OPTIONAL_MAILS_LABEL]: 'E-mail facoltative (newsletter, marketing, annunci, inviti della community)',
         [MANDATORY_MAILS_NOTE]:
           'Le e-mail sulle tue transazioni e sui pagamenti, su KYC e compliance, su login e sicurezza e le comunicazioni previste dalla legge vengono sempre inviate.',
@@ -250,7 +307,7 @@ describe('OptionalMailsSetting', () => {
         [SAVE_ERROR]: 'Non è stato possibile salvare la tua impostazione e-mail.',
       },
     ],
-  ])('has its texts in %s', (_lang, translations, expected: Record<string, string>) => {
+  ])('has its texts in %s under screens/settings', (_lang, translations, expected: Record<string, string>) => {
     const settings = (translations as unknown as Record<string, Record<string, string>>)['screens/settings'];
 
     for (const [text, translation] of Object.entries(expected)) {
