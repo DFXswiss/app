@@ -43,7 +43,6 @@ type View =
   | { kind: 'Open'; preview: AccountMergePreview }
   | { kind: 'Merged'; result: AccountMergeConfirmation }
   | { kind: 'RejectedNow' }
-  | { kind: 'Waiting' }
   | { kind: 'Final'; state: FinalState };
 
 type Action = 'confirm' | 'reject';
@@ -61,10 +60,10 @@ function sameOriginUrl(value: string | null): URL | undefined {
 }
 
 function previewView(preview: AccountMergePreview): View {
-  if (preview.status === AccountMergeStatus.OPEN)
-    return preview.waitingForOtherAccount ? { kind: 'Waiting' } : { kind: 'Open', preview };
-
   switch (preview.status) {
+    case AccountMergeStatus.OPEN:
+      return { kind: 'Open', preview };
+
     case AccountMergeStatus.COMPLETED:
     case AccountMergeStatus.REJECTED:
     case AccountMergeStatus.EXPIRED:
@@ -145,11 +144,6 @@ export default function AccountMerge() {
         const result = await confirmMerge(code);
         if (isCancelled.current) return;
 
-        if (result.waitingForOtherAccount) {
-          setView({ kind: 'Waiting' });
-          return;
-        }
-
         // The merge signs in as the merged account, so the launch credentials of the old one must not renew it.
         launchCredentials.remove();
         setAuthToken(result.accessToken);
@@ -180,7 +174,7 @@ export default function AccountMerge() {
   // Only a confirmation that issued an access token (the caller was signed in) continues to the return-url.
   function continueToAccount({ kycHash, accessToken }: AccountMergeConfirmation) {
     if (!returnUrl || !accessToken) {
-      navigate(kycHash ? `/account?code=${kycHash}` : '/account');
+      navigate(`/account?code=${kycHash}`);
       return;
     }
 
@@ -339,12 +333,6 @@ export default function AccountMerge() {
         return message(
           translate('screens/kyc', 'Address rejected'),
           translate('screens/kyc', 'Nothing was merged. The accounts stay separate.'),
-        );
-
-      case 'Waiting':
-        return message(
-          translate('screens/kyc', 'Your confirmation is saved'),
-          translate('screens/kyc', 'The other account still has to confirm. Only then are the accounts merged.'),
         );
 
       case 'Final':

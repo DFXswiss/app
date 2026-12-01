@@ -235,25 +235,6 @@ describe('AccountMerge preview', () => {
     expect(screen.queryByText(/^Both accounts/)).not.toBeInTheDocument();
   });
 
-  it('tells the person the confirmation is saved when the other account still has to confirm', async () => {
-    mockGetMergePreview.mockResolvedValue({ ...OPEN_PREVIEW, waitingForOtherAccount: true });
-
-    render(<AccountMerge />);
-
-    expect(await screen.findByText('Your confirmation is saved')).toBeInTheDocument();
-    expect(
-      screen.getByText('The other account still has to confirm. Only then are the accounts merged.'),
-    ).toBeInTheDocument();
-    expectNoButtons();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-  });
-
-  it('shows the open preview when waitingForOtherAccount is false', async () => {
-    await renderOpen({ ...OPEN_PREVIEW, waitingForOtherAccount: false });
-
-    expect(screen.getByRole('button', { name: REJECT })).toBeInTheDocument();
-  });
-
   it.each([
     ['Completed', 'Request already confirmed', 'This address has already been added'],
     ['Rejected', 'Request rejected', 'Nothing was merged.'],
@@ -326,30 +307,6 @@ describe('AccountMerge add', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'My account' }));
 
     expect(mockNavigate).toHaveBeenCalledWith('/account?code=hash');
-  });
-
-  it('opens the account without a code when the answer carries no kycHash', async () => {
-    await renderOpen();
-    mockConfirmMerge.mockResolvedValue({});
-
-    fireEvent.click(screen.getByRole('button', { name: ADD }));
-    fireEvent.click(await screen.findByRole('button', { name: 'My account' }));
-
-    expect(mockNavigate).toHaveBeenCalledWith('/account');
-  });
-
-  it('tells the person the confirmation is saved when the other account still has to confirm', async () => {
-    launchCredentials.set({ address: 'launch-address', signature: 'launch-signature' });
-    await renderOpen();
-    mockConfirmMerge.mockResolvedValue({ waitingForOtherAccount: true });
-
-    fireEvent.click(screen.getByRole('button', { name: ADD }));
-
-    expect(await screen.findByText('Your confirmation is saved')).toBeInTheDocument();
-    expectNoButtons();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-    expect(mockSetAuthToken).not.toHaveBeenCalled();
-    expect(launchCredentials.get()).toBeDefined();
   });
 
   it('disables both buttons while the merge runs and sends one call per click', async () => {
