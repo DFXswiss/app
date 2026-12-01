@@ -62,8 +62,24 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'config/api': new Set(['Api']),
 };
 
-/** Modules whose imports this check governs (all others: only the network check applies). */
-const GOVERNED_PACKAGES = new Set(['@dfx.swiss/core', '@dfx.swiss/react']);
+/**
+ * `@dfx.swiss/core` and `@dfx.swiss/react`, also through a subpath (`@dfx.swiss/react/dist/index`): a subpath counts as
+ * its package, with the same allowed names.
+ */
+const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react))(\/|$)/;
+
+/**
+ * The only other npm packages the wallet code may import, by exact name. Every other package fails, also one that is
+ * not a known network module: the app depends on SDKs with their own connections (alchemy-sdk, @tatumio/tatum,
+ * @solana/web3.js, tronweb, ...). A package added here needs the same review as a change of the rule.
+ */
+const ALLOWED_PACKAGES = new Set([
+  'react',
+  'react-router-dom',
+  'bignumber.js',
+  '@dfx.swiss/wallet',
+  '@dfx.swiss/react-components',
+]);
 
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
@@ -84,10 +100,14 @@ function isWalletFile(name: string): boolean {
   return /^passkey-[^/]*$/.test(name) || name === 'wallet-client' || name === 'connect-passkey';
 }
 
-/** The module an import names, as checked here: a governed package, `wallet:<file>`, an app path, or undefined. */
-export function governedModule(specifier: string): string | undefined {
-  if (GOVERNED_PACKAGES.has(specifier)) return specifier;
-  if (!specifier.startsWith('.') && !specifier.startsWith('src/')) return undefined;
+/**
+ * The module an import names, as checked here: a governed package (a subpath maps to its package), `wallet:<file>`, an
+ * app path, or `package:<name>` for any other npm package.
+ */
+export function governedModule(specifier: string): string {
+  const governed = GOVERNED_PACKAGE.exec(specifier);
+  if (governed) return governed[1];
+  if (!specifier.startsWith('.') && !specifier.startsWith('src/')) return `package:${specifier}`;
   const path = specifier.startsWith('src/')
     ? posix.normalize(specifier.slice('src/'.length))
     : posix.normalize(posix.join(WALLET_FOLDER, specifier));
@@ -139,23 +159,26 @@ export function findViolations(file: string, text: string): string[] {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
     violations.push(`${file}:${line + 1}: ${finding}`);
   };
-  const checkModule = (node: ts.Node, specifier: ts.Expression | undefined) => {
-    if (
-      specifier &&
-      ts.isStringLiteralLike(specifier) &&
-      NETWORK_MODULES.some((pattern) => pattern.test(specifier.text))
-    ) {
-      report(node, `imports '${specifier.text}', which opens its own connections`);
-    }
-  };
-
   const exceptions = FILE_EXCEPTIONS[file] ?? {};
   // `names` are the imported value names; 'all' is a default, namespace or `export *`; 'runtime' an import() or require.
   const checkImport = (node: ts.Node, specifier: ts.Expression | undefined, names: string[] | 'all' | 'runtime') => {
-    if (!specifier || !ts.isStringLiteralLike(specifier)) return;
-    checkModule(node, specifier);
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      // Only import() and require take an expression; a computed name (a variable, a template with `${}`) could load
+      // any module, and webpack bundles it as a context module. It cannot be checked, so it fails.
+      report(node, 'loads a computed module');
+      return;
+    }
+    if (NETWORK_MODULES.some((pattern) => pattern.test(specifier.text))) {
+      report(node, `imports '${specifier.text}', which opens its own connections`);
+      return;
+    }
     const module = governedModule(specifier.text);
-    if (!module) return;
+    if (module.startsWith('package:')) {
+      if (!ALLOWED_PACKAGES.has(specifier.text)) {
+        report(node, `imports '${specifier.text}', which is not an allowed package for the wallet`);
+      }
+      return;
+    }
     if (module.startsWith('wallet:')) {
       if (!isWalletFile(module.slice('wallet:'.length))) {
         report(node, `imports '${specifier.text}' from the wallet folder, which is not a wallet file`);
@@ -341,6 +364,62 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { DfxHttpClient } from '@dfx.swiss/core';",
       "a.ts:1: uses DfxHttpClient of '@dfx.swiss/core', not wallet-api",
     ],
+    // Subpaths of the DFX packages count as the package.
+    [
+      'a.ts',
+      "import { useApi } from '@dfx.swiss/react/dist/index';",
+      "a.ts:1: uses useApi of '@dfx.swiss/react/dist/index', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import { DfxApiClient } from '@dfx.swiss/core/dist/client/DfxApiClient';",
+      "a.ts:1: uses DfxApiClient of '@dfx.swiss/core/dist/client/DfxApiClient', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "export * from '@dfx.swiss/react/dist';",
+      "a.ts:1: imports all of '@dfx.swiss/react/dist', not only its allowed names",
+    ],
+    [
+      'a.ts',
+      "const r = await import('@dfx.swiss/react/dist/index');",
+      "a.ts:1: loads '@dfx.swiss/react/dist/index' at runtime, outside the allowed imports",
+    ],
+    // npm packages: an allow list, not a deny list.
+    [
+      'a.ts',
+      "import { Alchemy } from 'alchemy-sdk';",
+      "a.ts:1: imports 'alchemy-sdk', which is not an allowed package for the wallet",
+    ],
+    [
+      'a.ts',
+      "import { TatumSDK } from '@tatumio/tatum';",
+      "a.ts:1: imports '@tatumio/tatum', which is not an allowed package for the wallet",
+    ],
+    [
+      'a.ts',
+      "import { Connection } from '@solana/web3.js';",
+      "a.ts:1: imports '@solana/web3.js', which is not an allowed package for the wallet",
+    ],
+    [
+      'a.ts',
+      "const sdk = await import('tronweb');",
+      "a.ts:1: imports 'tronweb', which is not an allowed package for the wallet",
+    ],
+    [
+      'a.ts',
+      "import 'some-polyfill';",
+      "a.ts:1: imports 'some-polyfill', which is not an allowed package for the wallet",
+    ],
+    [
+      'a.ts',
+      "import { x } from 'react-dom/server';",
+      "a.ts:1: imports 'react-dom/server', which is not an allowed package for the wallet",
+    ],
+    // A computed module name cannot be checked.
+    ['a.ts', 'const m = await import(`../../../hooks/${name}`);', 'a.ts:1: loads a computed module'],
+    ['a.ts', 'const m = await import(name);', 'a.ts:1: loads a computed module'],
+    ['a.ts', "const m = require('../' + name);", 'a.ts:1: loads a computed module'],
   ])('reports %s %s', (file, text, violation) => {
     expect(findViolations(file, text)).toContain(violation);
   });
@@ -356,6 +435,13 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['passkey-desk.tsx', "import PasskeyTxDetail from './passkey-tx-detail';"],
     ['passkey-desk.tsx', "import type { Fiat } from '../../../hooks/blockchain-balance.hook';"],
     ['a.ts', "import { useEffect } from 'react';"],
+    ['a.ts', "import { useParams } from 'react-router-dom';"],
+    ['a.ts', "import BigNumber from 'bignumber.js';"],
+    ['a.ts', "import { checkPasskeyPlatform } from '@dfx.swiss/wallet';"],
+    ['a.ts', "import { StyledButton } from '@dfx.swiss/react-components';"],
+    ['a.ts', "import type { Alchemy } from 'alchemy-sdk';"],
+    ['a.ts', "import { useWalletApi } from '@dfx.swiss/react/dist/index';"],
+    ['a.ts', 'const m = await import(`./passkey-desk`);'],
   ])('accepts %s %s', (file, text) => {
     expect(findViolations(file, text)).toEqual([]);
   });

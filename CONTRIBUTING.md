@@ -113,8 +113,11 @@ not allowed in the wallet, and Spark code in the wallet files is not exempt from
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/staging/docs/architecture-rule.md) on its
 `staging` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it: besides network access, it allows the
-wallet files only a fixed list of imports from `@dfx.swiss/core`, `@dfx.swiss/react` and the app's modules outside
-the wallet folder, because the app's contexts and hooks wrap the DFX API. A pull request that breaks it is rejected.
+wallet files only a fixed list of imports from `@dfx.swiss/core`, `@dfx.swiss/react` (subpaths included) and the
+app's modules outside the wallet folder, because the app's contexts and hooks wrap the DFX API, and only a fixed list
+of other npm packages (`react`, `react-router-dom`, `bignumber.js`, `@dfx.swiss/wallet`,
+`@dfx.swiss/react-components`); any other package fails. `import()` and `require` are checked against the same lists,
+and one with a computed module name fails. A pull request that breaks it is rejected.
 
 ## Compliance AML UI
 
