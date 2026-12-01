@@ -21,6 +21,7 @@ import {
   canChangeBuyCryptoRoute,
   getRouteChangeErrorMessage,
   getRouteChangeTargets,
+  routeChangeResendsCustomerMail,
   RouteChangeableTransaction,
 } from 'src/util/buy-crypto-route-change.util';
 import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } from 'src/util/compliance-helpers';
@@ -85,7 +86,7 @@ export function TransactionsTable({
   const [chargebackTxId, setChargebackTxId] = useState<number>();
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
-  const [routeChangeTx, setRouteChangeTx] = useState<RouteChangeableTransaction>();
+  const [routeChange, setRouteChange] = useState<{ tx: RouteChangeableTransaction; isStopped: boolean }>();
   const [isChangingRoute, setIsChangingRoute] = useState(false);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
@@ -156,9 +157,11 @@ export function TransactionsTable({
     }
   }
 
-  function openRouteChange(tx: RouteChangeableTransaction): void {
+  // The loaded transaction detail (which drives Stop/Resume) can already say Stopped while the dossier list still
+  // carries the old BuyCrypto status, and the other way round right after a reload: either one marks it stopped.
+  function openRouteChange(tx: RouteChangeableTransaction, detailStopped: boolean): void {
     setRouteChangeError(undefined);
-    setRouteChangeTx(tx);
+    setRouteChange({ tx, isStopped: detailStopped || tx.buyCryptoStatus === 'Stopped' });
   }
 
   async function confirmRouteChange(tx: RouteChangeableTransaction, buyId: number): Promise<void> {
@@ -174,7 +177,7 @@ export function TransactionsTable({
       setIsChangingRoute(false);
     }
 
-    setRouteChangeTx(undefined);
+    setRouteChange(undefined);
     onStatusChanged?.();
     await refreshTxDetail(tx.uid);
   }
@@ -666,7 +669,7 @@ export function TransactionsTable({
                                       {routeChangeableTx && (
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors"
-                                          onClick={() => openRouteChange(routeChangeableTx)}
+                                          onClick={() => openRouteChange(routeChangeableTx, isStopped)}
                                         >
                                           Change route
                                         </button>
@@ -742,15 +745,16 @@ export function TransactionsTable({
           onCancel={() => setResumeConfirmTxId(undefined)}
         />
       )}
-      {routeChangeTx && (
+      {routeChange && (
         <ChangeRouteDialog
-          buyCryptoId={routeChangeTx.buyCryptoId}
-          isStopped={routeChangeTx.buyCryptoStatus === 'Stopped'}
+          buyCryptoId={routeChange.tx.buyCryptoId}
+          isStopped={routeChange.isStopped}
+          resendsCustomerMail={routeChangeResendsCustomerMail(routeChange.tx)}
           routes={getRouteChangeTargets(buyRoutes)}
           isLoading={isChangingRoute}
           error={routeChangeError}
-          onConfirm={(buyId) => confirmRouteChange(routeChangeTx, buyId)}
-          onCancel={() => setRouteChangeTx(undefined)}
+          onConfirm={(buyId) => confirmRouteChange(routeChange.tx, buyId)}
+          onCancel={() => setRouteChange(undefined)}
         />
       )}
       <ChargebackModal

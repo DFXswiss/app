@@ -17,6 +17,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
+  apiPut,
   decryptPii,
   expect,
   loginAs,
@@ -67,13 +68,18 @@ interface BuyRouteFixture {
 
 /**
  * A pending BuyCrypto of a fresh customer on one buy route, plus a second buy route of the same customer
- * with another asset. Both routes are created through POST /buy, the transaction rows are the starting
- * state the disabled bank-tx cron would write (see createTransaction).
+ * with another asset, and on request a third route the customer deactivated. The routes are created and
+ * deactivated through the customer's own API (POST /buy, PUT /buy/:id); the transaction rows are the
+ * starting state the disabled bank-tx cron would write (see createTransaction).
  */
-async function pendingBuyCryptoWithSecondRoute(tag: string): Promise<{
+async function pendingBuyCryptoWithSecondRoute(
+  tag: string,
+  options: { amlCheck?: string; withInactiveRoute?: boolean } = {},
+): Promise<{
   customer: Awaited<ReturnType<typeof createUser>>;
   from: BuyRouteFixture;
   to: BuyRouteFixture;
+  inactive?: BuyRouteFixture;
   tx: Awaited<ReturnType<typeof createTransaction>>;
 }> {
   const customer = await createUser({ tag, kycLevel: 30, completePersonalData: true, language: 'EN' });
@@ -82,12 +88,20 @@ async function pendingBuyCryptoWithSecondRoute(tag: string): Promise<{
   const assets =
     await apiGet<{ id: number; name: string; blockchain?: string; buyable: boolean; comingSoon?: boolean }[]>('asset');
   const candidates = assets.filter((a) => a.buyable && !a.comingSoon && a.blockchain === 'Ethereum');
-  expect(candidates.length, 'seed must include two buyable Ethereum assets').toBeGreaterThanOrEqual(2);
-  const [fromAsset, toAsset] = candidates;
+  expect(candidates.length, 'seed must include three buyable Ethereum assets').toBeGreaterThanOrEqual(3);
+  const [fromAsset, toAsset, inactiveAsset] = candidates;
 
   const fromRoute = await createBuy(customer.jwt, { assetId: fromAsset.id });
   const toRoute = await createBuy(customer.jwt, { assetId: toAsset.id });
   expect(toRoute.buyId).not.toBe(fromRoute.buyId);
+
+  let inactive: BuyRouteFixture | undefined;
+  if (options.withInactiveRoute) {
+    const inactiveRoute = await createBuy(customer.jwt, { assetId: inactiveAsset.id });
+    await apiPut(`buy/${inactiveRoute.buyId}`, { active: false }, { jwt: customer.jwt });
+    await waitForRow(`SELECT id FROM buy WHERE id = $1 AND active = false`, [inactiveRoute.buyId], 15000);
+    inactive = { buyId: inactiveRoute.buyId, assetId: inactiveAsset.id, assetName: inactiveAsset.name };
+  }
 
   const tx = await createTransaction({
     state: 'pending_buy',
@@ -96,6 +110,7 @@ async function pendingBuyCryptoWithSecondRoute(tag: string): Promise<{
     userDataId: customer.userDataId,
     jwt: customer.jwt,
     buyId: fromRoute.buyId,
+    amlCheck: options.amlCheck,
   });
   expect(tx.buyCryptoId, 'pending buy must have a buy_crypto id').toBeTruthy();
 
@@ -103,6 +118,7 @@ async function pendingBuyCryptoWithSecondRoute(tag: string): Promise<{
     customer,
     from: { buyId: fromRoute.buyId, assetId: fromAsset.id, assetName: fromAsset.name },
     to: { buyId: toRoute.buyId, assetId: toAsset.id, assetName: toAsset.name },
+    inactive,
     tx,
   };
 }
@@ -594,7 +610,10 @@ test.describe('Compliance area (cases)', () => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
 
-    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change');
+    const { customer, from, to, inactive, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change', {
+      withInactiveRoute: true,
+    });
+    expect(inactive, 'the case needs a deactivated route').toBeDefined();
 
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
 
@@ -609,10 +628,15 @@ test.describe('Compliance area (cases)', () => {
       page.getByText(/Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen/),
     ).toBeVisible();
 
-    // Both active routes of the customer are offered, the current one included (it is not identifiable).
+    // The seeded buy's AML check is Pending, so the API resets the mail send date and the dialog says so.
+    await expect(page.getByText(/die Kunden-Mail zu dieser Transaktion wird erneut versendet/)).toBeVisible();
+
+    // Both active routes of the customer are offered, the current one included (it is not identifiable);
+    // the route the customer deactivated is not.
     const select = page.getByLabel('Neue Kaufroute');
     await expect(select.locator('option', { hasText: `#${from.buyId} · ` })).toHaveCount(1);
     await expect(select.locator('option', { hasText: `#${to.buyId} · ` })).toContainText(`${to.assetName} (Ethereum)`);
+    await expect(select.locator('option', { hasText: `#${inactive?.buyId} · ` })).toHaveCount(0);
 
     const confirm = page.getByRole('button', { name: 'Change route', exact: true }).last();
     await expect(confirm).toBeDisabled();
@@ -658,8 +682,14 @@ test.describe('Compliance area (cases)', () => {
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/stop`,
     );
+    const dossierReloadPromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
     await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
     expect((await stopResponsePromise).status()).toBeLessThan(300);
+    expect((await dossierReloadPromise).status()).toBe(200);
     await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
     await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Stopped'`, [tx.buyCryptoId], 15000);
 
@@ -748,6 +778,145 @@ test.describe('Compliance area (cases)', () => {
       timeout: 20000,
     });
     await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id offers no route change target when the customer has no active buy route', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-none');
+    // The customer deactivates both routes through its own API.
+    for (const route of [from, to]) {
+      await apiPut(`buy/${route.buyId}`, { active: false }, { jwt: customer.jwt });
+      await waitForRow(`SELECT id FROM buy WHERE id = $1 AND active = false`, [route.buyId], 15000);
+    }
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+
+    await expect(page.getByText('Keine aktive Kaufroute vorhanden.', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Neue Kaufroute')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(row?.buyId).toBe(from.buyId);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id — Stop/Resume and Chargeback from the transactions tab
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id stops and resumes a pending BuyCrypto from the transactions tab', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    // The API resumes only a transaction whose AML check passed.
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-tx-resume', { amlCheck: 'Pass' });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(page.getByText('Transaktion stoppen', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Stopped'`, [tx.buyCryptoId], 15000);
+
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(page.getByText('Transaktion fortsetzen', { exact: true })).toBeVisible();
+    const resumeResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/resume`,
+    );
+    await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+    expect((await resumeResponsePromise).status()).toBeLessThan(300);
+
+    await expect(page.getByText('Transaktion fortsetzen', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0, { timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Created'`, [tx.buyCryptoId], 15000);
+  });
+
+  test('/compliance/user/:id refunds a pending BuyCrypto through Chargeback in the transactions tab', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    // A pending AML check is a refundable state (CheckPending); the ChargebackBase fee is seeded in global.setup.
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-tx-chargeback');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click();
+    await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    await page.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await page.getByPlaceholder('10115').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const countryInput = page.locator('input[name="creditorCountry"]');
+    await expect(countryInput).toBeVisible({ timeout: 10000 });
+    await countryInput.click();
+    await countryInput.fill('Switzerland');
+    await page.getByText('Switzerland', { exact: true }).first().click();
+
+    const confirm = page.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled({ timeout: 10000 });
+    const refundResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/support/transaction/${tx.transactionId}/refund`,
+    );
+    await confirm.click();
+    expect((await refundResponsePromise).status()).toBeLessThan(300);
+
+    // The modal closes and the reloaded details no longer offer a chargeback.
+    await expect(page.getByText('Transaction refund', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Chargeback', exact: true })).toHaveCount(0, { timeout: 15000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackAmount: string | number | null; chargebackIban: string | null }>(
+            `SELECT "chargebackAmount", "chargebackIban" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return {
+            amountPositive: row?.chargebackAmount != null && Number(row.chargebackAmount) > 0,
+            hasIban: row?.chargebackIban != null && row.chargebackIban.length > 0,
+          };
+        },
+        { timeout: 20000, message: 'buy_crypto chargeback columns must be written after Confirm refund' },
+      )
+      .toEqual({ amountPositive: true, hasIban: true });
+
+    // The refund writes rows of its own that point at what this test created; register them so teardown
+    // removes them before their parents (same as the bank-tx return case above).
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
   });
 
   // -------------------------------------------------------------------------

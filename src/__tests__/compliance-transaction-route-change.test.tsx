@@ -212,6 +212,40 @@ describe('TransactionsTable route change', () => {
     ).toBeInTheDocument();
   });
 
+  it('warns for a transaction the loaded detail shows as stopped before the list knows it', async () => {
+    mockGetTransactionByUid.mockResolvedValue({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
+    renderTable();
+
+    await openRouteChangeDialog();
+
+    expect(screen.getByText(/Diese Transaktion ist gestoppt/)).toBeInTheDocument();
+  });
+
+  it('warns for a transaction the list shows as stopped while the loaded detail is older', async () => {
+    const stoppedTx = { ...pendingTx, buyCryptoStatus: 'Stopped' };
+    renderTable({ rows: [stoppedTx] });
+
+    await openRouteChangeDialog();
+
+    expect(screen.getByText(/Diese Transaktion ist gestoppt/)).toBeInTheDocument();
+  });
+
+  it('says that the customer mail is sent again for a transaction with an open AML check', async () => {
+    renderTable({ rows: [{ ...pendingTx, amlCheck: 'Pending' }] });
+
+    await openRouteChangeDialog();
+
+    expect(screen.getByText(/die Kunden-Mail zu dieser Transaktion wird erneut versendet/)).toBeInTheDocument();
+  });
+
+  it('says nothing about the customer mail for a transaction with a passed AML check', async () => {
+    renderTable({ rows: [{ ...pendingTx, amlCheck: 'Pass' }] });
+
+    await openRouteChangeDialog();
+
+    expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
+  });
+
   it('does not lock a reopened dialog while the details of the previous change still reload', async () => {
     let resolveRefresh: (value: Transaction) => void = () => undefined;
     mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
