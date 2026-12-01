@@ -91,9 +91,10 @@ not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.
 sell flows run against it. Nothing else: wallet data (balances, history, prices, fees, the blocklist) never comes
 through the DFX API, only from wallet-api.
 
-There is no exception for Spark (owner decision of 2026-12-01). The Breez SDK talks to other services itself, so Spark
-stays off until its traffic runs through wallet-api and its sync service; no Spark client code is merged until then.
-This supersedes the Spark sentence above.
+There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
+off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
+sync service instead of from the device to Spark operators and Breez; only then is it switched on. Spark code in the
+app's wallet files is not exempt from the check below. This supersedes the Spark sentence above.
 
 The full rule is the architecture rule of DFXswiss/wallet-api
 ([docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md)).
