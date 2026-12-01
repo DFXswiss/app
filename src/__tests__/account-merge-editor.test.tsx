@@ -121,6 +121,115 @@ describe('AccountMergeEditor', () => {
     mockStaffName.error = undefined;
   });
 
+  it('requires confirmation after the exact API mismatch and disables the checkbox while saving', async () => {
+    const pending = createDeferred<void>();
+    mockMergeUserData.mockRejectedValueOnce(new Error('Verified name mismatch')).mockReturnValueOnce(pending.promise);
+    render(element());
+    await openLoadAndFill(detail({ id: 88002, verifiedName: 'Other Name' }));
+    expect(screen.getByText('Verified name after merge: Master Name')).toBeInTheDocument();
+    submit();
+    expect(await screen.findByTestId('account-merge-name-mismatch')).toHaveTextContent(
+      'The verified names differ: account 88001 «Master Name», account 88002 «Other Name».',
+    );
+    expect(screen.queryByText('Verified name mismatch')).not.toBeInTheDocument();
+    expect(mergeButton()).toBeDisabled();
+    submit();
+    expect(mockMergeUserData).toHaveBeenCalledTimes(1);
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'Both accounts belong to the same person. The account that stays (88001) keeps the verified name «Master Name».',
+    });
+    fireEvent.click(checkbox);
+    expect(mergeButton()).toBeEnabled();
+    fireEvent.click(checkbox);
+    expect(mergeButton()).toBeDisabled();
+    fireEvent.click(checkbox);
+    submit();
+    expect(mockMergeUserData).toHaveBeenLastCalledWith(88001, 88002, 'Duplicate account', true);
+    expect(checkbox).toBeDisabled();
+    await act(async () => pending.resolve());
+    expect(screen.queryByTestId('account-merge-name-mismatch')).not.toBeInTheDocument();
+  });
+
+  it.each(['switch other', 'switch current', 'edit', 'reload', 'load another', 'cancel', 'screen'])(
+    'clears the mismatch and acceptance on %s',
+    async (action) => {
+      mockMergeUserData.mockRejectedValue(new Error('Verified name mismatch'));
+      const view = render(element());
+      await openLoadAndFill(detail({ id: 88002, verifiedName: 'Other Name' }));
+      if (action === 'switch current') {
+        fireEvent.click(screen.getByRole('radio', { name: 'Keep other account (88002)' }));
+      }
+      submit();
+      await screen.findByTestId('account-merge-name-mismatch');
+      fireEvent.click(screen.getByRole('checkbox'));
+      if (action === 'switch other' || action === 'switch current') {
+        const label = action === 'switch other' ? 'Keep other account (88002)' : 'Keep this account (88001)';
+        fireEvent.click(screen.getByRole('radio', { name: label }));
+        const name = action === 'switch other' ? 'Other Name' : 'Master Name';
+        expect(screen.getByText(`Verified name after merge: ${name}`)).toBeInTheDocument();
+      } else if (action === 'edit') {
+        typeOther('88003');
+      } else if (action === 'reload') {
+        fireEvent.click(loadButton());
+        await waitFor(() => expect(loadButton()).toBeEnabled());
+      } else if (action === 'load another') {
+        await load(detail({ id: 88003 }));
+      } else if (action === 'cancel') {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        open();
+      } else {
+        view.rerender(element({ userDataId: 88003, userData: detail({ id: 88003 }) }));
+        open();
+      }
+      expect(screen.queryByTestId('account-merge-name-mismatch')).not.toBeInTheDocument();
+      if (!screen.queryByText('Other account')) await load(detail({ id: 88002 }));
+      fillReason('Duplicate account');
+      submit();
+      await screen.findByTestId('account-merge-name-mismatch');
+      expect(screen.getByRole('checkbox')).not.toBeChecked();
+      expect(mergeButton()).toBeDisabled();
+    },
+  );
+
+  it.each(['current', 'other'])('shows dashes for missing names in the mismatch block (%s)', async (keep) => {
+    mockMergeUserData.mockRejectedValue(new Error('Verified name mismatch'));
+    render(element({ userData: detail({ verifiedName: undefined }) }));
+    await openLoadAndFill(detail({ id: 88002, verifiedName: undefined }));
+    if (keep === 'other') fireEvent.click(screen.getByRole('radio', { name: 'Keep other account (88002)' }));
+    expect(screen.getByText('Verified name after merge: -')).toBeInTheDocument();
+    submit();
+    expect(await screen.findByTestId('account-merge-name-mismatch')).toHaveTextContent(
+      keep === 'current'
+        ? 'The verified names differ: account 88001 «-», account 88002 «-».'
+        : 'The verified names differ: account 88002 «-», account 88001 «-».',
+    );
+  });
+
+  it('shows other messages unchanged after a confirmed mismatch fails again', async () => {
+    mockMergeUserData
+      .mockRejectedValueOnce(new Error('Verified name mismatch'))
+      .mockRejectedValueOnce(new Error('Verified name mismatch for staff'));
+    render(element());
+    await openLoadAndFill();
+    submit();
+    await screen.findByTestId('account-merge-name-mismatch');
+    fireEvent.click(screen.getByRole('checkbox'));
+    submit();
+    expect(await screen.findByText('Verified name mismatch for staff')).toBeInTheDocument();
+  });
+
+  it('requires a fresh tick if the API rejects a confirmed mismatch again', async () => {
+    mockMergeUserData.mockRejectedValue(new Error('Verified name mismatch'));
+    render(element());
+    await openLoadAndFill();
+    submit();
+    await screen.findByTestId('account-merge-name-mismatch');
+    fireEvent.click(screen.getByRole('checkbox'));
+    submit();
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked());
+    expect(mergeButton()).toBeDisabled();
+  });
+
   it('shows only the button until it is clicked', () => {
     render(element());
 
@@ -603,7 +712,7 @@ describe('AccountMergeEditor', () => {
     fireEvent.click(mergeButton());
 
     await waitFor(() => expect(onMerged).toHaveBeenCalledWith(88001));
-    expect(mockMergeUserData).toHaveBeenCalledWith(88001, 88002, 'duplicate account');
+    expect(mockMergeUserData).toHaveBeenCalledWith(88001, 88002, 'duplicate account', false);
     expect(mockMergeUserData.mock.invocationCallOrder[0]).toBeLessThan(onMerged.mock.invocationCallOrder[0]);
     expect(screen.getByRole('button', { name: 'Merge accounts' })).toBeInTheDocument();
   });
@@ -618,7 +727,7 @@ describe('AccountMergeEditor', () => {
     fireEvent.click(mergeButton());
 
     await waitFor(() => expect(onMerged).toHaveBeenCalledWith(88002));
-    expect(mockMergeUserData).toHaveBeenCalledWith(88002, 88001, 'Duplicate account');
+    expect(mockMergeUserData).toHaveBeenCalledWith(88002, 88001, 'Duplicate account', false);
   });
 
   it('starts one merge for two submits in the same tick and locks the form while it runs', async () => {

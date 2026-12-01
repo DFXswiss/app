@@ -27,11 +27,27 @@ describe('canMergeAccounts', () => {
 });
 
 describe('planAccountMerge', () => {
+  it.each([
+    ['Master', 'Slave', 'Master'],
+    [undefined, 'Slave', 'Slave'],
+    ['', 'Slave', 'Slave'],
+    [undefined, undefined, undefined],
+    ['', '', undefined],
+  ])('keeps or fills the verified name from %j and %j', (master, slave, expected) => {
+    const plan = planAccountMerge(
+      account({ verifiedName: master }),
+      account({ id: 88002, verifiedName: slave }),
+      'current',
+    );
+    expect(plan.resultingVerifiedName).toBe(expected);
+  });
+
   it("keeps the master's mail when both accounts have one", () => {
     expect(planAccountMerge(account(), account({ id: 88002, mail: 'slave@example.com' }), 'current')).toEqual({
       masterId: 88001,
       slaveId: 88002,
       resultingMail: 'master@example.com',
+      resultingVerifiedName: 'Master',
       errors: [],
     });
   });
@@ -41,6 +57,7 @@ describe('planAccountMerge', () => {
       masterId: 88002,
       slaveId: 88001,
       resultingMail: 'slave@example.com',
+      resultingVerifiedName: 'Master',
       errors: [],
     });
   });

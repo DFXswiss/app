@@ -5,7 +5,7 @@ import type { UserDataDetail } from 'src/hooks/compliance.hook';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { useUserDataOperatorMerge } from 'src/hooks/user-data-operator-merge.hook';
-import { MergeAccount, planAccountMerge } from 'src/util/account-merge.util';
+import { MergeAccount, planAccountMerge, VERIFIED_NAME_MISMATCH } from 'src/util/account-merge.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
 
 interface Props {
@@ -114,6 +114,8 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
   const [reason, setReason] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [nameMismatch, setNameMismatch] = useState(false);
+  const [acceptNameMismatch, setAcceptNameMismatch] = useState(false);
 
   // Sync guard: isSaving only disables the button after re-render; a second click in the same tick must
   // not start another update. mountedRef keeps a late answer from touching a box that is gone.
@@ -148,6 +150,8 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
     setKeep('current');
     setReason('');
     setError(undefined);
+    setNameMismatch(false);
+    setAcceptNameMismatch(false);
     onClose();
   }, [userDataId, onClose]);
 
@@ -160,6 +164,8 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
     setKeep('current');
     setReason('');
     setError(undefined);
+    setNameMismatch(false);
+    setAcceptNameMismatch(false);
   }
 
   const current = toMergeAccount(userData);
@@ -172,9 +178,12 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
     !!clerk &&
     !isLoadingClerk &&
     !isLoadingOther &&
+    (!nameMismatch || acceptNameMismatch) &&
     !isSaving;
 
   function changeOtherId(value: string): void {
+    setNameMismatch(false);
+    setAcceptNameMismatch(false);
     loadRef.current += 1;
     setOtherId(value);
     setOtherAccount(undefined);
@@ -183,6 +192,8 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
   }
 
   async function loadOther(): Promise<void> {
+    setNameMismatch(false);
+    setAcceptNameMismatch(false);
     const attempt = attemptRef.current;
     const load = ++loadRef.current;
     const requestedId = Number(otherId);
@@ -223,7 +234,8 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
       reason.trim().length === 0 ||
       !clerk ||
       isLoadingClerk ||
-      isLoadingOther
+      isLoadingOther ||
+      (nameMismatch && !acceptNameMismatch)
     ) {
       return;
     }
@@ -235,14 +247,22 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
     const isCurrent = (): boolean => mountedRef.current && attemptRef.current === attempt;
 
     try {
-      await mergeUserData(plan.masterId, plan.slaveId, reason.trim());
+      await mergeUserData(plan.masterId, plan.slaveId, reason.trim(), nameMismatch && acceptNameMismatch);
       if (isCurrent()) {
         onClose();
         reset();
         onMerged(plan.masterId);
       }
     } catch (e: unknown) {
-      if (isCurrent()) setError(mergeFailureMessage(e));
+      if (isCurrent()) {
+        const message = mergeFailureMessage(e);
+        if (message === VERIFIED_NAME_MISMATCH) {
+          setNameMismatch(true);
+          setAcceptNameMismatch(false);
+        } else {
+          setError(message);
+        }
+      }
     } finally {
       if (attemptRef.current === attempt) {
         savingRef.current = false;
@@ -308,7 +328,11 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
                 type="radio"
                 name="account-merge-keep"
                 checked={keep === 'current'}
-                onChange={() => setKeep('current')}
+                onChange={() => {
+                  setKeep('current');
+                  setNameMismatch(false);
+                  setAcceptNameMismatch(false);
+                }}
                 disabled={isSaving}
               />
               Keep this account ({current.id})
@@ -318,7 +342,11 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
                 type="radio"
                 name="account-merge-keep"
                 checked={keep === 'other'}
-                onChange={() => setKeep('other')}
+                onChange={() => {
+                  setKeep('other');
+                  setNameMismatch(false);
+                  setAcceptNameMismatch(false);
+                }}
                 disabled={isSaving}
               />
               Keep other account ({otherAccount.id})
@@ -326,12 +354,37 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
           </div>
 
           <p className="text-xs text-dfxGray-700">Mail after merge: {plan.resultingMail ?? '-'}</p>
+          <p className="text-xs text-dfxGray-700">Verified name after merge: {plan.resultingVerifiedName ?? '-'}</p>
 
           {plan.errors.map((message) => (
             <p key={message} data-testid="account-merge-validation" className="text-sm text-dfxRed-100">
               {message}
             </p>
           ))}
+
+          {nameMismatch && (
+            <div className="flex flex-col gap-1">
+              <p data-testid="account-merge-name-mismatch" className="text-xs text-dfxRed-100">
+                The verified names differ: account {plan.masterId} «
+                {displayOrDash((keep === 'current' ? current : otherAccount).verifiedName)}», account {plan.slaveId} «
+                {displayOrDash((keep === 'current' ? otherAccount : current).verifiedName)}».
+              </p>
+              <label
+                htmlFor="account-merge-accept-name-mismatch"
+                className="flex items-center gap-2 text-xs text-dfxBlue-800"
+              >
+                <input
+                  id="account-merge-accept-name-mismatch"
+                  type="checkbox"
+                  checked={acceptNameMismatch}
+                  onChange={(e) => setAcceptNameMismatch(e.target.checked)}
+                  disabled={isSaving}
+                />
+                Both accounts belong to the same person. The account that stays ({plan.masterId}) keeps the verified
+                name «{displayOrDash(plan.resultingVerifiedName)}».
+              </label>
+            </div>
+          )}
         </>
       )}
 

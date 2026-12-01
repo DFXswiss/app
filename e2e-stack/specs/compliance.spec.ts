@@ -661,6 +661,98 @@ test.describe('Compliance area (overview)', () => {
     }
   });
 
+  test('/compliance/user/:id merges accounts with different verified names after the clerk confirms it', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const master = await createUser({
+      tag: 'cmp-merge-name-master',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const slave = await createUser({
+      tag: 'cmp-merge-name-slave',
+      kycLevel: 20,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const keptName = 'E2E Anna Maria Muster';
+    const droppedName = 'E2E A.M. Muster';
+    await queryRows('UPDATE user_data SET "verifiedName" = $1 WHERE id = $2', [keptName, master.userDataId]);
+    await queryRows('UPDATE user_data SET "verifiedName" = $1 WHERE id = $2', [droppedName, slave.userDataId]);
+    const bodies: unknown[] = [];
+    const mergePath = `/v1/userData/${master.userDataId}/operatorMerge`;
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === mergePath) {
+        bodies.push(request.postDataJSON());
+      }
+    });
+    const reason = `e2e name mismatch ${Date.now()}`;
+    await openScreen(page, `/compliance/user/${master.userDataId}`, jwt);
+    await page.getByRole('button', { name: 'Merge accounts', exact: true }).click();
+    await page.locator('#account-merge-other-id').fill(String(slave.userDataId));
+    await page.getByRole('button', { name: 'Load', exact: true }).click();
+    await expect(page.getByText(`Verified name after merge: ${keptName}`, { exact: true })).toBeVisible();
+    await page.locator('#account-merge-reason').fill(reason);
+    const mergeButton = page.getByRole('button', { name: 'Merge', exact: true });
+    const refused = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === mergePath &&
+        response.status() === 400,
+    );
+    await mergeButton.click();
+    await refused;
+    await expect(page.getByTestId('account-merge-name-mismatch')).toHaveText(
+      `The verified names differ: account ${master.userDataId} «${keptName}», account ${slave.userDataId} «${droppedName}».`,
+    );
+    await expect(mergeButton).toBeDisabled();
+    await page
+      .getByLabel(
+        `Both accounts belong to the same person. The account that stays (${master.userDataId}) keeps the verified name «${keptName}».`,
+      )
+      .check();
+    await expect(mergeButton).toBeEnabled();
+    const accepted = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === mergePath &&
+        response.status() === 200,
+    );
+    await mergeButton.click();
+    await accepted;
+    expect(bodies).toEqual([
+      { slaveId: slave.userDataId, comment: reason },
+      { slaveId: slave.userDataId, comment: reason, acceptNameMismatch: true },
+    ]);
+    await expect(page.locator('#account-merge-other-id')).toHaveCount(0, { timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Merge accounts', exact: true })).toBeVisible();
+    await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND status = 'Merged'`, [slave.userDataId], 20000);
+    await waitForRow(
+      `SELECT id FROM user_data WHERE id = $1 AND "verifiedName" = $2`,
+      [master.userDataId, keptName],
+      20000,
+    );
+    for (const userDataId of [master.userDataId, slave.userDataId]) {
+      const supportLog = await waitForMatchingRow<{ id: number; message: string | null }>(
+        `SELECT id, message FROM support_log
+         WHERE "userDataId" = $1 AND type = 'SupportLog' AND clerk = $2 ORDER BY id DESC`,
+        [userDataId, 'E2E Test Staff'],
+        (row) => {
+          const message = decryptPii(row.message);
+          return Boolean(
+            message?.startsWith('operatorMerge requested') &&
+            message.includes(`verifiedNameMismatchAccepted kept="${keptName}" dropped="${droppedName}"`),
+          );
+        },
+        20000,
+      );
+      trackRow('support_log', supportLog.id);
+    }
+  });
+
   test('/compliance/user/:id refuses to keep the account with the lower KYC level', async ({ page }) => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffKycComplete(userId);

@@ -38,6 +38,16 @@ describe('useUserDataOperatorMerge', () => {
     await expect(result.current.mergeUserData(1, 2, 'why')).rejects.toThrow('Merge refused');
   });
 
+  it.each([false, true])('includes acceptance only when the flag is true (%s)', async (acceptNameMismatch) => {
+    const { result } = renderHook(() => useUserDataOperatorMerge());
+    await result.current.mergeUserData(1, 2, 'why', acceptNameMismatch);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'userData/1/operatorMerge',
+      method: 'PUT',
+      data: { slaveId: 2, comment: 'why', ...(acceptNameMismatch ? { acceptNameMismatch: true } : {}) },
+    });
+  });
+
   it('keeps the same function identity across re-renders while the api call is stable', () => {
     const { result, rerender } = renderHook(() => useUserDataOperatorMerge());
     const first = result.current;
