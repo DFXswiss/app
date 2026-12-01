@@ -70,28 +70,51 @@ For Bitcoin and EVM, balances, prices, fees, input selection, destination checks
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
 challenge, and signs the unsigned payment. It returns the signed payment.
 
-Any Spark step that needs `WALLET_BREEZ_API_KEY` or the seed stays on the device. That service may store the Spark
-address and return destination checks and prices. Lightning-address and LNURL lookup belong in that service. A pull
-request that moves the seed or the private key off the device is incomplete.
+Spark is merged and switched off by configuration; it is completed rule-conforming, with its network traffic through
+wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
+Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
+through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
+that moves the seed or the private key off the device is incomplete.
 
-Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
+The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
+existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
 
 ### Wallet client rule
 
 **The passkey wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
+The rule, decided by the owner on 2026-12-01:
+
+1. The passkey wallet (this app and `@dfx.swiss/wallet`) talks to wallet-api only. The client calls no other service
+   directly: no Esplora, no mempool.space, no CoinGecko, no RPC.
+2. Every endpoint of wallet-api reads and writes only the internal database of wallet-api. No endpoint reaches an
+   external service or another program while it answers a request: no HTTP, no RPC, no websocket, no forwarding.
+3. Only a separate sync service reaches external providers and other programs, in both directions. What has to go
+   out, for example a signed transaction to be sent, the endpoint puts into the database, and the sync service takes
+   it out.
+
+In this app:
 The wallet code (`src/components/home/wallet/passkey-*`, `wallet-client.ts`, `connect-passkey.tsx`) gets every wallet
 datum through `WalletApi` of `@dfx.swiss/core` (built in `wallet-client.ts`) or `useWalletApi` of `@dfx.swiss/react`,
 both below `<api>/v1/wallet/`. It calls no other service directly: no Esplora, no mempool.space, no CoinGecko, no RPC
 node, no third-party SDK with its own connections, no other DFX API client or hook, and no `fetch`, `WebSocket`, or
 socket of its own. wallet-api answers from its own database; only its separate sync service talks to providers. Links
-the user opens (for example a transaction on a block explorer) are not calls. The DFX customer part around the wallet
-(buy, sell, swap, KYC, banking, and the DFX login for them in `passkey-dfx-account.ts`) stays on the DFX API as above.
-Spark through the Breez SDK contradicts this rule and waits for the owner's decision; the Spark sentence above does not
-override it.
+the user opens (for example a transaction on a block explorer) are not calls.
 
-The full rule is the architecture rule of DFXswiss/wallet-api
-([docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md)).
-`src/__tests__/passkey-wallet-api-only.test.ts` checks it. A pull request that breaks it is rejected.
+There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
+not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
+sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
+fees, the blocklist) never comes through the DFX API, only from wallet-api.
+
+There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
+off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
+sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
+not allowed in the wallet, and Spark code in the wallet files is not exempt from the check below.
+
+The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
+[docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/staging/docs/architecture-rule.md) on its
+`staging` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it: besides network access, it allows the
+wallet files only a fixed list of imports from `@dfx.swiss/core`, `@dfx.swiss/react` and the app's modules outside
+the wallet folder, because the app's contexts and hooks wrap the DFX API. A pull request that breaks it is rejected.
 
 ## Compliance AML UI
 
