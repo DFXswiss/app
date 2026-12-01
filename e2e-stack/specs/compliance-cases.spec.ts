@@ -629,7 +629,7 @@ test.describe('Compliance area (cases)', () => {
     ).toBeVisible();
 
     // The seeded buy's AML check is Pending, so the API resets the mail send date and the dialog says so.
-    await expect(page.getByText(/die Kunden-Mail zu dieser Transaktion wird erneut versendet/)).toBeVisible();
+    await expect(page.getByText(/die Änderung setzt das Mail-Versanddatum zurück/)).toBeVisible();
 
     // Both active routes of the customer are offered, the current one included (it is not identifiable);
     // the route the customer deactivated is not.

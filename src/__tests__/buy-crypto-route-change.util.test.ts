@@ -7,7 +7,7 @@ import {
   getRouteChangeErrorMessage,
   getRouteChangeTargets,
   ROUTE_CHANGE_MAIL_RESET_AML_CHECKS,
-  routeChangeResendsCustomerMail,
+  routeChangeResetsMailSendDate,
 } from 'src/util/buy-crypto-route-change.util';
 
 const pendingBuyCrypto: TransactionInfo = {
@@ -86,13 +86,13 @@ describe('getRouteChangeTargets', () => {
   });
 });
 
-describe('routeChangeResendsCustomerMail', () => {
+describe('routeChangeResetsMailSendDate', () => {
   it('names exactly the AML check results the API treats as editable', () => {
     expect(ROUTE_CHANGE_MAIL_RESET_AML_CHECKS).toEqual(['Pending', 'GSheet', 'Fail']);
   });
 
-  it.each(['Pending', 'GSheet', 'Fail'])('says the mail is sent again for the AML check %s', (amlCheck) => {
-    expect(routeChangeResendsCustomerMail({ ...pendingBuyCrypto, amlCheck })).toBe(true);
+  it.each(['Pending', 'GSheet', 'Fail'])('says the mail send date is reset for the AML check %s', (amlCheck) => {
+    expect(routeChangeResetsMailSendDate({ ...pendingBuyCrypto, amlCheck })).toBe(true);
   });
 
   it.each<[string, string | undefined]>([
@@ -100,7 +100,7 @@ describe('routeChangeResendsCustomerMail', () => {
     ['Unnecessary', 'Unnecessary'],
     ['no AML check', undefined],
   ])('does not say so for %s', (_label, amlCheck) => {
-    expect(routeChangeResendsCustomerMail({ ...pendingBuyCrypto, amlCheck })).toBe(false);
+    expect(routeChangeResetsMailSendDate({ ...pendingBuyCrypto, amlCheck })).toBe(false);
   });
 });
 

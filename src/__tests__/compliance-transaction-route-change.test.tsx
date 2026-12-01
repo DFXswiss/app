@@ -230,7 +230,7 @@ describe('TransactionsTable route change', () => {
 
     await openRouteChangeDialog();
 
-    expect(screen.getByText(/die Kunden-Mail zu dieser Transaktion wird erneut versendet/)).toBeInTheDocument();
+    expect(screen.getByText(/die Änderung setzt das Mail-Versanddatum zurück/)).toBeInTheDocument();
   });
 
   it('says nothing about the customer mail for a transaction with a passed AML check', async () => {

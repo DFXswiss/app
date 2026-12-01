@@ -55,7 +55,7 @@ function renderDialog(props: Partial<Parameters<typeof ChangeRouteDialog>[0]> = 
   return render(
     <ChangeRouteDialog
       buyCryptoId={11}
-      resendsCustomerMail={false}
+      resetsMailSendDate={false}
       routes={routes}
       isLoading={false}
       onConfirm={onConfirm}
@@ -94,12 +94,12 @@ describe('ChangeRouteDialog', () => {
     expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
   });
 
-  it('says that the customer mail is sent again when the API resets the mail send date', () => {
-    renderDialog({ resendsCustomerMail: true });
+  it('says that the mail send date is reset and the customer mail may go out again', () => {
+    renderDialog({ resetsMailSendDate: true });
 
     expect(
       screen.getByText(
-        'Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück, die Kunden-Mail zu dieser Transaktion wird erneut versendet.',
+        'Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück; je nach AML-Status und -Grund wird die Kunden-Mail zu dieser Transaktion erneut versendet.',
       ),
     ).toBeInTheDocument();
   });

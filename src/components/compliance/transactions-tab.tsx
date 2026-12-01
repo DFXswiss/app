@@ -21,7 +21,7 @@ import {
   canChangeBuyCryptoRoute,
   getRouteChangeErrorMessage,
   getRouteChangeTargets,
-  routeChangeResendsCustomerMail,
+  routeChangeResetsMailSendDate,
   RouteChangeableTransaction,
 } from 'src/util/buy-crypto-route-change.util';
 import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } from 'src/util/compliance-helpers';
@@ -748,7 +748,7 @@ export function TransactionsTable({
       {routeChangeTx && (
         <ChangeRouteDialog
           buyCryptoId={routeChangeTx.buyCryptoId}
-          resendsCustomerMail={routeChangeResendsCustomerMail(routeChangeTx)}
+          resetsMailSendDate={routeChangeResetsMailSendDate(routeChangeTx)}
           routes={getRouteChangeTargets(buyRoutes)}
           isLoading={isChangingRoute}
           error={routeChangeError}

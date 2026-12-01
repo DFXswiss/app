@@ -41,12 +41,13 @@ export function getRouteChangeTargets(buyRoutes: BuyRouteInfo[] | undefined): Bu
 }
 
 /**
- * AML check results with which the API's update also clears the BuyCrypto's mail send date, so the customer mail
- * for the transaction is sent again after a route change (the API's editable AML check results).
+ * AML check results with which the API's update also clears the BuyCrypto's mail send date (the API's editable AML
+ * check results). Whether a mail then goes out again depends on the API's notification jobs, which also look at the
+ * AML reason; the dialog says so instead of promising a mail.
  */
 export const ROUTE_CHANGE_MAIL_RESET_AML_CHECKS: readonly string[] = ['Pending', 'GSheet', 'Fail'];
 
-export function routeChangeResendsCustomerMail(tx: TransactionInfo): boolean {
+export function routeChangeResetsMailSendDate(tx: TransactionInfo): boolean {
   return tx.amlCheck != null && ROUTE_CHANGE_MAIL_RESET_AML_CHECKS.includes(tx.amlCheck);
 }
 

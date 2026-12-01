@@ -5,7 +5,7 @@ import { formatBuyRouteOption } from 'src/util/buy-crypto-route-change.util';
 
 interface ChangeRouteDialogProps {
   buyCryptoId: number;
-  resendsCustomerMail: boolean;
+  resetsMailSendDate: boolean;
   routes: BuyRouteInfo[];
   isLoading: boolean;
   error?: string;
@@ -15,7 +15,7 @@ interface ChangeRouteDialogProps {
 
 export function ChangeRouteDialog({
   buyCryptoId,
-  resendsCustomerMail,
+  resetsMailSendDate,
   routes,
   isLoading,
   error,
@@ -35,10 +35,10 @@ export function ChangeRouteDialog({
       onConfirm={() => onConfirm(Number(selectedRouteId))}
       onCancel={onCancel}
     >
-      {resendsCustomerMail && (
+      {resetsMailSendDate && (
         <p className="mb-2 text-sm text-dfxBlue-800">
-          Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück, die
-          Kunden-Mail zu dieser Transaktion wird erneut versendet.
+          Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück; je nach
+          AML-Status und -Grund wird die Kunden-Mail zu dieser Transaktion erneut versendet.
         </p>
       )}
       {routes.length > 0 ? (
