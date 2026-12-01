@@ -1122,8 +1122,10 @@
     "Phone verification": "Telefonische Verifizierung",
     "Danger Zone": "Gefahrenzone",
     "E-mails": "E-Mails",
-    "Optional e-mails (newsletters, announcements, invitations)": "Optionale E-Mails (Newsletter, Ankündigungen, Einladungen)",
-    "E-mails about your transactions, KYC and security, and legally required notices are always sent.": "E-Mails zu Ihren Transaktionen, zu KYC und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen werden immer gesendet."
+    "Optional e-mails (newsletters, marketing, announcements, community invitations)": "Optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen)",
+    "E-mails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.": "E-Mails zu Deinen Transaktionen und Auszahlungen, zu KYC und Compliance, zu Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen werden immer gesendet.",
+    "Your e-mail setting could not be loaded.": "Deine E-Mail-Einstellung konnte nicht geladen werden.",
+    "Your e-mail setting could not be saved.": "Deine E-Mail-Einstellung konnte nicht gespeichert werden."
   },
   "screens/safe": {
     "My DFX Safe": "Mein DFX Safe",

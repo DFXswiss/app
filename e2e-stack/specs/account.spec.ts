@@ -276,17 +276,17 @@ test.describe('Account area e2e', () => {
     expect(await stored(), 'a new account receives optional e-mails').toBe(true);
 
     await openScreen(page, '/settings', user.jwt);
-    const checkbox = page.getByRole('checkbox', { name: 'Optional e-mails (newsletters, announcements, invitations)' });
+    const checkbox = page.getByRole('checkbox', {
+      name: 'Optional e-mails (newsletters, marketing, announcements, community invitations)',
+    });
     await expect(checkbox).toBeChecked({ timeout: 15000 });
-    await expect(
-      page.getByText(
-        'E-mails about your transactions, KYC and security, and legally required notices are always sent.',
-      ),
-    ).toBeVisible();
+    await expect(checkbox).toHaveAccessibleDescription(
+      'E-mails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
+    );
 
     await checkbox.click();
     await expect(checkbox).not.toBeChecked();
-    await expect(checkbox).toBeEnabled();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
     await expect.poll(stored, { timeout: 15000 }).toBe(false);
 
     await openScreen(page, '/settings', user.jwt);
@@ -294,7 +294,7 @@ test.describe('Account area e2e', () => {
 
     await checkbox.click();
     await expect(checkbox).toBeChecked();
-    await expect(checkbox).toBeEnabled();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
     await expect.poll(stored, { timeout: 15000 }).toBe(true);
   });
 
