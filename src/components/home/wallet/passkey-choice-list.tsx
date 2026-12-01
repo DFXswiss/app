@@ -5,6 +5,8 @@ export interface PasskeyChoice {
   hint: string;
   icon: string;
   onSelect: () => void;
+  // Bank transfer stays on this page, so that row has no trailing chevron. Address rows keep it.
+  hideTrailing?: boolean;
 }
 
 interface PasskeyChoiceListProps {
@@ -12,8 +14,8 @@ interface PasskeyChoiceListProps {
   busy: boolean;
 }
 
-// The Receive and Send pages of the desk: the list that names the ways and opens the chosen one. Each
-// way is its own page, so a choice only navigates; failures show on the page behind it.
+// The Receive and Send pages of the desk: the list that names the ways. A row with a chevron opens
+// the next page. A row without one stays here; its failure shows on this page.
 export default function PasskeyChoiceList({ choices, busy }: PasskeyChoiceListProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
@@ -41,18 +43,20 @@ export default function PasskeyChoiceList({ choices, busy }: PasskeyChoiceListPr
             {t(choice.label)}
             <small className="block text-sm font-normal leading-5 text-dfxGray-800">{t(choice.hint)}</small>
           </span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="h-[18px] w-[18px] shrink-0 text-dfxGray-800"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
+          {choice.hideTrailing ? null : (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-[18px] w-[18px] shrink-0 text-dfxGray-800"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          )}
         </button>
       ))}
     </div>

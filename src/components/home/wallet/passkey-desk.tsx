@@ -1,5 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
-import { SpinnerSize, SpinnerVariant, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
+import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -80,10 +80,18 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
   sell: 'Send',
 };
 
-// The DFX API screen each hand-off page opens after the passkey sign-in.
+// Old /wallet/buy and /wallet/sell addresses sign in the same way, then replace themselves.
 const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/buy', sell: '/sell' };
 
-export const DFX_HANDOFF_PENDING = 'Connecting to your DFX account…';
+type DfxPath = '/buy' | '/sell';
+type DfxMode = 'push' | 'replace';
+
+// The alias shows the choice it belongs to, so its heading is Receive or Send, not a hand-off title.
+function choiceTitle(current: WalletSubpage): WalletSubpage {
+  if (current === 'buy') return 'receive';
+  if (current === 'sell') return 'send';
+  return current;
+}
 
 const TOAST_DURATION_MS = 4000;
 export const ADDRESS_REUSE_HINT =
@@ -225,7 +233,8 @@ export default function PasskeyDesk({
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
-  const handoffStarted = useRef<string>();
+  // Alias sign-in already started for this old bank URL and passkey. A choice click is not recorded.
+  const aliasAttempt = useRef<string>();
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;
@@ -331,9 +340,8 @@ export default function PasskeyDesk({
       generation = sheetGeneration.current;
       await result;
     } catch (caught) {
-      // Every run starts from an open sheet (settings, words, revoke) or the buy/sell hand-off page, and
-      // closing the sheet or leaving the page makes the run stale, so a current failure always has a place
-      // to show it.
+      // A run starts from an open sheet or a bank sign-in. Closing the sheet or leaving the page makes
+      // the run stale, so a failure that is still current has the sheet or the choice to show it.
       if (!isCurrent()) return;
       setNote(passkeyMessage(caught));
     } finally {
@@ -389,19 +397,28 @@ export default function PasskeyDesk({
     }
   }
 
-  // Buy and sell stay on the DFX API: the hand-off page signs in with the passkey login address and
-  // replaces itself with /buy or /sell, so Back from there returns to the Receive or Send page.
-  async function openDfx(path: '/buy' | '/sell'): Promise<void> {
+  // Buy and sell stay on the DFX API. The choice signs in with the passkey login address and then
+  // pushes /buy or /sell, so Back returns to that choice. An old /wallet/buy or /wallet/sell address
+  // replaces itself. A sign-in that outlives its page or its passkey does not open another screen.
+  async function openDfx(target: DfxPath, mode: DfxMode): Promise<void> {
     await run(async (_client, session, isCurrent) => {
       if (!canUseKeys(session)) return;
       await dfxAccount.connect(session.keys);
-      if (isCurrent()) navigate(path, { replace: true });
+      if (!isCurrent()) return;
+      if (mode === 'replace') navigate(target, { replace: true });
+      else navigate(target);
     });
+  }
+
+  function startDfx(target: DfxPath, mode: DfxMode): void {
+    const session = getOpenPasskey();
+    if (!session || busyRef.current) return;
+    if (mode === 'replace') aliasAttempt.current = `${target}:${session.token}`;
+    void openDfx(target, mode);
   }
 
   const token = open?.token;
   const keys = open?.keys;
-  const handoff = HANDOFF_TARGET[page];
 
   useEffect(() => {
     const session = getOpenPasskey();
@@ -424,21 +441,19 @@ export default function PasskeyDesk({
     }
   }, [token, keys]);
 
-  // The hand-off starts once per visit and session: on arrival, after a reload and unlock, and for a
-  // session that replaced the one it started with. A failure stays on the page with Try again.
-  // The running sign-in is read from busyRef, not from the busy state: a session replaced during the
-  // sign-in re-renders before busy=true does, and run() would drop an attempt recorded in that render.
-  // busy stays a dependency so the effect runs again once the sign-in ends.
+  // An old bank URL signs in on arrival and again when another passkey takes over that same URL.
+  // A choice click is not repeated for the new passkey; its own run drops the stale answer. busy is a
+  // dependency so an alias sign-in that ends while the passkey has changed gets another turn. busyRef,
+  // not busy, is what startDfx reads: the replacement renders before busy=true does.
   useEffect(() => {
-    if (!handoff) {
-      handoffStarted.current = undefined;
+    const alias = HANDOFF_TARGET[page];
+    if (!alias) {
+      aliasAttempt.current = undefined;
       return;
     }
-    const attempt = `${handoff}:${token}`;
-    if (!token || busyRef.current || handoffStarted.current === attempt) return;
-    handoffStarted.current = attempt;
-    void openDfx(handoff);
-  }, [handoff, token, busy]);
+    if (aliasAttempt.current === `${alias}:${getOpenPasskey()?.token}`) return;
+    startDfx(alias, 'replace');
+  }, [page, token, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same
@@ -582,7 +597,12 @@ export default function PasskeyDesk({
     openPage(action === 'Send' ? 'send' : 'receive');
   }
 
-  // The choice only picks the entry; each flow behind it is the one the desk had before.
+  // On the choice, success pushes the DFX page. On an old bank URL, success replaces that URL.
+  function onBank(target: DfxPath): void {
+    startDfx(target, HANDOFF_TARGET[page] === target ? 'replace' : 'push');
+  }
+
+  // Address rows open the next page. Bank rows stay here and sign in to the existing DFX page.
   const receiveChoices: PasskeyChoice[] = [
     {
       label: 'Receive Bitcoin to my address',
@@ -594,7 +614,8 @@ export default function PasskeyDesk({
       label: 'Buy with a bank transfer',
       hint: 'Transfer francs or euros and receive Bitcoin.',
       icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
-      onSelect: () => openPage('buy'),
+      onSelect: () => onBank('/buy'),
+      hideTrailing: true,
     },
   ];
   const sendChoices: PasskeyChoice[] = [
@@ -608,13 +629,10 @@ export default function PasskeyDesk({
       label: 'Sell to my bank account',
       hint: 'Get the amount paid out to your bank account.',
       icon: 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
-      onSelect: () => openPage('sell'),
+      onSelect: () => onBank('/sell'),
+      hideTrailing: true,
     },
   ];
-  const handoffHints: Record<'/buy' | '/sell', string> = {
-    '/buy': receiveChoices[1].hint,
-    '/sell': sendChoices[1].hint,
-  };
 
   const receiveLabel: Record<ReceiveFamily, string> = {
     evm: t('Ethereum & EVM'),
@@ -677,9 +695,22 @@ export default function PasskeyDesk({
     </div>
   );
 
+  function bankChoice(choices: PasskeyChoice[]): JSX.Element {
+    return (
+      <>
+        {note ? (
+          <p role="alert" className="my-3 break-all px-4 text-dfxRed-150">
+            {t(note)}
+          </p>
+        ) : null}
+        <PasskeyChoiceList choices={choices} busy={busy} />
+      </>
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
-    if (current === 'receive') return <PasskeyChoiceList choices={receiveChoices} busy={busy} />;
-    if (current === 'send') return <PasskeyChoiceList choices={sendChoices} busy={busy} />;
+    if (current === 'receive' || current === 'buy') return bankChoice(receiveChoices);
+    if (current === 'send' || current === 'sell') return bankChoice(sendChoices);
     if (current === 'receive-address') {
       return (
         <>
@@ -696,40 +727,6 @@ export default function PasskeyDesk({
           />
           {reuseHint('passkey-receive-reuse')}
         </>
-      );
-    }
-    if (current === 'buy' || current === 'sell') {
-      const target = current === 'buy' ? '/buy' : '/sell';
-      return (
-        <div className="pointer-events-none fixed inset-0 grid place-content-center justify-items-center px-4 text-center">
-          <div className="pointer-events-auto grid justify-items-center gap-2">
-            <div
-              className="mb-4 grid h-24 w-24 place-items-center [&>*]:scale-[3.2]"
-              data-testid="passkey-handoff-spinner"
-            >
-              <StyledLoadingSpinner size={SpinnerSize.LG} variant={SpinnerVariant.LIGHT_MODE} />
-            </div>
-            <h1 id="passkey-wallet-page-title" tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-              {t(WALLET_TITLES[current])}
-            </h1>
-            <p className="text-dfxGray-800">{t(handoffHints[target])}</p>
-            {busy && (
-              <p role="status" className="pt-4 text-dfxGray-800">
-                {t(DFX_HANDOFF_PENDING)}
-              </p>
-            )}
-            {note && (
-              <div className="grid justify-items-center gap-2">
-                <p role="alert" className="my-3 break-all text-dfxRed-150">
-                  {t(note)}
-                </p>
-                <button className={`${button} bg-dfxBlue-800 text-white`} onClick={() => void openDfx(target)}>
-                  {t('Try again')}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
       );
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
@@ -761,9 +758,8 @@ export default function PasskeyDesk({
       >
         <PasskeyWalletPage
           key={current}
-          title={t(WALLET_TITLES[current])}
+          title={t(WALLET_TITLES[choiceTitle(current)])}
           busy={busy || (current === 'send-address' && sendProgress?.status === 'submitting')}
-          titleInContent={current === 'buy' || current === 'sell'}
           fit={current === 'receive-address'}
           onBack={() => leavePage(current)}
         >

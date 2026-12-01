@@ -35,15 +35,11 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   ),
 }));
 
-jest.mock(
-  '@dfx.swiss/wallet',
-  () => ({
-    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
-    checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
-    openInSystemBrowser: (...args: unknown[]) => mockOpenInSystemBrowser(...args),
-  }),
-  { virtual: true },
-);
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
+  openInSystemBrowser: (...args: unknown[]) => mockOpenInSystemBrowser(...args),
+}));
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ login: () => mockLogin(), register: (name: string) => mockRegister(name) }),

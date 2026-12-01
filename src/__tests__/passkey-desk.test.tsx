@@ -87,11 +87,7 @@ import {
   readChartCache,
   type WalletPeriod,
 } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, {
-  ADDRESS_REUSE_HINT,
-  DFX_HANDOFF_PENDING,
-  enabledFamilies,
-} from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, { ADDRESS_REUSE_HINT, enabledFamilies } from '../components/home/wallet/passkey-desk';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 
@@ -197,6 +193,10 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
 
 function page(name: string | RegExp): HTMLElement {
   return screen.getByRole('region', { name });
+}
+
+function trailingChevron(root: HTMLElement, name: RegExp): Element | null {
+  return within(root).getByRole('button', { name }).querySelector('path[d="M9 6l6 6-6 6"]');
 }
 
 // What each button on a page says: its label when it has one, otherwise its text.
@@ -516,6 +516,8 @@ describe('PasskeyDesk', () => {
       'Receive Bitcoin to my addressShow your address and QR code.',
       'Buy with a bank transferTransfer francs or euros and receive Bitcoin.',
     ]);
+    expect(trailingChevron(receive, /Receive Bitcoin to my address/)).not.toBeNull();
+    expect(trailingChevron(receive, /Buy with a bank transfer/)).toBeNull();
     // Opened from /wallet, so Back walks history back to it and the Receive action has the focus again.
     await click('Back', receive);
     expect(mockNavigate).toHaveBeenLastCalledWith(-1);
@@ -529,6 +531,8 @@ describe('PasskeyDesk', () => {
       'Send Bitcoin to an addressEnter, paste or scan the address.',
       'Sell to my bank accountGet the amount paid out to your bank account.',
     ]);
+    expect(trailingChevron(page('Send'), /Send Bitcoin to an address/)).not.toBeNull();
+    expect(trailingChevron(page('Send'), /Sell to my bank account/)).toBeNull();
     // Browser back and forward move between the same pages.
     await browse(-1);
     expect(pathname()).toBe('/wallet');
@@ -873,81 +877,92 @@ describe('PasskeyDesk', () => {
     expect(mockGetBalanceHistory).not.toHaveBeenCalled();
   });
 
-  it('opens buy from Receive and sell from Send on the DFX API with the passkey login', async () => {
+  it('opens buy from Receive and sell from Send on the DFX page and retries a rejected sign-in', async () => {
     const session = open();
     await renderDesk();
     await choose('Receive', /Buy with a bank transfer/);
     expect(mockConnect).toHaveBeenCalledWith(session.keys);
-    // The hand-off page replaces itself, so Back on /buy returns to the Receive page.
-    expect(mockNavigate).toHaveBeenLastCalledWith('/buy', { replace: true });
+    // Pushed from the choice, so Back on /buy returns to Receive and /wallet/buy was never opened.
+    expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/buy', expect.anything());
     expect(pathname()).toBe('/buy');
     await browse(-1);
     expect(pathname()).toBe('/wallet/receive');
 
     await browse('/wallet');
     await choose('Send', /Sell to my bank account/);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
+    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/sell', expect.anything());
     expect(pathname()).toBe('/sell');
     expect(mockConnect).toHaveBeenCalledTimes(2);
+    await browse(-1);
+    expect(pathname()).toBe('/wallet/send');
 
     await browse('/wallet');
     mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
     await choose('Receive', /Buy with a bank transfer/);
-    const buy = page('Buy with a bank transfer');
-    expect(within(buy).getByText('Transfer francs or euros and receive Bitcoin.')).toBeInTheDocument();
-    expect(within(buy).getByRole('alert')).toHaveTextContent('Signature rejected');
-    expect(pathname()).toBe('/wallet/buy');
-    // A failure is not retried on its own; Try again starts the sign-in once more.
+    const receive = page('Receive');
+    expect(pathname()).toBe('/wallet/receive');
+    expect(within(receive).getByText('Transfer francs or euros and receive Bitcoin.')).toBeInTheDocument();
+    expect(within(receive).getByRole('alert')).toHaveTextContent('Signature rejected');
+    expect(within(receive).getByRole('button', { name: /Buy with a bank transfer/ })).toBeEnabled();
+    expect(within(receive).getByRole('button', { name: /Receive Bitcoin to my address/ })).toBeEnabled();
+    // A failure is not retried on its own. The address row still opens, and the bank row signs in again.
     expect(mockConnect).toHaveBeenCalledTimes(3);
-    await click('Try again', buy);
+    await click(/Receive Bitcoin to my address/, receive);
+    expect(pathname()).toBe('/wallet/receive/address');
+    await browse(-1);
+    expect(pathname()).toBe('/wallet/receive');
+    await click(/Buy with a bank transfer/, page('Receive'));
     expect(mockConnect).toHaveBeenCalledTimes(4);
+    expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
     expect(pathname()).toBe('/buy');
   });
 
-  it('shows the sign-in on the hand-off page, keeps Back closed and drops it when the page is left', async () => {
-    let finish: (value: void) => void = () => undefined;
+  it('keeps the choice on screen while sign-in waits and drops a late answer after Back', async () => {
+    let finish: () => void = () => undefined;
     let fail: (error: Error) => void = () => undefined;
     mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
     open();
     await renderDesk();
-    await choose('Send', /Sell to my bank account/);
-    const sell = page('Sell to my bank account');
-    expect(sell.closest('main')).not.toHaveClass('flex', 'flex-1', 'min-h-0');
-    expect(within(sell).getByTestId('dfx-spinner')).toHaveAttribute('data-size', 'LG');
-    expect(within(sell).getByTestId('dfx-spinner')).toHaveAttribute('data-variant', 'LIGHT_MODE');
-    expect(within(sell).getByTestId('passkey-handoff-spinner')).toHaveClass('h-24', 'w-24', '[&>*]:scale-[3.2]');
-    const handoff = within(sell).getByRole('heading', { name: 'Sell to my bank account' }).parentElement;
-    expect(handoff?.parentElement).toHaveClass(
-      'fixed',
-      'inset-0',
-      'grid',
-      'place-content-center',
-      'justify-items-center',
-      'pointer-events-none',
-      'px-4',
-      'text-center',
-    );
-    expect(handoff).toHaveClass('pointer-events-auto');
-    expect(within(sell).getByRole('button', { name: 'Back' }).parentElement).toHaveClass('relative', 'z-10');
-    expect(within(sell).getByRole('status')).toHaveTextContent(DFX_HANDOFF_PENDING);
-    expect(within(sell).getByRole('button', { name: 'Back' })).toBeDisabled();
+    await click('Receive');
+    const receive = page('Receive');
+    const buy = within(receive).getByRole('button', { name: /Buy with a bank transfer/ });
+    await act(async () => {
+      fireEvent.click(buy);
+      fireEvent.click(buy);
+    });
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(pathname()).toBe('/wallet/receive');
+    expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-handoff-spinner')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Buy with a bank transfer' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Connecting to your DFX account…')).not.toBeInTheDocument();
+    expect(buy).toBeDisabled();
 
-    // Browser back during the sign-in: the late answer neither navigates nor reports.
     await browse(-1);
-    expect(pathname()).toBe('/wallet/send');
+    expect(pathname()).toBe('/wallet');
     await act(async () => finish());
-    expect(pathname()).toBe('/wallet/send');
-    expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
+    expect(pathname()).toBe('/wallet');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/buy');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/buy', expect.anything());
+    expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/buy', expect.anything());
 
     mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    await click('Send');
     await click(/Sell to my bank account/, page('Send'));
+    expect(pathname()).toBe('/wallet/send');
+    expect(screen.queryByRole('heading', { name: 'Sell to my bank account' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
     await browse(-1);
     await act(async () => fail(new Error('Signature rejected')));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(pathname()).toBe('/wallet/send');
+    expect(pathname()).toBe('/wallet');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sell');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
   });
 
-  it('starts the hand-off after a reload once the wallet is unlocked again', async () => {
+  it('opens the existing choice for an old bank URL and replaces that URL after sign-in', async () => {
     await renderDesk({}, '/wallet/buy');
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
     expect(mockConnect).not.toHaveBeenCalled();
@@ -958,38 +973,95 @@ describe('PasskeyDesk', () => {
     });
     await act(async () => undefined);
     expect(mockConnect).toHaveBeenCalledWith(unlocked.session?.keys);
+    expect(mockNavigate).toHaveBeenLastCalledWith('/buy', { replace: true });
     expect(pathname()).toBe('/buy');
+
+    let finish: () => void = () => undefined;
+    mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    await browse('/wallet');
+    await browse('/wallet/sell');
+    expect(pathname()).toBe('/wallet/sell');
+    const sell = page('Send');
+    expect(sell).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sell to my bank account' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-handoff-spinner')).not.toBeInTheDocument();
+    expect(within(sell).getByText('Get the amount paid out to your bank account.')).toBeInTheDocument();
+    await act(async () => finish());
+    expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
+    expect(pathname()).toBe('/sell');
+    await browse(-1);
+    expect(pathname()).toBe('/wallet');
+
+    mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    await browse('/wallet/buy');
+    const buy = page('Receive');
+    expect(pathname()).toBe('/wallet/buy');
+    expect(within(buy).getByRole('alert')).toHaveTextContent('Signature rejected');
+    expect(within(buy).getByRole('button', { name: /Buy with a bank transfer/ })).toBeEnabled();
+    await click(/Buy with a bank transfer/, buy);
+    expect(mockNavigate).toHaveBeenLastCalledWith('/buy', { replace: true });
+    expect(pathname()).toBe('/buy');
+
+    mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    await browse('/wallet/sell');
+    const again = page('Send');
+    expect(pathname()).toBe('/wallet/sell');
+    expect(within(again).getByRole('alert')).toHaveTextContent('Signature rejected');
+    await click('Back', again);
+    // The old URL was not opened from its parent, so Back replaces it with that parent.
+    expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/send', { replace: true });
+    expect(pathname()).toBe('/wallet/send');
   });
 
-  it('does not open buy or sell for a locked ring and signs in again for a session replaced during the sign-in', async () => {
+  it('does not open buy or sell for a locked ring or a passkey replaced during the click', async () => {
     open();
     await renderDesk();
     await click('Receive');
     act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
     await click(/Buy with a bank transfer/, page('Receive'));
     expect(mockConnect).not.toHaveBeenCalled();
-    const buy = page('Buy with a bank transfer');
-    expect(within(buy).queryByRole('alert')).not.toBeInTheDocument();
-    expect(within(buy).queryByRole('status')).not.toBeInTheDocument();
-    expect(pathname()).toBe('/wallet/buy');
+    expect(pathname()).toBe('/wallet/receive');
+    expect(page('Receive')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Buy with a bank transfer' })).not.toBeInTheDocument();
 
-    // The same session unlocked again does not repeat the visit's hand-off.
+    // The same session unlocked again does not repeat a click that could not sign in.
     await act(async () => {
       open();
     });
     expect(mockConnect).not.toHaveBeenCalled();
 
+    act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+    await browse('/wallet/buy');
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(pathname()).toBe('/wallet/buy');
+    expect(page('Receive')).toBeInTheDocument();
+    expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
+
     await browse('/wallet');
+    await act(async () => {
+      open();
+    });
+    expect(mockConnect).not.toHaveBeenCalled();
+
     const replacement = ring();
     mockConnect.mockImplementationOnce(async () => {
       open(replacement, { token: 'replaced' });
     });
     await choose('Send', /Sell to my bank account/);
     await act(async () => undefined);
-    // The first answer belongs to the replaced session; the page signs in with the open one.
+    // The answer belongs to the passkey that was replaced. The choice stays until a new click.
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(pathname()).toBe('/wallet/send');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sell');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
+
+    await click(/Sell to my bank account/, page('Send'));
     expect(mockConnect).toHaveBeenCalledTimes(2);
     expect(mockConnect).toHaveBeenLastCalledWith(replacement);
-    expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
+    expect(mockNavigate).toHaveBeenLastCalledWith('/sell');
+    expect(pathname()).toBe('/sell');
   });
 
   it('closes an open settings sheet when browser navigation leaves /wallet', async () => {

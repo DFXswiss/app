@@ -1,5 +1,6 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
@@ -68,6 +69,91 @@ const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
 const CLIPBOARD_EMPTY = 'The clipboard is empty.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
 const CAMERA_BLOCKED = 'Camera access is blocked. Allow it in your browser settings or choose another way below.';
+
+// Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
+const CAMERA_TILE =
+  'grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/20 bg-[rgba(7,36,64,0.72)] px-2 text-sm font-semibold text-white backdrop-blur-[8px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+
+// Width and height come from the layout scrollport, not the host viewport. Layout p-5 is cancelled
+// only when the padded column reaches that edge. 16px stays under the panel. A negative
+// margin-bottom removes page padding that would otherwise stick out past that gap and grow a scrollbar.
+const CAMERA_BOTTOM_GAP = 16;
+const CAMERA_SURFACE =
+  'relative flex min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-[#04121f] text-white max-sm:rounded-none sm:rounded-[20px]';
+
+function cameraPx(value: number): string {
+  return `${Math.round(value)}px`;
+}
+
+function paddedColumn(panel: HTMLElement, scroll: HTMLElement): HTMLElement | null {
+  let node = panel.parentElement;
+  while (node) {
+    if (node.classList.contains('p-5')) return node;
+    if (node === scroll) return null;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function paddingPx(value: string): number {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+// Measured box for the camera stage only. Amount, review and result do not render this surface.
+export function cameraSurfaceStyle(
+  scroll: HTMLElement,
+  panel: HTMLElement,
+): { marginLeft: string; width: string; height: string; maxWidth: string } {
+  const scrollRect = scroll.getBoundingClientRect();
+  const height = cameraPx(Math.max(0, scrollRect.bottom - panel.getBoundingClientRect().top - CAMERA_BOTTOM_GAP));
+  const parent = panel.parentElement;
+  const padded = paddedColumn(panel, scroll);
+  if (!parent || !padded) return { marginLeft: '0px', width: '100%', height, maxWidth: '100%' };
+  const padStyle = getComputedStyle(padded);
+  const padLeft = paddingPx(padStyle.paddingLeft);
+  const padRight = paddingPx(padStyle.paddingRight);
+  const parentRect = parent.getBoundingClientRect();
+  const bleedWidth = parentRect.width + padLeft + padRight;
+  if (bleedWidth < scrollRect.width - 1) return { marginLeft: '0px', width: '100%', height, maxWidth: '100%' };
+  return {
+    marginLeft: cameraPx(scrollRect.left - parentRect.left),
+    width: cameraPx(scrollRect.width),
+    height,
+    maxWidth: 'none',
+  };
+}
+
+export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel: HTMLElement | null): () => void {
+  if (!scroll || !panel) return () => undefined;
+  const apply = (): void => {
+    // Reset first so the overflow below is the real one, not a correction already applied.
+    panel.style.marginBottom = '0px';
+    const next = cameraSurfaceStyle(scroll, panel);
+    panel.style.marginLeft = next.marginLeft;
+    panel.style.width = next.width;
+    panel.style.height = next.height;
+    panel.style.maxWidth = next.maxWidth;
+    const overflow = scroll.scrollHeight - scroll.clientHeight;
+    panel.style.marginBottom = cameraPx(-Math.max(0, overflow));
+  };
+  apply();
+  if (typeof ResizeObserver !== 'function') return () => undefined;
+  const observer = new ResizeObserver(apply);
+  observer.observe(scroll);
+  return () => observer.disconnect();
+}
+
+function CameraSurface({ children }: { children: ReactNode }): JSX.Element {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useLayoutContext()?.scrollRef;
+  useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
+  return (
+    <div data-testid="passkey-send-camera" ref={panelRef} className={CAMERA_SURFACE}>
+      {children}
+    </div>
+  );
+}
 
 function addressGroups(address: string): string[] {
   return address.match(/.{1,4}/g) ?? [];
@@ -753,7 +839,7 @@ export function PasskeySendPanel({
   }
 
   return (
-    <div className="relative flex min-h-[calc(100dvh-12rem)] w-full flex-col overflow-hidden rounded-[16px] bg-[#04121f] text-white">
+    <CameraSurface>
       {cameraOpen ? (
         <video
           ref={videoRef}
@@ -764,51 +850,43 @@ export function PasskeySendPanel({
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : null}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center px-5 py-6">
+      <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col">
         {cameraBlocked ? (
-          <p role="alert" className="my-auto max-w-sm text-center text-[20px] font-semibold leading-[1.3]">
-            {t(CAMERA_BLOCKED)}
-          </p>
+          <>
+            <div aria-hidden="true" className="min-h-0 w-full flex-[0_1_22%]" />
+            <p role="alert" className="shrink-0 px-6 text-center text-[20px] font-semibold leading-[1.3]">
+              {t(CAMERA_BLOCKED)}
+            </p>
+          </>
         ) : (
           <>
-            <p className="text-center text-sm">{t('Point the camera at a QR code')}</p>
-            <div className="relative my-auto aspect-square w-[min(68vw,260px)] max-w-full" aria-hidden="true">
-              <i className="absolute left-0 top-0 h-10 w-10 border-l-4 border-t-4 border-white" />
-              <i className="absolute right-0 top-0 h-10 w-10 border-r-4 border-t-4 border-white" />
-              <i className="absolute bottom-0 left-0 h-10 w-10 border-b-4 border-l-4 border-white" />
-              <i className="absolute bottom-0 right-0 h-10 w-10 border-b-4 border-r-4 border-white" />
+            <p className="shrink-0 px-6 pt-6 text-center text-sm">{t('Point the camera at a QR code')}</p>
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6">
+              <div className="relative aspect-square w-[min(68vw,260px)] max-h-full max-w-full" aria-hidden="true">
+                <i className="absolute left-0 top-0 h-10 w-10 border-l-4 border-t-4 border-white" />
+                <i className="absolute right-0 top-0 h-10 w-10 border-r-4 border-t-4 border-white" />
+                <i className="absolute bottom-0 left-0 h-10 w-10 border-b-4 border-l-4 border-white" />
+                <i className="absolute bottom-0 right-0 h-10 w-10 border-b-4 border-r-4 border-white" />
+              </div>
             </div>
           </>
         )}
-        {panelMessage ? <p role="status" className="mb-2 text-center text-sm">{t(panelMessage)}</p> : null}
-        <div className={`grid w-full gap-2 ${addressBook ? 'grid-cols-3' : 'grid-cols-2'}`}>
-          <button
-            type="button"
-            onClick={() => void onPaste()}
-            className="grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/30 bg-white text-sm font-semibold text-dfxBlue-800"
-          >
+        {panelMessage ? <p role="status" className="mt-3 shrink-0 px-6 text-center text-sm">{t(panelMessage)}</p> : null}
+        <div className={`mt-auto grid w-full shrink-0 gap-2 px-4 pb-4 ${addressBook ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <button type="button" onClick={() => void onPaste()} className={CAMERA_TILE}>
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
               <path d="M9 5h6M9 3h6v4H9zM7 5H5v16h14V5h-2" />
             </svg>
             {t('Paste')}
           </button>
-          <button
-            type="button"
-            onClick={openManual}
-            className="grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/30 bg-white text-sm font-semibold text-dfxBlue-800"
-          >
+          <button type="button" onClick={openManual} className={CAMERA_TILE}>
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
               <path d="M4 6h16v12H4zM7 10h1m3 0h1m3 0h1M7 14h10" />
             </svg>
             {t('Enter')}
           </button>
           {addressBook ? (
-            <button
-              ref={addressBookButtonRef}
-              type="button"
-              onClick={openAddressBook}
-              className="grid min-h-[72px] place-content-center justify-items-center gap-1 rounded-[16px] border border-white/30 bg-white text-sm font-semibold text-dfxBlue-800"
-            >
+            <button ref={addressBookButtonRef} type="button" onClick={openAddressBook} className={CAMERA_TILE}>
               <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
                 <path d="M5 4h14v16H5zM9 4v16M12 9h4M12 13h4" />
               </svg>
@@ -851,6 +929,6 @@ export function PasskeySendPanel({
           onSelect={selectDestination}
         />
       ) : null}
-    </div>
+    </CameraSurface>
   );
 }

@@ -3,16 +3,13 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
-jest.mock(
-  '@dfx.swiss/wallet',
-  () => ({
-    RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
-  }),
-  { virtual: true },
-);
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+}));
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { bindCameraSurface, cameraSurfaceStyle, PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
+import { LayoutContextProvider } from '../contexts/layout.context';
 
 const loadFees = () => Promise.resolve({ rates: { fast: 3, normal: 2, slow: 1 } });
 const send = jest.fn();
@@ -557,5 +554,329 @@ describe('passkey send camera and paste', () => {
     } finally {
       restore(previous);
     }
+  });
+});
+
+function box(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    x: left,
+    y: top,
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+  } as DOMRect;
+}
+
+function place(element: HTMLElement, left: number, top: number, width: number, height: number): void {
+  element.getBoundingClientRect = () => box(left, top, width, height);
+}
+
+function withComputedPadding(run: () => void): void {
+  const original = window.getComputedStyle;
+  window.getComputedStyle = ((element: Element) => {
+    const node = element as HTMLElement;
+    const style = original(element);
+    const left = node.style?.paddingLeft ?? '';
+    const right = node.style?.paddingRight ?? '';
+    if (style.paddingLeft === left && style.paddingRight === right) return style;
+    // Detached nodes may not surface inline padding. The element's own declaration
+    // still has getPropertyValue and the fixture strings, including a non-length.
+    return node.style;
+  }) as typeof window.getComputedStyle;
+  try {
+    run();
+  } finally {
+    window.getComputedStyle = original;
+  }
+}
+
+describe('camera scrollport frame', () => {
+  function framed(pad: { left: string; right: string } | undefined): {
+    scroll: HTMLDivElement;
+    panel: HTMLDivElement;
+  } {
+    const scroll = document.createElement('div');
+    const column = document.createElement('div');
+    const panel = document.createElement('div');
+    if (pad) {
+      column.className = 'p-5';
+      column.style.paddingLeft = pad.left;
+      column.style.paddingRight = pad.right;
+    }
+    scroll.appendChild(column);
+    column.appendChild(panel);
+    return { scroll, panel };
+  }
+
+  it('cancels layout padding when that meets the scrollport edge', () => {
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+        marginLeft: '-20px',
+        width: '390px',
+        height: '740px',
+        maxWidth: 'none',
+      });
+    });
+  });
+
+  it('keeps the card width on a wide page and leaves a 16px gap', () => {
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 1280, 720);
+    place(panel.parentElement as HTMLElement, 360, 80, 560, 600);
+    place(panel, 360, 88, 560, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+        marginLeft: '0px',
+        width: '100%',
+        height: '616px',
+        maxWidth: '100%',
+      });
+    });
+  });
+
+  it('stays full width of its parent when the layout has no padding', () => {
+    const { scroll, panel } = framed(undefined);
+    place(scroll, 10, 0, 600, 700);
+    place(panel.parentElement as HTMLElement, 30, 40, 560, 640);
+    place(panel, 30, 88, 560, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+        marginLeft: '0px',
+        width: '100%',
+        height: '596px',
+        maxWidth: '100%',
+      });
+    });
+  });
+
+  it('does not bleed when computed padding is not a length', () => {
+    const { scroll, panel } = framed({ left: 'auto', right: 'auto' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel).width).toBe('100%');
+      expect(cameraSurfaceStyle(scroll, panel).maxWidth).toBe('100%');
+    });
+  });
+
+  it('uses the full parent when the scrollport is not an ancestor', () => {
+    const host = document.createElement('div');
+    const panel = document.createElement('div');
+    host.appendChild(panel);
+    const scroll = document.createElement('div');
+    place(scroll, 0, 0, 390, 844);
+    place(panel, 0, 900, 100, 40);
+    expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+      marginLeft: '0px',
+      width: '100%',
+      height: '0px',
+      maxWidth: '100%',
+    });
+  });
+
+  it('keeps the full parent width when the panel is detached', () => {
+    const scroll = document.createElement('div');
+    const panel = document.createElement('div');
+    place(scroll, 0, 0, 390, 844);
+    place(panel, 0, 88, 100, 40);
+    expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+      marginLeft: '0px',
+      width: '100%',
+      height: '740px',
+      maxWidth: '100%',
+    });
+  });
+
+  it('stops at the scrollport when no padded column is inside it', () => {
+    const scroll = document.createElement('div');
+    const panel = document.createElement('div');
+    scroll.appendChild(panel);
+    place(scroll, 0, 0, 600, 700);
+    place(panel, 20, 88, 560, 100);
+    expect(cameraSurfaceStyle(scroll, panel).width).toBe('100%');
+  });
+
+  it('returns a disconnected cleanup when there is nothing to measure', () => {
+    expect(bindCameraSurface(null, document.createElement('div'))()).toBeUndefined();
+    expect(bindCameraSurface(document.createElement('div'), null)()).toBeUndefined();
+  });
+
+  it('applies the frame once when ResizeObserver is missing', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 844 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.width).toBe('390px');
+        expect(panel.style.height).toBe('740px');
+        expect(panel.style.marginBottom).toBe('0px');
+        stop();
+      });
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('pulls the camera up by whatever still sticks out past the scrollport', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 920 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.height).toBe('740px');
+        expect(panel.style.marginBottom).toBe('-76px');
+        stop();
+      });
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('follows later scrollport changes and disconnects', () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{
+      emit: ResizeObserverCallback;
+      disconnected: boolean;
+      target: Element | null;
+    }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.marginLeft).toBe('-20px');
+        expect(seen).toHaveLength(1);
+        expect(seen[0].target).toBe(scroll);
+        place(scroll, 0, 0, 390, 700);
+        seen[0].emit([], seen[0] as unknown as ResizeObserver);
+        expect(panel.style.height).toBe('596px');
+        stop();
+        expect(seen[0].disconnected).toBe(true);
+      });
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('measures the mounted camera from the layout scrollport and leaves amount alone', async () => {
+    const previousRect = HTMLElement.prototype.getBoundingClientRect;
+    const previousObserver = global.ResizeObserver;
+    let scrollHeight = 844;
+    const seen: Array<{
+      emit: ResizeObserverCallback;
+      disconnected: boolean;
+      target: Element | null;
+    }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.dataset.testid === 'passkey-send-camera') return box(20, 88, 350, 100);
+      return box(0, 0, 390, scrollHeight);
+    };
+    const scroll = document.createElement('div');
+    scroll.className = 'p-5';
+    scroll.style.paddingLeft = '20px';
+    scroll.style.paddingRight = '20px';
+    document.body.appendChild(scroll);
+    let unmount: (() => void) | undefined;
+    try {
+      ({ unmount } = render(
+        <LayoutContextProvider
+          modalRootRef={{ current: null }}
+          scrollRef={{ current: scroll }}
+          rootRef={{ current: null }}
+        >
+          <PasskeySendPanel loadFees={loadFees} send={send} />
+        </LayoutContextProvider>,
+        { container: scroll },
+      ));
+      const panel = screen.getByTestId('passkey-send-camera');
+      expect(panel.className).toContain('sm:rounded-[20px]');
+      expect(panel.className).toContain('max-sm:rounded-none');
+      expect(panel.className).not.toContain('w-screen');
+      expect(panel.className).not.toContain('100dvh');
+      const paste = screen.getByRole('button', { name: 'Paste' });
+      expect(paste.className).toContain('border-white/20');
+      expect(paste.className).toContain('focus-visible:outline-white');
+      expect(paste.className).not.toContain('border-white/60');
+      expect(panel.style.width).toBe('390px');
+      expect(panel.style.height).toBe('740px');
+      expect(seen).toHaveLength(1);
+      expect(seen[0].target).toBe(scroll);
+      scrollHeight = 700;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(panel.style.height).toBe('596px');
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
+      fireEvent.change(within(dialog).getByLabelText('Address or payment request'), {
+        target: { value: 'bcrt1qdest' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+      expect(screen.queryByTestId('passkey-send-camera')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toBeInTheDocument();
+      expect(seen[0].disconnected).toBe(true);
+    } finally {
+      unmount?.();
+      scroll.remove();
+      HTMLElement.prototype.getBoundingClientRect = previousRect;
+      global.ResizeObserver = previousObserver as typeof ResizeObserver;
+    }
+  });
+
+  it('does nothing when the layout scrollport is absent', () => {
+    render(
+      <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={{ current: null }}>
+        <PasskeySendPanel loadFees={loadFees} send={send} />
+      </LayoutContextProvider>,
+    );
+    expect(screen.getByTestId('passkey-send-camera').style.height).toBe('');
   });
 });

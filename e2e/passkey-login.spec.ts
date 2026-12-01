@@ -300,12 +300,12 @@ async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { prepareError?: Record<string, unknown> } = {},
+  options: { prepareError?: Record<string, unknown>; borderless?: boolean } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page);
   await installDeskRoutes(page, options);
-  await page.goto('/login?feature=Passkey&lang=en');
+  await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
   await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
   await page.locator('img[src$="login-passkey.jpg"]').click();
   await waitForPlatform(page);
@@ -322,7 +322,10 @@ async function expectBitcoinOnlyRows(page: Page): Promise<void> {
   await expect(page.locator('li [title^="spark1"]')).toHaveCount(0);
 }
 
-async function registerUnlockedDesk(page: Page, options: { prepareError?: Record<string, unknown> } = {}): Promise<void> {
+async function registerUnlockedDesk(
+  page: Page,
+  options: { prepareError?: Record<string, unknown>; borderless?: boolean } = {},
+): Promise<void> {
   await openDesk(page, 'unlocked', true, options);
   const account = page.waitForResponse((response) => response.url().endsWith('/bitcoin/BitcoinRegtest/account'));
   await registerThroughGuidance(page);
@@ -520,6 +523,8 @@ test.describe('Passkey login', () => {
     const buy = choice.getByRole('button', { name: /Buy with a bank transfer/ });
     await expect(own).toBeEnabled();
     await expect(buy).toBeEnabled();
+    await expect(own.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(1);
+    await expect(buy.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
     await shoot(page, 'passkey-desk-receive-choice.png', [...(await pageControls(page, 'Receive')), own, buy]);
 
     // Back returns to /wallet. The desk was opened on /login, so Back replaces the page instead of
@@ -538,6 +543,8 @@ test.describe('Passkey login', () => {
     const sell = choice.getByRole('button', { name: /Sell to my bank account/ });
     await expect(address).toBeEnabled();
     await expect(sell).toBeEnabled();
+    await expect(address.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(1);
+    await expect(sell.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
     await expect(choice.getByRole('button')).toHaveCount(3);
     await shoot(page, 'passkey-desk-send-choice.png', [...(await pageControls(page, 'Send')), address, sell]);
 
@@ -551,7 +558,7 @@ test.describe('Passkey login', () => {
     await expect(walletPage(page, SEND_PAGE)).toBeVisible();
   });
 
-  test('centers the bank-transfer hand-off under a back-only header', async ({ page }) => {
+  test('stays on the Receive choice while a bank purchase sign-in waits', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.route('**/v1/**', async (route) => {
       if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
@@ -560,15 +567,16 @@ test.describe('Passkey login', () => {
     await page.route('**/v2/**', async () => new Promise(() => undefined));
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     await walletPage(page, 'Receive').getByRole('button', { name: /Buy with a bank transfer/ }).click();
-    const handoff = walletPage(page, 'Buy with a bank transfer');
-    const heading = handoff.getByRole('heading', { level: 1, name: 'Buy with a bank transfer' });
-    await expect(heading).toBeFocused();
-    await expect(handoff.getByRole('button', { name: 'Back' })).toBeDisabled();
-    await expect(handoff.getByRole('status')).toHaveText('Connecting to your DFX account…');
-    await expect(page).toHaveScreenshot('passkey-desk-buy-handoff.png', { fullPage: true });
+    const choice = walletPage(page, 'Receive');
+    await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
+    await expect(page).not.toHaveURL(/\/wallet\/buy/);
+    await expect(choice.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
+    await expect(choice.getByRole('heading', { level: 1, name: 'Buy with a bank transfer' })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
+    await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
   });
 
-  test('centers the sale hand-off under a back-only header', async ({ page }) => {
+  test('stays on the Send choice while a bank sale sign-in waits', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.route('**/v1/**', async (route) => {
       if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
@@ -577,12 +585,13 @@ test.describe('Passkey login', () => {
     await page.route('**/v2/**', async () => new Promise(() => undefined));
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: /Sell to my bank account/ }).click();
-    const handoff = walletPage(page, 'Sell to my bank account');
-    const heading = handoff.getByRole('heading', { level: 1, name: 'Sell to my bank account' });
-    await expect(heading).toBeFocused();
-    await expect(handoff.getByRole('button', { name: 'Back' })).toBeDisabled();
-    await expect(handoff.getByRole('status')).toHaveText('Connecting to your DFX account…');
-    await expect(page).toHaveScreenshot('passkey-desk-sell-handoff.png', { fullPage: true });
+    const choice = walletPage(page, 'Send');
+    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
+    await expect(page).not.toHaveURL(/\/wallet\/sell/);
+    await expect(choice.getByRole('heading', { level: 1, name: 'Send' })).toBeVisible();
+    await expect(choice.getByRole('heading', { level: 1, name: 'Sell to my bank account' })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
+    await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
   });
 
   test('shows the Bitcoin Regtest receive address on the unlocked desk', async ({ page }) => {
@@ -640,6 +649,102 @@ test.describe('Passkey login', () => {
     const alert = send.getByRole('alert');
     await expect(alert).toContainText('Camera access is blocked.');
     await shoot(page, 'passkey-desk-send-denied.png', [...(await pageControls(page, SEND_PAGE)), alert, paste, enter]);
+  });
+
+  test('places the blocked-camera warning above the footer tools', async ({ page }) => {
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const send = walletPage(page, SEND_PAGE);
+    const panel = send.locator('[data-testid=passkey-send-camera]');
+    const alert = send.getByRole('alert');
+    const paste = send.getByRole('button', { name: 'Paste' });
+    const enter = send.getByRole('button', { name: 'Enter' });
+    await expect(alert).toBeVisible();
+    await expect(paste).toBeVisible();
+    await expect(enter).toBeVisible();
+    const panelBox = await panel.boundingBox();
+    const alertBox = await alert.boundingBox();
+    const pasteBox = await paste.boundingBox();
+    if (panelBox === null || alertBox === null || pasteBox === null) throw new Error('camera geometry is missing');
+    const alertTop = (alertBox.y - panelBox.y) / panelBox.height;
+    expect(alertTop).toBeGreaterThan(0.16);
+    expect(alertTop).toBeLessThan(0.3);
+    const footerGap = panelBox.y + panelBox.height - (pasteBox.y + pasteBox.height);
+    expect(footerGap).toBeGreaterThan(8);
+    expect(footerGap).toBeLessThan(28);
+    expect(pasteBox.y).toBeGreaterThan(alertBox.y + alertBox.height);
+    const pasteInset = pasteBox.x - panelBox.x;
+    expect(pasteInset).toBeGreaterThan(12);
+    expect(pasteInset).toBeLessThan(24);
+  });
+
+  test('fills the phone width with the blocked camera and keeps its controls in view', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await registerUnlockedDesk(page);
+    await openSend(page);
+    const send = walletPage(page, SEND_PAGE);
+    const panel = send.locator('[data-testid=passkey-send-camera]');
+    const alert = send.getByRole('alert');
+    const paste = send.getByRole('button', { name: 'Paste' });
+    const enter = send.getByRole('button', { name: 'Enter' });
+    await expect(alert).toBeVisible();
+    await expect(paste).toBeVisible();
+    await expect(enter).toBeVisible();
+    const viewport = page.viewportSize();
+    const panelBox = await panel.boundingBox();
+    const pasteBox = await paste.boundingBox();
+    const enterBox = await enter.boundingBox();
+    if (viewport === null || panelBox === null || pasteBox === null || enterBox === null) {
+      throw new Error('camera geometry is missing');
+    }
+    expect(Math.abs(panelBox.width - viewport.width)).toBeLessThan(2);
+    expect(panelBox.x).toBeGreaterThan(-1);
+    expect(panelBox.x).toBeLessThan(2);
+    expect(pasteBox.y).toBeGreaterThanOrEqual(0);
+    expect(enterBox.y).toBeGreaterThanOrEqual(0);
+    expect(pasteBox.y + pasteBox.height).toBeLessThanOrEqual(viewport.height);
+    expect(enterBox.y + enterBox.height).toBeLessThanOrEqual(viewport.height);
+    const bottomGap = viewport.height - (panelBox.y + panelBox.height);
+    expect(bottomGap).toBeGreaterThan(-2);
+    expect(bottomGap).toBeLessThan(24);
+    await expect(page).toHaveScreenshot('passkey-desk-send-denied-mobile.png');
+  });
+
+  test('keeps the blocked camera inside a borderless box that is smaller than the viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await registerUnlockedDesk(page, { borderless: true });
+    await page.evaluate(() => {
+      const root = document.getElementById('root');
+      if (!root) throw new Error('root is missing');
+      root.style.width = '600px';
+      root.style.height = '700px';
+      root.style.maxWidth = '600px';
+      root.style.overflow = 'hidden';
+    });
+    await openSend(page);
+    const send = walletPage(page, SEND_PAGE);
+    const panel = send.locator('[data-testid=passkey-send-camera]');
+    const alert = send.getByRole('alert');
+    await expect(alert).toBeVisible();
+    const viewport = page.viewportSize();
+    const shell = await page.locator('#app-root').boundingBox();
+    const panelBox = await panel.boundingBox();
+    if (viewport === null || shell === null || panelBox === null) throw new Error('camera geometry is missing');
+    expect(viewport.width).toBe(1280);
+    expect(shell.width).toBeGreaterThan(560);
+    expect(shell.width).toBeLessThan(640);
+    expect(shell.height).toBeGreaterThan(660);
+    expect(shell.height).toBeLessThan(740);
+    expect(panelBox.x).toBeGreaterThanOrEqual(shell.x - 1);
+    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(shell.x + shell.width + 1);
+    expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(shell.y + shell.height + 1);
+    expect(panelBox.width).toBeLessThan(shell.width - 16);
+    expect(panelBox.x + panelBox.width).toBeLessThan(viewport.width - 100);
+    const bottomGap = shell.y + shell.height - (panelBox.y + panelBox.height);
+    expect(bottomGap).toBeGreaterThanOrEqual(-1);
+    expect(bottomGap).toBeLessThan(32);
+    expect(panelBox.height).toBeGreaterThan(shell.height * 0.7);
+    expect(await panel.evaluate((node) => getComputedStyle(node).borderTopLeftRadius)).toBe('20px');
   });
 
   test('shows the live camera entry immediately', async ({ page }) => {
