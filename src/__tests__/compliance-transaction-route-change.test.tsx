@@ -2,6 +2,7 @@
 
 const mockGetTransactionByUid = jest.fn();
 const mockChangeBuyCryptoRoute = jest.fn();
+const mockStopTransaction = jest.fn();
 const mockRootRef: { current: HTMLElement | null } = { current: null };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -33,7 +34,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 jest.mock('src/hooks/compliance.hook', () => ({
   useCompliance: () => ({
     downloadTransactionPdf: jest.fn(),
-    stopTransaction: jest.fn(),
+    stopTransaction: mockStopTransaction,
     resumeTransaction: jest.fn(),
     changeBuyCryptoRoute: mockChangeBuyCryptoRoute,
   }),
@@ -184,6 +185,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockGetTransactionByUid.mockResolvedValue({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction);
   mockChangeBuyCryptoRoute.mockReset();
+  mockStopTransaction.mockReset();
 });
 
 describe('TransactionsTable route change', () => {
@@ -212,6 +214,47 @@ describe('TransactionsTable route change', () => {
     renderTable();
 
     await click(screen.getByText(pendingTx.uid));
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer the change while a stop of the row runs and its reloads are pending', async () => {
+    let resolveStop: () => void = () => undefined;
+    let resolveRefresh: (value: Transaction) => void = () => undefined;
+    mockStopTransaction.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveStop = resolve;
+      }),
+    );
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockReturnValueOnce(
+        new Promise<Transaction>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+      );
+    renderTable({ onStatusChanged: jest.fn() });
+
+    await click(screen.getByText(pendingTx.uid));
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Stop' }));
+    const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+
+    // The stop call runs: the row says Stopping... and offers no route change.
+    expect(screen.getByRole('button', { name: 'Stopping...' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    // The stop succeeded, but the list and the detail still show the old status while they reload.
+    await act(async () => {
+      resolveStop();
+    });
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
+    });
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });

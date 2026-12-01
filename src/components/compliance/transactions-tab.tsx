@@ -601,10 +601,16 @@ export function TransactionsTable({
                                   const showResume = canResume && canPerformActions;
                                   const showChargeback = canChargeback && canPerformActions;
                                   const showRecall = canRecall && canPerformActions;
-                                  // The loaded detail (which drives Stop/Resume) can say Stopped before the
-                                  // reloaded dossier list does; a stopped transaction is never offered.
+                                  // A stopped transaction is never offered: the loaded detail (which drives
+                                  // Stop/Resume) can say Stopped before the reloaded list does, and while a stop
+                                  // of this row runs or its reloads are pending neither says it yet.
                                   const routeChangeableTx =
-                                    canPerformActions && !isStopped && canChangeBuyCryptoRoute(tx) ? tx : undefined;
+                                    canPerformActions &&
+                                    !isStopped &&
+                                    stoppingTxId !== tx.id &&
+                                    canChangeBuyCryptoRoute(tx)
+                                      ? tx
+                                      : undefined;
                                   const ramp: 'onramp' | 'offramp' | undefined =
                                     tx.type === 'BuyCrypto' ? 'onramp' : tx.type === 'BuyFiat' ? 'offramp' : undefined;
                                   const showRampPdf = ramp != null;
