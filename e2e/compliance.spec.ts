@@ -252,7 +252,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .first()
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-24-account-merge.png', {
+      await expect(page).toHaveScreenshot('compliance-user-32-account-merge.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
