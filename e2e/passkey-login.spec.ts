@@ -451,6 +451,25 @@ async function denyCameraForScreenshot(page: Page): Promise<void> {
   });
 }
 
+async function openBlockedCameraInGerman(page: Page): Promise<Locator> {
+  await denyCameraForScreenshot(page);
+  await registerUnlockedDesk(page, {
+    languages: LANGUAGES.map((language) => ({ ...language, foreignName: language.name })),
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const settings = page.getByRole('dialog');
+  const deutsch = settings.getByRole('button', { name: 'Deutsch', exact: true });
+  await deutsch.click();
+  await expect(deutsch).toHaveAttribute('aria-pressed', 'true');
+  const localizedSettings = page.getByRole('dialog', { name: 'Einstellungen' });
+  await localizedSettings.getByLabel('Schliessen', { exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Senden', exact: true }).click();
+  await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
+  await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
+  return page.getByRole('region', { name: 'Senden', exact: true });
+}
+
 async function openCameraFixture(page: Page): Promise<void> {
   await page.addInitScript(() => {
     class BarcodeDetectorStub {
@@ -1246,22 +1265,7 @@ test.describe('Passkey login', () => {
   test('shows the blocked-camera send entry with Paste and Enter', async ({ page }) => {
     // Physical 1280×720 capture. shoot() would expand the page, so this case does not call it.
     await page.setViewportSize({ width: 1280, height: 720 });
-    await denyCameraForScreenshot(page);
-    await registerUnlockedDesk(page, {
-      languages: LANGUAGES.map((language) => ({ ...language, foreignName: language.name })),
-    });
-    await page.getByRole('button', { name: 'Settings' }).click();
-    const settings = page.getByRole('dialog');
-    const deutsch = settings.getByRole('button', { name: 'Deutsch', exact: true });
-    await deutsch.click();
-    await expect(deutsch).toHaveAttribute('aria-pressed', 'true');
-    const localizedSettings = page.getByRole('dialog', { name: 'Einstellungen' });
-    await localizedSettings.getByLabel('Schliessen', { exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Senden', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
-    await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
-    const send = page.getByRole('region', { name: 'Senden' });
+    const send = await openBlockedCameraInGerman(page);
     const paste = send.getByRole('button', { name: 'Einfügen', exact: true });
     const enter = send.getByRole('button', { name: 'Eingeben', exact: true });
     const book = send.getByRole('button', { name: 'Adressbuch', exact: true });
@@ -1354,17 +1358,16 @@ test.describe('Passkey login', () => {
 
   test('fills the phone width with the blocked camera and keeps its controls in view', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await denyCameraForScreenshot(page);
-    await registerUnlockedDesk(page);
-    await openSend(page);
-    const send = walletPage(page, SEND_PAGE);
-    const panel = send.locator('[data-testid=passkey-send-camera]');
+    const send = await openBlockedCameraInGerman(page);
+    const panel = send.getByTestId('passkey-send-camera');
     const alert = send.getByRole('alert');
-    const paste = send.getByRole('button', { name: 'Paste' });
-    const enter = send.getByRole('button', { name: 'Enter' });
-    const book = send.getByRole('button', { name: 'Address book' });
-    const bank = send.getByRole('button', { name: 'Bank account' });
-    await expect(alert).toBeVisible();
+    const paste = send.getByRole('button', { name: 'Einfügen', exact: true });
+    const enter = send.getByRole('button', { name: 'Eingeben', exact: true });
+    const book = send.getByRole('button', { name: 'Adressbuch', exact: true });
+    const bank = send.getByRole('button', { name: 'Bankkonto', exact: true });
+    await expect(alert).toContainText('Der Kamerazugriff ist blockiert.');
+    await expect(alert).toHaveCSS('font-family', /^["']?DFX Passkey Inter["']?,/);
+    await expect(bank.locator('svg')).toHaveCount(1);
     await expect(paste).toBeVisible();
     await expect(enter).toBeVisible();
     await expect(bank).toBeVisible();
