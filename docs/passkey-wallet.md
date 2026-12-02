@@ -11,8 +11,8 @@ Das Gerät fragt anschließend nach dem neuen Passkey.
 
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche zum Erstellen](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
 
-Gib einen Walletnamen mit 1 bis 64 Zeichen ein. Bei leerem Namen markiert die Wallet das Feld und zeigt den Hinweis
-direkt darunter.
+Gib einen Namen mit höchstens 64 Zeichen und 64 UTF-8-Bytes ein. Sonderzeichen und Emojis können mehr als ein
+Byte belegen. Bei ungültigem Namen erscheint der Hinweis direkt unter dem Feld.
 
 ![Markiertes Namensfeld mit Fehlermeldung im Dialog zum Erstellen einer Wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-invalid-chromium-darwin.png)
 
@@ -126,7 +126,7 @@ Kamerameldung. Wähle **Eingeben**, um die Adresse von Hand einzugeben.
 
 ![Leeres Desktop-Adressbuch mit dem Hinweis „Noch keine Adressen gespeichert“](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-address-book-empty-chromium-darwin.png)
 
-Wähle **Eingeben**, um die Adresse oder Zahlungsanforderung von Hand einzutragen. Mit **Weiter** gelangst du zur Betragseingabe.
+Wähle **Eingeben**, um die Bitcoin-Adresse von Hand einzutragen. Mit **Weiter** gelangst du zur Betragseingabe.
 
 ![Desktop-Dialog für die manuelle Adresseingabe mit eingetippter Beispieladresse und aktiver Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-manual-chromium-darwin.png)
 

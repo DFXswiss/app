@@ -23,6 +23,7 @@ const addedHomeKeys = [
   'Share',
   'Paste is not available in this browser.',
   'Clipboard is not available.',
+  'The clipboard is empty.',
   'QR scanning is not available in this browser.',
   'This browser has no passkey support',
   'Log in with your passkey',
