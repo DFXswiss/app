@@ -488,7 +488,8 @@
     "Phone Call Times": "Anrufzeiten",
     "Callback": "Callback",
     "Marked": "Markiert",
-    "Deadline": "Frist"
+    "Deadline": "Frist",
+    "Returned to sender": "An Absender zurückgesendet"
   },
   "screens/2fa": {
     "2FA": "2FA",
