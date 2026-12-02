@@ -119,8 +119,13 @@ and the app's modules outside the wallet folder, because the app's contexts and 
 fixed list of other npm packages (`react`, `react-router-dom`, `bignumber.js`, `@dfx.swiss/react-components`); any
 other package fails. Type-only imports are free. `import()` and `require` are checked against the same lists; one
 with a computed module name fails, and so do `require` used other than as a direct call (`require.context`),
-`import.meta` and workers. Every wallet file is checked, whatever its script extension and also in a subfolder of a
-wallet name (`passkey-*/`). A pull request that breaks it is rejected.
+`module.require`, webpack's own loader, `import.meta`, workers (also as `window.Worker` or
+`navigator.serviceWorker`), network globals reached through a global object (`window['fetch']`,
+`window.navigator.sendBeacon`), `RTCPeerConnection`, `WebTransport`, `new Image()` and a computed property of a
+global object. Every wallet file is checked, whatever its script extension (JSX also in `.js`) and also in a
+subfolder of a wallet name (`passkey-*/`); an import of a non-source file with a wallet name fails. A syntax check
+cannot follow every indirection (a global object under another name, `Reflect.get`); the review rejects those. A pull
+request that breaks it is rejected.
 
 ## Compliance AML UI
 
