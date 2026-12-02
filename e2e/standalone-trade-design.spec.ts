@@ -434,17 +434,26 @@ async function expectQuotedDisclosure(page: Page, mode: TradeMode): Promise<Loca
 
 async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promise<void> {
   const content = details.locator('.dfx-wallet-rate-content');
+  const feeBreakdown = content.locator('.dfx-wallet-rate-fees');
+  const networkFee = feeBreakdown.getByText('Netzwerkgebühr', { exact: true });
   await expect(content).toBeVisible();
-  for (const label of ['Basiskurs', 'DFX-Gebühr', 'Plattformgebühr', 'Netzwerkgebühr', 'Netzwerk-Startgebühr']) {
+  for (const label of ['Basiskurs', 'DFX-Gebühr', 'Plattformgebühr']) {
     await expect(content.getByText(label, { exact: true })).toBeVisible();
   }
+  await expect(networkFee).toHaveCount(1);
+  await expect(networkFee.locator('xpath=following-sibling::*[1]')).toHaveText(
+    mode === 'swap' ? '0.0003 ETH' : '0.62 CHF',
+  );
+  await expect(feeBreakdown.getByText('Netzwerk-Startgebühr', { exact: true })).toHaveCount(0);
   if (mode === 'swap') {
-    await expect(content.getByText('Bankgebühr', { exact: true })).toHaveCount(0);
+    await expect(feeBreakdown.getByText('Bankgebühr', { exact: true })).toHaveCount(0);
   } else {
-    for (const label of ['Bankgebühr', 'Bankgebühr (fix)', 'Bankgebühr (prozentual)']) {
-      await expect(content.getByText(label, { exact: true })).toBeVisible();
-    }
+    const bankFee = feeBreakdown.getByText('Bankgebühr', { exact: true });
+    await expect(bankFee).toHaveCount(1);
+    await expect(bankFee.locator('xpath=following-sibling::*[1]')).toHaveText('3.25 CHF');
   }
+  await expect(feeBreakdown.getByText('Bankgebühr (fix)', { exact: true })).toHaveCount(0);
+  await expect(feeBreakdown.getByText('Bankgebühr (prozentual)', { exact: true })).toHaveCount(0);
 }
 
 test.describe('standalone trade design handbook baselines', () => {

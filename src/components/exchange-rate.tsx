@@ -28,7 +28,7 @@ interface ExchangeRateProps {
   walletDesign?: boolean;
 }
 
-function formatQuoteValue(value: number): string {
+function formatQuoteValue(value: number | string): string {
   return new BigNumber(value).toFixed();
 }
 
@@ -123,7 +123,7 @@ export function ExchangeRate({
   const networkStartFee = fees?.networkStart ? `${fees?.networkStart}${feeSymbol}` : undefined;
   const platformFee = fees.platform ? `${fees.platform}${feeSymbol}` : undefined;
 
-  const standaloneFee = (value: number) => `${formatQuoteValue(value)} ${feeCurrency.name}`;
+  const standaloneFee = (value: number | string) => `${formatQuoteValue(value)} ${feeCurrency.name}`;
   const standaloneMinFee = fees.min ? `, min. ${standaloneFee(fees.min)}` : '';
   const standaloneInputUnit = type === TransactionType.SELL ? to : from;
   const standaloneOutputUnit = type === TransactionType.SELL ? from : to;
@@ -238,7 +238,11 @@ export function ExchangeRate({
 
   function renderStandaloneBreakdown() {
     const showBankFees = type !== TransactionType.SWAP;
-    const hasBankComponents = showBankFees && (fees.bankFixed != null || fees.bankVariable != null);
+    const standaloneBankFee =
+      !showBankFees || (fees.bank == null && fees.bankFixed == null && fees.bankVariable == null)
+        ? undefined
+        : fees.bank ?? new BigNumber(fees.bankFixed ?? 0).plus(fees.bankVariable ?? 0).toFixed();
+    const standaloneNetworkFee = new BigNumber(fees.network).plus(fees.networkStart ?? 0).toFixed();
 
     return (
       <StyledVerticalStack gap={2}>
@@ -257,46 +261,18 @@ export function ExchangeRate({
               <div className="dfx-wallet-rate-value">{standaloneFee(fees.platform)}</div>
             </>
           )}
-          {showBankFees && fees.bank != null && (
+          {standaloneBankFee != null && (
             <>
               <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
                 {translate('screens/payment', 'Bank fee')}
               </div>
-              <strong className="dfx-wallet-rate-value">{standaloneFee(fees.bank)}</strong>
+              <strong className="dfx-wallet-rate-value">{standaloneFee(standaloneBankFee)}</strong>
             </>
-          )}
-          {hasBankComponents && (
-            <div className="dfx-wallet-rate-bank-components">
-              {fees.bankFixed != null && (
-                <div className="dfx-wallet-rate-subfee">
-                  <span className="dfx-wallet-rate-fee-label">
-                    {translate('screens/payment', 'Bank fee (fixed)')}
-                  </span>
-                  <span className="dfx-wallet-rate-value">{standaloneFee(fees.bankFixed)}</span>
-                </div>
-              )}
-              {fees.bankVariable != null && (
-                <div className="dfx-wallet-rate-subfee">
-                  <span className="dfx-wallet-rate-fee-label">
-                    {translate('screens/payment', 'Bank fee (percent)')}
-                  </span>
-                  <span className="dfx-wallet-rate-value">{standaloneFee(fees.bankVariable)}</span>
-                </div>
-              )}
-            </div>
           )}
           <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
             {translate('screens/payment', 'Network fee')}
           </div>
-          <div className="dfx-wallet-rate-value">{standaloneFee(fees.network)}</div>
-          {fees.networkStart != null && (
-            <>
-              <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
-                {translate('screens/payment', 'Network start fee')}
-              </div>
-              <div className="dfx-wallet-rate-value">{standaloneFee(fees.networkStart)}</div>
-            </>
-          )}
+          <div className="dfx-wallet-rate-value">{standaloneFee(standaloneNetworkFee)}</div>
 
           <div className="dfx-wallet-rate-fee-label dfx-wallet-rate-total-row text-dfxGray-800">
             {translate('screens/payment', 'Total fee')}

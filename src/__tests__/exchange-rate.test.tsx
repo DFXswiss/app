@@ -56,12 +56,12 @@ function renderRate(overrides: Record<string, unknown> = {}) {
       exchangeRate={50000}
       rate={49000}
       fees={{
-        // Deliberately differs from the visible components: the UI must trust the quote total.
+        // Deliberately differs from the components: the UI must trust the quoted subtotals.
         total: 9.99,
         dfx: 1,
         rate: 0.01,
         min: 0,
-        bank: 1.25,
+        bank: 4.5,
         bankFixed: 1,
         bankVariable: 0.25,
         network: 0.75,
@@ -107,14 +107,13 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(details).toHaveAttribute('open');
   });
 
-  it('orders quoted fees before quote details and preserves nested bank components without a subtotal', () => {
-    const { unmount } = renderRate();
+  it('orders grouped quoted fees before quote details and prefers the authoritative bank subtotal', () => {
+    renderRate();
 
     const details = document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement;
     const disclosure = within(details);
     const feeBreakdown = details.querySelector('.dfx-wallet-rate-fees') as HTMLElement;
     const quoteBlock = details.querySelector('.dfx-wallet-rate-quote-block') as HTMLElement;
-    const bankComponents = details.querySelector('.dfx-wallet-rate-bank-components') as HTMLElement;
     const layerTwoHint = disclosure.getByText(
       'Use Lightning as a Layer 2 solution to benefit from lower transaction fees',
     );
@@ -123,56 +122,51 @@ describe('ExchangeRate standalone disclosure', () => {
       'DFX fee',
       'Platform fee',
       'Bank fee',
-      'Bank fee (fixed)',
-      'Bank fee (percent)',
       'Network fee',
-      'Network start fee',
       'Total fee',
     ]);
     expect(disclosure.getByText('DFX fee').nextElementSibling).toHaveTextContent('1 EUR (1.00%)');
     expect(disclosure.getByText('Platform fee').nextElementSibling).toHaveTextContent('0 EUR');
-    expect(disclosure.getByText('Network start fee').nextElementSibling).toHaveTextContent('0 EUR');
-    expect(disclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent('1.25 EUR');
-    expect(within(bankComponents).getByText('Bank fee (fixed)').nextElementSibling).toHaveTextContent(
-      '1 EUR',
-    );
-    expect(within(bankComponents).getByText('Bank fee (percent)').nextElementSibling).toHaveTextContent(
-      '0.25 EUR',
-    );
+    expect(disclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent('4.5 EUR');
+    expect(disclosure.getByText('Network fee').nextElementSibling).toHaveTextContent('0.75 EUR');
+    expect(disclosure.queryByText('Bank fee (fixed)')).not.toBeInTheDocument();
+    expect(disclosure.queryByText('Bank fee (percent)')).not.toBeInTheDocument();
+    expect(disclosure.queryByText('Network start fee')).not.toBeInTheDocument();
     expect(disclosure.getAllByText('9.99 EUR')).toHaveLength(2);
     expect(feeBreakdown.nextElementSibling).toBe(quoteBlock);
     expect(quoteBlock.nextElementSibling).toBe(layerTwoHint);
     expect(layerTwoHint.nextElementSibling).toBe(disclosure.getByTestId('rate-info'));
     expect(details).not.toHaveTextContent('The output amount is computed');
+  });
 
-    unmount();
+  it.each([
+    ['both bank components', { bankFixed: 0.1, bankVariable: 0.2 }, '0.3 EUR'],
+    ['only the fixed bank component', { bankFixed: 0.1 }, '0.1 EUR'],
+    ['only the percentage bank component', { bankVariable: 0.2 }, '0.2 EUR'],
+  ])('falls back to the precision-safe sum of %s', (_case, bankComponents, expectedBankFee) => {
     renderRate({
       fees: {
-        total: 1,
+        total: 0.6,
         dfx: 0,
         rate: 0,
         min: 0,
-        bankFixed: 0,
-        bankVariable: 0,
-        network: 1,
+        ...bankComponents,
+        network: 0.1,
+        networkStart: 0.2,
       },
     });
 
-    const componentOnlyDisclosure = within(
+    const fallbackDisclosure = within(
       document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement,
     );
-    const componentOnlyBankRows = document.querySelector('.dfx-wallet-rate-bank-components') as HTMLElement;
-    expect(componentOnlyDisclosure.queryByText('Bank fee')).not.toBeInTheDocument();
-    expect(within(componentOnlyBankRows).getByText('Bank fee (fixed)').nextElementSibling).toHaveTextContent(
-      '0 EUR',
-    );
-    expect(within(componentOnlyBankRows).getByText('Bank fee (percent)').nextElementSibling).toHaveTextContent(
-      '0 EUR',
-    );
-    expect(feeLabels(componentOnlyBankRows.parentElement as HTMLElement)).toEqual([
+    expect(fallbackDisclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent(expectedBankFee);
+    expect(fallbackDisclosure.getByText('Network fee').nextElementSibling).toHaveTextContent('0.3 EUR');
+    expect(fallbackDisclosure.queryByText('Bank fee (fixed)')).not.toBeInTheDocument();
+    expect(fallbackDisclosure.queryByText('Bank fee (percent)')).not.toBeInTheDocument();
+    expect(fallbackDisclosure.queryByText('Network start fee')).not.toBeInTheDocument();
+    expect(feeLabels(document.querySelector('.dfx-wallet-rate-fees') as HTMLElement)).toEqual([
       'DFX fee',
-      'Bank fee (fixed)',
-      'Bank fee (percent)',
+      'Bank fee',
       'Network fee',
       'Total fee',
     ]);
@@ -189,6 +183,8 @@ describe('ExchangeRate standalone disclosure', () => {
         rate: 0,
         min: 0,
         bank: 0,
+        bankFixed: 2,
+        bankVariable: 3,
         network: 0,
       },
     });
@@ -198,12 +194,29 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(disclosure.getByText('You spend').nextElementSibling).toHaveTextContent('0.00000001 BTC');
     expect(disclosure.getByText('You get about').nextElementSibling).toHaveTextContent('0 EUR');
     expect(disclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent('0 EUR');
+    expect(disclosure.getByText('Network fee').nextElementSibling).toHaveTextContent('0 EUR');
     expect(feeLabels(details.querySelector('.dfx-wallet-rate-fees') as HTMLElement)).toEqual([
       'DFX fee',
       'Bank fee',
       'Network fee',
       'Total fee',
     ]);
+  });
+
+  it('omits the standalone bank row when neither a subtotal nor components are quoted', () => {
+    renderRate({
+      fees: {
+        total: 0,
+        dfx: 0,
+        rate: 0,
+        min: 0,
+        network: 0,
+      },
+    });
+
+    const feeBreakdown = document.querySelector('.dfx-wallet-rate-fees') as HTMLElement;
+    expect(within(feeBreakdown).queryByText('Bank fee')).not.toBeInTheDocument();
+    expect(feeLabels(feeBreakdown)).toEqual(['DFX fee', 'Network fee', 'Total fee']);
   });
 
   it('omits bank rows from the exact Swap fee order even when bank fields are populated', () => {
@@ -214,16 +227,35 @@ describe('ExchangeRate standalone disclosure', () => {
       'DFX fee',
       'Platform fee',
       'Network fee',
-      'Network start fee',
       'Total fee',
     ]);
+    expect(within(feeBreakdown).getByText('Network fee').nextElementSibling).toHaveTextContent('0.75 EUR');
+    expect(within(feeBreakdown).queryByText('Bank fee')).not.toBeInTheDocument();
   });
 
   it('keeps the legacy formula and collapsible semantics outside standalone wallet design', () => {
-    renderRate({ walletDesign: false });
+    renderRate({
+      walletDesign: false,
+      fees: {
+        total: 9.99,
+        dfx: 1,
+        rate: 0.01,
+        min: 0,
+        bank: 1.25,
+        bankFixed: 1,
+        bankVariable: 0.25,
+        network: 0.75,
+        networkStart: 0.2,
+        platform: 0,
+      },
+    });
 
     expect(document.querySelector('details.dfx-wallet-rate-details')).not.toBeInTheDocument();
-    expect(screen.getByTestId('legacy-rate')).toHaveTextContent('The output amount is computed');
+    const legacy = screen.getByTestId('legacy-rate');
+    expect(legacy).toHaveTextContent('The output amount is computed');
+    expect(within(legacy).getByText('Bank fee (fixed)').nextElementSibling).toHaveTextContent('1 EUR');
+    expect(within(legacy).getByText('Bank fee (percent)').nextElementSibling).toHaveTextContent('0.25 EUR');
+    expect(within(legacy).getByText('Network start fee').nextElementSibling).toHaveTextContent('0.2 EUR');
   });
 
   it('keeps the fee disclosure discoverable without a quote only in standalone wallet design', () => {

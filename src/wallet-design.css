@@ -666,30 +666,6 @@
   border-top: 1px solid var(--wallet-line);
 }
 
-.dfx-wallet-shell .dfx-wallet-rate-bank-components {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
-  gap: 4px;
-  min-width: 0;
-}
-
-.dfx-wallet-shell .dfx-wallet-rate-subfee {
-  display: contents;
-}
-
-.dfx-wallet-shell .dfx-wallet-rate-subfee > :first-child {
-  min-width: 0;
-  padding-left: 10px;
-  overflow-wrap: anywhere;
-}
-
-.dfx-wallet-shell .dfx-wallet-rate-subfee > * {
-  color: var(--wallet-secondary);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .dfx-wallet-shell .dfx-wallet-rate-quote-block {
   margin-top: 8px;
   padding-top: 12px;
@@ -777,8 +753,7 @@
     padding-inline: 12px;
   }
 
-  .dfx-wallet-shell .dfx-wallet-rate-breakdown,
-  .dfx-wallet-shell .dfx-wallet-rate-bank-components {
+  .dfx-wallet-shell .dfx-wallet-rate-breakdown {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   }
 
