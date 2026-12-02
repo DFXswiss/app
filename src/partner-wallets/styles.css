@@ -1,0 +1,656 @@
+@font-face {
+  font-family: 'Partner Inter';
+  src: url('./assets/Inter-Regular.woff2') format('woff2');
+  font-display: block;
+  font-style: normal;
+  font-weight: 400;
+}
+
+@font-face {
+  font-family: 'Partner Inter';
+  src: url('./assets/Inter-SemiBold.woff2') format('woff2');
+  font-display: block;
+  font-style: normal;
+  font-weight: 600;
+}
+
+@font-face {
+  font-family: 'Partner Inter';
+  src: url('./assets/Inter-Bold.woff2') format('woff2');
+  font-display: block;
+  font-style: normal;
+  font-weight: 700;
+}
+
+@font-face {
+  font-family: 'Partner Source Code Pro';
+  src: url('./assets/SourceCodePro-Regular.woff2') format('woff2');
+  font-display: block;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.partner-dashboard-root,
+.partner-dashboard-root *,
+.partner-dashboard-root *::before,
+.partner-dashboard-root *::after {
+  box-sizing: border-box;
+}
+
+.partner-dashboard-root {
+  --partner-bg: #f6f8fc;
+  --partner-shell: #ffffff;
+  --partner-surface: #ffffff;
+  --partner-surface-soft: #f6f8fc;
+  --partner-text: #0b1426;
+  --partner-muted: #566174;
+  --partner-faint: #8d98aa;
+  --partner-border: #dde5f0;
+  --partner-primary: #1e6ef7;
+  --partner-primary-hover: #0b57cf;
+  --partner-primary-soft: #e6f0ff;
+  --partner-preview: #fff5e8;
+  --partner-preview-text: #0b1426;
+  width: 100%;
+  min-width: 0;
+  min-height: 100vh;
+  overflow-x: clip;
+  background: var(--partner-bg);
+  color: var(--partner-text);
+  font-family: 'Partner Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.partner-dashboard-root.theme-dark {
+  --partner-bg: #051426;
+  --partner-shell: #081e3a;
+  --partner-surface: #0a3055;
+  --partner-surface-soft: #0d4070;
+  --partner-text: #f9fafb;
+  --partner-muted: #a8b5c8;
+  --partner-faint: #8a99b7;
+  --partner-border: rgba(255, 255, 255, 0.1);
+  --partner-primary: #f5516c;
+  --partner-primary-hover: #e73955;
+  --partner-primary-soft: rgba(245, 81, 108, 0.15);
+  --partner-preview: rgba(255, 193, 92, 0.16);
+  --partner-preview-text: #ffc15c;
+  color-scheme: dark;
+}
+
+.partner-dashboard-shell {
+  width: 94%;
+  max-width: 880px;
+  margin: clamp(8px, 3vw, 32px) auto 0;
+  padding: 26px;
+  border: 1px solid var(--partner-border);
+  border-radius: 22px;
+  background: var(--partner-shell);
+}
+
+.partner-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  min-width: 0;
+  margin-bottom: 24px;
+}
+
+.partner-brand-lockup {
+  display: grid;
+  grid-template-columns: 83px minmax(0, 1fr);
+  align-items: center;
+  gap: 22.6px;
+  min-width: 0;
+}
+
+.partner-logo {
+  display: block;
+  width: 83px;
+  max-width: 100%;
+  height: auto;
+}
+
+.partner-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.partner-title-wrap h1 {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: 0;
+  color: var(--partner-text);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.5;
+}
+
+.partner-preview-badge {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--partner-preview);
+  color: var(--partner-preview-text);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.partner-switchers {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.partner-segmented {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 34px;
+  padding: 3px;
+  border: 1px solid var(--partner-border);
+  border-radius: 999px;
+  background: var(--partner-surface);
+}
+
+.partner-segmented button {
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--partner-muted);
+  cursor: pointer;
+  font: 400 11px/26px 'Partner Source Code Pro', ui-monospace, monospace;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.partner-segmented button:hover:not(:disabled) {
+  color: var(--partner-text);
+}
+
+.partner-segmented button:focus-visible,
+.partner-currency-status button:focus-visible,
+.partner-state button:focus-visible {
+  outline: 2px solid var(--partner-primary);
+  outline-offset: 2px;
+}
+
+.partner-segmented button.is-selected {
+  background: var(--partner-primary-soft);
+  color: var(--partner-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--partner-primary) 10%, transparent);
+}
+
+.partner-segmented button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.partner-filter-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.partner-currency-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.partner-filter-label,
+.partner-currency-status,
+.partner-kpi-label,
+.partner-referral-caption {
+  color: var(--partner-muted);
+  font-size: 11px;
+}
+
+.partner-filter-label,
+.partner-kpi-label {
+  white-space: nowrap;
+}
+
+.partner-currency-switcher button {
+  padding-inline: 8px;
+}
+
+.partner-time-controls {
+  display: flex;
+  gap: 12px;
+}
+
+.partner-period-control,
+.partner-granularity-control {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+}
+
+.partner-period-control button,
+.partner-granularity-control button {
+  height: 34px;
+  padding-inline: 14px;
+  border: 1px solid var(--partner-border);
+  line-height: 32px;
+}
+
+.partner-period-control button.is-selected,
+.partner-granularity-control button.is-selected {
+  border-color: var(--partner-primary);
+  background: var(--partner-primary);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.partner-currency-status {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 14px;
+  margin-top: 5px;
+  line-height: 14px;
+}
+
+.partner-currency-status[data-state='error'] {
+  color: #dc2626;
+}
+
+.theme-dark .partner-currency-status[data-state='error'] {
+  color: #ffc15c;
+}
+
+.partner-currency-status button,
+.partner-state button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--partner-primary);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.partner-kpi-grid,
+.partner-kpi-secondary-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.partner-kpi-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.partner-kpi-secondary-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.partner-kpi {
+  display: flex;
+  min-width: 0;
+  min-height: 72px;
+  flex-direction: column;
+  justify-content: center;
+  padding: 13px 14px;
+  border: 1px solid var(--partner-border);
+  border-radius: 14px;
+  background: var(--partner-surface);
+}
+
+.partner-kpi.is-secondary {
+  background: var(--partner-surface-soft);
+}
+
+.partner-kpi-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.partner-kpi-value {
+  display: block;
+  min-width: 0;
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+  color: var(--partner-text);
+  font: 600 18px/1.2 'Partner Source Code Pro', ui-monospace, monospace;
+  letter-spacing: -0.02em;
+}
+
+.partner-kpi[data-state='withheld'] .partner-kpi-value,
+.partner-referral-card[data-state='withheld'] .partner-referral-value,
+.partner-breakdown-row[data-state='withheld'] .partner-breakdown-value {
+  color: var(--partner-faint);
+  font-family: 'Partner Inter', sans-serif;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.partner-state {
+  display: flex;
+  min-height: 178px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 24px;
+  border: 1px solid var(--partner-border);
+  border-radius: 14px;
+  background: var(--partner-surface-soft);
+  color: var(--partner-muted);
+  text-align: center;
+}
+
+.partner-error {
+  flex-direction: column;
+}
+
+.partner-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--partner-border);
+  border-top-color: var(--partner-primary);
+  border-radius: 50%;
+  animation: partner-spin 0.8s linear infinite;
+}
+
+@keyframes partner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .partner-spinner {
+    animation: none;
+    border-color: var(--partner-primary);
+  }
+}
+
+.partner-dashboard-content {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.partner-dashboard-content > [data-testid='partner-metric-chart'],
+.partner-panel {
+  min-width: 0;
+  border: 1px solid var(--partner-border);
+  border-radius: 14px;
+  background: var(--partner-surface);
+}
+
+.partner-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.partner-breakdown,
+.partner-referral {
+  padding: 18px;
+}
+
+.partner-panel h2 {
+  margin: 0;
+  color: var(--partner-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.partner-breakdown-rows {
+  margin-top: 14px;
+}
+
+.partner-breakdown-row + .partner-breakdown-row {
+  margin-top: 10px;
+}
+
+.partner-breakdown-line {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--partner-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.partner-breakdown-line > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.partner-breakdown-value {
+  flex: none;
+  color: var(--partner-text);
+  font-family: 'Partner Source Code Pro', ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.partner-bar {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid var(--partner-border);
+  border-radius: 999px;
+  background: var(--partner-surface-soft);
+}
+
+.partner-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--partner-primary), color-mix(in srgb, var(--partner-primary) 76%, #ffffff));
+}
+
+.partner-no-rows {
+  margin: 20px 0 0;
+  color: var(--partner-faint);
+  font-size: 12px;
+}
+
+.partner-referral-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.partner-referral-card {
+  display: flex;
+  min-width: 0;
+  min-height: 106px;
+  flex-direction: column;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--partner-surface-soft);
+}
+
+.partner-referral-label {
+  min-height: 32px;
+  color: var(--partner-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.partner-referral-value {
+  display: block;
+  min-width: 0;
+  margin-top: auto;
+  overflow-wrap: anywhere;
+  color: var(--partner-text);
+  font: 600 16px/1.3 'Partner Source Code Pro', ui-monospace, monospace;
+  letter-spacing: -0.02em;
+}
+
+.partner-referral-caption {
+  display: block;
+  min-height: 15px;
+  margin-top: 5px;
+  line-height: 15px;
+}
+
+@media (min-width: 700px) {
+  .partner-kpi {
+    min-height: 82px;
+  }
+
+  .partner-kpi-value {
+    margin-top: 9px;
+    font-size: 22px;
+  }
+
+  .partner-referral-value {
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 760px) {
+  .partner-header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .partner-title-wrap h1 {
+    font-size: 24px;
+    line-height: 1.5;
+  }
+
+  .partner-switchers {
+    justify-content: flex-start;
+  }
+
+  .partner-filter-row {
+    display: block;
+  }
+
+  .partner-time-controls {
+    margin-top: 12px;
+  }
+
+  .partner-referral-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .partner-dashboard-shell {
+    width: calc(100% - 16px);
+    margin-top: 8px;
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .partner-brand-lockup {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .partner-title-wrap {
+    width: 100%;
+  }
+
+  .partner-title-wrap h1 {
+    line-height: 1.5;
+  }
+
+  .partner-switchers {
+    flex-wrap: wrap;
+  }
+
+  .partner-time-controls {
+    display: grid;
+    gap: 12px;
+  }
+
+  .partner-period-control,
+  .partner-granularity-control {
+    display: flex;
+    width: 100%;
+  }
+
+  .partner-period-control button,
+  .partner-granularity-control button {
+    flex: 1 1 0;
+    padding-inline: 4px;
+  }
+
+  .partner-currency-status {
+    white-space: nowrap;
+  }
+
+  .partner-currency-status span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .partner-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .partner-kpi.is-wide {
+    grid-column: 1 / -1;
+  }
+
+  .partner-kpi {
+    padding-inline: 14px;
+  }
+
+  .partner-breakdown-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .partner-referral-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .partner-breakdown,
+  .partner-referral {
+    padding: 12px;
+  }
+
+  .partner-referral-card {
+    padding: 9px;
+  }
+}
+
+@media (min-width: 900px) {
+  .partner-referral-card {
+    min-height: 114px;
+  }
+}
+
+@media (min-width: 761px) {
+  .partner-header {
+    min-height: 70px;
+  }
+}

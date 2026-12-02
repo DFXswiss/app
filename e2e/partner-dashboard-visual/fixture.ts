@@ -1,0 +1,212 @@
+import type {
+  BreakdownRow,
+  Bucket,
+  DashboardRequest,
+  PartnerSnapshot,
+  ReferenceRate,
+  TradeValues,
+} from '../../src/partner-wallets/types';
+
+type Scenario = 'filled' | 'empty' | 'suppressed' | 'error';
+
+interface FixtureResponse {
+  http: number;
+  text: string;
+}
+
+export type FixtureResponses = Record<string, FixtureResponse>;
+
+interface SourceValues {
+  buy: number;
+  sell: number;
+  swap: number;
+}
+
+interface SourceBreakdownRow {
+  name: string;
+  blockchain?: string;
+  volume: number;
+  transactions: number;
+}
+
+interface StatisticPayload {
+  period: { from: string; to: string };
+  totals: {
+    volume: SourceValues & { total: number | null };
+    transactions: SourceValues & { total: number | null };
+    averageTransactionVolume: number | null;
+    activeUsers: number | null;
+    newUsers: number | null;
+  };
+  breakdown: {
+    assets: SourceBreakdownRow[];
+    fiatCurrencies: SourceBreakdownRow[];
+    blockchains: SourceBreakdownRow[];
+    paymentMethods: SourceBreakdownRow[];
+  };
+  referral: {
+    volume: number | null;
+    creditEarned: number | null;
+    creditPaid: number | null;
+    creditOpen: number | null;
+  };
+}
+
+interface TimelineBucket {
+  date: string;
+  suppressed?: boolean;
+  volume: SourceValues | null;
+  transactions: SourceValues | null;
+}
+
+interface TimelinePayload {
+  buckets: TimelineBucket[];
+}
+
+const FIXTURE_TO = '2026-12-02T11:00:00.000Z';
+
+function fixtureEntry(
+  responses: FixtureResponses,
+  scenario: Scenario,
+  predicate: (path: string) => boolean,
+): [string, FixtureResponse] {
+  const prefix = `${scenario}:`;
+  const entry = Object.entries(responses).find(([key]) => key.startsWith(prefix) && predicate(key.slice(prefix.length)));
+
+  if (!entry) throw new Error(`Missing ${scenario} fixture response`);
+  return [entry[0].slice(prefix.length), entry[1]];
+}
+
+function jsonResponse<T>(path: string, response: FixtureResponse): T {
+  if (response.http >= 400) {
+    let message = `Fixture request failed with HTTP ${response.http}`;
+    try {
+      const body = JSON.parse(response.text) as { message?: string };
+      if (body.message) message = body.message;
+    } catch {
+      // The HTTP status remains the useful error when a fixture is not JSON.
+    }
+    throw new Error(message);
+  }
+
+  try {
+    return JSON.parse(response.text) as T;
+  } catch (error) {
+    throw new Error(`Invalid JSON fixture for ${path}`, { cause: error });
+  }
+}
+
+function total(values: SourceValues): number {
+  return values.buy + values.sell + values.swap;
+}
+
+function tradeValues(values: SourceValues | null): TradeValues | null {
+  return values ? { ...values, total: total(values) } : null;
+}
+
+function nextDay(date: string): string {
+  const result = new Date(date);
+  result.setUTCDate(result.getUTCDate() + 1);
+  return result.toISOString();
+}
+
+function buckets(rows: TimelineBucket[]): Bucket[] {
+  return rows.map((row) => ({
+    from: row.date,
+    to: nextDay(row.date),
+    suppressed: row.suppressed,
+    volume: tradeValues(row.volume),
+    transactions: tradeValues(row.transactions),
+  }));
+}
+
+function breakdown(rows: SourceBreakdownRow[], asset = false): BreakdownRow[] {
+  const totals = new Map<string, BreakdownRow>();
+
+  for (const row of rows) {
+    const key = asset && row.blockchain ? `${row.name} (${row.blockchain})` : row.name;
+    const current = totals.get(key);
+    totals.set(key, {
+      key,
+      volume: (current?.volume ?? 0) + row.volume,
+      transactions: (current?.transactions ?? 0) + row.transactions,
+    });
+  }
+
+  return [...totals.values()].sort((left, right) => (right.volume ?? 0) - (left.volume ?? 0));
+}
+
+function snapshot(responses: FixtureResponses, scenario: Scenario, _request: DashboardRequest): PartnerSnapshot {
+  const [statisticPath, statisticResponse] = fixtureEntry(
+    responses,
+    scenario,
+    (path) => path.startsWith('/v1/statistic/partner?') && !path.includes('/timeline?'),
+  );
+  const [timelinePath, timelineResponse] = fixtureEntry(responses, scenario, (path) =>
+    path.startsWith('/v1/statistic/partner/timeline?'),
+  );
+  const statistic = jsonResponse<StatisticPayload>(statisticPath, statisticResponse);
+  const timeline = jsonResponse<TimelinePayload>(timelinePath, timelineResponse);
+
+  return {
+    from: statistic.period.from,
+    to: FIXTURE_TO,
+    volume: statistic.totals.volume.total,
+    transactions: statistic.totals.transactions.total,
+    activeUsers: statistic.totals.activeUsers,
+    averageVolume: statistic.totals.averageTransactionVolume,
+    newUsers: statistic.totals.newUsers,
+    assets: breakdown(statistic.breakdown.assets, true),
+    fiat: breakdown(statistic.breakdown.fiatCurrencies),
+    blockchains: breakdown(statistic.breakdown.blockchains),
+    paymentMethods: breakdown(statistic.breakdown.paymentMethods),
+    referral: {
+      volume: statistic.referral.volume,
+      earned: statistic.referral.creditEarned,
+      paid: statistic.referral.creditPaid,
+      open: statistic.referral.creditOpen,
+    },
+    buckets: buckets(timeline.buckets),
+  };
+}
+
+function referenceRate(responses: FixtureResponses, scenario: Scenario): ReferenceRate {
+  const [, response] = fixtureEntry(responses, scenario, (path) => path === '/__partner-preview/fx');
+  if (response.http >= 400) throw new Error(`Rate fixture failed with HTTP ${response.http}`);
+
+  const rows = response.text.trim().split('\n').slice(1);
+  const rates = new Map(rows.map((row) => {
+    const columns = row.split(',');
+    return [columns[2], Number(columns[7])] as const;
+  }));
+  const CHF = rates.get('CHF');
+  const USD = rates.get('USD');
+  if (!Number.isFinite(CHF) || !Number.isFinite(USD)) throw new Error('Rate fixture lacks CHF or USD');
+
+  return { date: '2026-12-01', CHF: CHF as number, USD: USD as number, source: 'demo' };
+}
+
+function abort(signal: AbortSignal): void {
+  if (signal.aborted) throw new DOMException('The operation was aborted', 'AbortError');
+}
+
+export function createFixtureProvider(responses: FixtureResponses, scenario: Scenario) {
+  return {
+    async load(request: DashboardRequest, signal: AbortSignal): Promise<PartnerSnapshot> {
+      abort(signal);
+      const result = snapshot(responses, scenario, request);
+      abort(signal);
+      return result;
+    },
+    async getRate(signal: AbortSignal): Promise<ReferenceRate> {
+      abort(signal);
+      const result = referenceRate(responses, scenario);
+      abort(signal);
+      return result;
+    },
+  };
+}
+
+export function isScenario(value: string | null): value is Scenario {
+  return value === 'filled' || value === 'empty' || value === 'suppressed' || value === 'error';
+}

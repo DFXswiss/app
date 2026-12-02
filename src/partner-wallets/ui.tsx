@@ -1,0 +1,141 @@
+import type { ReactNode } from 'react';
+import { barPercent, convertValue, formatMoney, formatNumber } from './data';
+import type { DashboardCopy } from './copy';
+import type { BreakdownRow, Currency, Value } from './types';
+
+export interface SegmentOption<T extends string | number> {
+  value: T;
+  label: string;
+  testId?: string;
+}
+
+interface SegmentedControlProps<T extends string | number> {
+  ariaLabel: string;
+  value: T;
+  options: SegmentOption<T>[];
+  onChange: (value: T) => void;
+  className?: string;
+  testId?: string;
+  disabled?: (value: T) => boolean;
+}
+
+export function SegmentedControl<T extends string | number>({
+  ariaLabel,
+  value,
+  options,
+  onChange,
+  className = '',
+  testId,
+  disabled,
+}: SegmentedControlProps<T>): JSX.Element {
+  return (
+    <div className={`partner-segmented ${className}`} role="group" aria-label={ariaLabel} data-testid={testId}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={option.value === value ? 'is-selected' : undefined}
+          aria-pressed={option.value === value}
+          data-testid={option.testId}
+          disabled={disabled?.(option.value)}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface KpiTileProps {
+  testId: string;
+  label: string;
+  children: ReactNode;
+  secondary?: boolean;
+  wide?: boolean;
+  withheld?: boolean;
+}
+
+export function KpiTile({ testId, label, children, secondary = false, wide = false, withheld = false }: KpiTileProps) {
+  const classes = ['partner-kpi', secondary ? 'is-secondary' : '', wide ? 'is-wide' : ''].filter(Boolean).join(' ');
+  return (
+    <article className={classes} data-testid={testId} data-state={withheld ? 'withheld' : 'ready'}>
+      <span className="partner-kpi-label">{label}</span>
+      <strong className="partner-kpi-value">{children}</strong>
+    </article>
+  );
+}
+
+interface BreakdownPanelProps {
+  testId: string;
+  title: string;
+  rows: BreakdownRow[];
+  factor: number | null;
+  currency: Currency;
+  locale: string;
+  copy: DashboardCopy;
+}
+
+export function BreakdownPanel({ testId, title, rows, factor, currency, locale, copy }: BreakdownPanelProps) {
+  const converted = rows.map((row) => convertValue(row.volume, factor));
+  return (
+    <section className="partner-panel partner-breakdown" data-testid={testId}>
+      <h2>{title}</h2>
+      {rows.length === 0 ? (
+        <p className="partner-no-rows">{copy.noRows}</p>
+      ) : (
+        <div className="partner-breakdown-rows">
+          {rows.map((row, index) => {
+            const value = converted[index];
+            return (
+              <div className="partner-breakdown-row" key={`${row.key}-${index}`} data-state={value == null ? 'withheld' : 'ready'}>
+                <div className="partner-breakdown-line">
+                  <span>{copy.rowLabels[row.key] ?? row.key}</span>
+                  <span className="partner-breakdown-value">
+                    {formatMoney(value, currency, locale, copy.withheld, 0)}
+                    {row.transactions == null ? '' : ` (${formatNumber(row.transactions, locale, copy.withheld)})`}
+                  </span>
+                </div>
+                <span className="partner-bar" aria-hidden="true">
+                  <span style={{ width: `${barPercent(value, converted)}%` }} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface ReferralCardProps {
+  testId: string;
+  label: string;
+  value: Value;
+  currency: Currency;
+  locale: string;
+  withheld: string;
+  caption?: string;
+  captionTestId?: string;
+}
+
+export function ReferralCard({
+  testId,
+  label,
+  value,
+  currency,
+  locale,
+  withheld,
+  caption,
+  captionTestId,
+}: ReferralCardProps) {
+  return (
+    <article className="partner-referral-card" data-testid={testId} data-state={value == null ? 'withheld' : 'ready'}>
+      <span className="partner-referral-label">{label}</span>
+      <strong className="partner-referral-value">{formatMoney(value, currency, locale, withheld, 2)}</strong>
+      <span className="partner-referral-caption" aria-hidden={caption == null} data-testid={captionTestId}>
+        {caption ?? '\u00a0'}
+      </span>
+    </article>
+  );
+}
