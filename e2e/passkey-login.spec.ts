@@ -1486,6 +1486,13 @@ test.describe('Passkey login', () => {
     expect(bottomGap).toBeLessThan(32);
     expect(panelBox.height).toBeGreaterThan(shell.height * 0.7);
     expect(await panel.evaluate((node) => getComputedStyle(node).borderTopLeftRadius)).toBe('20px');
+
+    const enter = send.getByRole('button', { name: 'Enter', exact: true });
+    await enter.click();
+    await expect(page.getByRole('dialog', { name: 'Enter recipient' })).toBeVisible();
+    await expect(page.locator('.dfx-layout-content')).toHaveCSS('position', 'relative');
+    await page.keyboard.press('Escape');
+    await expect(enter).toBeFocused();
   });
 
   test('shows the live camera entry immediately', async ({ page }) => {
@@ -1604,6 +1611,34 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-desk-send-address-book-empty.png', { fullPage: true });
   });
 
+  test('shows the filled German manual recipient dialog', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openCameraFixture(page);
+    const send = await openSendInGerman(page);
+    const enter = send.getByRole('button', { name: 'Eingeben', exact: true });
+    await enter.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Empfänger eingeben' });
+    const input = dialog.getByRole('textbox', { name: 'Adresse oder Zahlungsanforderung' });
+    const advance = dialog.getByRole('button', { name: 'Weiter', exact: true });
+    const layout = page.locator('.dfx-layout-content');
+    await expect(dialog).toBeFocused();
+    await expect(enter).toBeHidden();
+    await expect(layout).toHaveCSS('position', 'fixed');
+    await expect(advance).toBeDisabled();
+
+    // The truncated address belongs to the design and is only displayed.
+    await input.fill('bc1q8xk2fa…9d2r7k3m');
+    await expect(advance).toBeEnabled();
+    await dialog.getByRole('heading', { name: 'Empfänger eingeben' }).click();
+    await expect(page).toHaveScreenshot('passkey-desk-send-manual.png', { maxDiffPixels: 0, threshold: 0 });
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(enter).toBeFocused();
+    await expect(layout).toHaveCSS('position', 'relative');
+  });
+
   test('shows the manual-recipient sheet and amount screen', async ({ page }) => {
     await openCameraFixture(page);
     await registerUnlockedDesk(page);
@@ -1613,7 +1648,7 @@ test.describe('Passkey login', () => {
     await send.getByRole('button', { name: 'Enter' }).click();
     const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
     await expect(dialog).toBeVisible();
-    await expect(page).toHaveScreenshot('passkey-desk-send-manual.png', { fullPage: true });
+    await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     await dialog.getByLabel('Address or payment request').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await dialog.getByRole('button', { name: 'Continue' }).click();
     const amountPage = page.getByRole('region', { name: 'Amount', exact: true });

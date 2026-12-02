@@ -3,6 +3,14 @@
 @font-face {
   font-family: 'DFX Passkey Inter';
   font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../../static/assets/passkey/Inter-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'DFX Passkey Inter';
+  font-style: normal;
   font-weight: 600;
   font-display: swap;
   src: url('../../../static/assets/passkey/Inter-SemiBold.woff2') format('woff2');
@@ -70,5 +78,48 @@ section:has(.passkey-camera-surface .passkey-camera-hint):not(:has(.passkey-came
     --passkey-camera-stage-background: none;
 
     background: var(--passkey-camera-background);
+  }
+}
+
+section:has(.passkey-manual-recipient)
+  :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-manual-recipient, .passkey-manual-recipient :is(button, input)) {
+  font-family: var(--passkey-camera-font);
+}
+
+.passkey-camera-surface:has(.passkey-manual-recipient) .passkey-camera-hint {
+  z-index: 0;
+}
+
+.passkey-camera-surface:has(.passkey-manual-recipient) .passkey-camera-tools {
+  visibility: hidden;
+}
+
+.passkey-manual-recipient .passkey-manual-submit {
+  font-weight: 400;
+}
+
+@media (min-width: 640px) and (min-height: 441px) {
+  /* Paint the desktop camera and scrim together above the page background. */
+  [data-standalone-layout] .dfx-layout-content:has(.passkey-manual-recipient) {
+    position: fixed;
+    inset: 0;
+    max-width: none;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  [data-standalone-layout] main:has(.passkey-manual-recipient),
+  [data-standalone-layout] .passkey-camera-surface:has(.passkey-manual-recipient) {
+    position: static;
+  }
+
+  [data-standalone-layout] .passkey-camera-surface:has(.passkey-manual-recipient) {
+    --passkey-camera-stage-background: none;
+
+    background: var(--passkey-camera-background);
+  }
+
+  [data-standalone-layout] .passkey-manual-recipient > div {
+    position: absolute;
   }
 }

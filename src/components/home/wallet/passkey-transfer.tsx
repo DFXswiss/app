@@ -1461,7 +1461,7 @@ export function PasskeySendPanel({
         </div>
       </div>
       {manualOpen ? (
-        <div className={MANUAL_SHEET_ANCHOR}>
+        <div className={`passkey-manual-recipient ${MANUAL_SHEET_ANCHOR}`}>
           <PasskeySheet title={t('Enter recipient')} onClose={closeManual} returnFocus={enterButtonRef.current}>
             <div className="grid gap-5">
               <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
@@ -1476,7 +1476,7 @@ export function PasskeySendPanel({
               </label>
               <button
                 type="button"
-                className={primary}
+                className={`${primary} passkey-manual-submit`}
                 disabled={destination.trim() === ''}
                 onClick={() => {
                   selectDestination(destination);

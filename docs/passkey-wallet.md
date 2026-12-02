@@ -49,9 +49,9 @@ Bei blockierter Kamera stehen **Einfügen**, **Eingeben** und **Bankkonto** zur 
 
 ![Desktop-Bildschirm bei blockierter Kamera auf Deutsch mit den Kacheln zum Einfügen, Eingeben, zum Adressbuch und zum Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-chromium-darwin.png)
 
-Über **Enter** öffnest du das Eingabefeld für die Adresse oder Zahlungsanforderung.
+Wähle **Eingeben**, um die Adresse oder Zahlungsanforderung von Hand einzutragen. Mit **Weiter** gelangst du zur Betragseingabe.
 
-![Dialog für die manuelle Adresseingabe mit Eingabefeld und Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-manual-chromium-darwin.png)
+![Desktop-Dialog für die manuelle Adresseingabe mit eingetippter Beispieladresse und aktiver Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-manual-chromium-darwin.png)
 
 ### Betrag und Gebühr prüfen
 
