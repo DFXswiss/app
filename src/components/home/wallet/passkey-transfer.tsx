@@ -1148,7 +1148,7 @@ export function PasskeySendPanel({
           </h2>
         )}
         <div className="grid justify-items-center gap-1 pb-6 pt-8 text-center group-data-[send-desk]:min-h-[163px] group-data-[send-desk]:content-start">
-          <p className="font-bold leading-[1.1] tabular-nums text-dfxBlue-800" style={reviewValue}>
+          <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
             {formatBtc(review.amount)}
           </p>
           <p className="passkey-review-address max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
@@ -1189,7 +1189,7 @@ export function PasskeySendPanel({
             </div>
           ))}
         </dl>
-        <div className={actions}>
+        <div className={`passkey-review-actions ${actions}`}>
           <button type="button" className={primary} disabled={disabled} onClick={() => decide(true)}>
             {t(stage === 'submitting' ? 'Sending…' : 'Send')}
           </button>

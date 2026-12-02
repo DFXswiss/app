@@ -1968,9 +1968,20 @@ test.describe('Passkey login', () => {
     nearReceive(cancelBox.height, 44);
     await expect(sendButton).toHaveCSS('border-top-width', '1px');
     await expect(cancel).toHaveCSS('border-top-width', '0px');
-    await expectStageMinHeight(reviewPage.getByTestId('passkey-send-review'), 792);
+    const reviewStage = reviewPage.getByTestId('passkey-send-review');
+    await expectStageMinHeight(reviewStage, 792);
     await reviewHeading.blur();
     await expect(page).toHaveScreenshot('passkey-phone-send-review.png');
+
+    await setSendVisualViewport(page, { height: 500, offsetTop: 0 });
+    try {
+      await expect(reviewStage).toHaveCSS('overflow-y', 'auto');
+      await expect(reviewStage).toHaveCSS('max-height', '448px');
+      await expect.poll(() => reviewStage.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    } finally {
+      await setSendVisualViewport(page, null);
+    }
+    await expectStageMinHeight(reviewStage, 792);
     await sendButton.click();
 
     const done = page.getByRole('region', { name: 'Sent', exact: true });

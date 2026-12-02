@@ -1,28 +1,54 @@
-.dfx-layout-content:has(.passkey-send-review[data-send-desk]) {
+.dfx-layout-content:has(.passkey-send-review[data-send-desk]),
+[data-standalone-layout] .dfx-layout-content:has(.passkey-send-review) {
   will-change: opacity;
 }
 
 section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
-.passkey-send-review[data-send-desk],
-.passkey-send-review[data-send-desk] button {
+[data-standalone-layout] section:has(.passkey-send-review) #passkey-wallet-page-title,
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review),
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review) button {
   font-family: var(--passkey-camera-font);
 }
 
-.passkey-send-review[data-send-desk] .passkey-review-address {
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review) .passkey-review-address {
   font-family: 'Source Code Pro', ui-monospace, monospace;
 }
 
-.passkey-send-review[data-send-desk] :is(button, .passkey-review-speeds button span) {
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review)
+  :is(button, .passkey-review-speeds button span) {
   font-size: 16px;
   font-weight: 400;
   line-height: 1.5;
 }
 
-.passkey-send-review[data-send-desk] .passkey-review-speeds {
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review) .passkey-review-speeds {
   overflow: hidden;
   isolation: isolate;
 }
 
-.passkey-send-review[data-send-desk] .passkey-review-speeds button[aria-pressed='true'] {
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review)
+  .passkey-review-speeds
+  button[aria-pressed='true'] {
   transform: translate(0);
+}
+
+.passkey-review-value {
+  font-size: clamp(36px, 11cqw, 52px);
+}
+
+@media (max-width: 639px) {
+  [data-standalone-layout] .passkey-send-review .passkey-review-value {
+    font-size: clamp(36px, 11vw, 52px);
+  }
+
+  [data-standalone-layout] .passkey-send-review legend {
+    margin-bottom: 16px;
+  }
+
+  [data-standalone-layout] .passkey-send-review .passkey-review-actions {
+    /* Paint the page gutters without widening the review scrollport. */
+    background: none;
+    border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
+      max(1.25rem, (100vw - 520px) / 2);
+  }
 }

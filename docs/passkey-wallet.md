@@ -87,7 +87,7 @@ Die Bestätigung zeigt die Transaktions-ID.
 
 ![Zahlungsprüfung mit markierter Option Normal, Gebührensätzen in sat/vB und den Beträgen für Netzwerkgebühr und Wechselgeld](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
-![Mobile Zahlungsprüfung mit Gebührenauswahl und den Aktionen zum Senden und Abbrechen am unteren Bildschirmrand](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-review-chromium-darwin.png)
+![Mobile Zahlungsprüfung mit vollständiger Zieladresse, drei Gebührenoptionen und den Aktionen zum Senden und Abbrechen am unteren Rand](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-review-chromium-darwin.png)
 
 ![Sendebestätigung mit Betrag und Transaktions-ID](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-chromium-darwin.png)
 
