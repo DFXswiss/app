@@ -1065,10 +1065,6 @@ export function PasskeySendPanel({
     }, SEND_MAX_HOLD_MS);
   }
 
-  const sendCameraRadial: CSSProperties = {
-    background:
-      'radial-gradient(120% 70% at 30% 35%, rgba(90, 129, 187, 0.35), transparent 60%), radial-gradient(90% 60% at 80% 80%, rgba(18, 67, 112, 0.55), transparent 65%), linear-gradient(180deg, #0a1c2f, #04121f)',
-  };
   const reviewValue: CSSProperties = { fontSize: 'clamp(36px, 11cqw, 52px)' };
   const primary =
     'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
@@ -1347,8 +1343,7 @@ export function PasskeySendPanel({
           <div
             aria-hidden="true"
             data-testid="passkey-send-radial"
-            className="pointer-events-none absolute inset-0"
-            style={sendCameraRadial}
+            className="passkey-camera-backdrop pointer-events-none absolute inset-0"
           />
         ) : null}
         {cameraOpen ? (

@@ -698,8 +698,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The failed-login shot uses a fixed authenticator without PRF output, so login returns a result that does not open the wallet. The idle card shows the existing sentence and stores no session. A green run does not prove a real authenticator without PRF output or that the server rejected the ceremony.
 - **`e2e/passkey-login.spec.ts`: send-panel substitutes.**
   The paste-error shot replaces `navigator.clipboard.readText` with a function that rejects `Error('denied')`, and the empty-clipboard shot makes it resolve three spaces. A green run does not prove how a real browser reports an unavailable or empty clipboard.
-  The blocked-camera shots reject `getUserMedia` with `NotAllowedError`. The live camera, manual recipient, and
-  camera-with-address-book shots use a detector that returns no matches and a stub that returns a stream-like object.
+  The blocked-camera shots reject `getUserMedia` with `NotAllowedError`. The live camera and manual recipient shots
+  use a detector that returns no matches and a stub that returns a stream-like object. The German live camera shots
+  at 390×844 and 1280×720 show the four actions, including the saved address book. After the German desktop capture,
+  the test supplies an empty clipboard and checks that the live hint keeps its font and layer while the status is visible.
+  A separate live camera test with the default wallet fixture checks that the address book action is absent.
   The address-book shots set `__dfxHandbookPasskeyAddressBook` to fixed entries or an empty list with a no-op save.
   The borderless shot fixes `#root` to a 600×700 box inside a 1280×900 viewport and opens the desk with `borderless=1`, so the camera is measured in that fixed box.
   Scrollport geometry, `ResizeObserver` and computed style are faked in `src/__tests__/passkey-send-scan.test.tsx`: fixed `getBoundingClientRect` boxes, a recording observer the test emits, and a real `CSSStyleDeclaration` (or the saved `getComputedStyle` when the mounted node already has inline padding).

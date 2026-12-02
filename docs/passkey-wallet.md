@@ -41,6 +41,8 @@ Du kannst einen QR-Code scannen, eine Adresse einfügen oder sie von Hand eingeb
 
 ![Aktive Handykamera mit QR-Suchrahmen und den Kacheln Einfügen, Eingeben, Adressbuch und Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-camera-address-book-chromium-darwin.png)
 
+![Aktive Kamera am Desktop mit QR-Suchrahmen und den Kacheln Einfügen, Eingeben, Adressbuch und Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-camera-chromium-darwin.png)
+
 Bei blockierter Kamera stehen **Einfügen**, **Eingeben** und **Bankkonto** zur Verfügung. Ein vorhandenes Adressbuch erscheint als eigene Kachel.
 
 ![Mobiler Bildschirm bei blockierter Kamera mit den Kacheln Einfügen, Eingeben, Adressbuch und Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-mobile-chromium-darwin.png)

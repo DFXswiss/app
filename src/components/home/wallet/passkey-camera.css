@@ -1,4 +1,4 @@
-/* The blocked camera and mobile live camera use the static Inter faces from the design. */
+/* The blocked and active camera use the static Inter faces from the design. */
 
 @font-face {
   font-family: 'DFX Passkey Inter';
@@ -37,22 +37,38 @@
 section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(
     :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
   )
-  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-tools button) {
+  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-tools button),
+section:has(.passkey-camera-surface .passkey-camera-hint):not(:has(.passkey-camera-surface [role='dialog']))
+  :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools button) {
   font-family: var(--passkey-camera-font);
 }
 
-@media (max-width: 639px) {
-  section:has(.passkey-camera-surface .passkey-camera-hint):not(
+.passkey-camera-surface {
+  --passkey-camera-background:
+    radial-gradient(120% 70% at 30% 35%, rgba(90, 129, 187, 0.35), transparent 60%),
+    radial-gradient(90% 60% at 80% 80%, rgba(18, 67, 112, 0.55), transparent 65%),
+    linear-gradient(180deg, #0a1c2f, #04121f);
+}
+
+.passkey-camera-backdrop {
+  background: var(--passkey-camera-stage-background, var(--passkey-camera-background));
+}
+
+.passkey-camera-surface:not(:has([role='dialog'])) .passkey-camera-hint {
+  z-index: 0;
+}
+
+@media (min-width: 640px) {
+  .dfx-layout-content:has(.passkey-camera-surface .passkey-camera-hint):not(
       :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
-    )
-    :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools button) {
-    font-family: var(--passkey-camera-font);
+    ) {
+    /* Keep the desktop gradient and translucent camera controls in one compositing layer. */
+    will-change: opacity;
   }
 
-  section:has(.passkey-camera-surface .passkey-camera-hint):not(
-      :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
-    )
-    .passkey-camera-hint {
-    z-index: 0;
+  .passkey-camera-surface:has(.passkey-camera-hint):not(:has([role='dialog'], [role='status'])) {
+    --passkey-camera-stage-background: none;
+
+    background: var(--passkey-camera-background);
   }
 }

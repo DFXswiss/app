@@ -1498,13 +1498,41 @@ test.describe('Passkey login', () => {
     await expect(video).toBeVisible();
     await expect(radial).toBeVisible();
     await expect(send.getByText('Point the camera at a QR code')).toBeVisible();
-    await shoot(page, 'passkey-desk-send-camera.png', [
-      ...(await pageControls(page, SEND_PAGE)),
-      send.getByRole('button', { name: 'Paste' }),
-      send.getByRole('button', { name: 'Enter' }),
-      send.getByRole('button', { name: 'Bank account' }),
-      video,
-    ]);
+    for (const name of ['Paste', 'Enter', 'Bank account']) {
+      await expect(send.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    await expect(send.getByRole('button', { name: 'Address book', exact: true })).toHaveCount(0);
+  });
+
+  test('shows the desktop live camera with four actions', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: () => Promise.resolve('   ') },
+      });
+    });
+    await installSavedCameraAddressBook(page);
+    const send = await openSendInGerman(page);
+    const camera = send.getByTestId('passkey-send-camera');
+    const hint = camera.getByText('Richte die Kamera auf einen QR‑Code', { exact: true });
+    await expect(camera.getByTestId('passkey-send-scan')).toBeVisible();
+    await expect(camera.getByTestId('passkey-send-finder')).toBeVisible();
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveCSS('font-family', /^["']?DFX Passkey Inter["']?,/);
+    await expect(hint).toHaveCSS('z-index', '0');
+    await expect(camera).toHaveCSS('background-image', /^radial-gradient/);
+    await expect(camera.getByTestId('passkey-send-radial')).toHaveCSS('background-image', 'none');
+    for (const name of ['Einfügen', 'Eingeben', 'Adressbuch', 'Bankkonto']) {
+      await expect(camera.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    await expect(camera.getByRole('button', { name: 'Bankkonto', exact: true }).locator('svg')).toHaveCount(1);
+    await expect(page).toHaveScreenshot('passkey-desk-send-camera.png', { maxDiffPixels: 0, threshold: 0 });
+
+    await camera.getByRole('button', { name: 'Einfügen', exact: true }).click();
+    await expect(camera.getByRole('status')).toHaveText('Deine Zwischenablage ist leer.');
+    await expect(hint).toHaveCSS('font-family', /^["']?DFX Passkey Inter["']?,/);
+    await expect(hint).toHaveCSS('z-index', '0');
   });
 
   test('shows the mobile live camera with four actions', async ({ page }) => {
