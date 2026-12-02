@@ -154,7 +154,7 @@ const CAMERA_WARNING = [
   '[@container(max-height:440px)]:pt-5',
 ].join(' ');
 const CAMERA_HINT = [
-  'absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/60 to-transparent px-6 pb-8 pt-5 text-center text-[20px] font-semibold leading-[1.3]',
+  'passkey-camera-hint absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-black/60 to-transparent px-6 pb-8 pt-5 text-center text-[20px] font-semibold leading-[1.3]',
   '[@container(max-height:440px)]:!static',
   '[@container(max-height:440px)]:!inset-auto',
   '[@container(max-height:440px)]:shrink-0',

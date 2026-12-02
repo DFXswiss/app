@@ -453,6 +453,10 @@ async function denyCameraForScreenshot(page: Page): Promise<void> {
 
 async function openBlockedCameraInGerman(page: Page): Promise<Locator> {
   await denyCameraForScreenshot(page);
+  return openSendInGerman(page);
+}
+
+async function openSendInGerman(page: Page): Promise<Locator> {
   await registerUnlockedDesk(page, {
     languages: LANGUAGES.map((language) => ({ ...language, foreignName: language.name })),
   });
@@ -482,6 +486,19 @@ async function openCameraFixture(page: Page): Promise<void> {
       configurable: true,
       value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop() {} }] }) },
     });
+  });
+}
+
+async function installSavedCameraAddressBook(page: Page): Promise<void> {
+  await openCameraFixture(page);
+  await page.addInitScript(() => {
+    (window as unknown as HistoryWindow).__dfxHandbookPasskeyAddressBook = {
+      entries: [
+        { name: 'Anna', address: 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080' },
+        { name: 'Cold Storage', address: 'bcrt1q000000000000000000000000000000000000000' },
+      ],
+      save() {},
+    };
   });
 }
 
@@ -1490,34 +1507,19 @@ test.describe('Passkey login', () => {
     ]);
   });
 
-  test('shows the optional address-book tile and its saved entries', async ({ page }) => {
-    await page.addInitScript(() => {
-      class BarcodeDetectorStub {
-        detect() {
-          return Promise.resolve([]);
-        }
-      }
-      Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: BarcodeDetectorStub });
-      Object.defineProperty(navigator, 'mediaDevices', {
-        configurable: true,
-        value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop() {} }] }) },
-      });
-      (window as unknown as HistoryWindow).__dfxHandbookPasskeyAddressBook = {
-        entries: [
-          { name: 'Anna', address: 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080' },
-          { name: 'Cold Storage', address: 'bcrt1q000000000000000000000000000000000000000' },
-        ],
-        save() {},
-      };
-    });
-    await registerUnlockedDesk(page);
+  test('shows the mobile live camera with four actions', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openSend(page);
-    const send = walletPage(page, SEND_PAGE);
-    const paste = send.getByRole('button', { name: 'Paste' });
-    const enter = send.getByRole('button', { name: 'Enter' });
-    const addressBook = send.getByRole('button', { name: 'Address book' });
-    const bank = send.getByRole('button', { name: 'Bank account' });
+    await installSavedCameraAddressBook(page);
+    const send = await openSendInGerman(page);
+    const paste = send.getByRole('button', { name: 'Einfügen', exact: true });
+    const enter = send.getByRole('button', { name: 'Eingeben', exact: true });
+    const addressBook = send.getByRole('button', { name: 'Adressbuch', exact: true });
+    const bank = send.getByRole('button', { name: 'Bankkonto', exact: true });
+    const hint = send.getByText('Richte die Kamera auf einen QR‑Code', { exact: true });
+    await expect(send.getByTestId('passkey-send-scan')).toBeVisible();
+    await expect(hint).toHaveCSS('font-family', /^["']?DFX Passkey Inter["']?,/);
+    await expect(hint).toHaveCSS('z-index', '0');
+    await expect(bank.locator('svg')).toHaveCount(1);
     await expect(addressBook).toBeVisible();
     await expect(bank).toBeVisible();
     await expectCompactTile(paste, 'camera');
@@ -1545,9 +1547,17 @@ test.describe('Passkey login', () => {
     expect(Math.abs(pasteBox.x - panelBox.x - groupRight)).toBeLessThan(8);
     expect(pasteBox.x - panelBox.x).toBeGreaterThan(8);
     expect(pasteBox.x - panelBox.x).toBeLessThan(28);
-    await expect(page).toHaveScreenshot('passkey-desk-send-camera-address-book.png', { fullPage: true });
+    expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+    await expect(page).toHaveScreenshot('passkey-desk-send-camera-address-book.png');
+  });
+
+  test('shows the saved entries in the address book', async ({ page }) => {
+    await installSavedCameraAddressBook(page);
+    await registerUnlockedDesk(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openSend(page);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await addressBook.click();
+    await walletPage(page, SEND_PAGE).getByRole('button', { name: 'Address book' }).click();
     const dialog = page.getByRole('dialog', { name: 'Address book' });
     await expect(dialog.getByRole('button', { name: /Anna/ })).toBeVisible();
     await expect(dialog.getByRole('button', { name: /Cold Storage/ })).toBeVisible();

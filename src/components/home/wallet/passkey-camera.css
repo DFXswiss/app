@@ -1,4 +1,4 @@
-/* The blocked-camera screen uses the static Inter faces from the design. */
+/* The blocked camera and mobile live camera use the static Inter faces from the design. */
 
 @font-face {
   font-family: 'DFX Passkey Inter';
@@ -16,11 +16,8 @@
   src: url('../../../static/assets/passkey/Inter-Bold.woff2') format('woff2');
 }
 
-section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(
-    :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
-  )
-  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-tools button) {
-  font-family:
+:root {
+  --passkey-camera-font:
     'DFX Passkey Inter',
     'Inter Variable',
     'Inter',
@@ -35,4 +32,27 @@ section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(
     'Open Sans',
     'Helvetica Neue',
     sans-serif;
+}
+
+section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(
+    :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
+  )
+  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-tools button) {
+  font-family: var(--passkey-camera-font);
+}
+
+@media (max-width: 639px) {
+  section:has(.passkey-camera-surface .passkey-camera-hint):not(
+      :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
+    )
+    :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools button) {
+    font-family: var(--passkey-camera-font);
+  }
+
+  section:has(.passkey-camera-surface .passkey-camera-hint):not(
+      :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
+    )
+    .passkey-camera-hint {
+    z-index: 0;
+  }
 }
