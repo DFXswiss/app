@@ -780,8 +780,12 @@ test.describe('Compliance area (cases)', () => {
     ]);
     expect(row?.buyId).toBe(from.buyId);
 
-    // Reloaded, the batched transaction no longer offers the change.
+    // The refusal reloaded the row: without a new page load it no longer offers the change.
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Route ändern', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0, { timeout: 15000 });
+
+    // Reloaded, the batched transaction still does not offer the change.
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
     await page.getByText(tx.uid, { exact: true }).click();
     await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({

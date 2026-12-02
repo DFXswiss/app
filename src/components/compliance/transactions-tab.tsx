@@ -188,17 +188,20 @@ export function TransactionsTable({
   async function confirmRouteChange(tx: RouteChangeableTransaction, buyId: number): Promise<void> {
     setIsChangingRoute(true);
     setRouteChangeError(undefined);
+    let refused = false;
     try {
       await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
     } catch (e) {
       setRouteChangeError(getRouteChangeErrorMessage(e));
-      return;
+      refused = true;
     } finally {
       // The change itself is over here; the reload below must not keep a reopened dialog locked.
       setIsChangingRoute(false);
     }
 
-    setRouteChangeTx(undefined);
+    // A refused change keeps the dialog with the API's message. The list and the detail reload either way:
+    // the API may know a newer status than this screen, for example a payout that started meanwhile.
+    if (!refused) setRouteChangeTx(undefined);
     onStatusChanged?.();
     await refreshTxDetail(tx.uid);
   }

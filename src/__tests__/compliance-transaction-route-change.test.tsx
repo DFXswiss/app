@@ -547,7 +547,7 @@ describe('TransactionsTable route change', () => {
     });
   });
 
-  it('shows the API error in the open dialog and refreshes nothing', async () => {
+  it('shows the API error in the open dialog and reloads the list and the transaction details', async () => {
     const onStatusChanged = jest.fn();
     mockChangeBuyCryptoRoute.mockRejectedValue(
       new Error('Cannot update route: payout already in progress or completed'),
@@ -561,8 +561,9 @@ describe('TransactionsTable route change', () => {
     expect(await screen.findByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
     expect(screen.getByText('Route ändern')).toBeInTheDocument();
     expect(dialogConfirmButton()).toBeEnabled();
-    expect(onStatusChanged).not.toHaveBeenCalled();
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
   });
 
   it('clears an earlier error when the dialog is opened again', async () => {
