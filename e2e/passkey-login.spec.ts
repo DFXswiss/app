@@ -68,8 +68,9 @@ async function installLoginRoutes(page: Page): Promise<void> {
   });
 }
 
-async function stubPasskeyPlatform(page: Page, available: boolean): Promise<void> {
-  await page.addInitScript((isAvailable) => {
+async function stubPasskeyPlatform(page: Page, available: boolean, prf = true): Promise<void> {
+  const report = { isAvailable: available, reportsPrf: prf };
+  await page.addInitScript(({ isAvailable, reportsPrf }) => {
     const flag = '__passkeyPlatformReady';
     if (!isAvailable) {
       try {
@@ -88,7 +89,7 @@ async function stubPasskeyPlatform(page: Page, available: boolean): Promise<void
     class PublicKeyCredential {
       static getClientCapabilities(): Promise<Record<string, boolean>> {
         Object.defineProperty(window, flag, { configurable: true, value: true });
-        return Promise.resolve({ 'extension:prf': true });
+        return Promise.resolve({ 'extension:prf': reportsPrf });
       }
     }
     try {
@@ -106,7 +107,7 @@ async function stubPasskeyPlatform(page: Page, available: boolean): Promise<void
     } else {
       Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create, get } });
     }
-  }, available);
+  }, report);
 }
 
 async function holdPasskeyPlatform(page: Page): Promise<void> {
@@ -459,6 +460,19 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-blocked.png', { fullPage: true });
   });
 
+  test('shows the PRF hints before any ceremony when the browser reports no PRF', async ({ page }) => {
+    await stubPasskeyPlatform(page, true, false);
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await waitForPlatform(page);
+    await expect(page.getByText('This browser cannot use a passkey for the wallet.', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-prf-hints')).toBeVisible();
+    await expect(page.getByText('This browser has no passkey support')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-no-prf.png', { fullPage: true });
+  });
+
   test('shows the preparing card while the platform check is open', async ({ page }) => {
     await holdPasskeyPlatform(page);
     await openLogin(page);
@@ -497,6 +511,7 @@ test.describe('Passkey login', () => {
     await registerThroughGuidance(page);
     const sentence = page.getByText('This passkey cannot hold a wallet on this device.', { exact: true });
     await expect(sentence).toBeVisible();
+    await expect(page.getByText(/choose Google Password Manager, not the Chrome profile/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await expect(page.getByText('Something went wrong. Please try again.', { exact: true })).toHaveCount(0);
@@ -781,15 +796,11 @@ test.describe('Passkey login', () => {
   test('shows the failed sign-in', async ({ page }) => {
     await openDesk(page, 'locked');
     await page.getByRole('button', { name: 'Log in' }).click();
-    const sentence = page.getByText(
-      'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.',
-      { exact: true },
-    );
-    const heading = page.getByText('Log in with your device');
-    const login = page.getByRole('button', { name: 'Log in' });
+    const sentence = page.getByText('This passkey cannot hold a wallet on this device.', { exact: true });
     await expect(sentence).toBeVisible();
-    await expect(heading).toBeVisible();
-    await expect(login).toBeVisible();
+    await expect(page.getByTestId('passkey-prf-hints')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('Log in with your device')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-failed.png', { fullPage: true });

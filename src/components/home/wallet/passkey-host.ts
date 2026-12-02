@@ -25,6 +25,17 @@ export const PASSKEY_OPEN_BROWSER = 'Open in browser';
 export const PASSKEY_COPY_LINK = 'Copy link';
 export const PASSKEY_LINK_COPIED = 'Copied';
 export const PASSKEY_PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on this device.';
+// The browser reports before any ceremony that it does not pass the PRF extension (`extension:prf` false).
+export const PASSKEY_PRF_BLOCK = 'This browser cannot use a passkey for the wallet.';
+// What the person does when the passkey returns no PRF output: the wallet keys come from that output, so
+// only a passkey store that returns it can hold the wallet. Each line names a store or a limit of it.
+export const PASSKEY_PRF_HINTS = [
+  'Your wallet keys come from your passkey, and not every passkey store can provide them. Use one of these:',
+  'Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.',
+  'iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.',
+  'Windows: Windows Hello only on Windows 11 (24H2 or 25H2) with the update of February 2026, in Chrome or Edge 147 or later or Firefox 148 or later. Windows 10 does not work.',
+  'Dashlane and NordPass do not provide the keys, and Bitwarden not on every device.',
+];
 // The account already holds addresses of another seed than this passkey derives (WalletApiAuth state
 // `seed-mismatch`). The wallet does not open on the wrong seed.
 export const PASSKEY_SEED_MISMATCH =
@@ -38,7 +49,7 @@ export function passkeySeedMismatch(error: unknown): boolean {
 // wallet package still names the retired hosts): the browser would refuse the ceremony, so none starts.
 export const PASSKEY_WRONG_HOST = 'The wallet is not available on this host.';
 
-export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'wrong-host' | 'blocked' | 'ready';
+export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'wrong-host' | 'no-prf' | 'blocked' | 'ready';
 
 function errorRecord(error: unknown): Record<string, unknown> | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
@@ -93,6 +104,13 @@ export function passkeyUnknownCredential(error: unknown): boolean {
   return unknownCredentialRecord(record, 0);
 }
 
+// wallet-api authenticated the passkey, but the assertion carried no PRF output, so the SDK returned a locked
+// session without keys (WalletApiAuth.login, state `locked`). That is the same case as a registration
+// without PRF output, so it shows the same sentence and hints.
+export function passkeyPrfMissing(): Error {
+  return Object.assign(new Error(PASSKEY_PRF_UNSUPPORTED), { code: 'prf-unavailable' });
+}
+
 export function passkeyPrfUnsupported(error: unknown): boolean {
   const record = errorRecord(error);
   if (!record) return false;
@@ -109,6 +127,7 @@ export function passkeyPlatformView(report: PlatformReport | undefined): Passkey
   if (report.reason === 'in-app-browser') return 'in-app';
   if (report.reason === 'os-too-old') return 'os-old';
   if (report.reason === 'wrong-origin') return 'wrong-host';
+  if (report.reason === 'no-prf') return 'no-prf';
   if (!report.available) return 'blocked';
   return 'ready';
 }

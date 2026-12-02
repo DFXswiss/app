@@ -106,6 +106,7 @@ import {
   passkeyMessage,
   passkeyOsTooOld,
   passkeyPlatformView,
+  passkeyPrfMissing,
   passkeyPrfUnsupported,
   passkeySeedMismatch,
   passkeyShowIosHint,
@@ -119,7 +120,20 @@ const READY = { available: true, prf: 'yes' };
 const GENERIC = 'Something went wrong. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
 const SEED_MISMATCH = 'This passkey does not match the addresses of this account. The wallet was not opened.';
-const DID_NOT_UNLOCK = 'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+const PRF_BLOCK = 'This browser cannot use a passkey for the wallet.';
+const PRF_HINTS = [
+  'Your wallet keys come from your passkey, and not every passkey store can provide them. Use one of these:',
+  'Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.',
+  'iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.',
+  'Windows: Windows Hello only on Windows 11 (24H2 or 25H2) with the update of February 2026, in Chrome or Edge 147 or later or Firefox 148 or later. Windows 10 does not work.',
+  'Dashlane and NordPass do not provide the keys, and Bitwarden not on every device.',
+];
+
+function expectPrfHints(): void {
+  const hints = screen.getByTestId('passkey-prf-hints');
+  expect(hints.querySelector('p')).toHaveTextContent(PRF_HINTS[0]);
+  expect(Array.from(hints.querySelectorAll('li')).map((item) => item.textContent)).toEqual(PRF_HINTS.slice(1));
+}
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
 
 function keys() {
@@ -398,12 +412,26 @@ describe('ConnectPasskey', () => {
     expect(screen.getByText('The passkey wallet was revoked.')).toBeInTheDocument();
   });
 
-  it('keeps a session without keys on the login card', async () => {
+  it('shows the PRF sentence and hints for a session without keys and opens nothing', async () => {
     mockLogin.mockResolvedValue({ ...session(), keys: undefined });
     await renderReady();
     await click('Log in');
-    expect(screen.getByRole('alert')).toHaveTextContent(DID_NOT_UNLOCK);
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    expectPrfHints();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('shows the PRF hints before any ceremony when the browser reports no PRF', async () => {
+    await renderReady({ available: false, reason: 'no-prf', prf: 'no' });
+    expect(screen.getByRole('status')).toHaveTextContent(PRF_BLOCK);
+    expectPrfHints();
+    expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockRegister).not.toHaveBeenCalled();
   });
 
   it('does not replace a session that opened while the login was running', async () => {
@@ -641,6 +669,7 @@ describe('ConnectPasskey', () => {
       if (entry === 'register') await click('Create wallet');
     }
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+    expectPrfHints();
     const opened = session();
     mockLogin.mockResolvedValue(opened);
     mockRegister.mockResolvedValue(opened);
@@ -732,6 +761,8 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyPrfUnsupported({ message: 'no PRF' })).toBe(true);
     expect(passkeyPrfUnsupported({ code: 'prf-unavailable' })).toBe(true);
     expect(passkeyPrfUnsupported({ message: 1 })).toBe(false);
+    expect(passkeyPrfMissing().message).toBe(PRF);
+    expect(passkeyPrfUnsupported(passkeyPrfMissing())).toBe(true);
 
     expect(passkeyOsTooOld(undefined)).toEqual({ key: 'This operating system cannot sign in with a passkey.' });
     expect(passkeyOsTooOld(' 17.0 ')).toEqual({
@@ -746,6 +777,7 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyPlatformView({ available: true, reason: 'in-app-browser', prf: 'yes' })).toBe('in-app');
     expect(passkeyPlatformView({ available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' })).toBe('os-old');
     expect(passkeyPlatformView({ available: false, prf: 'unknown' })).toBe('blocked');
+    expect(passkeyPlatformView({ available: false, reason: 'no-prf', prf: 'no' })).toBe('no-prf');
     expect(passkeyPlatformView({ available: false, reason: 'wrong-origin', prf: 'unknown' })).toBe('wrong-host');
     expect(passkeyPlatformView({ available: true, prf: 'yes' })).toBe('ready');
 
