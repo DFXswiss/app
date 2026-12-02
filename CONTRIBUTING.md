@@ -121,6 +121,52 @@ app or handbook code may live under `app.dfx.swiss` other than PRD itself; the h
 they only answer with a 301 redirect to the new host, keeping path and query. Passkeys created on the retired
 hosts do not work on the new ones; test users create new passkeys on DEV and STG.
 
+### When the PRD workflow cannot run
+
+`PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
+`dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
+`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps:
+
+```bash
+# from a clean checkout, Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB);
+# OUT defaults to ~/dfx-app-prd-out, must neither lie inside the checkout
+# nor contain it, and is replaced only when it is empty or the output of an earlier build
+bash scripts/deploy-prd-by-hand.sh build                       # origin/main only; deploys nothing
+bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh publish     # Cloudflare sign-in in the browser
+```
+
+`build` checks out `origin/main` detached and runs what `prd.yml` runs: `npm ci`, lint, the Jest suite,
+`npm run build` with the build id `manual-<random>-<commit>` and `npm run widget`, and copies the widget
+the same way. It writes the build id to `deploy-id.txt`, copies `build/` and `functions/` to `$OUT` and
+writes `SHA256SUMS`. It builds nothing but `origin/main`: what goes to PRD is the reviewed release, never a
+`develop` or feature head.
+
+`check` (also run by `build` and `publish`) refuses the output when `SHA256SUMS` does not match, when
+`version.json` does not name the source commit, when the build id is not in the bundle, when the bundle
+does not call `https://api.dfx.swiss` or names a DEV, STG or local API, or when `_headers`, `_routes.json`,
+the widget or `functions/[[path]].js` is missing.
+
+`publish` signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN`), saves the list of production
+deployments to `$OUT/deployments-before.txt`, runs `wrangler pages deploy build --project-name=dfx-app-prd
+--branch=main` from `$OUT` (so the Pages Functions in `functions/` go along), and then runs the smoke test of
+`prd.yml`: the deploy marker is live, and a missing `/static/*` asset answers a bare 404. Last, it checks that
+`https://app.dfx.swiss/version.json` names the source commit. It signs out again when it signed in.
+
+Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
+`$OUT/deployments-before.txt`.
+
+```bash
+bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh rollback <deployment-id>
+```
+
+With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, this calls the Pages rollback API; without them it
+prints the way in the dashboard (Workers & Pages > `dfx-app-prd` > Deployments > Rollback). A rollback takes
+effect at once and needs no build.
+
+The person who publishes needs a Cloudflare account membership with Pages edit rights on the account of
+`dfx-app-prd` (or an API token with `Account > Cloudflare Pages > Edit`). Building needs only read access to this
+repository. What goes to `main` still goes through the release pull request and its review.
+
 ### Report every bug you find, including pre-existing ones
 
 A defect in code a pull request touches is reported as a bug — with the same
