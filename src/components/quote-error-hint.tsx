@@ -1,6 +1,13 @@
 import { KycStepName, KycStepType, TransactionError, TransactionType } from '@dfx.swiss/react';
-import { StyledButton, StyledButtonWidth, StyledInfoText, StyledVerticalStack } from '@dfx.swiss/react-components';
+import {
+  StyledButton,
+  StyledButtonColor,
+  StyledButtonWidth,
+  StyledInfoText,
+  StyledVerticalStack,
+} from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
@@ -10,15 +17,26 @@ export function QuoteErrorHint({
   type,
   error,
   message,
+  showAlreadyVerifiedLink = true,
+  alreadyVerifiedKycLevel,
+  showAlreadyVerifiedForIncomplete = false,
 }: {
   type: TransactionType;
   error: TransactionError;
   /** Optional feature-specific explanation; keeps the standard KYC/limit actions. */
   message?: string;
+  /** Suppresses the customer link until the standalone identity matches the quote. */
+  showAlreadyVerifiedLink?: boolean;
+  /** Pins the link to the identity that produced the standalone quote. */
+  alreadyVerifiedKycLevel?: number;
+  /** Lets an incomplete standalone customer choose a different existing account. */
+  showAlreadyVerifiedForIncomplete?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { start, startStep, limit, defaultLimit, limitToString, isComplete } = useKycHelper();
   const { navigate } = useNavigation();
+  const walletDesign = useWalletDesign();
+  const standalonePrimaryColor = walletDesign ? StyledButtonColor.BLUE : undefined;
 
   function getHint(error: TransactionError): string | undefined {
     switch (error) {
@@ -126,18 +144,21 @@ export function QuoteErrorHint({
           width={StyledButtonWidth.FULL}
           label={translate('screens/kyc', 'Start video identification')}
           onClick={() => startStep(KycStepName.IDENT, KycStepType.SUMSUB_VIDEO)}
+          color={standalonePrimaryColor}
         />
       ) : error === TransactionError.RECOMMENDATION_REQUIRED ? (
         <StyledButton
           width={StyledButtonWidth.FULL}
           label={translate('screens/kyc', 'Enter recommendation')}
           onClick={() => startStep(KycStepName.RECOMMENDATION)}
+          color={standalonePrimaryColor}
         />
       ) : error === TransactionError.EMAIL_REQUIRED ? (
         <StyledButton
           width={StyledButtonWidth.FULL}
           label={translate('screens/kyc', 'Enter email')}
           onClick={() => startStep(KycStepName.CONTACT_DATA)}
+          color={standalonePrimaryColor}
         />
       ) : (
         <>
@@ -158,8 +179,18 @@ export function QuoteErrorHint({
                 ? () => navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
                 : start
             }
+            color={
+              walletDesign && !isComplete && error !== TransactionError.KYC_DATA_REQUIRED
+                ? StyledButtonColor.RED
+                : standalonePrimaryColor
+            }
           />
-          <AlreadyVerifiedLink />
+          {showAlreadyVerifiedLink && (
+            <AlreadyVerifiedLink
+              kycLevel={alreadyVerifiedKycLevel}
+              showForIncomplete={showAlreadyVerifiedForIncomplete}
+            />
+          )}
         </>
       )}
     </StyledVerticalStack>

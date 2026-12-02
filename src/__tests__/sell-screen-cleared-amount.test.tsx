@@ -162,12 +162,12 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     SpinnerSize: { SM: 'sm', LG: 'lg' },
-    StyledButton: ({ label, onClick, isLoading }: any) => (
-      <button type="button" onClick={onClick} aria-busy={isLoading}>
+    StyledButton: ({ label, onClick, isLoading, color }: any) => (
+      <button type="button" onClick={onClick} aria-busy={isLoading} data-color={color}>
         {label}
       </button>
     ),
-    StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+    StyledButtonColor: { BLUE: 'blue', STURDY_WHITE: 'sturdy-white' },
     StyledButtonWidth: { MIN: 'min', FULL: 'full' },
     StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control }: any) => (
       <Controller
@@ -280,7 +280,10 @@ jest.mock('src/components/payment/payment-info-sell', () => ({
   ),
 }));
 jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
-jest.mock('../components/exchange-rate', () => ({ ExchangeRate: () => <div data-testid="exchange-rate" /> }));
+jest.mock('../components/exchange-rate', () => ({
+  ExchangeRate: () => <div data-testid="exchange-rate" />,
+  UnavailableFeeDisclosure: () => null,
+}));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
     <div data-testid="address-switch">
@@ -364,6 +367,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SellScreen from 'src/screens/sell.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
@@ -445,6 +449,23 @@ describe('SellScreen', () => {
     cleanup();
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  it('keeps the standalone quote disclosure inside the amount card', async () => {
+    const { container } = render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
+      screen.getByTestId('exchange-rate'),
+    );
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'data-color',
+      'blue',
+    );
   });
 
   it('keeps the typed spend amount when only the bank account changes', async () => {
@@ -1688,6 +1709,19 @@ describe('SellScreen', () => {
       screen.getByRole('button', { name: 'I am already verified with DFX' }).click();
     });
     expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
+  });
+
+  it('does not duplicate the legacy already-verified link in standalone layout', async () => {
+    mockUser = { kyc: { level: 0 } };
+    mockHasBankAccount = false;
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
   });
 
   it('does not show the already-verified link above KYC level 0', async () => {

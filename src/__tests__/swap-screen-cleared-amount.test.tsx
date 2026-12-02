@@ -139,12 +139,12 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     SpinnerSize: { SM: 'sm', LG: 'lg' },
-    StyledButton: ({ label, onClick, isLoading }: any) => (
-      <button type="button" onClick={onClick} aria-busy={isLoading}>
+    StyledButton: ({ label, onClick, isLoading, color }: any) => (
+      <button type="button" onClick={onClick} aria-busy={isLoading} data-color={color}>
         {label}
       </button>
     ),
-    StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+    StyledButtonColor: { BLUE: 'blue', STURDY_WHITE: 'sturdy-white' },
     StyledButtonWidth: { MIN: 'min', FULL: 'full' },
     StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control }: any) => (
       <Controller
@@ -232,7 +232,10 @@ jest.mock('@dfx.swiss/react-components', () => {
 });
 
 jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
-jest.mock('../components/exchange-rate', () => ({ ExchangeRate: () => <div data-testid="exchange-rate" /> }));
+jest.mock('../components/exchange-rate', () => ({
+  ExchangeRate: () => <div data-testid="exchange-rate" />,
+  UnavailableFeeDisclosure: () => null,
+}));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
     <div data-testid="address-switch">
@@ -314,6 +317,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SwapScreen from 'src/screens/swap.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
@@ -392,6 +396,23 @@ describe('SwapScreen', () => {
     cleanup();
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  it('keeps the standalone quote disclosure inside the amount card', async () => {
+    const { container } = render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
+      screen.getByTestId('exchange-rate'),
+    );
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'data-color',
+      'blue',
+    );
   });
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {

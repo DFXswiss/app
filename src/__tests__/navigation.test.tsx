@@ -78,6 +78,7 @@ interface HarnessProps {
   backButton?: boolean;
   onBack?: () => void;
   small?: boolean;
+  walletDesign?: boolean;
 }
 
 function rect(top: number, bottom: number): DOMRect {
@@ -170,6 +171,13 @@ describe('Navigation', () => {
       expect(screen.queryByAltText('logo')).not.toBeInTheDocument();
     });
 
+    it('shows the local DFX logo instead of the title for the wallet design', () => {
+      mockIsEmbedded = false;
+      renderNavigation({ title: 'Buy', walletDesign: true });
+      expect(screen.getByAltText('DFX')).toBeInTheDocument();
+      expect(screen.queryByText('Buy')).not.toBeInTheDocument();
+    });
+
     it('hides back button and title in headless mode and drops positioning outside web component mode', () => {
       mockParams.headless = 'true';
       renderNavigation({ title: 'Login' });
@@ -224,7 +232,9 @@ describe('Navigation', () => {
     it('toggles the menu with the menu icon', () => {
       renderNavigation({ title: 'Login' });
 
+      expect(screen.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
       openMenu();
+      expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
       fireEvent.click(screen.getByTestId('icon-close'));
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
       expect(screen.getByTestId('icon-menu')).toBeInTheDocument();
@@ -244,6 +254,14 @@ describe('Navigation', () => {
       expect(backdrop).not.toBeNull();
       fireEvent.click(backdrop as Element);
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('anchors the wallet-design menu below its actual header', () => {
+      renderNavigation({ title: 'Login', walletDesign: true });
+      const menu = openMenu();
+
+      expect(classes(menu)).toEqual(expect.arrayContaining(['absolute', 'top-full', 'right-2', 'overflow-y-auto']));
+      expect(classes(menu)).not.toContain('fixed');
     });
 
     it('keeps the menu inside the widget in web component mode', () => {

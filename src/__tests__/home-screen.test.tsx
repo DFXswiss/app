@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
 
 const mockNavigate = jest.fn();
@@ -90,6 +91,8 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
+  DfxIcon: ({ icon }: { icon: string }) => <span data-testid={`icon-${icon}`}>{icon}</span>,
+  IconVariant: { WALLET: 'wallet' },
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div>loading</div>,
 }));
@@ -256,6 +259,7 @@ function createPages(): Record<string, TestPage> {
       tiles: [{ id: 'm', img: 'm.jpg', next: { page: 'single-stop' } }],
     }),
     login: page('login', {
+      dfxStyle: true,
       header: 'Login',
       description: 'Login desc',
       tiles: [
@@ -333,8 +337,22 @@ function MockRoute(): JSX.Element {
   return <HomeScreen />;
 }
 
-function setup(pathname: string) {
-  const router = createMemoryRouter([{ path: '*', element: <MockRoute /> }], { initialEntries: [pathname] });
+function setup(pathname: string, walletDesign = false) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: walletDesign ? (
+          <WalletDesignProvider enabled={walletDesign}>
+            <MockRoute />
+          </WalletDesignProvider>
+        ) : (
+          <MockRoute />
+        ),
+      },
+    ],
+    { initialEntries: [pathname] },
+  );
   const view = render(<RouterProvider router={router} />);
   return { ...view, router };
 }
@@ -561,6 +579,99 @@ describe('HomeScreen', () => {
     const wallet = setup('/login/wallet');
     signIn(wallet.container, 'mm.jpg');
     expect(navigatedTo()).toEqual(['/', '/buy']);
+  });
+
+  it('uses labelled compact auth choices only for the standalone wallet design', () => {
+    mockState.pages.login.tiles = [
+      { id: 'login-with-crypto-wallet', img: 'crypto.jpg', next: { page: 'wallets' } },
+      { id: 'login-with-mail', img: 'mail.jpg', wallet: { type: 'Mail' } },
+      { id: 'unmapped-method', img: 'missing.jpg', disabled: true },
+    ];
+
+    const styled = setup('/login', true);
+    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unmapped Method Coming Soon/ })).toBeDisabled();
+    expect(image(styled.container, 'https://dfx.swiss/images/app/berge.jpg')).toBeNull();
+    expect(image(styled.container, 'crypto.jpg')).toBeNull();
+    expect(image(styled.container, 'mail.jpg')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Crypto wallet' }).querySelector('[data-testid="icon-wallet"]'),
+    ).not.toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Email' }).querySelector('.dfx-wallet-auth-choice-fallback'),
+    ).toHaveTextContent('@');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
+    styled.unmount();
+
+    const legacy = setup('/login');
+    expect(legacy.container.querySelector('.dfx-wallet-auth')).toBeNull();
+    expect(image(legacy.container, 'crypto.jpg')).not.toBeNull();
+    expect(image(legacy.container, 'https://dfx.swiss/images/app/berge.jpg')).not.toBeNull();
+  });
+
+  it('uses the shared auth surface for an ordinary root-entry wallet choice', () => {
+    mockState.pages.wallets.tiles = [
+      { id: 'metamask', img: 'mm.jpg', wallet: { type: 'MetaMask', blockchain: 'Bitcoin' } },
+      { id: 'hw-wallet', img: 'hardware.jpg', next: { page: 'hw-wallets' } },
+    ];
+    mockState.pages['hw-wallets'] = page('hw-wallets', {
+      tiles: [{ id: 'ledger', img: 'ledger.jpg', wallet: { type: 'LedgerBtc', blockchain: 'Bitcoin' } }],
+    });
+    mockState.appParams = { mode: 'wallets' };
+
+    const root = setup('/', true);
+
+    expect(root.container.querySelector('.dfx-wallet-auth')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hardware wallet' })).toBeInTheDocument();
+
+    const metaMaskChoice = screen.getByRole('button', { name: 'MetaMask or Rabby' });
+    const failedProviderImage = image(root.container, 'mm.jpg') as HTMLImageElement;
+    fireEvent.error(failedProviderImage);
+    expect(image(root.container, 'mm.jpg')).toBeNull();
+    expect(metaMaskChoice.querySelector('[data-testid="icon-wallet"]')).not.toBeNull();
+
+    fireEvent.click(metaMaskChoice);
+    expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
+    expect(root.container.querySelector('.dfx-wallet-auth-content')).toContainElement(
+      screen.getByText('wallet:MetaMask'),
+    );
+  });
+
+  it('keeps mail and wallet provider states inside the shared auth surface', () => {
+    const mail = setup('/login/mail', true);
+    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
+    expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
+    mail.unmount();
+
+    setup('/connect', true);
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
+  });
+
+  it('keeps wallet filtering and source order in the labelled auth choices', () => {
+    mockState.pages.wallets.tiles = [
+      { id: 'metamask', img: 'mm.jpg', wallet: { type: 'MetaMask', blockchain: 'Bitcoin' } },
+      { id: 'phantom-sol', img: 'phantom.jpg', wallet: { type: 'PhantomSol', blockchain: 'Solana' } },
+      { id: 'hw-wallet', img: 'hardware.jpg', next: { page: 'child' } },
+    ];
+    mockState.appParams = { wallets: 'MetaMask' };
+
+    setup('/login/wallet', true);
+
+    const choices = screen.getAllByRole('button');
+    expect(choices).toHaveLength(2);
+    expect(choices[0]).toHaveAccessibleName('MetaMask or Rabby');
+    expect(choices[1]).toHaveAccessibleName('Hardware wallet');
+    expect(screen.queryByRole('button', { name: 'Phantom' })).not.toBeInTheDocument();
   });
 
   it('on the home page keeps a sign-in without a target and follows a redirect path or the account', () => {

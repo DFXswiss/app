@@ -819,8 +819,8 @@ async function openSellWithInjectedWalletAs(
   });
 
   await page.goto('/login?blockchain=Ethereum');
-  await page.locator('img[src*="cryptowallet"]').click({ timeout: 15000 });
-  await page.locator('img[src*="metamask"]').click();
+  await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15000 });
+  await page.locator('[data-dfx-tile="metamask"]').click();
   await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
   // the login finishes loading the session on /buy; opening /sell before that can leave the form loading
   await page.waitForLoadState('networkidle');
@@ -974,11 +974,11 @@ test.describe('Sell + Swap e2e', () => {
     await page.goto('/sell?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/sell');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -1081,11 +1081,11 @@ test.describe('Sell + Swap e2e', () => {
     await page.goto('/sell?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/sell');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -1178,11 +1178,11 @@ test.describe('Sell + Swap e2e', () => {
     await page.goto('/sell?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/sell');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -2393,8 +2393,8 @@ test.describe('Sell + Swap e2e', () => {
     });
 
     await page.goto('/login?blockchain=Ethereum');
-    await page.locator('img[src*="cryptowallet"]').click({ timeout: 15000 });
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15000 });
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -2627,22 +2627,22 @@ test.describe('Partner sell wallet lists', () => {
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends straight into the wallet list.
-    await expect(page.locator('img[src$="/hardwarewallets_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
 
     // The DFX app tile supports only Lightning, so the preset Bitcoin blockchain hides it here.
-    const tileImages = await page
-      .locator('img[src$="_en.jpg"]')
-      .evaluateAll((images) => images.map((image) => (image.getAttribute('src') ?? '').split('/').pop() ?? ''));
-    expect(tileImages.sort()).toEqual(['hardwarewallets_en.jpg']);
+    const tileIds = await page
+      .locator('[data-dfx-tile]:visible')
+      .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+    expect(tileIds.sort()).toEqual(['hw-wallet']);
 
-    await page.locator('img[src$="/hardwarewallets_en.jpg"]').click();
+    await page.locator('[data-dfx-tile="hw-wallet"]').click();
 
     // The hardware-wallet selection, still without Alby.
-    await expect(page.locator('img[src$="/bitbox_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src$="/ledger_en.jpg"]')).toBeVisible();
-    await expect(page.locator('img[src$="/trezor_en.jpg"]')).toBeVisible();
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="ledger"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="trezor"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
   });
 
   test('kevinsoell sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
@@ -2658,12 +2658,12 @@ test.describe('Partner sell wallet lists', () => {
 
     // This partner allows only the hardware-wallet tile, whose page is the only tile on the list,
     // so the app descends one step further into the hardware-wallet selection right away.
-    await expect(page.locator('img[src$="/bitbox_en.jpg"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
     // The hardware-wallet list is exactly these three tiles.
-    const hardwareTiles = await page
-      .locator('img[src$="_en.jpg"]')
-      .evaluateAll((images) => images.map((image) => (image.getAttribute('src') ?? '').split('/').pop() ?? ''));
-    expect(hardwareTiles.sort()).toEqual(['bitbox_en.jpg', 'ledger_en.jpg', 'trezor_en.jpg']);
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    const hardwareTileIds = await page
+      .locator('[data-dfx-tile]:visible')
+      .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+    expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
   });
 });

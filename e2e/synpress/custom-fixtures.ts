@@ -379,11 +379,14 @@ export async function connectWallet(page: Page, metamask: MetaMask): Promise<voi
   if (loginPageVisible) {
     console.log('On login page, clicking CRYPTO WALLET card...');
 
-    // Click the CRYPTO WALLET card
-    const walletCard = page.locator('text=WALLET').first();
+    // Click the canonical FeatureTree controls for the crypto-wallet route and MetaMask.
+    const walletCard = page.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
     if (await walletCard.isVisible({ timeout: 5000 }).catch(() => false)) {
       await walletCard.click();
       await page.waitForTimeout(2000);
+
+      const metamaskTile = page.locator('[data-dfx-tile="metamask"]').first();
+      await metamaskTile.click();
 
       // MetaMask should pop up for connection
       try {

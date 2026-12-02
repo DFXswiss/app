@@ -1,0 +1,778 @@
+/*
+ * Approved DFX wallet-glass skin. The Layout root adds this scope only for the
+ * standalone first-party app, leaving widgets, iframes, partner launches,
+ * RealUnit and explicitly headless/borderless integrations on their existing presentation.
+ */
+.dfx-wallet-amount-card {
+  display: contents;
+}
+
+.dfx-wallet-rate-details {
+  display: none;
+}
+
+#app-root.dfx-wallet-shell {
+  --wallet-canvas: #fff;
+  --wallet-ink: #0b1426;
+  --wallet-secondary: #566174;
+  --wallet-accent: #1e6ef7;
+  --wallet-accent-hover: #0b57cf;
+  --wallet-pill: #e6f0ff;
+  --wallet-line: #dde5f0;
+  --wallet-shadow: 0 16px 38px rgba(7, 36, 64, 0.14);
+  --wallet-header-height: 70px;
+
+  color: var(--wallet-ink);
+  background: var(--wallet-canvas);
+  font-family:
+    'Inter',
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+.dfx-wallet-shell .dfx-wallet-navigation {
+  min-height: var(--wallet-header-height);
+  height: var(--wallet-header-height);
+  padding-block: 12px;
+  border-bottom: 1px solid var(--wallet-line);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 26px rgba(7, 36, 64, 0.06);
+  color: var(--wallet-ink);
+}
+
+.dfx-wallet-shell .dfx-wallet-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+  border-radius: 12px;
+}
+
+.dfx-wallet-shell .dfx-wallet-logo img {
+  display: block;
+  width: 74px;
+  height: 23px;
+}
+
+.dfx-wallet-shell .dfx-wallet-navigation .text-dfxBlue-800 {
+  color: var(--wallet-ink);
+}
+
+.dfx-wallet-shell .dfx-wallet-scroll {
+  background: var(--wallet-canvas);
+}
+
+.dfx-wallet-shell .dfx-wallet-content[data-dfx-width='default'] {
+  max-width: 680px;
+}
+
+.dfx-wallet-shell .dfx-wallet-content {
+  color: var(--wallet-ink);
+}
+
+.dfx-wallet-shell .dfx-wallet-content[data-dfx-padding='default'] {
+  padding-block: 24px;
+}
+
+.dfx-wallet-shell .dfx-wallet-page-heading {
+  width: 100%;
+  margin: 4px 0 2px;
+  color: var(--wallet-ink);
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-align: left;
+}
+
+.dfx-wallet-shell .dfx-wallet-trade-navigation {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  margin: 2px 0 10px;
+  padding: 4px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 14px;
+  background: #f7f9fc;
+}
+
+.dfx-wallet-shell .dfx-wallet-trade-navigation a {
+  padding: 8px 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  color: var(--wallet-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dfx-wallet-shell .dfx-wallet-trade-navigation a[aria-current='page'] {
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(7, 36, 64, 0.1);
+  color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell .dfx-wallet-trade-navigation a:not([aria-current='page']):hover {
+  background: #fff;
+  color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell .dfx-wallet-auth {
+  width: min(100%, 500px);
+  margin: 16px auto 28px;
+  padding: 24px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: var(--wallet-shadow);
+  text-align: left;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-header {
+  margin-bottom: 20px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-header h1 {
+  margin: 0;
+  color: var(--wallet-ink);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-header p {
+  margin: 6px 0 0;
+  color: var(--wallet-secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-content,
+.dfx-wallet-shell .dfx-wallet-auth-content > form {
+  width: 100%;
+  min-width: 0;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-content :where(input, select, textarea) {
+  min-height: 48px;
+  border-radius: 12px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-content button {
+  min-height: 44px;
+  border-radius: 12px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choices {
+  display: grid;
+  gap: 12px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choices > button {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px;
+  gap: 12px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 16px;
+  background: #fff;
+  color: var(--wallet-ink);
+  text-align: left;
+  box-shadow: 0 6px 16px rgba(7, 36, 64, 0.06);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choices > button:not(:disabled):hover {
+  border-color: #b7c8dc;
+  box-shadow: 0 9px 20px rgba(7, 36, 64, 0.1);
+  transform: translateY(-1px);
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choices > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--wallet-line);
+  border-radius: 12px;
+  background: #f7f9fc;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-icon svg {
+  width: 24px;
+  height: 24px;
+  color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-fallback {
+  color: var(--wallet-accent-hover);
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-label strong {
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-label small {
+  color: var(--wallet-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-arrow {
+  color: var(--wallet-accent-hover);
+  font-size: 24px;
+  line-height: 1;
+}
+
+/* Existing route cards and data surfaces share these exact utility combinations. */
+.dfx-wallet-shell
+  .dfx-wallet-content
+  :where(
+    .bg-white.rounded-lg.shadow-sm,
+    .bg-white.rounded-lg.shadow,
+    .bg-white.rounded-lg.shadow-lg,
+    .bg-white.rounded-lg.shadow-xl,
+    .shadow-card.rounded-xl
+  ) {
+  border: 1px solid var(--wallet-line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: var(--wallet-shadow);
+}
+
+.dfx-wallet-shell :where(.dfx-wallet-content, .dfx-wallet-navigation) .dfx-wallet-primary-action {
+  border-color: var(--wallet-accent);
+  background-color: var(--wallet-accent);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(30, 110, 247, 0.2);
+}
+
+.dfx-wallet-shell
+  :where(.dfx-wallet-content, .dfx-wallet-navigation)
+  .dfx-wallet-primary-action:not(:disabled):hover {
+  border-color: var(--wallet-accent-hover);
+  background-color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell .dfx-wallet-content table.bg-white.rounded-lg {
+  border: 1px solid var(--wallet-line);
+  border-radius: 16px;
+  box-shadow: 0 12px 30px rgba(7, 36, 64, 0.1);
+}
+
+/* Stable SDK panel combinations used by data tables, notices and compact route sections. */
+.dfx-wallet-shell
+  .dfx-wallet-content
+  :where(.border.border-dfxGray-400.rounded-md, .border.border-dfxGray-500.rounded-md) {
+  border-color: var(--wallet-line);
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 8px 20px rgba(7, 36, 64, 0.07);
+}
+
+.dfx-wallet-shell .dfx-wallet-content :where(.border-dfxGray-300, .border-dfxGray-400, .border-dfxGray-500) {
+  border-color: var(--wallet-line);
+}
+
+/* Practical blue actions only; red danger and status treatments intentionally stay untouched. */
+.dfx-wallet-shell
+  .dfx-wallet-content
+  :where(.bg-primary-blue, .bg-dfxBlue-400.text-white, .bg-dfxBlue-800.text-white) {
+  border-color: var(--wallet-accent);
+  background-color: var(--wallet-accent);
+  color: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(30, 110, 247, 0.2);
+}
+
+.dfx-wallet-shell
+  .dfx-wallet-content
+  :where(.bg-primary-blue, .bg-dfxBlue-400.text-white, .bg-dfxBlue-800.text-white):not(:disabled):hover {
+  border-color: var(--wallet-accent-hover);
+  background-color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-content .dfx-wallet-primary-action {
+  align-self: stretch;
+  width: 100%;
+  margin-inline: 0;
+  box-sizing: border-box;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-content .dfx-wallet-primary-action:disabled {
+  cursor: not-allowed;
+  border-color: #cbd4e1;
+  background-color: #e8edf4;
+  color: #748095;
+  box-shadow: none;
+  opacity: 1;
+}
+
+.dfx-wallet-shell .dfx-wallet-content :where(button, input, select, textarea, a, [role='button']):focus-visible,
+.dfx-wallet-shell .dfx-wallet-navigation :where(button, a, [role='button']):focus-visible {
+  outline: 3px solid rgba(30, 110, 247, 0.3);
+  outline-offset: 3px;
+}
+
+.dfx-wallet-shell .dfx-wallet-menu {
+  max-height: calc(100dvh - var(--wallet-header-height) - 8px);
+  overflow-y: auto;
+  border-color: var(--wallet-line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: var(--wallet-shadow);
+  color: var(--wallet-ink);
+  backdrop-filter: blur(18px);
+}
+
+.dfx-wallet-shell .dfx-wallet-tile {
+  border: 1px solid var(--wallet-line);
+  border-radius: 16px !important;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--wallet-shadow) !important;
+}
+
+.dfx-wallet-shell .dfx-wallet-list-section,
+.dfx-wallet-shell .dfx-wallet-support-tile {
+  padding: 16px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 10px 24px rgba(7, 36, 64, 0.09);
+}
+
+.dfx-wallet-shell .dfx-wallet-support-tile:hover {
+  background: var(--wallet-pill);
+}
+
+.dfx-wallet-shell .dfx-wallet-list-section .bg-dfxGray-400.rounded-sm {
+  border-radius: 999px;
+  background: var(--wallet-pill);
+  color: var(--wallet-accent-hover);
+}
+
+.dfx-wallet-shell .dfx-wallet-modal-backdrop:not(.bg-black\/40) {
+  background: var(--wallet-canvas);
+}
+
+.dfx-wallet-shell .dfx-wallet-modal-surface {
+  color: var(--wallet-ink);
+}
+
+/* Trade hooks are presentation-only; the existing Form fields and popup anchors remain intact. */
+.dfx-wallet-shell .dfx-wallet-trade-stack {
+  gap: 12px;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -12px 28px rgba(230, 240, 255, 0.42),
+    0 12px 28px rgba(7, 36, 64, 0.1);
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row {
+  min-width: 0;
+  padding: 10px 0 12px;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row + .dfx-wallet-amount-row {
+  padding-top: 16px;
+  border-top: 1px solid var(--wallet-line);
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  color: var(--wallet-secondary);
+  text-transform: uppercase;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 + * {
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 + * > * {
+  min-width: 0;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 + * > :last-child > * {
+  min-width: 0;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 + * > :last-child {
+  flex: 1 1 9rem;
+  text-align: center;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 + * > :last-child :where(button, [role='button']) {
+  min-width: 0;
+  justify-content: center;
+  text-align: center;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row > h2 + * > :last-child :where(span, p) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The selected search value is not a button; popup option labels are. Keep its subtitle at one full line. */
+.dfx-wallet-shell
+  .dfx-wallet-amount-row
+  > h2
+  + *
+  > :last-child
+  :not(button)
+  > .flex.flex-col
+  > .text-xs.h-min.leading-none {
+  flex-shrink: 0;
+  min-height: 1em;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row input[type='number'] {
+  min-height: 48px;
+  color: var(--wallet-ink);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-row input::placeholder {
+  color: #8792a5;
+}
+
+.dfx-wallet-shell
+  .dfx-wallet-amount-card
+  :where(.border-dfxGray-400, .border-dfxGray-500, .border-dfxGray-600) {
+  border-color: var(--wallet-line);
+  border-radius: 12px;
+  background: var(--wallet-canvas);
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-card {
+  overflow: hidden;
+  border: 1px solid var(--wallet-line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 10px 24px rgba(7, 36, 64, 0.09);
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-card > * {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.dfx-wallet-shell .dfx-wallet-amount-card > .dfx-wallet-rate-card-inline {
+  overflow: visible;
+  border: 0;
+  border-top: 1px solid var(--wallet-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-card-inline .dfx-wallet-rate-details > summary {
+  padding-inline-start: 8px;
+  padding-inline-end: 17px;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-card-inline .dfx-wallet-rate-content {
+  padding-inline: 8px;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-details {
+  display: block;
+  width: 100%;
+  color: var(--wallet-ink);
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-details > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-details > summary.dfx-wallet-rate-summary-unavailable {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-details > summary:focus-visible {
+  outline: 3px solid rgba(30, 110, 247, 0.3);
+  outline-offset: -3px;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-metric {
+  min-width: 0;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-metric > span {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--wallet-secondary);
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-metric > strong {
+  display: block;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: #000;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 700;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-chevron {
+  display: inline-flex;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  transform-origin: center;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-details[open] .dfx-wallet-rate-chevron {
+  transform: rotate(180deg);
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-content {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--wallet-line);
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-content > * {
+  padding-top: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dfx-wallet-shell .dfx-wallet-rate-chevron {
+    transition: transform 140ms ease-out;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-details[open] .dfx-wallet-rate-content {
+    animation: dfx-wallet-rate-content-in 140ms ease-out;
+  }
+}
+
+@keyframes dfx-wallet-rate-content-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-value {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-section-start,
+.dfx-wallet-shell .dfx-wallet-rate-total-row {
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--wallet-line);
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-bank-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-bank-breakdown > strong {
+  display: block;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-subfee {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-left: 10px;
+  color: var(--wallet-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+@media (max-width: 480px) {
+  #app-root.dfx-wallet-shell {
+    --wallet-header-height: 64px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-navigation {
+    padding-inline: 12px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-content[data-dfx-padding='default'] {
+    padding: 16px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-menu {
+    right: 8px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth {
+    width: 100%;
+    margin: 8px 0 20px;
+    padding: 16px 12px;
+    border-radius: 16px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-header {
+    margin-bottom: 16px;
+    padding-inline: 4px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-header h1 {
+    font-size: 21px;
+    line-height: 27px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-choices {
+    gap: 10px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-choices > button {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    min-height: 60px;
+    padding: 9px 10px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-auth-choice-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-amount-card {
+    padding: 6px 12px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-amount-row > h2 + * {
+    gap: 6px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-details > summary {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr) auto;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-details > summary.dfx-wallet-rate-summary-unavailable {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-content {
+    padding-inline: 12px;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-breakdown {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-control {
+    align-self: stretch;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dfx-wallet-shell *,
+  .dfx-wallet-shell *::before,
+  .dfx-wallet-shell *::after {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}

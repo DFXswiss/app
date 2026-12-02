@@ -39,6 +39,19 @@ export async function connectWallet(
   page: any,
   metamask: MetaMask,
 ): Promise<void> {
+  const cryptoWalletTile = page.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
+  if (await cryptoWalletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await cryptoWalletTile.click();
+  }
+
+  const metamaskTile = page.locator('[data-dfx-tile="metamask"]').first();
+  if (await metamaskTile.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await metamaskTile.click();
+    await metamask.connectToDapp();
+    await page.waitForTimeout(2000);
+    return;
+  }
+
   const connectButton = page.locator('button:has-text("Wallet"), button:has-text("Connect"), button:has-text("Verbinden")').first();
 
   if (await connectButton.isVisible({ timeout: 5000 }).catch(() => false)) {

@@ -294,14 +294,14 @@ test.describe('Real Sepolia USDT Sell', () => {
       console.log('   Need to login - clicking WALLET...');
 
       // Click WALLET tile to start login
-      const walletTile = appPage.locator('img[src*="wallet"]').first();
+      const walletTile = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
       if (await walletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
         await walletTile.click();
         await appPage.waitForTimeout(1000);
       }
 
       // Click MetaMask option
-      const metamaskImg = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+      const metamaskImg = appPage.locator('[data-dfx-tile="metamask"]').first();
       if (await metamaskImg.isVisible({ timeout: 3000 }).catch(() => false)) {
         await metamaskImg.click();
         console.log('   Clicked MetaMask login');

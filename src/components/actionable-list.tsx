@@ -47,7 +47,7 @@ export default function ActionableList({
   return (
     <>
       {items.length || noItemsHint ? (
-        <StyledVerticalStack full gap={2}>
+        <StyledVerticalStack full gap={2} className="dfx-wallet-list-section">
           <h1 className="relative text-dfxGray-800 font-semibold text-base flex justify-center items-center">
             {label}
             <button

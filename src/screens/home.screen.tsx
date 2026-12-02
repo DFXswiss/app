@@ -1,6 +1,6 @@
 import { Blockchain, useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
-import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { DfxIcon, IconVariant, SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import { Fragment, PropsWithChildren, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
@@ -14,6 +14,7 @@ import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
@@ -70,6 +71,37 @@ export function getMode(pathName: string): SpecialMode | undefined {
 
 type Page = { page: string; allowedTiles: string[] | undefined };
 
+const AuthTileLabelOverrides: Record<string, string> = {
+  'login-with-crypto-wallet': 'Crypto wallet',
+  'login-with-mail': 'Email',
+  'login-with-passkey': 'DFX Wallet',
+  'dfx-wallet': 'DFX Bitcoin Wallet',
+  'dfx-passkey-wallet': 'DFX Bitcoin Wallet',
+  metamask: 'MetaMask or Rabby',
+  'hw-wallet': 'Hardware wallet',
+  'phantom-sol': 'Phantom',
+  'trust-sol': 'Trust Wallet',
+  'tronlink-trx': 'TronLink',
+  walletconnect: 'WalletConnect',
+  cli: 'Command line wallet',
+  cake: 'Cake Wallet',
+  'monero-wallet': 'Monero Wallet',
+  'trust-trx': 'Trust Wallet',
+  bitbox: 'BitBox',
+  ledger: 'Ledger',
+  trezor: 'Trezor',
+};
+
+function authTileLabel(tile: Tile): string {
+  return (
+    AuthTileLabelOverrides[tile.id] ??
+    tile.id
+      .split('-')
+      .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+      .join(' ')
+  );
+}
+
 function HomeScreenContent(): JSX.Element {
   const { translate } = useSettingsContext();
   const openPasskey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
@@ -86,6 +118,7 @@ function HomeScreenContent(): JSX.Element {
   // Embedded in another site (a frame or the widget) the passkey wallet never opens: no form, no desk, no
   // entry tiles.
   const framed = isEmbedded;
+  const walletDesign = useWalletDesign();
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
@@ -101,6 +134,7 @@ function HomeScreenContent(): JSX.Element {
   const currentPageId = pages.current?.page;
   const allowedTiles = pages.current?.allowedTiles;
   const currentPage = getPage(currentPageId, allowedTiles);
+  const unfilteredCurrentPage = getPage(currentPageId);
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
@@ -111,6 +145,19 @@ function HomeScreenContent(): JSX.Element {
   const passkeySession = activeWallet === WalletType.PASSKEY;
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
+  const isWalletChoicePage =
+    unfilteredCurrentPage != null &&
+    unfilteredCurrentPage.tiles.some(isWallet) &&
+    unfilteredCurrentPage.tiles.every(
+      (tile) =>
+        tile.disabled ||
+        isWallet(tile) ||
+        (tile.next != null &&
+          getPage(tile.next.page)?.tiles.every((nextTile) => nextTile.disabled || isWallet(nextTile)) === true),
+    );
+  const usesAuthSurface =
+    walletDesign &&
+    (specialMode != null || connectTo != null || unfilteredCurrentPage?.id === 'login' || isWalletChoicePage);
 
   useEffect(() => {
     // The wallet pages keep this screen mounted, so a navigation reopens a closed wallet here the way
@@ -243,6 +290,63 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
+  const visibleTiles = currentPage?.tiles
+    // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
+    .filter((tile) => tile.link !== pathname)
+    // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
+    .filter((tile) => !framed || tile.feature !== PASSKEY_FLAG)
+    .filter(
+      (tile) =>
+        !isWallet(tile) ||
+        !(
+          (appParams.mode &&
+            appParams.blockchain &&
+            !supportsBlockchain(getWallet(tile, appParams).type, appParams.blockchain as Blockchain)) ||
+          (appParams.wallets && !appParams.wallets.split(',').includes(getWallet(tile, appParams).type))
+        ),
+    )
+    // A link tile that stands for a wallet obeys the integrator's wallets allowlist too.
+    .filter(
+      (tile) =>
+        !tile.walletType || !appParams.wallets || appParams.wallets.split(',').includes(tile.walletType),
+    )
+    // ...and the selected blockchain: a wallet that does not serve it is not offered.
+    .filter(
+      (tile) =>
+        !tile.blockchains ||
+        !appParams.blockchain ||
+        tile.blockchains.includes(appParams.blockchain as Blockchain),
+    );
+
+  const authTitle = translate(
+    'screens/home',
+    connectTo?.type === WalletType.MAIL || specialMode === SpecialMode.LOGIN || specialMode === SpecialMode.LOGIN_MAIL
+      ? 'Login to DFX Services'
+      : 'Connect your wallet',
+  );
+  const authDescription = translate(
+    'screens/home',
+    currentPage?.id === 'login' && connectTo == null ? 'Choose how to continue' : 'Choose a wallet to continue',
+  );
+
+  const connectContent = connectTo ? (
+    <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
+      <ConnectWrapper
+        rootRef={rootRef}
+        wallet={connectTo.type}
+        blockchain={selectedBlockchain}
+        isConnect={specialMode === SpecialMode.CONNECT}
+        onLogin={() => setLoginSuccessful(true)}
+        onCancel={() => {
+          if (specialMode === SpecialMode.WALLET && connectTo.type === WalletType.PASSKEY)
+            closedPasskey.current = openPasskey;
+          setConnectTo(undefined);
+        }}
+        onSwitch={(type) => setConnectTo((current) => ({ ...current, type }))}
+      />
+    </Suspense>
+  ) : undefined;
+
   useLayoutOptions({
     noHeader: Boolean(openPasskey && connectTo?.type === WalletType.PASSKEY),
     title: isEmbedded ? title : undefined,
@@ -258,22 +362,12 @@ function HomeScreenContent(): JSX.Element {
         </div>
       ) : (
         <div className="z-1 flex flex-grow flex-col items-center w-full">
-          {connectTo ? (
-            <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
-              <ConnectWrapper
-                rootRef={rootRef}
-                wallet={connectTo.type}
-                blockchain={selectedBlockchain}
-                isConnect={specialMode === SpecialMode.CONNECT}
-                onLogin={() => setLoginSuccessful(true)}
-                onCancel={() => {
-                  if (specialMode === SpecialMode.WALLET && connectTo.type === WalletType.PASSKEY)
-                    closedPasskey.current = openPasskey;
-                  setConnectTo(undefined);
-                }}
-                onSwitch={(type) => setConnectTo((c) => ({ ...c, type }))}
-              />
-            </Suspense>
+          {usesAuthSurface ? (
+            <AuthSurface title={authTitle} description={connectTo ? undefined : authDescription}>
+              {connectContent ?? <AuthChoices tiles={visibleTiles ?? []} onSelect={handleNext} />}
+            </AuthSurface>
+          ) : connectContent ? (
+            connectContent
           ) : framedWallet ? (
             <PasskeyFrameNote />
           ) : (
@@ -299,44 +393,70 @@ function HomeScreenContent(): JSX.Element {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
-                {currentPage.tiles
-                  // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
-                  .filter((t) => t.link !== pathname)
-                  // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
-                  .filter((t) => !framed || t.feature !== PASSKEY_FLAG)
-                  .filter(
-                    (t) =>
-                      !isWallet(t) ||
-                      !(
-                        (appParams.mode &&
-                          appParams.blockchain &&
-                          !supportsBlockchain(getWallet(t, appParams).type, appParams.blockchain as Blockchain)) ||
-                        (appParams.wallets && !appParams.wallets.split(',').includes(getWallet(t, appParams).type))
-                      ),
-                  )
-                  // A link tile that stands for a wallet obeys the integrator's wallets allowlist too.
-                  .filter(
-                    (t) => !t.walletType || !appParams.wallets || appParams.wallets.split(',').includes(t.walletType),
-                  )
-                  // ...and the selected blockchain: a wallet that does not serve it is not offered.
-                  .filter(
-                    (t) => !t.blockchains || !appParams.blockchain || t.blockchains.includes(appParams.blockchain as Blockchain),
-                  )
-                  .map((t) => (
-                    <TileComponent key={t.id} tile={t} onClick={handleNext} />
-                  ))}
+                {visibleTiles?.map((t) => <TileComponent key={t.id} tile={t} onClick={handleNext} />)}
               </div>
             </>
           )}
         </div>
       )}
-      {!connectTo && image && (
+      {!connectTo && image && !usesAuthSurface && (
         <div className="absolute bottom-0 w-full">
           <img src={image} className="w-full" />
         </div>
       )}
     </>
   );
+}
+
+function AuthSurface({
+  children,
+  title,
+  description,
+}: PropsWithChildren<{ title: string; description?: string }>): JSX.Element {
+  return (
+    <section className="dfx-wallet-auth" aria-labelledby="dfx-wallet-auth-title">
+      <header className="dfx-wallet-auth-header">
+        <h1 id="dfx-wallet-auth-title">{title}</h1>
+        {description && <p>{description}</p>}
+      </header>
+      <div className="dfx-wallet-auth-content">{children}</div>
+    </section>
+  );
+}
+
+function AuthChoices({ tiles, onSelect }: { tiles: Tile[]; onSelect: (tile: Tile) => void }): JSX.Element {
+  const { translate } = useSettingsContext();
+
+  return (
+    <div className="dfx-wallet-auth-choices">
+      {tiles.map((tile) => (
+        <button
+          key={tile.id}
+          type="button"
+          data-dfx-tile={tile.id}
+          disabled={tile.disabled}
+          onClick={() => onSelect(tile)}
+        >
+          <span className="dfx-wallet-auth-choice-icon" aria-hidden="true">
+            <AuthChoiceIcon key={tile.img} tile={tile} />
+          </span>
+          <span className="dfx-wallet-auth-choice-label">
+            <strong>{translate('screens/home', authTileLabel(tile))}</strong>
+            {tile.disabled && <small>{translate('screens/home', 'Coming Soon')}</small>}
+          </span>
+          {!tile.disabled && <span className="dfx-wallet-auth-choice-arrow" aria-hidden="true">›</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (tile.id === 'login-with-mail') return <span className="dfx-wallet-auth-choice-fallback">@</span>;
+  if ((!isWallet(tile) && tile.walletType == null) || imageFailed) return <DfxIcon icon={IconVariant.WALLET} />;
+  return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
 }
 
 function TileComponent({ tile, onClick }: { tile: Tile; onClick: (t: Tile) => void }): JSX.Element {
@@ -348,12 +468,13 @@ function TileComponent({ tile, onClick }: { tile: Tile; onClick: (t: Tile) => vo
   return (
     <div
       ref={tileRef}
-      className="relative aspect-square overflow-hidden"
+      className="dfx-wallet-tile relative aspect-square overflow-hidden"
       style={{ borderRadius: '4%', boxShadow: '0px 0px 5px 3px rgba(0, 0, 0, 0.25)' }}
     >
       <img
         src={tile.img}
         alt={tile.title && translate('screens/home', tile.title)}
+        data-dfx-tile={tile.id}
         className={tile.disabled ? 'opacity-60' : 'cursor-pointer'}
         onClick={() => onClick(tile)}
       />

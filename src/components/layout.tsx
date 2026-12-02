@@ -1,8 +1,12 @@
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSettingsContext } from 'src/contexts/settings.context';
+import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import { Routes } from '../App';
+import { FeatureTree } from '../config/feature-tree';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { isNode } from '../util/utils';
@@ -10,6 +14,7 @@ import { isWebComponent } from '../util/web-component-mode';
 import { InfoBannerComponent } from './info-banner';
 import { Navigation } from './navigation';
 import { ServiceNoticeBanner } from './service-notice-banner';
+import '../wallet-design.css';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
@@ -21,10 +26,22 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
 
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const { pathname, search } = useLocation();
-  const isRealunitWorkspace = pathname === '/realunit' || pathname.startsWith('/realunit/');
+  const isRealunitWorkspace = /^\/realunit(?:\/|$)/i.test(pathname);
   const { clearParams } = useNavigation();
-  const { borderless } = useAppParams();
+  const { borderless, headless, mode, wallet } = useAppParams();
+  const { isEmbedded } = useAppHandlingContext();
   const webComponent = isWebComponent();
+  const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
+  const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
+  const usesWalletDesign =
+    !isEmbedded &&
+    !webComponent &&
+    !isRealunitWorkspace &&
+    !isPartnerWorkspace &&
+    modeUsesDfxStyle &&
+    !borderless &&
+    headless !== 'true';
+  const isTradeStart = pathname === '/buy' || pathname === '/sell' || pathname === '/swap';
 
   useEffect(() => {
     if (noHeader) setIsNavigationOpen(false);
@@ -49,7 +66,8 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   return (
     <div
       id="app-root"
-      className={`h-full flex flex-col ${webComponent ? 'relative' : ''}`}
+      className={`h-full flex flex-col ${webComponent ? 'relative' : ''} ${usesWalletDesign ? 'dfx-wallet-shell' : ''}`}
+      data-dfx-wallet={usesWalletDesign ? 'standalone' : undefined}
       ref={rootRef}
       onClick={onClick}
     >
@@ -62,6 +80,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
           isOpen={isNavigationOpen}
           setIsOpen={setIsNavigationOpen}
           small={smallMenu}
+          walletDesign={usesWalletDesign}
         />
       )}
 
@@ -71,7 +90,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
       )}
 
       <div
-        className="relative flex flex-col flex-grow overflow-auto"
+        className="dfx-wallet-scroll relative flex flex-col flex-grow overflow-auto"
         ref={(el) => {
           if (el) {
             modalRootRef.current = el;
@@ -81,16 +100,57 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
       >
         <div className="flex flex-grow justify-center">
           <div
-            className={`relative w-full ${!noMaxWidth && !isRealunitWorkspace && 'max-w-screen-md'} flex flex-grow flex-col items-center ${
+            className={`dfx-wallet-content relative w-full ${
+              !noMaxWidth && !isRealunitWorkspace && 'max-w-screen-md'
+            } flex flex-grow flex-col items-center ${
               textStart || isRealunitWorkspace ? 'text-start' : 'text-center'
             } ${!(noPadding || borderless) && 'p-5'} gap-2`}
+            data-dfx-width={noMaxWidth ? 'wide' : 'default'}
+            data-dfx-padding={noPadding || borderless ? 'none' : 'default'}
           >
             <ServiceNoticeBanner />
+            {usesWalletDesign && title && <h1 className="dfx-wallet-page-heading">{title}</h1>}
+            {usesWalletDesign && isTradeStart && <TradeNavigation pathname={pathname} title={title} />}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
-            {children}
+            <WalletDesignProvider enabled={usesWalletDesign}>{children}</WalletDesignProvider>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function TradeNavigation({ pathname, title }: { pathname: string; title?: string }): JSX.Element | null {
+  const { navigate } = useNavigation();
+  const { translate } = useSettingsContext();
+  const links = [
+    { path: '/buy', label: translate('navigation/links', 'Buy') },
+    { path: '/sell', label: translate('navigation/links', 'Sell') },
+    { path: '/swap', label: translate('navigation/links', 'Swap') },
+  ];
+  const activeLink = links.find(({ path }) => path === pathname);
+
+  if (!activeLink || activeLink.label !== title) return null;
+
+  function onClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    event.preventDefault();
+    navigate({ pathname: path }, { clearParams: ['lightning', 'key'] });
+  }
+
+  return (
+    <nav className="dfx-wallet-trade-navigation" aria-label={links.map(({ label }) => label).join(', ')}>
+      {links.map(({ path, label }) => (
+        <a
+          key={path}
+          href={path}
+          aria-current={pathname === path ? 'page' : undefined}
+          onClick={(event) => onClick(event, path)}
+        >
+          {label}
+        </a>
+      ))}
+    </nav>
   );
 }

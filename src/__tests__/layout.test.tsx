@@ -1,8 +1,12 @@
 const mockClearParams = jest.fn();
-const mockAppParams: { borderless?: boolean } = {};
+const mockNavigate = jest.fn();
+const mockAppParams: { borderless?: boolean; headless?: string; mode?: string; wallet?: string } = {};
 let mockAttachNavRef = true;
 let mockWebComponent = false;
+let mockIsEmbedded = false;
 
+jest.mock('@dfx.swiss/react', () => ({ Blockchain: {} }));
+jest.mock('src/contexts/wallet.context', () => ({ WalletType: {} }));
 jest.mock('../App', () => ({
   __esModule: true,
   Routes: [
@@ -13,11 +17,19 @@ jest.mock('../App', () => ({
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
-  useNavigation: () => ({ clearParams: mockClearParams }),
+  useNavigation: () => ({ clearParams: mockClearParams, navigate: mockNavigate }),
+}));
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_namespace: string, label: string) => label }),
 }));
 
 jest.mock('src/hooks/app-params.hook', () => ({
   useAppParams: () => mockAppParams,
+}));
+
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ isEmbedded: mockIsEmbedded }),
 }));
 
 jest.mock('src/util/web-component-mode', () => ({
@@ -51,8 +63,9 @@ jest.mock('src/components/navigation', () => {
         isOpen: boolean;
         setIsOpen: (value: boolean) => void;
         small?: boolean;
+        walletDesign?: boolean;
       }
-    >(function NavigationMock({ title, backButton, onBack, isOpen, setIsOpen, small }, ref) {
+    >(function NavigationMock({ title, backButton, onBack, isOpen, setIsOpen, small, walletDesign }, ref) {
       return (
         <div
           ref={mockAttachNavRef ? ref : undefined}
@@ -60,8 +73,9 @@ jest.mock('src/components/navigation', () => {
           data-small={small ? 'true' : 'false'}
           data-open={isOpen ? 'true' : 'false'}
           data-back-button={backButton ? 'true' : 'false'}
+          data-wallet-design={walletDesign ? 'true' : 'false'}
         >
-          {title ? <span data-testid="nav-title">{title}</span> : null}
+          {title && !walletDesign ? <span data-testid="nav-title">{title}</span> : null}
           {onBack ? (
             <button type="button" data-testid="nav-back" onClick={onBack}>
               back
@@ -82,6 +96,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Layout } from 'src/components/layout';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
+import { useWalletDesign } from 'src/contexts/wallet-design.context';
 import { Routes } from '../App';
 
 const defaultRouteChildren = [{ path: 'kyc', isKycScreen: true }, { path: 'account' }];
@@ -92,6 +107,14 @@ function ApplyLayoutConfig({ config }: { config: LayoutConfig }): null {
     setConfig(config);
   }, [config, setConfig]);
   return null;
+}
+
+function WalletDesignProbe(): JSX.Element {
+  return (
+    <div data-testid="page-content" data-wallet-design-context={useWalletDesign() ? 'enabled' : 'disabled'}>
+      page
+    </div>
+  );
 }
 
 function contentColumn(): HTMLElement {
@@ -141,9 +164,14 @@ function renderLayout({
 describe('Layout', () => {
   beforeEach(() => {
     mockClearParams.mockReset();
+    mockNavigate.mockReset();
     mockAppParams.borderless = undefined;
+    mockAppParams.headless = undefined;
+    mockAppParams.mode = undefined;
+    mockAppParams.wallet = undefined;
     mockAttachNavRef = true;
     mockWebComponent = false;
+    mockIsEmbedded = false;
     mockIsNode.mockReset();
     mockIsNode.mockImplementation((e: EventTarget | null) => e != null && 'nodeType' in e);
     Routes[0].children = [...defaultRouteChildren];
@@ -162,8 +190,9 @@ describe('Layout', () => {
 
     expect(root.firstElementChild).toBe(nav);
     expect(column.firstElementChild).toBe(screen.getByTestId('service-notice-banner'));
-    expect(column.children[1]).toBe(banner);
-    expect(column.children[2]).toBe(page);
+    expect(column.children[1]).toBe(screen.getByRole('heading', { name: 'Support tickets' }));
+    expect(column.children[2]).toBe(banner);
+    expect(column.children[3]).toBe(page);
     expect(banner.parentElement).toBe(column);
     expect(nav.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -175,7 +204,8 @@ describe('Layout', () => {
     expect(modalRootRef.current).toBe(scrollRef.current);
     expect(modalRootRef.current?.className.split(/\s+/)).toContain('overflow-auto');
     expect(modalRootRef.current?.contains(banner)).toBe(true);
-    expect(screen.getByTestId('nav-title')).toHaveTextContent('Support tickets');
+    expect(screen.queryByTestId('nav-title')).not.toBeInTheDocument();
+    expect(nav).toHaveAttribute('data-wallet-design', 'true');
     expect(nav).toHaveAttribute('data-small', 'false');
   });
 
@@ -258,6 +288,7 @@ describe('Layout', () => {
     mockWebComponent = true;
     renderLayout();
     expect(appRoot().className.split(/\s+/)).toContain('relative');
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
     expect(appRoot().querySelector('.absolute.inset-0')).toBeNull();
 
     fireEvent.click(screen.getByTestId('open-nav'));
@@ -305,6 +336,8 @@ describe('Layout', () => {
     expect(classes).not.toContain('text-center');
     expect(classes).not.toContain('max-w-screen-md');
     expect(classes).not.toContain('p-5');
+    expect(contentColumn()).toHaveAttribute('data-dfx-width', 'wide');
+    expect(contentColumn()).toHaveAttribute('data-dfx-padding', 'none');
     expect(screen.getByTestId('navigation')).toHaveAttribute('data-small', 'true');
 
     fireEvent.click(screen.getByTestId('nav-back'));
@@ -315,6 +348,77 @@ describe('Layout', () => {
     mockAppParams.borderless = true;
     renderLayout();
     expect(contentColumn().className.split(/\s+/)).not.toContain('p-5');
+  });
+
+  it('scopes the wallet design only to standalone first-party DFX routes', () => {
+    const { unmount } = renderLayout({ path: '/buy', children: <WalletDesignProbe /> });
+    expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'enabled');
+    expect(appRoot()).not.toHaveAttribute('data-dfx-route');
+    expect(appRoot().className.split(/\s+/)).toContain('dfx-wallet-shell');
+    expect(contentColumn()).toHaveAttribute('data-dfx-width', 'default');
+    expect(contentColumn()).toHaveAttribute('data-dfx-padding', 'default');
+    unmount();
+
+    for (const mode of ['home', 'buy', 'sell', 'login']) {
+      mockAppParams.mode = mode;
+      const { unmount: unmountNamedDfxMode } = renderLayout({ path: '/buy' });
+      expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
+      unmountNamedDfxMode();
+    }
+
+    mockAppParams.mode = undefined;
+    mockIsEmbedded = true;
+    renderLayout({ path: '/buy', children: <WalletDesignProbe /> });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+  });
+
+  it.each([
+    ['/RealUnit/quotes/7', {}],
+    ['/partner', {}],
+    ['/partner/onboarding-fee', {}],
+    ['/buy', { mode: 'partner' }],
+    ['/buy', { mode: 'bitcoinonly' }],
+    ['/buy', { mode: 'kevinsoell' }],
+    ['/buy', { mode: 'realunit' }],
+    ['/kyc', { wallet: 'RealUnit' }],
+    ['/buy', { mode: 'Home' }],
+    ['/buy', { headless: 'true' }],
+    ['/buy', { borderless: true }],
+  ])('does not scope the wallet design on excluded route %s', (path, params) => {
+    Object.assign(mockAppParams, params);
+    renderLayout({ path });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+  });
+
+  it('renders the trade links only on start routes and keeps navigation params scoped', () => {
+    const { unmount } = renderLayout({ path: '/sell', config: { title: 'Sell' } });
+    const tradeNavigation = screen.getByRole('navigation', { name: 'Buy, Sell, Swap' });
+    expect(tradeNavigation).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sell' })).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Buy' }));
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/buy' }, { clearParams: ['lightning', 'key'] });
+    unmount();
+
+    renderLayout({ path: '/buy/info', config: { title: 'Buy' } });
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('does not render trade links without the matching trade title', () => {
+    const { unmount } = renderLayout({ path: '/account' });
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+    unmount();
+
+    renderLayout({ path: '/sell', config: { title: 'Buy' } });
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('never exposes a dynamic route path on the layout root', () => {
+    renderLayout({ path: '/tx/transaction-id/transaction-secret' });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-route');
+    expect(appRoot().outerHTML).not.toContain('transaction-secret');
   });
 
   it('leaves the scroll ref unchanged on unmount', () => {
@@ -342,6 +446,13 @@ describe('Layout', () => {
     expect(classes).not.toContain('max-w-screen-md');
     expect(classes).not.toContain('text-center');
     unmountNested();
+
+    const { unmount: unmountCaseInsensitive } = renderLayout({ path: '/RealUnit/quotes/7' });
+    classes = contentColumn().className.split(/\s+/);
+    expect(classes).toContain('text-start');
+    expect(classes).not.toContain('max-w-screen-md');
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    unmountCaseInsensitive();
 
     renderLayout({ path: '/account' });
     expect(contentColumn().className.split(/\s+/)).toContain('max-w-screen-md');
