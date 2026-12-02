@@ -2,9 +2,12 @@
 // runs in the full-stack harness (e2e-stack/specs/account.spec.ts, "/settings turns optional e-mails off and back on").
 // The ErrorHint mock renders the message without any role, so the live region asserted below is the component's own.
 // The translate mock returns `<language>:<section>:<text>`, so the section and a language change are visible.
+// The report hook is mocked here to assert what the component itself reports; optional-mails-setting-reporting.test.tsx
+// runs the real ErrorHint and the real hook.
 
 const mockGetMailPreference = jest.fn();
 const mockSetMailPreference = jest.fn();
+const mockReportDisplayedError = jest.fn();
 let mockIsLoggedIn = true;
 let mockLanguage = 'T';
 
@@ -30,6 +33,10 @@ jest.mock('src/contexts/settings.context', () => ({
 
 jest.mock('src/hooks/mail-preference.hook', () => ({
   useMailPreference: () => ({ getMailPreference: mockGetMailPreference, setMailPreference: mockSetMailPreference }),
+}));
+
+jest.mock('src/hooks/report-displayed-error.hook', () => ({
+  useReportDisplayedError: (...args: unknown[]) => mockReportDisplayedError(...args),
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -63,6 +70,17 @@ async function renderLoaded(optionalMails: boolean): Promise<HTMLElement> {
   return screen.findByRole('checkbox', { name: LABEL });
 }
 
+// every value the component handed to the report hook over all renders, without the renders that report nothing
+function reported(): unknown[] {
+  return Array.from(new Set(mockReportDisplayedError.mock.calls.map(([message]) => message))).filter(
+    (message) => message !== undefined,
+  );
+}
+
+function lastReported(): unknown {
+  return mockReportDisplayedError.mock.calls[mockReportDisplayedError.mock.calls.length - 1][0];
+}
+
 async function click(checkbox: HTMLElement): Promise<void> {
   await act(async () => {
     fireEvent.click(checkbox);
@@ -78,9 +96,7 @@ describe('OptionalMailsSetting', () => {
 
   it('names every optional and every mandatory kind of email', () => {
     expect(OPTIONAL_MAILS_TITLE).toBe('Emails');
-    expect(OPTIONAL_MAILS_LABEL).toBe(
-      'Optional emails (newsletters, marketing, announcements, community invitations)',
-    );
+    expect(OPTIONAL_MAILS_LABEL).toBe('Optional emails (newsletters, marketing, announcements, community invitations)');
     expect(MANDATORY_MAILS_NOTE).toBe(
       'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
     );
@@ -97,8 +113,12 @@ describe('OptionalMailsSetting', () => {
     expect(screen.getByRole('heading', { name: t(OPTIONAL_MAILS_TITLE) })).toBeInTheDocument();
     expect(screen.getByText('loading')).toBeInTheDocument();
     expect(screen.getByText(NOTE)).toBeInTheDocument();
+    // #65728A on white (about 4.9:1) meets WCAG AA for small text; dfxGray-700 (#9AA5B8, about 2.5:1) does not
+    expect(screen.getByText(NOTE)).toHaveClass('text-dfxGray-800');
     expect(screen.getByRole('alert')).toBeEmptyDOMElement();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(mockReportDisplayedError).toHaveBeenCalledWith(undefined);
+    expect(reported()).toEqual([]);
   });
 
   it('reads the preference once when the login completes after the first render', async () => {
@@ -193,6 +213,9 @@ describe('OptionalMailsSetting', () => {
 
     expect(screen.getByRole('alert')).toBe(liveRegion);
     expect(liveRegion).toHaveTextContent('Save failed');
+    expect(within(liveRegion).getByTestId('error-hint')).toHaveTextContent(/^Save failed$/);
+    // the API's own message is reported by ErrorHint, not a second time by the component
+    expect(reported()).toEqual([]);
     expect(checkbox).toHaveProperty('checked', false);
     expect(checkbox).toHaveAttribute('aria-busy', 'false');
     expect(screen.queryByTestId('optional-mails-saving')).not.toBeInTheDocument();
@@ -209,14 +232,37 @@ describe('OptionalMailsSetting', () => {
     ['no message', {}],
     ['a message that is not text', { message: 42 }],
     ['nothing', undefined],
-  ])('shows the translated save error for a rejection with %s', async (_case, rejection) => {
-    mockSetMailPreference.mockRejectedValue(rejection);
+  ])(
+    'shows the translated save error and reports the untranslated one for a rejection with %s',
+    async (_case, rejection) => {
+      mockSetMailPreference.mockRejectedValue(rejection);
+      const checkbox = await renderLoaded(true);
+
+      await click(checkbox);
+
+      const fallback = within(screen.getByRole('alert')).getByText(t(SAVE_ERROR));
+      expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(`^${t(SAVE_ERROR)}$`));
+      // #C54863 on white (about 4.7:1) meets WCAG AA for small text
+      expect(fallback).toHaveClass('text-dfxRedBlue-300', 'text-sm');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(reported()).toEqual([SAVE_ERROR]);
+      expect(lastReported()).toBe(SAVE_ERROR);
+      expect(checkbox).toHaveProperty('checked', true);
+    },
+  );
+
+  it('clears a save error without a message on the next success and reports nothing any more', async () => {
+    mockSetMailPreference.mockRejectedValueOnce(new Error('')).mockResolvedValueOnce({ optionalMails: false });
     const checkbox = await renderLoaded(true);
 
     await click(checkbox);
-
     expect(screen.getByRole('alert')).toHaveTextContent(t(SAVE_ERROR));
-    expect(checkbox).toHaveProperty('checked', true);
+
+    await click(checkbox);
+
+    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+    expect(lastReported()).toBeUndefined();
+    expect(checkbox).toHaveProperty('checked', false);
   });
 
   it('announces a read error instead of the switch', async () => {
@@ -225,7 +271,9 @@ describe('OptionalMailsSetting', () => {
     render(<OptionalMailsSetting />);
 
     expect(await screen.findByText('Unauthorized')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Unauthorized');
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Unauthorized$/);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Unauthorized');
+    expect(reported()).toEqual([]);
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
@@ -239,8 +287,10 @@ describe('OptionalMailsSetting', () => {
 
     render(<OptionalMailsSetting />);
 
-    expect(await screen.findByText(t(LOAD_ERROR))).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(t(LOAD_ERROR));
+    expect(await screen.findByText(t(LOAD_ERROR))).toHaveClass('text-dfxRedBlue-300', 'text-sm');
+    expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(`^${t(LOAD_ERROR)}$`));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(reported()).toEqual([LOAD_ERROR]);
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
 
@@ -256,6 +306,7 @@ describe('OptionalMailsSetting', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(t(SAVE_ERROR, 'DE'));
     expect(mockSetMailPreference).toHaveBeenCalledTimes(1);
+    expect(reported()).toEqual([SAVE_ERROR]);
   });
 
   it('translates a read error in the new language after a language change', async () => {
@@ -268,6 +319,7 @@ describe('OptionalMailsSetting', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(t(LOAD_ERROR, 'FR'));
     expect(screen.queryByText(t(LOAD_ERROR))).not.toBeInTheDocument();
+    expect(reported()).toEqual([LOAD_ERROR]);
   });
 
   it.each([

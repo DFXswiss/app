@@ -169,6 +169,8 @@ describe('Settings Danger Zone', () => {
 
     expect(screen.getByRole('button', { name: 'Danger Zone' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(LEGAL_NOTICE)).toBeInTheDocument();
+    // #65728A on white (about 4.9:1) meets WCAG AA for small text; dfxGray-700 (#9AA5B8, about 2.5:1) does not
+    expect(screen.getByText(LEGAL_NOTICE)).toHaveClass('text-dfxGray-800');
     expect(screen.getByRole('button', { name: 'Delete account' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Danger Zone' }));

@@ -253,7 +253,7 @@
   },
   "settings-optional-mails": {
     "title": "Einstellungen: optionale E-Mails",
-    "description": "Einstellungen: Schalter für optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen), eingeschaltet und ausgeschaltet, mit dem Hinweis, dass E-Mails zu Transaktionen und Auszahlungen, KYC und Compliance, Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen immer gesendet werden; dazu der Zustand während des Speicherns, der Fehler, wenn die Einstellung nicht gelesen, und der Fehler, wenn sie nicht gespeichert werden kann."
+    "description": "Einstellungen: Schalter für optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen), eingeschaltet und ausgeschaltet, mit dem Hinweis, dass E-Mails zu Transaktionen und Auszahlungen, KYC und Compliance, Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen immer gesendet werden; dazu der Zustand während des Speicherns, der Fehler, wenn die Einstellung nicht gelesen, und der Fehler, wenn sie nicht gespeichert werden kann, einmal mit der Meldung der API und einmal mit dem eigenen Text, wenn die API keine Meldung sendet."
   },
   "dashboard-financial-log-validity": {
     "title": "Financial-Log-Gültigkeit",

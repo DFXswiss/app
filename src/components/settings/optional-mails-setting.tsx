@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useMailPreference } from 'src/hooks/mail-preference.hook';
+import { useReportDisplayedError } from 'src/hooks/report-displayed-error.hook';
 
 export const OPTIONAL_MAILS_TITLE = 'Emails';
 export const OPTIONAL_MAILS_LABEL = 'Optional emails (newsletters, marketing, announcements, community invitations)';
@@ -41,6 +42,11 @@ export function OptionalMailsSetting(): JSX.Element {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<MailPreferenceError>();
 
+  // ErrorHint reports the API's own message; a failure without one is reported here with the untranslated fallback,
+  // so a report never carries UI-language text and a language change does not file a second one
+  const fallbackError = error && !error.message ? FALLBACK_ERROR[error.kind] : undefined;
+  useReportDisplayedError(fallbackError);
+
   useEffect(() => {
     if (!isLoggedIn) return;
 
@@ -63,7 +69,9 @@ export function OptionalMailsSetting(): JSX.Element {
 
   return (
     <StyledVerticalStack full gap={2}>
-      <h2 className="text-dfxGray-800 font-semibold text-base text-center">{translate(SECTION, OPTIONAL_MAILS_TITLE)}</h2>
+      <h2 className="text-dfxGray-800 font-semibold text-base text-center">
+        {translate(SECTION, OPTIONAL_MAILS_TITLE)}
+      </h2>
       {optionalMails === undefined ? (
         !error && <StyledLoadingSpinner size={SpinnerSize.SM} />
       ) : (
@@ -91,12 +99,15 @@ export function OptionalMailsSetting(): JSX.Element {
           )}
         </div>
       )}
-      <p id={noteId} className="text-dfxGray-700 text-sm text-center">
+      {/* dfxGray-800 (#65728A, about 4.9:1 on white) meets WCAG AA for small text */}
+      <p id={noteId} className="text-dfxGray-800 text-sm text-center">
         {translate(SECTION, MANDATORY_MAILS_NOTE)}
       </p>
       {/* live region: exists before an error appears, so screen readers announce it */}
       <div role="alert" className="w-full">
-        {error && <ErrorHint message={error.message ?? translate(SECTION, FALLBACK_ERROR[error.kind])} />}
+        {error?.message && <ErrorHint message={error.message} />}
+        {/* dfxRedBlue-300 (#C54863, about 4.7:1 on white) meets WCAG AA for small text */}
+        {fallbackError && <p className="text-dfxRedBlue-300 text-sm">{translate(SECTION, fallbackError)}</p>}
       </div>
     </StyledVerticalStack>
   );
