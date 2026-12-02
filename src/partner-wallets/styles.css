@@ -69,7 +69,7 @@
   min-width: 0;
   min-height: 100vh;
   padding: clamp(8px, 3vw, 32px);
-  overflow-x: clip;
+  overflow: hidden auto;
   background: var(--partner-bg);
   color: var(--partner-text);
   font-family: 'Partner Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -359,8 +359,10 @@
 }
 
 .partner-kpi {
+  position: relative;
   display: block;
   min-width: 0;
+  overflow: hidden;
   padding: 14px;
   border: 1px solid var(--partner-border);
   border-radius: 14px;
@@ -373,11 +375,9 @@
 
 .partner-kpi-label {
   display: block;
-  overflow: hidden;
   font-size: 10px;
   font-weight: 500;
   line-height: 1.375;
-  text-overflow: ellipsis;
 }
 
 .partner-kpi-value {
@@ -415,6 +415,7 @@
   display: block;
   margin-top: 4px;
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   line-height: 15px;
 }
 
@@ -538,6 +539,7 @@
 
 .partner-breakdown-rows {
   min-height: 0;
+  max-width: 100%;
   overflow-x: auto;
 }
 

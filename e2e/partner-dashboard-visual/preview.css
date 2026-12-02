@@ -9,8 +9,8 @@ body {
   height: 100%;
 }
 
-body {
-  overflow: hidden;
+html {
+  overflow: hidden auto;
 }
 
 #partner-dashboard-preview {
@@ -19,7 +19,6 @@ body {
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  overflow: hidden;
 }
 
 .partner-preview-chrome {
@@ -34,10 +33,32 @@ body {
 }
 
 .partner-preview-scroll {
+  position: relative;
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+}
+
+.partner-preview-content {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.partner-preview-column {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.partner-preview-column > .partner-dashboard-root {
+  flex: 1 1 auto;
+  align-self: stretch;
 }
 
 .partner-preview-chrome img {

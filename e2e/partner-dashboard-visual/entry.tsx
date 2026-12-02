@@ -40,12 +40,16 @@ async function main(): Promise<void> {
         </span>
       </header>
       <div className="partner-preview-scroll" data-testid="partner-preview-scroll">
-        <PartnerDashboard
-          load={provider.load}
-          getRate={provider.getRate}
-          initialLanguage={language(params.get('language'))}
-          previewLabel="Lokale Demo"
-        />
+        <div className="partner-preview-content">
+          <div className="partner-preview-column">
+            <PartnerDashboard
+              load={provider.load}
+              getRate={provider.getRate}
+              initialLanguage={language(params.get('language'))}
+              previewLabel="Lokale Demo"
+            />
+          </div>
+        </div>
       </div>
     </>,
   );
