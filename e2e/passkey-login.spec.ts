@@ -888,10 +888,16 @@ test.beforeEach(async ({ context }) => {
 test.describe('Passkey login', () => {
   test('shows the passkey tile when the feature flag is set', async ({ page }) => {
     await openLogin(page);
-    const passkeyTile = page.locator('img[src$="login-passkey.jpg"]');
-    await expect(passkeyTile).toBeVisible();
-    await expect.poll(async () => passkeyTile.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-    await shoot(page, 'passkey-login-tiles.png', [passkeyTile]);
+    const tiles = [
+      page.locator('img[src$="cryptowallet_en.jpg"]'),
+      page.locator('img[src$="mail_en.jpg"]'),
+      page.locator('img[src$="login-passkey.jpg"]'),
+    ];
+    for (const tile of tiles) {
+      await expect(tile).toBeVisible();
+      await expect.poll(() => tile.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    await shoot(page, 'passkey-login-tiles.png', tiles);
   });
 
   test('opens registration and login when this browser can use passkeys', async ({ page }) => {
