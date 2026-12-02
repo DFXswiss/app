@@ -37,8 +37,9 @@ before comparison failures; `--update-snapshots` is rejected.
 
 ## Handbook baselines
 
-The handbook spec uses the dashboard component, official assets and synthetic fixtures. It writes 64 Playwright
-baselines to `e2e/screenshots/baseline/` at 1440 and 390 CSS pixels. Both widths show the German, light, CHF default;
+The handbook spec uses the dashboard component, official assets and synthetic fixtures. It writes 64 full-page and two
+viewport-sized Playwright baselines to `e2e/screenshots/baseline/` at 1440 and 390 CSS pixels. Both widths show the German,
+light, CHF default;
 dark mode; English, French and Italian; EUR and USD; all nine period and group combinations; both chart metrics; and
 both expanded data tables. Seven data and exchange-rate states are recorded at each width in both themes.
 
@@ -46,8 +47,7 @@ The empty dashboard has all-zero metrics and no rows. The empty chart keeps the 
 dashboard visible. Privacy suppression shows the visibility threshold. The rate pending and rate error cases show
 the CHF fallback. The local `presentation` query keeps the dashboard or exchange-rate request pending until the
 page closes, or produces the rate error or fully empty dashboard. The rate and data error images show the retry
-controls. The demo badge stays visible and the chart, breakdown and referral are captured as part of the full page
-where those sections exist.
+controls. Full-page screenshots include the chart, breakdown and referral where those sections appear.
 
 These are handbook baselines for the local frontend preview. The published product depends on the Partner Wallets
 app route and statistics API.
@@ -55,6 +55,12 @@ app route and statistics API.
 The handbook spec captures full-page states and two viewport-sized frontend screenshots for the design comparison. The
 comparison page pairs them with date-matched screenshots of the original design, which are kept as historical reference
 images. Both sides use the same synthetic figures, German, CHF and the light theme.
+
+The immutable originals are `e2e/screenshots/partner-dashboard-design-desktop.png` and
+`e2e/screenshots/partner-dashboard-design-mobile.png`. They are approved DFX Design Pod originals captured on
+2026-12-02 at the fixed fixture time, with de-CH, CHF and the light theme, at 1440 × 1000 and 390 × 844 CSS pixel
+viewports. Their exact historical bytes were first committed in `b9781b7b215c374137cdbef226cb4b5e09639a45` and are
+not generated or updated by Playwright.
 
 Run only the handbook baselines without changing them:
 

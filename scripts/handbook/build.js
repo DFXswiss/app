@@ -153,6 +153,7 @@ function markedParse(md) {
       'h6',
       'hr',
       'img',
+      'input',
       'li',
       'ol',
       'p',
@@ -176,6 +177,7 @@ function markedParse(md) {
       h5: ['id'],
       h6: ['id'],
       img: ['alt', 'src', 'title'],
+      input: ['checked', 'disabled', 'type'],
       ol: ['start'],
       td: ['align'],
       th: ['align'],
@@ -191,6 +193,22 @@ function markedParse(md) {
     allowProtocolRelative: false,
     disallowedTagsMode: 'discard',
     enforceHtmlBoundary: true,
+    exclusiveFilter: (frame) => frame.tag === 'input' && frame.attribs.type !== 'checkbox',
+    transformTags: {
+      input: (_tagName, attribs) => {
+        if (String(attribs.type || '').toLowerCase() !== 'checkbox') {
+          return { tagName: 'input', attribs: {} };
+        }
+        return {
+          tagName: 'input',
+          attribs: {
+            type: 'checkbox',
+            disabled: '',
+            ...(Object.prototype.hasOwnProperty.call(attribs, 'checked') ? { checked: '' } : {}),
+          },
+        };
+      },
+    },
   });
 }
 

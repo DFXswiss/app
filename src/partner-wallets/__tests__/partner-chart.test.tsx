@@ -9,8 +9,8 @@ import {
   PartnerChart,
   partnerChartLabelIndices,
   partnerChartValue,
-} from './partner-chart';
-import { type Bucket, type ChartLabels, type PartnerChartProps } from './types';
+} from '../partner-chart';
+import { type Bucket, type ChartLabels, type PartnerChartProps } from '../types';
 
 type ChartProps = {
   height: number;
@@ -150,7 +150,6 @@ describe('PartnerChart helpers', () => {
     expect(xAxis.type).toBe('category');
     expect(light.grid?.padding).toEqual({ left: 4, right: 4 });
     expect(light.chart?.fontFamily).toContain('Partner Inter');
-    expect(light.responsive).toBeUndefined();
     expect(tooltip.x.formatter(0)).toBe('03. Nov. 2026');
     expect(tooltip.x.formatter(0, { dataPointIndex: 0.5 })).toBe('03. Nov. 2026');
     expect(tooltip.x.formatter('ignored', { dataPointIndex: 1 })).toBe('04. Nov. 2026');
@@ -201,7 +200,20 @@ describe('PartnerChart helpers', () => {
       '28. Nov.',
       '2. Dez.',
     ]);
-    expect(options.responsive).toBeUndefined();
+    expect(options.responsive?.[0].breakpoint).toBe(640);
+    expect(options.responsive?.[0].options.xaxis.overwriteCategories.filter(Boolean)).toEqual([
+      '3. Nov.',
+      '18. Nov.',
+      '2. Dez.',
+    ]);
+
+    const weekly = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, granularity: 'week' }, 'volume');
+    expect((weekly.xaxis as typeof xAxis).overwriteCategories.filter(Boolean)).toHaveLength(4);
+    expect(weekly.responsive?.[0].options.xaxis.overwriteCategories.filter(Boolean)).toHaveLength(2);
+
+    const monthly = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, granularity: 'month' }, 'volume');
+    const monthlyMobile = monthly.responsive?.[0].options.xaxis.overwriteCategories as string[];
+    expect(monthlyMobile.flatMap((label, index) => (label ? [index] : []))).toEqual([0, 29]);
 
     const french = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, locale: 'fr-CH' }, 'volume');
     const italian = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, locale: 'it-CH' }, 'volume');

@@ -12,6 +12,8 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 COPY scripts/handbook/verify-partner-screenshots.cjs ./scripts/handbook/
 COPY e2e/partner-dashboard-handbook.spec.ts ./e2e/
 COPY e2e/screenshots/baseline/ ./e2e/screenshots/baseline/
+COPY e2e/screenshots/partner-dashboard-design-desktop.png ./e2e/screenshots/
+COPY e2e/screenshots/partner-dashboard-design-mobile.png ./e2e/screenshots/
 RUN node scripts/handbook/verify-partner-screenshots.cjs && touch /approved
 
 FROM node:24-alpine AS builder
@@ -37,7 +39,8 @@ COPY README.md CONTRIBUTING.md ./
 
 COPY --from=screenshot-audit /approved /tmp/partner-handbook-approved
 RUN NODE_PATH=./_handbook-deps/node_modules node --test \
-    scripts/handbook/deep-link.node-test.cjs scripts/handbook/markdown-security.node-test.cjs
+    scripts/handbook/deep-link.node-test.cjs scripts/handbook/markdown-security.node-test.cjs \
+    scripts/handbook/verify-partner-screenshots.node-test.cjs
 RUN NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js /out
 
 FROM nginx:1.30.7-alpine

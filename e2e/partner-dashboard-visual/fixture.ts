@@ -2,6 +2,7 @@ import type {
   BreakdownRow,
   Bucket,
   DashboardRequest,
+  Granularity,
   PartnerSnapshot,
   ReferenceRate,
   TradeValues,
@@ -112,16 +113,34 @@ function tradeValues(values: SourceValues | null): TradeValues | null {
   return values ? { ...values, total: total(values) } : null;
 }
 
-function nextDay(date: string): string {
-  const result = new Date(date);
-  result.setUTCDate(result.getUTCDate() + 1);
-  return result.toISOString();
+function inclusiveBucketRange(
+  anchor: string,
+  granularity: Granularity,
+  reportFrom: string,
+  reportTo: string,
+): Pick<Bucket, 'from' | 'to'> {
+  const start = new Date(anchor);
+  const end = new Date(anchor);
+
+  if (granularity === 'month') end.setUTCMonth(end.getUTCMonth() + 1);
+  else end.setUTCDate(end.getUTCDate() + (granularity === 'week' ? 7 : 1));
+
+  const clampedStart = Math.max(start.getTime(), Date.parse(reportFrom));
+  const clampedEnd = Math.min(end.getTime() - 1, Date.parse(reportTo));
+  return {
+    from: new Date(clampedStart).toISOString(),
+    to: new Date(clampedEnd).toISOString(),
+  };
 }
 
-function buckets(rows: TimelineBucket[]): Bucket[] {
+function buckets(
+  rows: TimelineBucket[],
+  granularity: Granularity,
+  reportFrom: string,
+  reportTo: string,
+): Bucket[] {
   return rows.map((row) => ({
-    from: row.date,
-    to: nextDay(row.date),
+    ...inclusiveBucketRange(row.date, granularity, reportFrom, reportTo),
     suppressed: row.suppressed,
     volume: tradeValues(row.volume),
     transactions: tradeValues(row.transactions),
@@ -212,7 +231,7 @@ function snapshot(
       paid: statistic.referral.creditPaid,
       open: statistic.referral.creditOpen,
     },
-    buckets: buckets(timeline.buckets),
+    buckets: buckets(timeline.buckets, request.granularity, statistic.period.from, FIXTURE_TO),
   };
 }
 

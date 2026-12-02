@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { constants, existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { link, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 const REFERENCE_SLUGS = [
   '1024-850-CHF-light-de-filled-volume.png',
@@ -30,6 +31,7 @@ const regenerate = process.env.PARTNER_DASHBOARD_VISUAL_REGENERATE === '1';
 const outputDirValue = process.env.PARTNER_DASHBOARD_VISUAL_OUTPUT_DIR;
 const outputDir = outputDirValue ? resolve(root, outputDirValue) : undefined;
 const sectionReferenceDir = join(referenceDir, 'sections');
+const resolvedReferenceDir = realpathSync(referenceDir);
 const screenshotOptions = { animations: 'disabled', caret: 'hide', fullPage: true } as const;
 const elementScreenshotOptions = { animations: 'disabled', caret: 'hide' } as const;
 const GEOMETRY_TEST_IDS = new Set([
@@ -67,12 +69,91 @@ const GEOMETRY_TEST_IDS = new Set([
 if (regenerate && !outputDir) {
   throw new Error('PARTNER_DASHBOARD_VISUAL_OUTPUT_DIR is required when regeneration is enabled');
 }
-if (outputDir) {
-  const relativeToReference = relative(referenceDir, outputDir);
-  if (outputDir === referenceDir || (!relativeToReference.startsWith(`..${sep}`) && relativeToReference !== '..')) {
+function isWithin(parent: string, candidate: string): boolean {
+  const child = relative(parent, candidate);
+  return child === '' || (!child.startsWith(`..${sep}`) && child !== '..');
+}
+
+function resolveWithMissingTail(candidate: string): string {
+  const missing: string[] = [];
+  let ancestor = candidate;
+  while (!existsSync(ancestor)) {
+    missing.unshift(basename(ancestor));
+    const parent = dirname(ancestor);
+    if (parent === ancestor) throw new Error(`Unable to resolve output path: ${candidate}`);
+    ancestor = parent;
+  }
+  return resolve(realpathSync(ancestor), ...missing);
+}
+
+function assertSafeOutputPath(candidate: string): void {
+  if (isWithin(referenceDir, candidate) || isWithin(resolvedReferenceDir, resolveWithMissingTail(candidate))) {
     throw new Error('Generated screenshots must be written outside the immutable reference directory');
   }
+  if (existsSync(candidate) && lstatSync(candidate).isSymbolicLink()) {
+    throw new Error(`Generated screenshot output must not be a symbolic link: ${candidate}`);
+  }
 }
+
+async function ensureSafeOutputDirectory(directory: string): Promise<void> {
+  assertSafeOutputPath(directory);
+  await mkdir(directory, { recursive: true });
+  if (lstatSync(directory).isSymbolicLink() || isWithin(resolvedReferenceDir, await realpath(directory))) {
+    throw new Error(`Generated screenshot output resolved to an unsafe directory: ${directory}`);
+  }
+}
+
+async function writeSafeArtifact(filePath: string, contents: string | Buffer): Promise<void> {
+  const directory = dirname(filePath);
+  await ensureSafeOutputDirectory(directory);
+  assertSafeOutputPath(filePath);
+
+  const temporaryDirectory = await mkdtemp(join(directory, `.${basename(filePath)}-`));
+  const temporaryFile = join(temporaryDirectory, 'artifact');
+  try {
+    const handle = await open(
+      temporaryFile,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
+    );
+    try {
+      await handle.writeFile(contents);
+      await handle.chmod(0o600);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+
+    assertSafeOutputPath(filePath);
+    await rename(temporaryFile, filePath);
+  } finally {
+    await rm(temporaryDirectory, { force: true, recursive: true });
+  }
+}
+
+test('replaces an existing hard-linked artifact without changing its source', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'partner-dashboard-artifact-'));
+  const sourcePath = join(directory, 'source.png');
+  const outputPath = join(directory, 'output.png');
+
+  try {
+    await writeFile(sourcePath, 'original', { mode: 0o600 });
+    await link(sourcePath, outputPath);
+    const sourceBefore = await stat(sourcePath);
+    expect((await stat(outputPath)).ino).toBe(sourceBefore.ino);
+
+    await writeSafeArtifact(outputPath, 'replacement');
+
+    expect(await readFile(sourcePath, 'utf8')).toBe('original');
+    expect(await readFile(outputPath, 'utf8')).toBe('replacement');
+    expect((await stat(outputPath)).ino).not.toBe(sourceBefore.ino);
+    expect((await stat(outputPath)).mode & 0o777).toBe(0o600);
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+if (outputDir) assertSafeOutputPath(outputDir);
 
 interface Case {
   width: number;
@@ -203,13 +284,13 @@ async function captureSections(page: Page, slug: string, visualCase: Case): Prom
   ];
   const sectionOutputDir = outputDir ? join(outputDir, 'sections') : undefined;
 
-  if (sectionOutputDir) await mkdir(sectionOutputDir, { recursive: true });
+  if (sectionOutputDir) await ensureSafeOutputDirectory(sectionOutputDir);
 
   for (const capture of captures) {
     const fileName = `${stem}-${capture.name}.png`;
     const actual = await capture.locator.screenshot(elementScreenshotOptions);
 
-    if (sectionOutputDir) await writeFile(join(sectionOutputDir, fileName), actual);
+    if (sectionOutputDir) await writeSafeArtifact(join(sectionOutputDir, fileName), actual);
     if (!existsSync(sectionReferenceDir)) continue;
 
     const referencePath = join(sectionReferenceDir, fileName);
@@ -303,10 +384,10 @@ for (const slug of REFERENCE_SLUGS) {
     const actualPng = await stableFullPageScreenshot(page);
 
     if (regenerate && outputDir) {
-      await mkdir(outputDir, { recursive: true });
+      await ensureSafeOutputDirectory(outputDir);
       await Promise.all([
-        writeFile(join(outputDir, basename(slug)), actualPng),
-        writeFile(
+        writeSafeArtifact(join(outputDir, basename(slug)), actualPng),
+        writeSafeArtifact(
           join(outputDir, basename(slug).replace(/\.png$/, '.json')),
           `${JSON.stringify(actualGeometry, null, 2)}\n`,
         ),

@@ -9,8 +9,8 @@ import {
   formatNumber,
   hasDisplayData,
   usableRate,
-} from './data';
-import type { PartnerSnapshot, ReferenceRate } from './types';
+} from '../data';
+import type { PartnerSnapshot, ReferenceRate } from '../types';
 
 const rate: ReferenceRate = { date: '2026-12-01', CHF: 0.8, USD: 1.2, source: 'ecb' };
 

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { DashboardRequest, PartnerChartProps, PartnerSnapshot, ReferenceRate } from './types';
+import type { DashboardRequest, PartnerChartProps, PartnerSnapshot, ReferenceRate } from '../types';
 
-jest.mock('./partner-chart', () => ({
+jest.mock('../partner-chart', () => ({
   PartnerChart: ({ buckets, currency, granularity }: PartnerChartProps) => (
     <section
       data-testid="partner-metric-chart"
@@ -12,7 +12,7 @@ jest.mock('./partner-chart', () => ({
   ),
 }));
 
-import { PartnerDashboard } from './partner-dashboard';
+import { PartnerDashboard } from '../partner-dashboard';
 
 const demoRate: ReferenceRate = { date: '2026-12-01', CHF: 0.8, USD: 1.2, source: 'demo' };
 

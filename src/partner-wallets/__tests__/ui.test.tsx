@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { COPY } from './copy';
-import { BreakdownPanel, KpiTile, ReferralCard, SegmentedControl } from './ui';
+import { COPY } from '../copy';
+import { BreakdownPanel, KpiTile, ReferralCard, SegmentedControl } from '../ui';
 
 describe('partner dashboard primitives', () => {
   it('renders an accessible segmented control and emits enabled choices', () => {

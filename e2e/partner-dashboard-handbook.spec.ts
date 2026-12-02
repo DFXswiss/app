@@ -156,6 +156,37 @@ async function choosePeriodAndGranularity(page: Page, visualCase: HandbookCase):
   }
 }
 
+async function expectReadableAxisLabels(page: Page): Promise<void> {
+  const svg = page.getByTestId('partner-metric-chart').locator('.apexcharts-svg');
+  const labels = svg.locator('.apexcharts-xaxis-texts-g > text').filter({ hasText: /\S/u });
+  await expect(labels.first()).toBeVisible();
+  await expect(labels.last()).toBeVisible();
+
+  const svgBox = await svg.boundingBox();
+  if (!svgBox) throw new Error('Unable to measure the chart SVG');
+  let right = svgBox.x;
+
+  for (const label of await labels.all()) {
+    const bounds = await label.boundingBox();
+    if (!bounds) continue;
+    expect(bounds.x, (await label.textContent()) ?? undefined).toBeGreaterThanOrEqual(right);
+    right = bounds.x + bounds.width;
+  }
+  expect(right).toBeLessThanOrEqual(svgBox.x + svgBox.width);
+}
+
+async function expectExactWeeklyDates(page: Page): Promise<void> {
+  const chart = page.getByTestId('partner-metric-chart');
+  const toggle = chart.getByRole('button', { expanded: false });
+  await toggle.click();
+  const rows = chart.getByRole('table').getByRole('row');
+  await expect(rows.nth(1).getByRole('rowheader')).toHaveText('03. Nov. 2026 – 08. Nov. 2026');
+  await expect(rows.nth(3).getByRole('rowheader')).toHaveText('16. Nov. 2026 – 22. Nov. 2026');
+  await expect(rows.nth(5).getByRole('rowheader')).toHaveText('30. Nov. 2026 – 02. Dez. 2026');
+  await chart.getByRole('button', { expanded: true }).click();
+  await expect(chart.getByRole('table')).toHaveCount(0);
+}
+
 async function exposeWholeDocument(page: Page): Promise<void> {
   await page.addStyleTag({
     content: `
@@ -189,6 +220,14 @@ async function openHandbookCase(
   visualCase: HandbookCase,
 ): Promise<void> {
   await isolateLocalPreview(page);
+  // ApexCharts measures its labels on first render. Load fonts before releasing the fixture.
+  await page.route(
+    (url) => url.hostname === '127.0.0.1' && url.pathname === '/fixture-responses.json',
+    async (route) => {
+      await loadFonts(page);
+      await route.continue();
+    },
+  );
 
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await page.clock.setFixedTime(new Date('2026-12-02T11:00:00.000Z'));
@@ -228,6 +267,9 @@ async function openHandbookCase(
   }
 
   await loadFonts(page);
+  if (await chart.locator('.apexcharts-svg').isVisible()) await expectReadableAxisLabels(page);
+  if (visualCase.name === 'period-30-week') await expectExactWeeklyDates(page);
+
   await page.mouse.move(0, 0);
 }
 

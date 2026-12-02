@@ -70,10 +70,10 @@ export function formatPartnerChartAxis(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
-export function partnerChartLabelIndices(bucketCount: number): number[] {
+export function partnerChartLabelIndices(bucketCount: number, maxLabels = DESKTOP_LABEL_COUNT): number[] {
   if (bucketCount <= 0) return [];
 
-  const labelCount = Math.min(bucketCount, DESKTOP_LABEL_COUNT);
+  const labelCount = Math.min(bucketCount, maxLabels);
   const indices = Array.from({ length: labelCount }, (_, index) =>
     labelCount === 1 ? 0 : Math.round((index * (bucketCount - 1)) / (labelCount - 1)),
   );
@@ -86,9 +86,11 @@ export function buildPartnerChartOptions(
   metric: Metric,
 ): ApexOptions {
   const { buckets, currency, granularity, labels, locale, theme } = props;
-  const labelIndices = new Set(partnerChartLabelIndices(buckets.length));
   const categories = buckets.map((bucket) => formatPartnerChartDate(bucket, granularity, locale));
-  const overwriteCategories = categories.map((label, index) => (labelIndices.has(index) ? label : ''));
+  const axisLabels = (maxLabels: number) => {
+    const indices = new Set(partnerChartLabelIndices(buckets.length, maxLabels));
+    return categories.map((label, index) => (indices.has(index) ? label : ''));
+  };
   const axisColor = theme === 'dark' ? '#90a1b8' : '#566174';
   const gridColor = theme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#dde5f0';
   const lineColor = theme === 'dark' ? '#5fa8ff' : '#1e6ef7';
@@ -136,6 +138,12 @@ export function buildPartnerChartOptions(
     },
     markers: { size: 0, hover: { size: 4 } },
     noData: { style: { fontSize: '14px' } },
+    responsive: [
+      {
+        breakpoint: 640,
+        options: { xaxis: { overwriteCategories: axisLabels(granularity === 'day' ? 3 : 2) } },
+      },
+    ],
     stroke: { curve: 'smooth', lineCap: 'round', width: 2 },
     theme: { mode: theme },
     tooltip: {
@@ -164,7 +172,7 @@ export function buildPartnerChartOptions(
         showDuplicates: false,
         style: { colors: axisColor, fontSize: '11px' },
       },
-      overwriteCategories,
+      overwriteCategories: axisLabels(granularity === 'week' ? 4 : DESKTOP_LABEL_COUNT),
       tickAmount: 'dataPoints',
       tickPlacement: 'on',
       tooltip: { enabled: true },

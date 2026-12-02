@@ -39,3 +39,19 @@ test('keeps only explicit attributes on allowed Markdown tags', () => {
   assert.match(html, /<a href="https:\/\/dfx\.swiss" title="DFX">DFX<\/a>/u);
   assert.doesNotMatch(html, /\b(?:target|style|onclick)\s*=/iu);
 });
+
+test('preserves only the two inert GFM task-list states', () => {
+  const html = markedParse(
+    '- [x] reviewed\n- [ ] pending\n\n' +
+      '<input type="text" name="unsafe" value="secret" onclick="alert(1)">' +
+      '<input type="checkbox" checked name="unsafe" value="secret" onfocus="alert(1)">',
+  );
+  assert.equal(
+    html,
+    '<ul>\n' +
+      '<li><input type="checkbox" disabled checked /> reviewed</li>\n' +
+      '<li><input type="checkbox" disabled /> pending</li>\n' +
+      '</ul>\n' +
+      '<p><input type="checkbox" disabled checked /></p>\n',
+  );
+});

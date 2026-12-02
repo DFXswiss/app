@@ -108,6 +108,20 @@
   max-width: 100%;
 }
 
+/* ApexCharts centres every category label on its tick. Keep the two endpoint
+   labels inside the SVG crop without moving the ticks or the plot itself. */
+.partner-chart__plot .apexcharts-xaxis-texts-g > text:first-child {
+  text-anchor: start !important;
+}
+
+.partner-chart__plot .apexcharts-xaxis-texts-g > text:last-child {
+  text-anchor: end !important;
+}
+
+.partner-chart__plot .apexcharts-xaxis-texts-g > text:only-child {
+  text-anchor: middle !important;
+}
+
 .partner-chart__plot .apexcharts-tooltip,
 .partner-chart__plot .apexcharts-xaxistooltip {
   border-color: var(--partner-chart-border);
