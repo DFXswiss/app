@@ -112,33 +112,43 @@ not allowed in the wallet, and Spark code in the wallet files is not exempt from
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
-`develop` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it: besides network access, it allows the
-wallet files only a fixed list of imports from `@dfx.swiss/core`, `@dfx.swiss/react`, `@dfx.swiss/wallet` (subpaths
-included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient` and `DfxData`, which stay out)
-and the app's modules outside the wallet folder, because the app's contexts and hooks wrap the DFX API, and only a
-fixed list of other npm packages (`react`, `react-router-dom`, `bignumber.js`, `@dfx.swiss/react-components`); any
-other package fails. Type-only imports are free. `import()` and `require` are checked against the same lists; one
-with a computed module name fails, and so do `require` used other than as a direct call (`require.context`),
+`develop` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it in this app. It checks that
+`createWalletApi` builds its `WalletApi` on the versioned DFX API URL and that only `wallet-client.ts` constructs a
+`DfxHttpClient` or `WalletApi`; that `WalletApi` addresses only `wallet/` below that URL is checked in
+DFXswiss/packages (`packages/core/src/__tests__/wallet-api-base-url.test.ts`), and the URL `useWalletApi` uses is for
+the review. It allows the wallet files only a fixed list of named imports from `@dfx.swiss/core`, `@dfx.swiss/react`,
+`@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
+and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
+wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
+`passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
+`useWalletContext`). Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and
+`@dfx.swiss/react-components`; any other package fails. Type-only imports are free. `import()` and `require` may load
+only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
+computed module name. Also failing are `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
-name, `webpackChunk*`), `import.meta`, workers (also as `window.Worker` or `navigator.serviceWorker`), network globals
-reached through a global object (`window['fetch']`, `window.navigator.sendBeacon`, also through `top`, `parent`,
-`frames`, `opener`, a frame `window[0]` or `document.defaultView`), destructuring one from a global object, copying a
-global object (`{ ...window }`, `const { ...all } = window`), `RTCPeerConnection`, `WebTransport`, `caches`,
-`new Image()`, `new Audio()`, a computed property of a global object, code from a string (`eval` and `Function` in any
-use, also `(0, eval)` and through a global object, and a timer given a string, also `window.setTimeout`), HTML written
-as a string (`innerHTML`, `outerHTML`, `srcdoc`, `insertAdjacentHTML`, `document.write`, `dangerouslySetInnerHTML`),
-`<script>`, `<iframe>`, `<object>`, `<embed>`, `<link>`, `<form>` and `<base>`, media elements whose URL may leave the
-app (only app paths and inline data are allowed, for `srcSet` in every candidate; `/\` counts as leaving), spread
-attributes on media elements, and `createElement` of such elements (also React's `createElement` imported by name).
-Every wallet file is checked, whatever its script extension (JSX also in `.js`, platform files such as
-`wallet-client.web.ts`) and also in a subfolder of a wallet name (`passkey-*/`); no other file may carry a wallet name
-or sit in such a subfolder (a `package.json` there could redirect the import), a symbolic link with a wallet name
-fails (webpack resolves imports from its target), and an import of a non-source file with a wallet name fails. A syntax
-check cannot follow every indirection, and the review rejects these: a global object under another name, `Reflect.get`,
+name, `webpackChunk*`), `import.meta`, workers (`Worker`, `SharedWorker`, `importScripts`, `navigator.serviceWorker`),
+the network globals `fetch`, `fetchLater`, `WebSocket`, `WebSocketStream`, `XMLHttpRequest`, `EventSource`,
+`sendBeacon`, `RTCPeerConnection` (also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image` and `Audio` in
+any use, each also reached through a global object (`window['fetch']`, `window.navigator.sendBeacon`, through
+`globalThis`, `window`, `self`, `global`, `top`, `parent`, `frames`, `opener`, a frame `window[0]` or
+`document.defaultView`) or destructured from one, copying a global object (`{ ...window }`,
+`const { ...all } = window`), a computed property of a global object, code from a string (`eval` and `Function` in
+any use, also `(0, eval)` and through a global object, and a timer given a string, also `window.setTimeout`), HTML
+written as a string (`innerHTML`, `outerHTML`, `srcdoc`, `insertAdjacentHTML`, `document.write`,
+`dangerouslySetInnerHTML`), `<script>`, `<iframe>`, `<frame>`, `<object>`, `<embed>`, `<link>`, `<portal>`, `<form>`,
+`<base>` and `<meta>`, media elements whose URL may leave the app (allowed are app paths, `#` fragments, `blob:` and
+`data:` URLs, for `srcSet` in every candidate; `/\` counts as leaving), spread attributes on media elements, and
+`createElement` of such elements (also React's `createElement` imported by name). Every wallet file is checked,
+whatever its script extension (JSX also in `.js`, platform files such as `wallet-client.web.ts`) and also in a
+subfolder of a wallet name (`passkey-*/`); no other file may carry a wallet name or sit in such a subfolder (a
+`package.json` there could redirect the import), a symbolic link with a wallet name fails (webpack resolves imports
+from its target), and an import of a non-source file with a wallet name fails. A syntax check cannot follow every
+indirection, and the review rejects these: a global object under another name, `Reflect.get`,
 `Object.getOwnPropertyDescriptor` or `Object.assign` of a global object, a tag name or a string for a timer passed
 through a variable, `element['innerHTML']`, setting `.src` or `setAttribute` on an existing element, `FontFace`,
-`Notification` with an icon, worklets, a link's `ping`, and styles (a CSS `url(…)` outside the app). A pull request
-that breaks it is rejected.
+`Notification` with an icon, worklets, a link's `ping`, navigation by script that carries wallet data
+(`window.open`, `location`), and styles (a CSS `url(…)` outside the app). A pull request that breaks it is rejected.
 
 ## Compliance AML UI
 
