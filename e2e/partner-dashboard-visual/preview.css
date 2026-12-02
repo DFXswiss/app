@@ -42,8 +42,11 @@ body {
 
 .partner-preview-chrome img {
   display: block;
-  width: 74px;
-  height: 23px;
+  width: 4.6rem;
+  max-width: 100%;
+  height: auto;
+  /* Match the host navigation's subpixel centering in the Chromium reference. */
+  margin-block-start: 0.03125px;
 }
 
 .partner-preview-menu {

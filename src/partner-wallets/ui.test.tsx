@@ -40,10 +40,10 @@ describe('partner dashboard primitives', () => {
     expect(onChange).toHaveBeenLastCalledWith(2);
   });
 
-  it('renders ready and withheld KPI and referral variants', () => {
+  it('renders ready, unavailable KPI and withheld referral variants', () => {
     render(
       <>
-        <KpiTile testId="kpi" label="Label" secondary wide withheld>
+        <KpiTile testId="kpi" label="Label" secondary wide unavailable="Unavailable">
           Withheld
         </KpiTile>
         <KpiTile testId="ready-kpi" label="Ready label">
@@ -54,8 +54,8 @@ describe('partner dashboard primitives', () => {
           label="Referral"
           value={null}
           currency="CHF"
-          locale="en-CH"
-          withheld="Withheld"
+          locale="en-US"
+          unavailable="Unavailable"
           captionTestId="withheld-referral-caption"
         />
         <ReferralCard
@@ -63,23 +63,26 @@ describe('partner dashboard primitives', () => {
           label="Ready referral"
           value={12.5}
           currency="CHF"
-          locale="en-CH"
-          withheld="Withheld"
+          locale="en-US"
+          unavailable="Unavailable"
           caption="Account-wide"
           captionTestId="ready-referral-caption"
         />
       </>,
     );
-    expect(screen.getByTestId('kpi')).toHaveAttribute('data-state', 'withheld');
+    expect(screen.getByTestId('kpi')).toHaveAttribute('data-state', 'unavailable');
+    expect(screen.getByTestId('kpi')).toHaveTextContent('–');
+    expect(screen.getByTestId('kpi-caption')).toHaveTextContent('Unavailable');
     expect(screen.getByTestId('ready-kpi')).toHaveAttribute('data-state', 'ready');
     expect(screen.getByTestId('ready-kpi')).toHaveTextContent('Ready label');
     expect(screen.getByTestId('ready-kpi')).toHaveTextContent('Ready value');
-    expect(screen.getByTestId('referral')).toHaveTextContent('Withheld');
+    expect(screen.getByTestId('referral')).toHaveTextContent('–');
     expect(screen.queryByTestId('withheld-referral-caption')).not.toBeInTheDocument();
     expect(screen.getByTestId('ready-referral')).toHaveAttribute('data-state', 'ready');
     expect(screen.getByText('12.50 CHF', { exact: true })).toBeInTheDocument();
     expect(screen.getByTestId('ready-referral-caption')).toHaveTextContent('Account-wide');
-    expect(screen.getAllByTestId('kpi-value')).toHaveLength(4);
+    expect(screen.getAllByTestId('kpi-value')).toHaveLength(2);
+    expect(screen.getAllByTestId('kpi-absent')).toHaveLength(2);
   });
 
   it('renders populated, withheld and empty breakdowns', () => {
@@ -93,7 +96,7 @@ describe('partner dashboard primitives', () => {
         ]}
         factor={1}
         currency="CHF"
-        locale="en-CH"
+        locale="en-US"
         copy={COPY.en}
       />,
     );
@@ -109,10 +112,11 @@ describe('partner dashboard primitives', () => {
         rows={[]}
         factor={1}
         currency="CHF"
-        locale="en-CH"
+        locale="en-US"
         copy={COPY.en}
       />,
     );
-    expect(screen.getByTestId('breakdown')).toHaveTextContent('No breakdown available');
+    expect(screen.getByTestId('breakdown')).toHaveAttribute('data-state', 'empty');
+    expect(screen.getByTestId('breakdown')).toHaveTextContent('No data.');
   });
 });

@@ -2,6 +2,7 @@
   --partner-chart-axis: #566174;
   --partner-chart-border: #dde5f0;
   --partner-chart-control: #eef3fa;
+  --partner-chart-tab: #566174;
   --partner-chart-surface: #ffffff;
   --partner-chart-text: #0b1426;
   background: var(--partner-chart-surface);
@@ -14,9 +15,10 @@
 }
 
 .partner-chart--dark {
-  --partner-chart-axis: #8a99b7;
+  --partner-chart-axis: #90a1b8;
   --partner-chart-border: rgba(255, 255, 255, 0.1);
   --partner-chart-control: rgba(255, 255, 255, 0.06);
+  --partner-chart-tab: #bdc9d9;
   --partner-chart-surface: #081e3a;
   --partner-chart-text: #f9fafb;
 }
@@ -59,11 +61,10 @@
 }
 
 .partner-chart__tab {
-  appearance: none;
   background: transparent;
   border: 0;
   border-radius: 999px;
-  color: var(--partner-chart-axis);
+  color: var(--partner-chart-tab);
   cursor: pointer;
   font-family: 'Partner Source Code Pro', 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
@@ -94,7 +95,7 @@
 }
 
 .partner-chart__plot {
-  height: 278px;
+  height: 275px;
   min-width: 0;
 }
 
@@ -115,16 +116,16 @@
   align-items: center;
   color: var(--partner-chart-axis);
   display: flex;
-  font-size: 12px;
+  font-size: 14px;
   justify-content: center;
   margin: 0;
-  min-height: 194px;
+  min-height: 192px;
   text-align: center;
 }
 
 .partner-chart__table-control {
   margin-top: 8px;
-  min-height: 24px;
+  min-height: 21px;
 }
 
 .partner-chart__table-control button {
@@ -138,7 +139,6 @@
   line-height: 18px;
   padding: 0;
   text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .partner-chart__table-wrap {

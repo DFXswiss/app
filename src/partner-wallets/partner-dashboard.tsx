@@ -31,7 +31,7 @@ import './styles.css';
 type SnapshotState =
   | { status: 'loading' }
   | { status: 'ready'; snapshot: PartnerSnapshot }
-  | { status: 'error' };
+  | { status: 'error'; message?: string };
 
 type RateState =
   | { status: 'pending' }
@@ -65,8 +65,10 @@ export function PartnerDashboard({
       try {
         const snapshot = await load(request, controller.signal);
         if (!controller.signal.aborted) setSnapshotState({ status: 'ready', snapshot });
-      } catch {
-        if (!controller.signal.aborted) setSnapshotState({ status: 'error' });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setSnapshotState({ status: 'error', message: error instanceof Error ? error.message : undefined });
+        }
       }
     })();
     return () => controller.abort();
@@ -97,22 +99,35 @@ export function PartnerDashboard({
     () => (snapshotState.status === 'ready' ? convertBuckets(snapshotState.snapshot.buckets, volumeFactor) : []),
     [snapshotState, volumeFactor],
   );
+  const convertedReferral =
+    snapshotState.status === 'ready'
+      ? {
+          volume: convertValue(snapshotState.snapshot.referral.volume, referralFactor),
+          earned: convertValue(snapshotState.snapshot.referral.earned, referralFactor),
+          paid: convertValue(snapshotState.snapshot.referral.paid, referralFactor),
+          open: convertValue(snapshotState.snapshot.referral.open, referralFactor),
+        }
+      : null;
   const rateStatus =
-    rateState.status === 'pending'
-      ? copy.ratePending
-      : rateState.status === 'error'
-        ? copy.rateError
-        : `${copy.approximate} · ${rateState.rate.source === 'demo' ? copy.demoRate : copy.ecbRate} ${copy.from} ${formatDate(
-            rateState.rate.date,
-            locale,
-          )}`;
+    rateState.status === 'pending' ? (
+      copy.ratePending
+    ) : rateState.status === 'error' ? (
+      copy.rateError
+    ) : (
+      <>
+        {copy.approximate}
+        {' ·'}
+        {' '}
+        {`${rateState.rate.source === 'demo' ? copy.demoRate : copy.ecbRate} ${copy.from} ${formatDate(rateState.rate.date, locale)}`}
+      </>
+    );
 
   const changePeriod = (period: Period) => setRequest((current) => ({ ...current, period }));
   const changeGranularity = (granularity: Granularity) => setRequest((current) => ({ ...current, granularity }));
 
   return (
     <section className={`partner-dashboard-root theme-${theme}`} data-testid="partner-dashboard-root" data-theme={theme}>
-      <div className="partner-dashboard-shell">
+      <div className={`partner-dashboard-shell${snapshotState.status === 'error' ? ' has-error' : ''}`}>
         <header className="partner-header" data-testid="partner-header">
           <div className="partner-brand-lockup">
             <img className="partner-logo" src={theme === 'light' ? logoDark : logoWhite} alt="DFX" />
@@ -137,132 +152,139 @@ export function PartnerDashboard({
               value={language}
               options={LANGUAGES.map((value) => ({ value, label: value.toUpperCase(), testId: `lang-${value}` }))}
               onChange={setLanguage}
+              className="partner-language-switcher"
               testId="language-switcher"
             />
           </div>
         </header>
 
-        <section className="partner-kpi-period" data-testid="kpi-period-section">
-          <div className="partner-filter-row">
-            <div className="partner-currency-group">
-              <div className="partner-currency-wrap">
-                <span className="partner-filter-label">{copy.currency}</span>
+        {snapshotState.status === 'error' ? (
+          <div className="partner-state partner-error" data-testid="dashboard-error" role="alert">
+            <p>{snapshotState.message || copy.dataError}</p>
+            <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+              {copy.retry}
+            </button>
+          </div>
+        ) : (
+          <section className="partner-kpi-period" data-testid="kpi-period-section">
+            <div className="partner-filter-row">
+              <div className="partner-currency-group">
+                <div className="partner-currency-wrap">
+                  <span className="partner-filter-label">{copy.currency}</span>
+                  <SegmentedControl
+                    ariaLabel={copy.currency}
+                    value={effectiveCurrency}
+                    options={CURRENCIES.map((value) => ({
+                      value,
+                      label: value,
+                      testId: `currency-${value.toLowerCase()}`,
+                    }))}
+                    onChange={setCurrency}
+                    disabled={(value) => value !== 'CHF' && rateState.status !== 'ready'}
+                    className="partner-currency-switcher"
+                    testId="currency-switcher"
+                  />
+                </div>
+                <div className="partner-currency-status" data-testid="currency-status" data-state={rateState.status}>
+                  {rateState.status === 'error' ? <span>{rateStatus}</span> : rateStatus}
+                  {rateState.status === 'error' ? (
+                    <button type="button" onClick={() => setRateAttempt((attempt) => attempt + 1)}>
+                      {copy.retry}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <div className="partner-time-controls" data-testid="period-controls">
                 <SegmentedControl
-                  ariaLabel={copy.currency}
-                  value={effectiveCurrency}
-                  options={CURRENCIES.map((value) => ({ value, label: value, testId: `currency-${value.toLowerCase()}` }))}
-                  onChange={setCurrency}
-                  disabled={(value) => value !== 'CHF' && rateState.status !== 'ready'}
-                  className="partner-currency-switcher"
-                  testId="currency-switcher"
+                  ariaLabel={copy.period}
+                  value={request.period}
+                  options={PERIODS.map((value) => ({ value, label: copy.periods[value], testId: `period-${value}` }))}
+                  onChange={changePeriod}
+                  className="partner-period-control"
+                />
+                <SegmentedControl
+                  ariaLabel={copy.granularity}
+                  value={request.granularity}
+                  options={GRANULARITIES.map((value) => ({
+                    value,
+                    label: copy.granularities[value],
+                    testId: `granularity-${value}`,
+                  }))}
+                  onChange={changeGranularity}
+                  className="partner-granularity-control"
                 />
               </div>
-              <div className="partner-currency-status" data-testid="currency-status" data-state={rateState.status}>
-                <span>{rateStatus}</span>
-                {rateState.status === 'error' ? (
-                  <button type="button" onClick={() => setRateAttempt((attempt) => attempt + 1)}>
-                    {copy.retry}
-                  </button>
-                ) : null}
-              </div>
             </div>
-            <div className="partner-time-controls" data-testid="period-controls">
-              <SegmentedControl
-                ariaLabel={copy.period}
-                value={request.period}
-                options={PERIODS.map((value) => ({ value, label: copy.periods[value], testId: `period-${value}` }))}
-                onChange={changePeriod}
-                className="partner-period-control"
-              />
-              <SegmentedControl
-                ariaLabel={copy.granularity}
-                value={request.granularity}
-                options={GRANULARITIES.map((value) => ({
-                  value,
-                  label: copy.granularities[value],
-                  testId: `granularity-${value}`,
-                }))}
-                onChange={changeGranularity}
-                className="partner-granularity-control"
-              />
-            </div>
-          </div>
 
-          {snapshotState.status === 'loading' ? (
-            <div className="partner-state partner-loading" data-testid="dashboard-loading" role="status">
-              <span className="partner-spinner" aria-hidden="true" />
-              {copy.loading}
-            </div>
-          ) : snapshotState.status === 'error' ? (
-            <div className="partner-state partner-error" data-testid="dashboard-error" role="alert">
-              <span>{copy.dataError}</span>
-              <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
-                {copy.retry}
-              </button>
-            </div>
-          ) : !hasDisplayData(snapshotState.snapshot) ? (
-            <div className="partner-state partner-empty" data-testid="dashboard-empty">
-              {copy.empty}
-            </div>
-          ) : (
-            <>
-              <div className="partner-kpi-grid" data-testid="kpi-grid">
-                <KpiTile
-                  testId="kpi-volume"
-                  label={copy.totalVolume}
-                  wide
-                  withheld={snapshotState.snapshot.volume == null}
-                >
-                  {formatMoney(
-                    convertValue(snapshotState.snapshot.volume, volumeFactor),
-                    effectiveCurrency,
-                    locale,
-                    copy.withheld,
-                    0,
-                  )}
-                </KpiTile>
-                <KpiTile
-                  testId="kpi-transactions"
-                  label={copy.transactions}
-                  withheld={snapshotState.snapshot.transactions == null}
-                >
-                  {formatNumber(snapshotState.snapshot.transactions, locale, copy.withheld)}
-                </KpiTile>
-                <KpiTile
-                  testId="kpi-active-users"
-                  label={copy.activeUsers}
-                  withheld={snapshotState.snapshot.activeUsers == null}
-                >
-                  {formatNumber(snapshotState.snapshot.activeUsers, locale, copy.withheld)}
-                </KpiTile>
+            {snapshotState.status === 'loading' ? (
+              <div className="partner-state partner-loading" data-testid="dashboard-loading" role="status">
+                <span className="partner-spinner" aria-hidden="true" />
+                {copy.loading}
               </div>
-              <div className="partner-kpi-secondary-grid" data-testid="kpi-secondary-grid">
-                <KpiTile
-                  testId="kpi-avg"
-                  label={copy.averageVolume}
-                  secondary
-                  withheld={snapshotState.snapshot.averageVolume == null}
-                >
-                  {formatMoney(
-                    convertValue(snapshotState.snapshot.averageVolume, volumeFactor),
-                    effectiveCurrency,
-                    locale,
-                    copy.withheld,
-                    2,
-                  )}
-                </KpiTile>
-                <KpiTile
-                  testId="kpi-new-users"
-                  label={copy.newUsers}
-                  secondary
-                  withheld={snapshotState.snapshot.newUsers == null}
-                >
-                  {formatNumber(snapshotState.snapshot.newUsers, locale, copy.withheld)}
-                </KpiTile>
+            ) : !hasDisplayData(snapshotState.snapshot) ? (
+              <div className="partner-state partner-empty" data-testid="dashboard-empty">
+                {copy.empty}
               </div>
-            </>
-          )}
-        </section>
+            ) : (
+              <>
+                <div className="partner-kpi-grid" data-testid="kpi-grid">
+                  <KpiTile
+                    testId="kpi-volume"
+                    label={copy.totalVolume}
+                    wide
+                    unavailable={snapshotState.snapshot.volume == null ? copy.unavailable : undefined}
+                  >
+                    {formatMoney(
+                      convertValue(snapshotState.snapshot.volume, volumeFactor),
+                      effectiveCurrency,
+                      locale,
+                      copy.withheld,
+                      0,
+                    )}
+                  </KpiTile>
+                  <KpiTile
+                    testId="kpi-transactions"
+                    label={copy.transactions}
+                    unavailable={snapshotState.snapshot.transactions == null ? copy.unavailable : undefined}
+                  >
+                    {formatNumber(snapshotState.snapshot.transactions, locale, copy.withheld)}
+                  </KpiTile>
+                  <KpiTile
+                    testId="kpi-active-users"
+                    label={copy.activeUsers}
+                    unavailable={snapshotState.snapshot.activeUsers == null ? copy.unavailable : undefined}
+                  >
+                    {formatNumber(snapshotState.snapshot.activeUsers, locale, copy.withheld)}
+                  </KpiTile>
+                </div>
+                <div className="partner-kpi-secondary-grid" data-testid="kpi-secondary-grid">
+                  <KpiTile
+                    testId="kpi-avg"
+                    label={copy.averageVolume}
+                    secondary
+                    unavailable={snapshotState.snapshot.averageVolume == null ? copy.unavailable : undefined}
+                  >
+                    {formatMoney(
+                      convertValue(snapshotState.snapshot.averageVolume, volumeFactor),
+                      effectiveCurrency,
+                      locale,
+                      copy.withheld,
+                      2,
+                    )}
+                  </KpiTile>
+                  <KpiTile
+                    testId="kpi-new-users"
+                    label={copy.newUsers}
+                    secondary
+                    unavailable={snapshotState.snapshot.newUsers == null ? copy.unavailable : undefined}
+                  >
+                    {formatNumber(snapshotState.snapshot.newUsers, locale, copy.withheld)}
+                  </KpiTile>
+                </div>
+              </>
+            )}
+          </section>
+        )}
 
         {snapshotState.status === 'ready' && hasDisplayData(snapshotState.snapshot) ? (
           <div className="partner-dashboard-content">
@@ -275,6 +297,7 @@ export function PartnerDashboard({
               granularity={request.granularity}
               theme={theme}
               labels={copy.chart}
+              visibilityThreshold={snapshotState.snapshot.visibilityThreshold}
             />
 
             <div className="partner-breakdown-grid">
@@ -322,40 +345,47 @@ export function PartnerDashboard({
                 <ReferralCard
                   testId="referral-volume"
                   label={copy.referralVolume}
-                  value={convertValue(snapshotState.snapshot.referral.volume, referralFactor)}
+                  value={convertedReferral?.volume ?? null}
                   currency={effectiveCurrency}
                   locale={locale}
-                  withheld={copy.withheld}
+                  unavailable={copy.unavailable}
+                  caption={convertedReferral?.volume == null ? copy.unavailable : undefined}
+                  captionTestId="referral-volume-caption"
                 />
                 <ReferralCard
                   testId="referral-earned"
                   label={copy.referralEarned}
-                  value={convertValue(snapshotState.snapshot.referral.earned, referralFactor)}
+                  value={convertedReferral?.earned ?? null}
                   currency={effectiveCurrency}
                   locale={locale}
-                  withheld={copy.withheld}
+                  unavailable={copy.unavailable}
+                  caption={convertedReferral?.earned == null ? copy.unavailable : undefined}
+                  captionTestId="referral-earned-caption"
                 />
                 <ReferralCard
                   testId="referral-paid"
                   label={copy.referralPaid}
-                  value={convertValue(snapshotState.snapshot.referral.paid, referralFactor)}
+                  value={convertedReferral?.paid ?? null}
                   currency={effectiveCurrency}
                   locale={locale}
-                  withheld={copy.withheld}
+                  unavailable={copy.unavailable}
                   caption={copy.paidCaption}
                   captionTestId="referral-paid-caption"
                 />
                 <ReferralCard
                   testId="referral-open"
                   label={copy.referralOpen}
-                  value={convertValue(snapshotState.snapshot.referral.open, referralFactor)}
+                  value={convertedReferral?.open ?? null}
                   currency={effectiveCurrency}
                   locale={locale}
-                  withheld={copy.withheld}
+                  unavailable={copy.unavailable}
                   caption={copy.openCaption}
                   captionTestId="referral-open-caption"
                 />
               </div>
+              {convertedReferral != null && Object.values(convertedReferral).some((value) => value == null) ? (
+                <p className="partner-referral-note">{copy.withheldNote}</p>
+              ) : null}
             </section>
           </div>
         ) : null}

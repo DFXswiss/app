@@ -33,6 +33,7 @@ const labels: ChartLabels = {
   date: 'Date',
   hideTable: 'Hide table',
   metric: 'Count',
+  noData: 'No data in the selected period.',
   sell: 'Sell',
   showTable: 'Show table',
   swap: 'Swap',
@@ -40,6 +41,7 @@ const labels: ChartLabels = {
   transactions: 'Transactions',
   transactionsTitle: 'Transaction history',
   unavailable: 'Unavailable',
+  visibilityThreshold: 'Visibility threshold',
   volume: 'Volume',
   volumeTitle: 'Volume history',
 };
@@ -107,13 +109,11 @@ describe('PartnerChart helpers', () => {
     expect(formatPartnerChartAxis(999.6, 'de-CH')).toMatch(/^1(?:['’\u202f ])000$/);
   });
 
-  it('selects uniform category slots and halves them for measured narrow layouts', () => {
+  it('selects up to eight uniform category slots', () => {
     expect(partnerChartLabelIndices(0)).toEqual([]);
     expect(partnerChartLabelIndices(1)).toEqual([0]);
     expect(partnerChartLabelIndices(3)).toEqual([0, 1, 2]);
-    expect(partnerChartLabelIndices(3, true)).toEqual([0, 1, 2]);
     expect(partnerChartLabelIndices(30)).toEqual([0, 4, 8, 12, 17, 21, 25, 29]);
-    expect(partnerChartLabelIndices(30, true)).toEqual([0, 8, 17, 25]);
   });
 
   it('builds measured light and dark options with safe formatter fallbacks', () => {
@@ -123,7 +123,9 @@ describe('PartnerChart helpers', () => {
       axisBorder: { show: boolean };
       categories: string[];
       crosshairs: { show: boolean };
-      labels: { formatter: (value: string) => string };
+      labels: { hideOverlappingLabels: boolean };
+      overwriteCategories: string[];
+      tickAmount: string;
       tickPlacement: string;
       type: string;
     };
@@ -133,32 +135,27 @@ describe('PartnerChart helpers', () => {
     };
     const darkTooltip = dark.tooltip as { y: { title: { formatter: () => string } } };
     const yAxis = light.yaxis as { labels: { formatter: (value: number) => string } };
-    const compactFormatter = (
-      light.responsive?.[0]?.options?.xaxis as { labels: { formatter: (value: string) => string } }
-    ).labels.formatter;
 
     expect(light.colors).toEqual(['#1e6ef7']);
     expect(dark.colors).toEqual(['#5fa8ff']);
     expect(light.grid?.borderColor).toBe('#dde5f0');
-    expect(dark.grid?.borderColor).toBe('rgba(255,255,255,.08)');
+    expect(dark.grid?.borderColor).toBe('rgba(255, 255, 255, 0.1)');
     expect(xAxis.axisBorder.show).toBe(true);
-    expect(xAxis.categories).toEqual(buckets.map((bucket) => bucket.from));
-    expect(xAxis.crosshairs.show).toBe(false);
+    expect(xAxis.categories).toEqual(['3. Nov.', '4. Nov.', '5. Nov.']);
+    expect(xAxis.crosshairs.show).toBe(true);
+    expect(xAxis.labels.hideOverlappingLabels).toBe(true);
+    expect(xAxis.overwriteCategories).toEqual(['3. Nov.', '4. Nov.', '5. Nov.']);
+    expect(xAxis.tickAmount).toBe('dataPoints');
     expect(xAxis.tickPlacement).toBe('on');
     expect(xAxis.type).toBe('category');
     expect(light.grid?.padding).toEqual({ left: 4, right: 4 });
     expect(light.chart?.fontFamily).toContain('Partner Inter');
-    expect(xAxis.labels.formatter(buckets[0].from)).toBe('3. Nov.');
-    expect(xAxis.labels.formatter(buckets[1].from)).toBe('4. Nov.');
-    expect(xAxis.labels.formatter('not-a-category')).toBe('');
-    expect(compactFormatter(buckets[0].from)).toBe('3. Nov.');
-    expect(compactFormatter(buckets[1].from)).toBe('');
-    expect(compactFormatter('not-a-category')).toBe('');
-    expect(tooltip.x.formatter(buckets[0].from)).toBe('03. Nov. 2026');
-    expect(tooltip.x.formatter(buckets[0].from, { dataPointIndex: 0.5 })).toBe('03. Nov. 2026');
+    expect(light.responsive).toBeUndefined();
+    expect(tooltip.x.formatter(0)).toBe('03. Nov. 2026');
+    expect(tooltip.x.formatter(0, { dataPointIndex: 0.5 })).toBe('03. Nov. 2026');
     expect(tooltip.x.formatter('ignored', { dataPointIndex: 1 })).toBe('04. Nov. 2026');
     expect(tooltip.x.formatter('ignored', { dataPointIndex: 99 })).toBe('');
-    expect(tooltip.x.formatter(1)).toBe('');
+    expect(tooltip.x.formatter('not-a-category')).toBe('');
     expect(tooltip.y.formatter(1000)).toMatch(/^1(?:['’\u202f ])000 CHF$/);
     expect(tooltip.y.title.formatter()).toBe('Volume');
     expect(darkTooltip.y.title.formatter()).toBe('Transactions');
@@ -167,17 +164,18 @@ describe('PartnerChart helpers', () => {
 
   it('keeps axis tick fallbacks safe without buckets', () => {
     const options = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'volume');
-    const xAxis = options.xaxis as { labels: { formatter: (value: string) => string } };
+    const xAxis = options.xaxis as { categories: string[]; overwriteCategories: string[] };
     const tooltip = options.tooltip as {
-      x: { formatter: (value: string, context?: { dataPointIndex?: number }) => string };
+      x: { formatter: (value: number | string, context?: { dataPointIndex?: number }) => string };
     };
 
-    expect(xAxis.labels.formatter(buckets[0].from)).toBe('');
-    expect(tooltip.x.formatter(buckets[0].from)).toBe('');
+    expect(xAxis.categories).toEqual([]);
+    expect(xAxis.overwriteCategories).toEqual([]);
+    expect(tooltip.x.formatter(0)).toBe('');
     expect(tooltip.x.formatter('ignored', { dataPointIndex: 0 })).toBe('');
   });
 
-  it('renders labels only at eight desktop and four narrow slots across 30 categories', () => {
+  it('keeps 30 numeric slots and eight localized label candidates for Apex overlap hiding', () => {
     const day = 24 * 60 * 60 * 1000;
     const start = new Date(buckets[0].from).getTime();
     const dailyBuckets = Array.from({ length: 30 }, (_, index) => ({
@@ -188,16 +186,12 @@ describe('PartnerChart helpers', () => {
     const options = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets }, 'volume');
     const xAxis = options.xaxis as {
       categories: string[];
-      labels: { formatter: (value: string) => string };
+      overwriteCategories: string[];
     };
-    const compactFormatter = (
-      options.responsive?.[0]?.options?.xaxis as { labels: { formatter: (value: string) => string } }
-    ).labels.formatter;
-    const renderedTicks = dailyBuckets.map((bucket) => xAxis.labels.formatter(bucket.from)).filter(Boolean);
-    const compactTicks = dailyBuckets.map((bucket) => compactFormatter(bucket.from)).filter(Boolean);
 
     expect(xAxis.categories).toHaveLength(30);
-    expect(renderedTicks).toEqual([
+    expect(xAxis.overwriteCategories).toHaveLength(30);
+    expect(xAxis.overwriteCategories.filter(Boolean)).toEqual([
       '3. Nov.',
       '7. Nov.',
       '11. Nov.',
@@ -207,7 +201,30 @@ describe('PartnerChart helpers', () => {
       '28. Nov.',
       '2. Dez.',
     ]);
-    expect(compactTicks).toEqual(['3. Nov.', '11. Nov.', '20. Nov.', '28. Nov.']);
+    expect(options.responsive).toBeUndefined();
+
+    const french = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, locale: 'fr-CH' }, 'volume');
+    const italian = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, locale: 'it-CH' }, 'volume');
+    expect((french.xaxis as { overwriteCategories: string[] }).overwriteCategories.filter(Boolean)).toEqual([
+      '3 nov.',
+      '7 nov.',
+      '11 nov.',
+      '15 nov.',
+      '20 nov.',
+      '24 nov.',
+      '28 nov.',
+      '2 déc.',
+    ]);
+    expect((italian.xaxis as { overwriteCategories: string[] }).overwriteCategories.filter(Boolean)).toEqual([
+      '3 nov',
+      '7 nov',
+      '11 nov',
+      '15 nov',
+      '20 nov',
+      '24 nov',
+      '28 nov',
+      '2 dic',
+    ]);
   });
 });
 
@@ -240,6 +257,10 @@ describe('PartnerChart', () => {
         data: [10, null, null],
       },
     ]);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Volume' }));
+    expect(screen.getByRole('heading', { name: 'Volume history' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Volume' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('implements wrapping arrow, Home and End keyboard behavior for the tabs', () => {
@@ -287,7 +308,7 @@ describe('PartnerChart', () => {
     render(<PartnerChart {...baseProps} buckets={[]} theme="dark" />);
 
     expect(screen.getByTestId('partner-metric-chart')).toHaveClass('partner-chart--dark');
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
     expect(screen.queryByTestId('apex-chart')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show table' })).not.toBeInTheDocument();
   });

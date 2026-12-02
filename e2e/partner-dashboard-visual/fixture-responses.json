@@ -29,7 +29,7 @@
   },
   "suppressed:/v1/statistic/partner?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z": {
     "http": 200,
-    "text": "{\"period\":{\"from\":\"2026-11-03T00:00:00.000Z\"},\"totals\":{\"volume\":{\"total\":null},\"transactions\":{\"total\":null},\"averageTransactionVolume\":null,\"activeUsers\":null,\"newUsers\":0},\"breakdown\":{\"assets\":[],\"fiatCurrencies\":[],\"blockchains\":[],\"paymentMethods\":[]},\"referral\":{\"volume\":null,\"creditEarned\":null,\"creditPaid\":null,\"creditOpen\":null}}"
+    "text": "{\"period\":{\"from\":\"2026-11-03T00:00:00.000Z\"},\"totals\":{\"volume\":{\"total\":null},\"transactions\":{\"total\":null},\"averageTransactionVolume\":null,\"activeUsers\":null,\"newUsers\":0},\"breakdown\":{\"assets\":[],\"fiatCurrencies\":[],\"blockchains\":[],\"paymentMethods\":[]},\"referral\":{\"volume\":null,\"creditEarned\":null,\"creditPaid\":null,\"creditOpen\":null},\"meta\":{\"suppressionThreshold\":5}}"
   },
   "suppressed:/v1/statistic/partner/timeline?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z&granularity=Day": {
     "http": 200,

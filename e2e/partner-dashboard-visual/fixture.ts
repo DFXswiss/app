@@ -31,6 +31,7 @@ interface SourceBreakdownRow {
 
 interface StatisticPayload {
   period: { from: string };
+  meta?: { suppressionThreshold?: number };
   totals: {
     volume: { total: number | null };
     transactions: { total: number | null };
@@ -195,6 +196,7 @@ function snapshot(
   return {
     from: statistic.period.from,
     to: FIXTURE_TO,
+    visibilityThreshold: statistic.meta?.suppressionThreshold,
     volume: statistic.totals.volume.total,
     transactions: statistic.totals.transactions.total,
     activeUsers: statistic.totals.activeUsers,

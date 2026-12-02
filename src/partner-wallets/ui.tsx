@@ -53,17 +53,22 @@ interface KpiTileProps {
   children: ReactNode;
   secondary?: boolean;
   wide?: boolean;
-  withheld?: boolean;
+  unavailable?: string;
 }
 
-export function KpiTile({ testId, label, children, secondary = false, wide = false, withheld = false }: KpiTileProps) {
+export function KpiTile({ testId, label, children, secondary = false, wide = false, unavailable }: KpiTileProps) {
   const classes = ['partner-kpi', secondary ? 'is-secondary' : '', wide ? 'is-wide' : ''].filter(Boolean).join(' ');
   return (
-    <article className={classes} data-testid={testId} data-state={withheld ? 'withheld' : 'ready'}>
+    <article className={classes} data-testid={testId} data-state={unavailable == null ? 'ready' : 'unavailable'}>
       <span className="partner-kpi-label">{label}</span>
-      <strong className="partner-kpi-value" data-testid="kpi-value">
-        {children}
+      <strong className="partner-kpi-value" data-testid={unavailable == null ? 'kpi-value' : 'kpi-absent'}>
+        {unavailable == null ? children : '–'}
       </strong>
+      {unavailable == null ? null : (
+        <span className="partner-kpi-caption" data-testid={`${testId}-caption`}>
+          {unavailable}
+        </span>
+      )}
     </article>
   );
 }
@@ -81,10 +86,14 @@ interface BreakdownPanelProps {
 export function BreakdownPanel({ testId, title, rows, factor, currency, locale, copy }: BreakdownPanelProps) {
   const converted = rows.map((row) => convertValue(row.volume, factor));
   return (
-    <section className="partner-panel partner-breakdown" data-testid={testId}>
+    <section
+      className="partner-panel partner-breakdown"
+      data-testid={testId}
+      data-state={rows.length === 0 ? 'empty' : 'ready'}
+    >
       <h2>{title}</h2>
       {rows.length === 0 ? (
-        <p className="partner-no-rows">{copy.noRows}</p>
+        <span className="partner-no-rows">{copy.noRows}</span>
       ) : (
         <div className="partner-breakdown-rows">
           <ul>
@@ -106,9 +115,9 @@ export function BreakdownPanel({ testId, title, rows, factor, currency, locale, 
                       )}
                     </span>
                   </div>
-                  <span className="partner-bar" aria-hidden="true">
-                    <span style={{ width: `${barPercent(value, converted)}%` }} />
-                  </span>
+                  <div className="partner-bar" aria-hidden="true">
+                    <div style={{ width: `${barPercent(value, converted)}%` }} />
+                  </div>
                 </li>
               );
             })}
@@ -125,7 +134,7 @@ interface ReferralCardProps {
   value: Value;
   currency: Currency;
   locale: string;
-  withheld: string;
+  unavailable: string;
   caption?: string;
   captionTestId?: string;
 }
@@ -136,15 +145,15 @@ export function ReferralCard({
   value,
   currency,
   locale,
-  withheld,
+  unavailable,
   caption,
   captionTestId,
 }: ReferralCardProps) {
   return (
     <article className="partner-referral-card" data-testid={testId} data-state={value == null ? 'withheld' : 'ready'}>
       <span className="partner-referral-label">{label}</span>
-      <strong className="partner-referral-value" data-testid="kpi-value">
-        {formatMoney(value, currency, locale, withheld, 2)}
+      <strong className="partner-referral-value" data-testid={value == null ? 'kpi-absent' : 'kpi-value'}>
+        {value == null ? '–' : formatMoney(value, currency, locale, unavailable, 2)}
       </strong>
       {caption == null ? null : (
         <span className="partner-referral-caption" data-testid={captionTestId}>

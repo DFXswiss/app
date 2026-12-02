@@ -70,7 +70,7 @@ export function formatPartnerChartAxis(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
-export function partnerChartLabelIndices(bucketCount: number, compact = false): number[] {
+export function partnerChartLabelIndices(bucketCount: number): number[] {
   if (bucketCount <= 0) return [];
 
   const labelCount = Math.min(bucketCount, DESKTOP_LABEL_COUNT);
@@ -78,7 +78,7 @@ export function partnerChartLabelIndices(bucketCount: number, compact = false): 
     labelCount === 1 ? 0 : Math.round((index * (bucketCount - 1)) / (labelCount - 1)),
   );
 
-  return compact && indices.length > 4 ? indices.filter((_, index) => index % 2 === 0) : indices;
+  return indices;
 }
 
 export function buildPartnerChartOptions(
@@ -86,24 +86,18 @@ export function buildPartnerChartOptions(
   metric: Metric,
 ): ApexOptions {
   const { buckets, currency, granularity, labels, locale, theme } = props;
-  const bucketIndexByCategory = new Map(buckets.map((bucket, index) => [bucket.from, index]));
-  const desktopLabelIndices = new Set(partnerChartLabelIndices(buckets.length));
-  const compactLabelIndices = new Set(partnerChartLabelIndices(buckets.length, true));
+  const labelIndices = new Set(partnerChartLabelIndices(buckets.length));
+  const categories = buckets.map((bucket) => formatPartnerChartDate(bucket, granularity, locale));
+  const overwriteCategories = categories.map((label, index) => (labelIndices.has(index) ? label : ''));
   const axisColor = theme === 'dark' ? '#90a1b8' : '#566174';
   const gridColor = theme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#dde5f0';
   const lineColor = theme === 'dark' ? '#5fa8ff' : '#1e6ef7';
 
-  const categoryLabel = (visibleIndices: ReadonlySet<number>) => (value: string) => {
-    const index = bucketIndexByCategory.get(value);
-    if (index === undefined || !visibleIndices.has(index)) return '';
-    return formatPartnerChartDate(buckets[index], granularity, locale);
-  };
   const tooltipBucket = (value: number | string, context?: { dataPointIndex?: number }) => {
     const dataPointIndex = context?.dataPointIndex;
     if (dataPointIndex !== undefined && Number.isInteger(dataPointIndex)) return buckets[dataPointIndex];
 
-    const index = bucketIndexByCategory.get(String(value));
-    return index === undefined ? undefined : buckets[index];
+    return typeof value === 'number' && Number.isInteger(value) ? buckets[value] : undefined;
   };
 
   return {
@@ -134,12 +128,18 @@ export function buildPartnerChartOptions(
       xaxis: { lines: { show: false } },
       yaxis: { lines: { show: true } },
     },
-    legend: { show: false },
+    legend: {
+      horizontalAlign: 'left',
+      labels: { colors: theme === 'dark' ? '#f9fafb' : '#0b1426' },
+      position: 'top',
+      show: false,
+    },
     markers: { size: 0, hover: { size: 4 } },
-    noData: { text: labels.unavailable, style: { color: axisColor, fontSize: '12px' } },
+    noData: { style: { fontSize: '14px' } },
     stroke: { curve: 'smooth', lineCap: 'round', width: 2 },
     theme: { mode: theme },
     tooltip: {
+      shared: false,
       theme,
       x: {
         formatter: (value: number | string, context?: { dataPointIndex?: number }) => {
@@ -155,14 +155,16 @@ export function buildPartnerChartOptions(
     xaxis: {
       axisBorder: { color: gridColor, show: true },
       axisTicks: { color: gridColor, show: false },
-      categories: buckets.map((bucket) => bucket.from),
-      crosshairs: { show: false },
+      categories,
+      crosshairs: { show: true },
       labels: {
-        formatter: categoryLabel(desktopLabelIndices),
+        datetimeUTC: false,
         hideOverlappingLabels: true,
         rotate: 0,
+        showDuplicates: false,
         style: { colors: axisColor, fontSize: '11px' },
       },
+      overwriteCategories,
       tickAmount: 'dataPoints',
       tickPlacement: 'on',
       tooltip: { enabled: true },
@@ -175,19 +177,11 @@ export function buildPartnerChartOptions(
         style: { colors: axisColor, fontSize: '11px' },
       },
     },
-    responsive: [
-      {
-        breakpoint: 760,
-        options: {
-          xaxis: { labels: { formatter: categoryLabel(compactLabelIndices) } },
-        },
-      },
-    ],
   };
 }
 
 export function PartnerChart(props: PartnerChartProps) {
-  const { buckets, currency, from, granularity, labels, locale, theme, to } = props;
+  const { buckets, currency, from, granularity, labels, locale, theme, to, visibilityThreshold } = props;
   const [metric, setMetric] = useState<Metric>('volume');
   const [showTable, setShowTable] = useState(false);
   const volumeTab = useRef<HTMLButtonElement>(null);
@@ -236,7 +230,21 @@ export function PartnerChart(props: PartnerChartProps) {
       <div className="partner-chart__header">
         <div className="partner-chart__heading">
           <h2>{activeTitle}</h2>
-          <p>{`${unit} · ${range}`}</p>
+          <p>
+            {unit}
+            {' · '}
+            {range}
+            {visibilityThreshold != null && (
+              <>
+                {' '}
+                {'· '}
+                {labels.visibilityThreshold}
+                {':'}
+                {' '}
+                {new Intl.NumberFormat(locale).format(visibilityThreshold)}
+              </>
+            )}
+          </p>
         </div>
         <div className="partner-chart__tabs" role="tablist" aria-label={labels.metric}>
           <button
@@ -277,7 +285,7 @@ export function PartnerChart(props: PartnerChartProps) {
         role="tabpanel"
       >
         {buckets.length === 0 ? (
-          <p className="partner-chart__empty">{labels.unavailable}</p>
+          <p className="partner-chart__empty">{labels.noData}</p>
         ) : (
           <>
             <div className="partner-chart__plot">

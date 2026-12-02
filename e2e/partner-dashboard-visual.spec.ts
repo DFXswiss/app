@@ -198,8 +198,8 @@ async function captureSections(page: Page, slug: string, visualCase: Case): Prom
 
   const stem = slug.replace(/\.png$/, '');
   const captures: SectionCapture[] = [
-    { name: 'breakdown', locator: page.locator('.partner-breakdown-grid') },
     { name: 'referral', locator: page.getByTestId('referral-block') },
+    { name: 'breakdown', locator: page.locator('.partner-breakdown-grid') },
   ];
   const sectionOutputDir = outputDir ? join(outputDir, 'sections') : undefined;
 

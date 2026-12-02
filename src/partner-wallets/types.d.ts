@@ -41,6 +41,7 @@ export interface PartnerSnapshot {
   paymentMethods: BreakdownRow[];
   referral: { volume: Value; earned: Value; paid: Value; open: Value };
   buckets: Bucket[];
+  visibilityThreshold?: number;
 }
 
 export interface ReferenceRate {
@@ -71,6 +72,7 @@ export interface PartnerChartProps {
   granularity: Granularity;
   theme: Theme;
   labels: ChartLabels;
+  visibilityThreshold?: number;
 }
 
 export interface ChartLabels {
@@ -82,6 +84,8 @@ export interface ChartLabels {
   showTable: string;
   hideTable: string;
   unavailable: string;
+  noData: string;
+  visibilityThreshold: string;
   date: string;
   buy: string;
   sell: string;

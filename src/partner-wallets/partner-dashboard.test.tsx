@@ -108,17 +108,36 @@ describe('PartnerDashboard', () => {
     fireEvent.click(screen.getByTestId('theme-light'));
 
     fireEvent.click(screen.getByTestId('lang-en'));
-    expect(screen.getByTestId('partner-title')).toHaveTextContent('Partner Programme');
+    expect(screen.getByTestId('partner-title')).toHaveTextContent('Non-Custodial Partner Program');
+    expect(screen.getByTestId('currency-status')).toHaveTextContent(
+      'Approximate display · Demo rate from 12/1/2026',
+    );
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Bank transfer')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('On-chain')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Card')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-fr'));
-    expect(screen.getByTestId('partner-title')).toHaveTextContent('Programme partenaire');
+    expect(screen.getByTestId('partner-title')).toHaveTextContent('Programme partenaire non dépositaire');
+    expect(screen.getByTestId('currency-status')).toHaveTextContent(
+      'Affichage indicatif · Cours de démonstration du 01/12/2026',
+    );
+    expect(screen.getByTestId('kpi-transactions')).toHaveTextContent('Opérations');
+    expect(screen.getByTestId('kpi-avg')).toHaveTextContent('Volume moyen par opération');
+    expect(screen.getByTestId('referral-volume')).toHaveTextContent('Volume partenaire parrainé');
+    expect(screen.getByTestId('referral-earned')).toHaveTextContent('Crédit partenaire acquis');
+    expect(screen.getByTestId('referral-open')).toHaveTextContent('Crédit en attente');
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Virement bancaire')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Sur la blockchain')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Carte')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-it'));
-    expect(screen.getByTestId('partner-title')).toHaveTextContent('Programma partner');
+    expect(screen.getByTestId('partner-title')).toHaveTextContent('Programma partner non custodial');
+    expect(screen.getByTestId('currency-status')).toHaveTextContent(
+      'Visualizzazione indicativa · Tasso demo del 01/12/2026',
+    );
+    expect(screen.getByTestId('kpi-transactions')).toHaveTextContent('Operazioni');
+    expect(screen.getByTestId('kpi-avg')).toHaveTextContent('Volume medio per operazione');
+    expect(screen.getByTestId('referral-volume')).toHaveTextContent('Volume referral del partner');
+    expect(screen.getByTestId('referral-paid')).toHaveTextContent('Credito erogato');
+    expect(screen.getByTestId('referral-open')).toHaveTextContent('Credito da erogare');
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Bonifico bancario')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Su blockchain')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Carta')).toBeInTheDocument();
@@ -148,7 +167,9 @@ describe('PartnerDashboard', () => {
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100 CHF');
     expect(screen.getByTestId('currency-status')).toHaveAttribute('data-state', 'pending');
     expect(screen.getByTestId('currency-eur')).toBeDisabled();
-    expect(screen.getByTestId('referral-volume')).toHaveTextContent('Zurückgehalten');
+    expect(screen.getByTestId('referral-volume')).toHaveTextContent('–');
+    expect(screen.getByTestId('referral-volume-caption')).toHaveTextContent('Nicht verfügbar');
+    expect(screen.getByTestId('referral-block')).toHaveTextContent('Nicht verfügbare Werte werden zurückgehalten.');
     expect(screen.queryByText('Local demo')).not.toBeInTheDocument();
 
     unmount();
@@ -157,15 +178,27 @@ describe('PartnerDashboard', () => {
   });
 
   it('reports a data error and retries the provider on request', async () => {
-    const load = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(snapshot());
+    const load = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('Local preview error state'))
+      .mockRejectedValueOnce(null)
+      .mockResolvedValueOnce(snapshot());
     const getRate = jest.fn().mockResolvedValue(demoRate);
-    render(<PartnerDashboard load={load} getRate={getRate} initialLanguage="en" />);
+    render(<PartnerDashboard load={load} getRate={getRate} />);
 
-    const error = await screen.findByTestId('dashboard-error');
-    expect(error).toHaveTextContent('could not be loaded');
-    fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+    let error = await screen.findByTestId('dashboard-error');
+    expect(error).toHaveTextContent('Local preview error state');
+    expect(screen.queryByTestId('kpi-period-section')).not.toBeInTheDocument();
+    fireEvent.click(within(error).getByRole('button', { name: 'Wiederholen' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('dashboard-error')).toHaveTextContent(
+        'Die Partnerstatistik konnte nicht geladen werden.',
+      ),
+    );
+    error = screen.getByTestId('dashboard-error');
+    fireEvent.click(within(error).getByRole('button', { name: 'Wiederholen' }));
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100 CHF');
-    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(3);
   });
 
   it('falls back to CHF after an invalid rate and can recover an ECB rate', async () => {
@@ -220,7 +253,32 @@ describe('PartnerDashboard', () => {
     });
   });
 
-  it('shows an explicit empty state for a zero-valued period', async () => {
+  it('renders zero values, an unavailable average and empty breakdowns as distinct states', async () => {
+    const empty = snapshot({
+      volume: 0,
+      transactions: 0,
+      activeUsers: 0,
+      averageVolume: null,
+      newUsers: 0,
+      assets: [],
+      fiat: [],
+      blockchains: [],
+      paymentMethods: [],
+      referral: { volume: 0, earned: 0, paid: 0, open: 0 },
+      buckets: [],
+    });
+    render(<PartnerDashboard load={jest.fn().mockResolvedValue(empty)} getRate={jest.fn().mockResolvedValue(demoRate)} />);
+
+    expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('0 CHF');
+    expect(screen.getByTestId('kpi-avg')).toHaveTextContent('–');
+    expect(screen.getByTestId('kpi-avg-caption')).toHaveTextContent('Nicht verfügbar');
+    expect(screen.getByTestId('bars-assets')).toHaveTextContent('Keine Daten.');
+    expect(screen.getByTestId('bars-assets')).toHaveAttribute('data-state', 'empty');
+    expect(screen.getByTestId('partner-metric-chart')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-empty')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty message for a period with all zero values and no rows', async () => {
     const empty = snapshot({
       volume: 0,
       transactions: 0,
@@ -236,8 +294,8 @@ describe('PartnerDashboard', () => {
     });
     render(<PartnerDashboard load={jest.fn().mockResolvedValue(empty)} getRate={jest.fn().mockResolvedValue(demoRate)} />);
 
-    expect(await screen.findByTestId('dashboard-empty')).toHaveTextContent('keine Daten');
-    expect(screen.queryByTestId('partner-metric-chart')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('dashboard-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('kpi-grid')).not.toBeInTheDocument();
   });
 
   it('keeps withheld values visibly distinct from an empty period', async () => {
@@ -256,10 +314,16 @@ describe('PartnerDashboard', () => {
     });
     render(<PartnerDashboard load={jest.fn().mockResolvedValue(withheld)} getRate={jest.fn().mockResolvedValue(demoRate)} />);
 
-    expect(await screen.findByTestId('kpi-volume')).toHaveAttribute('data-state', 'withheld');
-    expect(screen.getByTestId('kpi-volume')).toHaveTextContent('Zurückgehalten');
+    expect(await screen.findByTestId('kpi-volume')).toHaveAttribute('data-state', 'unavailable');
+    expect(screen.getByTestId('kpi-volume')).toHaveTextContent('–');
+    expect(screen.getByTestId('kpi-volume-caption')).toHaveTextContent('Nicht verfügbar');
     expect(screen.getByTestId('bars-assets')).toHaveTextContent('Zurückgehalten');
     expect(screen.getByTestId('referral-open')).toHaveAttribute('data-state', 'withheld');
+    expect(screen.getByTestId('referral-volume-caption')).toHaveTextContent('Nicht verfügbar');
+    expect(screen.getByTestId('referral-earned-caption')).toHaveTextContent('Nicht verfügbar');
+    expect(screen.getByTestId('referral-paid-caption')).toHaveTextContent('Persönlich und Partner');
+    expect(screen.getByTestId('referral-open-caption')).toHaveTextContent('Kontoweit');
+    expect(screen.getByTestId('referral-block')).toHaveTextContent('Nicht verfügbare Werte werden zurückgehalten.');
     expect(screen.getByTestId('partner-metric-chart')).toBeInTheDocument();
   });
 });
