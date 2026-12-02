@@ -1,7 +1,7 @@
 {
   "buy-process": {
     "title": "Kaufprozess",
-    "description": "Buy-Flow: Seitenladezustand, Betragseingabe, Zahlungsdetails, Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton."
+    "description": "Buy-Flow: Seitenladezustand, Betragseingabe, Zahlungsdetails, Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot die Gesamtgebühr. «Details» öffnet die Aufschlüsselung."
   },
   "buy-info": {
     "title": "Kauf-Infoseite",
@@ -45,7 +45,7 @@
   },
   "sell-process": {
     "title": "Verkaufsprozess",
-    "description": "Sell-Flow: geladene Seite, Betrag und Sepolia-ETH/USDT-Verkaufsschritte. Ein Konto mit KYC-Stufe 0 ohne Bankkonto sieht unter der IBAN-Auswahl den Link „I am already verified with DFX“."
+    "description": "Sell-Flow mit geladener Seite, Betrag und Sepolia-ETH/USDT-Verkaufsschritten. Im eigenständigen Verkauf öffnet «Details» die Aufschlüsselung der Gesamtgebühr. Bei einer erforderlichen Verifizierung steht der Link für bereits identifizierte DFX-Kunden im KYC-Hinweis. Das eingebettete Formular zeigt den Link bei KYC-Stufe 0 weiterhin unter der IBAN-Auswahl, wenn noch kein Angebot vorliegt."
   },
   "sell-info": {
     "title": "Verkaufs-Infoseite",
@@ -177,7 +177,7 @@
   },
   "swap-process": {
     "title": "Swap-Prozess",
-    "description": "Swap-Flow der Services-App."
+    "description": "Beim eigenständigen Swap stehen Gesamtgebühr und Wechselkurs unter den Beträgen. «Details» zeigt die vom Angebot gelieferten Gebührenpositionen."
   },
   "swap-btc-to-ln": {
     "title": "Swap Bitcoin → Lightning",
@@ -193,7 +193,7 @@
   },
   "login-process": {
     "title": "Login-Prozess",
-    "description": "Login und Home-Seite nach Authentifizierung."
+    "description": "Die eigenständige Anmeldung zeigt Krypto-Wallet und E-Mail als Auswahl. Je nach Konfiguration steht auch der Passkey-Einstieg zur Verfügung."
   },
   "passkey-login": {
     "title": "Passkey-Login",

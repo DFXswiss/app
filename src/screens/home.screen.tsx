@@ -455,7 +455,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
   const [imageFailed, setImageFailed] = useState(false);
 
   if (tile.id === 'login-with-mail') return <span className="dfx-wallet-auth-choice-fallback">@</span>;
-  if ((!isWallet(tile) && tile.walletType == null) || imageFailed) return <DfxIcon icon={IconVariant.WALLET} />;
+  if (!isWallet(tile) || imageFailed) return <DfxIcon icon={IconVariant.WALLET} />;
   return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
 }
 
