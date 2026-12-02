@@ -1026,6 +1026,7 @@ test.describe('Passkey login', () => {
 
   test('shows the unlocked desk after registration', async ({ page }) => {
     await registerUnlockedDesk(page);
+    await page.mouse.move(0, 0);
     await shoot(page, 'passkey-desk-unlocked.png', await deskControls(page));
   });
 
@@ -2743,6 +2744,7 @@ test.describe('Passkey login', () => {
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('Open this page in your browser')).toBeVisible();
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-inapp.png', { fullPage: true });
   });
 
