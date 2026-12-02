@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests of scripts/deploy-prd-by-hand.sh: check, pack, publish, smoke and rollback against a synthetic build,
-# a local git repository as GitHub, a fake wrangler and a local HTTP server as app.dfx.swiss. Nothing leaves
-# this machine. build is not tested here: it is npm ci, lint, test and the builds of prd.yml, and its output
-# goes through check. Needs bash, git, curl, python3, tar and sha256sum or shasum.
+# Tests of scripts/deploy-prd-by-hand.sh: build (with npm and node replaced by stubs that write a small build),
+# check, pack, publish, the smoke test and rollback, against a local git repository as GitHub, a fake wrangler
+# and a local HTTP server as app.dfx.swiss, the GitHub API and the Cloudflare API. Nothing leaves this
+# machine. Needs bash, git, curl, python3, tar and sha256sum or shasum.
 #
 #   bash scripts/deploy-prd-by-hand.test.sh
 set -euo pipefail
@@ -44,13 +44,33 @@ port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 cat > "$work/server.py" <<'PY'
 import http.server, os, sys
 root, port = sys.argv[1], int(sys.argv[2])
+def read(name):
+    f = os.path.join(root, name)
+    return open(f).read().strip() if os.path.exists(f) else ''
 class H(http.server.BaseHTTPRequestHandler):
+    def answer(self, status, body, ctype='text/plain'):
+        self.send_response(status); self.send_header('content-type', ctype); self.end_headers()
+        self.wfile.write(body.encode())
+    def do_POST(self):
+        # Cloudflare Pages rollback API
+        if '/pages/projects/dfx-app-prd/deployments/' in self.path and self.path.endswith('/rollback'):
+            ok = '/deployments/prev-deploy-id/' in self.path and self.headers.get('authorization') == 'Bearer t0ken'
+            return self.answer(200 if ok else 400, '{"success":true,"result":{"id":"prev-deploy-id"}}' if ok
+                               else '{"success":false,"errors":[{"message":"not found"}]}', 'application/json')
+        self.answer(404, '')
     def do_GET(self):
         path = self.path.split('?')[0]
-        mode = open(os.path.join(root, '.mode')).read().strip() if os.path.exists(os.path.join(root, '.mode')) else 'good'
+        mode = read('.mode') or 'good'
+        if path == '/repos/DFXswiss/app/commits/main':
+            head = read('.github-head')
+            return self.answer(200, head) if head else self.answer(403, '{"message":"API rate limit exceeded"}')
+        if path == '/deploy-id.txt' and mode == 'nomarker':
+            return self.answer(404, '')
+        if path == '/version.json' and mode == 'oldversion':
+            return self.answer(200, '{"commit": "96ae5fc7d3e81d95931bee9df82ea75a6f750fbd"}')
         if path.startswith('/static/js/does-not-exist'):
             self.send_response(404)
-            self.send_header('content-type', 'text/plain; charset=utf-8' if mode == 'good' else 'text/html')
+            self.send_header('content-type', 'text/html' if mode == 'bad' else 'text/plain; charset=utf-8')
             self.send_header('cache-control', 'no-store')
             self.end_headers(); self.wfile.write(b'Not found'); return
         f = os.path.join(root, path.lstrip('/'))
@@ -64,6 +84,8 @@ PY
 python3 "$work/server.py" "$work/site" "$port" &
 server_pid=$!
 export DEPLOY_TEST_HOST="http://127.0.0.1:$port"
+export DEPLOY_TEST_GITHUB_API="$DEPLOY_TEST_HOST"
+export DEPLOY_TEST_CLOUDFLARE_API="$DEPLOY_TEST_HOST"
 export DEPLOY_TEST_SLEEP=0
 for _ in $(seq 1 50); do curl -s "$DEPLOY_TEST_HOST/" >/dev/null 2>&1 && break; sleep 0.1; done
 
@@ -72,7 +94,9 @@ cat > "$work/wrangler" <<SH
 #!/usr/bin/env bash
 echo "\$*" >> "$work/wrangler.log"
 case "\$1 \$2" in
-  "whoami "*) echo "You are logged in with an API Token" ;;
+  "whoami "*) if [ -f "$work/signed-out" ]; then echo "You are not authenticated."; else echo "You are logged in with an OAuth Token"; fi ;;
+  "login "*) rm -f "$work/signed-out" ;;
+  "logout "*) touch "$work/signed-out" ;;
   "pages deployment") echo "Id  Environment  Branch  Source"; echo "prev-deploy-id  Production  main  96ae5fc7" ;;
   "pages deploy") cp -R build/. "$work/site/" ;;
 esac
@@ -192,6 +216,85 @@ rm "$work/site/.mode"
 # --- rollback
 expect_ok "rollback without a token prints the dashboard way" env -u CLOUDFLARE_API_TOKEN bash "$unpacked/tools/deploy-prd-by-hand.sh" rollback prev-deploy-id
 grep -q "Rollback to this deployment" "$work/out" && ok "rollback names the dashboard step" || bad "rollback names the dashboard step" "$work/out"
+
+echo "$commit" > "$work/site/.github-head"
+DEPLOY_TEST_REPO_URL="$work/missing" expect_ok "publish reads the head of main from the GitHub API when git cannot" pub "$fp"
+rm "$work/site/.github-head"
+
+touch "$work/signed-out"; : > "$work/wrangler.log"
+expect_ok "publish signs in when no one is signed in" pub "$fp"
+grep -qx "login" "$work/wrangler.log" && grep -qx "logout" "$work/wrangler.log" && [ -f "$work/signed-out" ] \
+  && ok "publish signs out again after its own sign-in" || bad "publish signs out again after its own sign-in" "$work/wrangler.log"
+
+echo nomarker > "$work/site/.mode"
+expect_fail "publish fails when the deploy marker does not go live" "deploy marker not live" pub "$fp"
+echo oldversion > "$work/site/.mode"
+expect_fail "publish fails when version.json names another commit" "/version.json does not name" pub "$fp"
+rm "$work/site/.mode"
+
+expect_fail "a partial test mode is refused" "test mode needs DEPLOY_TEST_WRANGLER" \
+  env -u DEPLOY_TEST_WRANGLER bash "$unpacked/tools/deploy-prd-by-hand.sh" check
+
+# --- rollback through the API
+expect_ok "rollback through the API" env CLOUDFLARE_API_TOKEN=t0ken CLOUDFLARE_ACCOUNT_ID=acc \
+  bash "$unpacked/tools/deploy-prd-by-hand.sh" rollback prev-deploy-id
+grep -q "rolled back to prev-deploy-id" "$work/out" && ok "rollback names the deployment" || bad "rollback names the deployment" "$work/out"
+expect_fail "rollback fails when the API refuses" "rollback refused" env CLOUDFLARE_API_TOKEN=t0ken CLOUDFLARE_ACCOUNT_ID=acc \
+  bash "$unpacked/tools/deploy-prd-by-hand.sh" rollback unknown-id
+
+# --- build, with npm and node replaced by stubs
+mkdir -p "$work/bin" "$work/apprepo/functions" "$work/apprepo/scripts"
+cat > "$work/bin/node" <<'SH'
+#!/usr/bin/env bash
+case "$1" in -v) echo v24.99.0 ;; -p) echo 1.0.4 ;; esac
+SH
+cat > "$work/bin/npm" <<SH
+#!/usr/bin/env bash
+echo "npm \$* CI=\${CI:-} LEAK=\${REACT_APP_LEAK:-} ENVLOCAL=\$([ -f .env.local ] && echo yes || echo no)" >> "$work/npm.log"
+case "\$1 \${2:-}" in
+  "run build")
+    mkdir -p build/static/js
+    printf '<link rel="manifest" href="%s/manifest.json"/><script src="/static/js/main.abcd1234.js"></script>' "\$DEPLOY_TEST_HOST" > build/index.html
+    printf 'const a="%s";const u="https://api.dfx.swiss";' "\$REACT_APP_BUILD_ID" > build/static/js/main.abcd1234.js
+    printf '{\n  "commit": "%s"\n}\n' "\$(git rev-parse HEAD)" > build/version.json
+    printf 'h' > build/_headers; printf '{}' > build/_routes.json ;;
+  "run widget")
+    mkdir -p widget/static/js widget/static/css widget/v1.0-chunks
+    echo 'link main-widget.css' > widget/static/js/main.w1.js; echo c > widget/static/css/main.w1.css
+    echo j > widget/v1.0-chunks/1.chunk.js; echo s > widget/v1.0-chunks/1.chunk.css; echo b > widget/v1.0-chunks/x.wasm ;;
+esac
+SH
+chmod +x "$work/bin/node" "$work/bin/npm"
+(
+  cd "$work/apprepo" && git init -q && echo '{"version":"1.0.4"}' > package.json && echo '.env.local' > .gitignore
+  printf 'export function onRequest() {}\n' > 'functions/[[path]].js' && cp "$script" scripts/
+  git add -A && git -c user.name=t -c user.email=t@t commit -q -m app && git branch -M main && git branch develop
+  git checkout -q develop && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m dev && git checkout -q main
+)
+git clone -q "$work/apprepo" "$work/checkout"
+echo 'REACT_APP_API_URL=https://dev.api.dfx.swiss' > "$work/checkout/.env.local"
+bld() { (cd "$work/checkout" && env PATH="$work/bin:$PATH" DEPLOY_TEST_REPO_URL="$work/apprepo" REACT_APP_LEAK=1 \
+  OUT="$work/build-out" bash scripts/deploy-prd-by-hand.sh build "$@"); }
+: > "$work/npm.log"
+expect_ok "build builds origin/main and the result passes check" bld
+for step in "ci" "run lint" "run test" "run build" "run widget"; do
+  grep -q "^npm $step CI=true LEAK= ENVLOCAL=no$" "$work/npm.log" \
+    && ok "build runs npm $step with CI=true, without REACT_APP_* of the shell and without .env.local" \
+    || bad "build runs npm $step with CI=true, without REACT_APP_* of the shell and without .env.local" "$work/npm.log"
+done
+grep -q "https://app.dfx.swiss/widget/v1.0.css" "$work/build-out/build/widget/v1.0" \
+  && [ -f "$work/build-out/build/widget/v1.0.css" ] && [ -f "$work/build-out/build/widget/v1.0-chunks/x.wasm" ] \
+  && ok "build copies the widget as prd.yml does" || bad "build copies the widget as prd.yml does"
+[ "$(cat "$work/build-out/source-commit")" = "$(git -C "$work/apprepo" rev-parse main)" ] \
+  && cmp -s "$work/build-out/tools/deploy-prd-by-hand.sh" "$script" \
+  && ok "build records the source commit and puts the script into the build" || bad "build records the source commit and puts the script into the build"
+expect_ok "build of another ref works for checks" bld origin/develop
+grep -q "publish will refuse this build" "$work/out" && ok "build says that publish refuses another ref" || bad "build says that publish refuses another ref" "$work/out"
+echo '# local change' >> "$work/checkout/scripts/deploy-prd-by-hand.sh"
+expect_fail "build refuses a script with local changes" "not committed as it is" bld
+git -C "$work/checkout" checkout -q -- scripts/deploy-prd-by-hand.sh
+expect_fail "build refuses OUT inside the checkout" "OUT must be outside the checkout" \
+  bash -c "cd '$work/checkout' && PATH='$work/bin:$PATH' OUT='$work/checkout/out' bash scripts/deploy-prd-by-hand.sh build"
 
 # --- usage
 expect_fail "an unknown command prints the usage" "PRD deploy by hand" bash "$script" nonsense

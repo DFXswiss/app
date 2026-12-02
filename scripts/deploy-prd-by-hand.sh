@@ -28,16 +28,24 @@
 # rollback: Cloudflare Pages rollback of dfx-app-prd to the given earlier deployment (API, needs
 #          CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID); without them it prints the way in the dashboard.
 #
-# DEPLOY_TEST_HOST, DEPLOY_TEST_REPO_URL, DEPLOY_TEST_WRANGLER and DEPLOY_TEST_SLEEP exist for the tests only.
+# DEPLOY_TEST_* exist for scripts/deploy-prd-by-hand.test.sh only. When one is set, all of them must be: the
+# script then talks to no GitHub, no Cloudflare and no app.dfx.swiss.
 set -euo pipefail
 
 cmd=${1:-}
 PROJECT=dfx-app-prd
+if env | grep -q '^DEPLOY_TEST_'; then
+  for v in DEPLOY_TEST_REPO_URL DEPLOY_TEST_HOST DEPLOY_TEST_WRANGLER DEPLOY_TEST_GITHUB_API DEPLOY_TEST_CLOUDFLARE_API; do
+    [ -n "${!v:-}" ] || { echo "FAIL: test mode needs $v as well (all DEPLOY_TEST_* or none)" >&2; exit 1; }
+  done
+  echo "NOTE: test mode (DEPLOY_TEST_*): no GitHub, Cloudflare or app.dfx.swiss" >&2
+fi
 REPO_URL=${DEPLOY_TEST_REPO_URL:-https://github.com/DFXswiss/app.git}
 HOST=${DEPLOY_TEST_HOST:-https://app.dfx.swiss}
+GITHUB_API=${DEPLOY_TEST_GITHUB_API:-https://api.github.com}
+CLOUDFLARE_API=${DEPLOY_TEST_CLOUDFLARE_API:-https://api.cloudflare.com}
 API_HOST=https://api.dfx.swiss
 if [ -n "${DEPLOY_TEST_WRANGLER:-}" ]; then WRANGLER=("$DEPLOY_TEST_WRANGLER"); else WRANGLER=(npx --yes wrangler@4); fi
-if env | grep -q '^DEPLOY_TEST_'; then echo "NOTE: DEPLOY_TEST_* is set: test mode" >&2; fi
 here=$(cd "$(dirname "$0")" && pwd -P)
 if [ -z "${OUT:-}" ] && [ "$(basename "$here")" = tools ] && [ -f "$here/../SHA256SUMS" ]; then
   OUT=$(dirname "$here")
@@ -67,9 +75,9 @@ fingerprint() { sha256 < "$OUT/SHA256SUMS" | cut -d' ' -f1; }
 main_head() {
   local sha=''
   command -v git >/dev/null && sha=$(git ls-remote "$REPO_URL" refs/heads/main 2>/dev/null | cut -f1 || true)
-  if [ -z "$sha" ] && [ -z "${DEPLOY_TEST_REPO_URL:-}" ]; then
+  if [ -z "$sha" ]; then
     sha=$(curl -s --max-time 10 -H 'Accept: application/vnd.github.sha' \
-      https://api.github.com/repos/DFXswiss/app/commits/main || true)
+      "$GITHUB_API/repos/DFXswiss/app/commits/main" || true)
   fi
   case "$sha" in *[!0-9a-f]* | '') return 0 ;; esac
   [ "${#sha}" = 40 ] && printf '%s' "$sha"
@@ -146,6 +154,10 @@ case "$cmd" in
     if [ -n "$(ls -A "$OUT" 2>/dev/null)" ] && [ ! -f "$OUT/tools/deploy-prd-by-hand.sh" ]; then
       fail "OUT exists and is not the output of an earlier build: $OUT"
     fi
+    # the script goes into the build and runs at the publisher: only as committed, never with local changes
+    (cd "$here" && git ls-files --error-unmatch deploy-prd-by-hand.sh >/dev/null 2>&1 \
+      && git diff --quiet HEAD -- deploy-prd-by-hand.sh) \
+      || fail "scripts/deploy-prd-by-hand.sh is not committed as it is: commit or restore it first"
     src=$(mktemp -d)
     trap 'rm -rf "$src"' EXIT
     # a fresh clone: no .env.local, no ignored or untracked file of this checkout reaches the build
@@ -236,7 +248,7 @@ case "$cmd" in
     id=${2:?deployment id of the earlier production deployment (see $OUT/deployments-before.txt)}
     if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
       answer=$(curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-        "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/deployments/$id/rollback")
+        "$CLOUDFLARE_API/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/deployments/$id/rollback")
       case "$answer" in *'"success":true'*) echo "rolled back to $id" ;; *) fail "rollback refused: $answer" ;; esac
       curl -s --max-time 10 "$HOST/version.json?cb=$(date +%s)"; echo
     else

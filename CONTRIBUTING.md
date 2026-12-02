@@ -171,9 +171,12 @@ that is not the head of `main`, signs in with `wrangler login` (or uses `CLOUDFL
 `/static/*` asset answers a bare 404. Last, it checks that `https://app.dfx.swiss/version.json` names the
 source commit. It signs out again when it signed in.
 
-`bash scripts/deploy-prd-by-hand.test.sh` tests `check`, `pack`, `publish`, the smoke test and `rollback`
-against a synthetic build, a local git repository in place of GitHub, a fake `wrangler` and a local HTTP
-server in place of app.dfx.swiss; nothing leaves the machine.
+`bash scripts/deploy-prd-by-hand.test.sh` tests `build` (with `npm` and `node` replaced by stubs), `check`,
+`pack`, `publish`, the smoke test and `rollback` against a local git repository in place of GitHub, a fake
+`wrangler` and a local HTTP server in place of app.dfx.swiss, the GitHub API and the Cloudflare API; nothing
+leaves the machine. Its `DEPLOY_TEST_*` variables work only all together: with one of them missing the script
+refuses to run. `build` also refuses when `scripts/deploy-prd-by-hand.sh` differs from the committed version,
+because the script goes into the build and runs at the person who publishes.
 
 Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
 `$OUT/deployments-before.txt`.
