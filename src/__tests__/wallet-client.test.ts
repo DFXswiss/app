@@ -178,7 +178,8 @@ describe('createWalletClient', () => {
     await expect(client.register('My wallet')).rejects.toThrow('seed mismatch');
     expect(registered.wipe).toHaveBeenCalledTimes(1);
 
-    // Any other state opens a session without keys, so the form reports that the wallet did not unlock.
+    // Any other state returns a session without keys. WalletApiAuth.login returns only `locked` that way, when the
+    // assertion carried no PRF output, so the form shows the PRF sentence and hints.
     for (const state of ['locked', 'compromised', 'open-elsewhere']) {
       const ring = otherKeys();
       mockAuth.login.mockResolvedValueOnce({ token: 'login-token', keys: ring, state });

@@ -622,7 +622,7 @@
     "Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.": "Chrome: nella finestra della passkey scegliere Gestore delle password di Google, non il profilo Chrome.",
     "iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.": "iPhone, iPad e Mac: Portachiavi iCloud, da iOS 18 o macOS 15.",
     "Windows: Windows Hello only on Windows 11 (24H2 or 25H2) with the update of February 2026, in Chrome or Edge 147 or later or Firefox 148 or later. Windows 10 does not work.": "Windows: Windows Hello solo su Windows 11 (24H2 o 25H2) con l’aggiornamento di febbraio 2026, in Chrome o Edge 147 o successivi o Firefox 148 o successivi. Windows 10 non funziona.",
-    "Dashlane and NordPass do not provide the keys, and Bitwarden not on every device.": "Dashlane e NordPass non forniscono le chiavi, e Bitwarden non su tutti i dispositivi.",
+    "Dashlane, NordPass and the password manager built into Edge do not provide the keys, and Bitwarden not on every device.": "Dashlane, NordPass e il gestore di password integrato in Edge non forniscono le chiavi, e Bitwarden non su tutti i dispositivi.",
     "This operating system cannot sign in with a passkey.": "Questo sistema operativo non consente l’accesso con una passkey.",
     "This operating system ({{version}}) cannot sign in with a passkey.": "Questo sistema operativo ({{version}}) non consente l’accesso con una passkey.",
     "Log in": "Accedere",

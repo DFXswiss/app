@@ -28,14 +28,17 @@ export const PASSKEY_PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on thi
 // The browser reports before any ceremony that it does not pass the PRF extension (`extension:prf` false).
 export const PASSKEY_PRF_BLOCK = 'This browser cannot use a passkey for the wallet.';
 // What the person does when the passkey returns no PRF output: the wallet keys come from that output, so
-// only a passkey store that returns it can hold the wallet. Each line names a store or a limit of it.
+// only a passkey store that returns it can hold the wallet. The intro and the list name stores that return
+// it; the closing sentence names stores that do not (the password manager built into Edge returns it when
+// the passkey is created but not when it is used, so a wallet created there could never be opened).
 export const PASSKEY_PRF_HINTS = [
   'Your wallet keys come from your passkey, and not every passkey store can provide them. Use one of these:',
   'Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.',
   'iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.',
   'Windows: Windows Hello only on Windows 11 (24H2 or 25H2) with the update of February 2026, in Chrome or Edge 147 or later or Firefox 148 or later. Windows 10 does not work.',
-  'Dashlane and NordPass do not provide the keys, and Bitwarden not on every device.',
 ];
+export const PASSKEY_PRF_NOT_WORKING =
+  'Dashlane, NordPass and the password manager built into Edge do not provide the keys, and Bitwarden not on every device.';
 // The account already holds addresses of another seed than this passkey derives (WalletApiAuth state
 // `seed-mismatch`). The wallet does not open on the wrong seed.
 export const PASSKEY_SEED_MISMATCH =

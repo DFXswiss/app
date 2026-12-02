@@ -49,7 +49,7 @@ const addedHomeKeys = [
   'Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.',
   'iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.',
   'Windows: Windows Hello only on Windows 11 (24H2 or 25H2) with the update of February 2026, in Chrome or Edge 147 or later or Firefox 148 or later. Windows 10 does not work.',
-  'Dashlane and NordPass do not provide the keys, and Bitwarden not on every device.',
+  'Dashlane, NordPass and the password manager built into Edge do not provide the keys, and Bitwarden not on every device.',
   'This operating system cannot sign in with a passkey.',
   'This operating system ({{version}}) cannot sign in with a passkey.',
   'Log in',

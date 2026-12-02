@@ -41,6 +41,7 @@ import {
   PASSKEY_PREPARING,
   PASSKEY_PRF_BLOCK,
   PASSKEY_PRF_HINTS,
+  PASSKEY_PRF_NOT_WORKING,
   PASSKEY_PRF_UNSUPPORTED,
   PASSKEY_RETRY,
   PASSKEY_SEED_MISMATCH,
@@ -309,6 +310,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
             <li key={hint}>{translate('screens/home', hint)}</li>
           ))}
         </ul>
+        <p>{translate('screens/home', PASSKEY_PRF_NOT_WORKING)}</p>
       </div>
     );
   }

@@ -126,12 +126,14 @@ const PRF_HINTS = [
   'Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.',
   'iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.',
   'Windows: Windows Hello only on Windows 11 (24H2 or 25H2) with the update of February 2026, in Chrome or Edge 147 or later or Firefox 148 or later. Windows 10 does not work.',
-  'Dashlane and NordPass do not provide the keys, and Bitwarden not on every device.',
 ];
+const PRF_NOT_WORKING =
+  'Dashlane, NordPass and the password manager built into Edge do not provide the keys, and Bitwarden not on every device.';
 
 function expectPrfHints(): void {
   const hints = screen.getByTestId('passkey-prf-hints');
-  expect(hints.querySelector('p')).toHaveTextContent(PRF_HINTS[0]);
+  const paragraphs = Array.from(hints.querySelectorAll('p')).map((item) => item.textContent);
+  expect(paragraphs).toEqual([PRF_HINTS[0], PRF_NOT_WORKING]);
   expect(Array.from(hints.querySelectorAll('li')).map((item) => item.textContent)).toEqual(PRF_HINTS.slice(1));
 }
 const NAME_REJECTED = 'This wallet name cannot be used. Please choose another name.';
