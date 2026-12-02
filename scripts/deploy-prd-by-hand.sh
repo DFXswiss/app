@@ -2,48 +2,72 @@
 # PRD deploy by hand: does what .github/workflows/prd.yml does, for when GitHub Actions cannot run.
 # See "When the PRD workflow cannot run" in CONTRIBUTING.md.
 #
-#   bash scripts/deploy-prd-by-hand.sh build              # origin/main: lint, test, build, widget, checks; deploys nothing
+#   bash scripts/deploy-prd-by-hand.sh build [<ref>]      # default origin/main: lint, test, build, widget, checks
 #   bash "$OUT/tools/deploy-prd-by-hand.sh" check         # repeats the checks of the built output
-#   bash "$OUT/tools/deploy-prd-by-hand.sh" publish       # Cloudflare sign-in, deploy to dfx-app-prd, smoke test
-#   bash "$OUT/tools/deploy-prd-by-hand.sh" rollback <deployment-id>   # back to an earlier production deployment
+#   bash "$OUT/tools/deploy-prd-by-hand.sh" pack          # the checked build as one archive for another machine
+#   bash <dir>/tools/deploy-prd-by-hand.sh publish        # Cloudflare sign-in, deploy to dfx-app-prd, smoke test
+#   bash <dir>/tools/deploy-prd-by-hand.sh rollback <deployment-id>   # back to an earlier production deployment
 #
-# OUT is the output directory outside the checkout (default: $HOME/dfx-app-prd-out).
-# build:   copies this script to $OUT/tools, checks out origin/main detached in a clean tree, npm ci, lint,
-#          test, the PRD build and the PRD widget exactly as prd.yml, writes the deploy marker, copies build/
-#          and functions/ to $OUT, writes SHA256SUMS, source-commit and the build id, then runs check.
-# check:   SHA256SUMS, version.json names the source commit, the bundle calls https://api.dfx.swiss only,
-#          the build id is in the bundle, the widget and the Pages files (_headers, _routes.json) are there.
-# publish: check, wrangler sign-in in the browser (or CLOUDFLARE_API_TOKEN), records the current production
-#          deployments, wrangler pages deploy --branch=main from $OUT (so functions/ goes along), then the
-#          smoke test of prd.yml (deploy marker, then a missing asset answers a bare 404) and version.json.
+# OUT is the output directory outside the checkout (default: the directory above tools/ when it holds a build,
+# as in an unpacked archive, else $HOME/dfx-app-prd-out).
+# build:   copies this script to $OUT/tools, checks out the ref (default origin/main) detached in a clean tree,
+#          npm ci, lint, test, the PRD build and the PRD widget exactly as prd.yml, writes the deploy marker,
+#          copies build/ and functions/ to $OUT, writes SHA256SUMS, source-commit and the build id, then check.
+#          Another ref than origin/main is for checks only: publish deploys nothing but the head of main.
+# check:   SHA256SUMS matches and lists every file, version.json names the source commit, the bundle calls
+#          https://api.dfx.swiss only, the build id is in the bundle, the widget and the Pages files are there.
+#          Prints the fingerprint (SHA-256 of SHA256SUMS) to compare with the one the builder reports.
+# pack:    check, then dfx-app-prd-<build id>.tar.gz next to $OUT with its .sha256 file; no Node needed later.
+# publish: check, refuses a source commit that is not the head of main, wrangler sign-in in the browser (or
+#          CLOUDFLARE_API_TOKEN), records the current production deployments, wrangler pages deploy
+#          --branch=main from $OUT (so functions/ goes along), then the smoke test of prd.yml (deploy marker,
+#          then a missing asset answers a bare 404) and version.json. Needs curl and Node for wrangler, no build.
 # rollback: Cloudflare Pages rollback of dfx-app-prd to the given earlier deployment (API, needs
 #          CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID); without them it prints the way in the dashboard.
 set -euo pipefail
 
 cmd=${1:-}
 PROJECT=dfx-app-prd
+REPO_URL=https://github.com/DFXswiss/app.git
 HOST=https://app.dfx.swiss
 API_HOST=https://api.dfx.swiss
 WRANGLER=(npx --yes wrangler@4)
+here=$(cd "$(dirname "$0")" && pwd -P)
+if [ -z "${OUT:-}" ] && [ "$(basename "$here")" = tools ] && [ -f "$here/../SHA256SUMS" ]; then
+  OUT=$(dirname "$here")
+fi
 OUT=${OUT:-$HOME/dfx-app-prd-out}
 case "$(basename "$OUT")" in /|.|..) echo "OUT must name a directory: $OUT" >&2; exit 1 ;; esac
 mkdir -p "$(dirname "$OUT")"
 parent=$(cd "$(dirname "$OUT")" && pwd -P)
 OUT="${parent%/}/$(basename "$OUT")"
 export OUT
-here=$(cd "$(dirname "$0")" && pwd -P)
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# head of main on GitHub, without a checkout
+main_head() {
+  local sha=''
+  command -v git >/dev/null && sha=$(git ls-remote "$REPO_URL" refs/heads/main 2>/dev/null | cut -f1)
+  [ -n "$sha" ] || sha=$(curl -s --max-time 10 -H 'Accept: application/vnd.github.sha' \
+    https://api.github.com/repos/DFXswiss/app/commits/main || true)
+  printf '%s' "$sha"
+}
+
 check() {
   [ -f "$OUT/SHA256SUMS" ] || fail "no build in $OUT"
-  (cd "$OUT" && sha256 -c --quiet SHA256SUMS) || fail "SHA256SUMS does not match"
-  local commit build_id js
+  local sums commit build_id js
+  if ! sums=$(cd "$OUT" && sha256 -c SHA256SUMS 2>&1); then
+    printf '%s\n' "$sums" | grep -v ': OK$' >&2
+    fail "SHA256SUMS does not match"
+  fi
+  # every file that would be uploaded is listed: nothing was added after the build
+  [ "$(cd "$OUT" && find build functions -type f | LC_ALL=C sort)" = "$(sed 's/^[0-9a-f]* [ *]//' "$OUT/SHA256SUMS")" ] \
+    || fail "build/ or functions/ holds files that SHA256SUMS does not list"
   commit=$(cat "$OUT/source-commit")
   build_id=$(cat "$OUT/build-id")
   [ "$(cat "$OUT/build/deploy-id.txt")" = "$build_id" ] || fail "deploy-id.txt is not $build_id"
-  node -e 'const v=require(process.argv[1]); if (v.commit!==process.argv[2]) { console.error("version.json names "+v.commit); process.exit(1) }' \
-    "$OUT/build/version.json" "$commit" || fail "version.json does not name $commit"
+  grep -qE "\"commit\": *\"$commit\"" "$OUT/build/version.json" || fail "version.json does not name $commit"
   js=$(grep -o 'static/js/main\.[0-9a-f]*\.js' "$OUT/build/index.html" | head -1)
   [ -n "$js" ] && [ -f "$OUT/build/$js" ] || fail "index.html names no main bundle that exists"
   grep -rqF "\"$build_id\"" "$OUT/build/static/js" || fail "build id $build_id is not in the bundle"
@@ -54,6 +78,7 @@ check() {
   for f in _headers _routes.json widget; do [ -e "$OUT/build/$f" ] || fail "build/$f is missing"; done
   [ -f "$OUT/functions/[[path]].js" ] || fail "functions/[[path]].js is missing"
   echo "OK: $OUT holds the PRD build of $commit (build id $build_id, $js)."
+  echo "Fingerprint (SHA-256 of SHA256SUMS): $(sha256 < "$OUT/SHA256SUMS" | cut -d' ' -f1)"
 }
 
 smoke() {
@@ -85,7 +110,7 @@ smoke() {
 
 case "$cmd" in
   build)
-    [ -z "${2:-}" ] || fail "build takes no ref: PRD is built from origin/main only"
+    ref=${2:-origin/main}
     node -v | grep -q '^v24' || fail "use Node 24 (NODE_VERSION in .github/workflows/prd.yml)"
     cd "$(git rev-parse --show-toplevel)"
     top=$(pwd -P)
@@ -97,9 +122,10 @@ case "$cmd" in
     test -z "$(git status --porcelain)" || fail "working tree not clean"
     rm -rf "$OUT" && mkdir -p "$OUT/tools"
     cp "$here/deploy-prd-by-hand.sh" "$OUT/tools/"
-    git fetch origin main
-    git checkout --detach origin/main
+    git fetch origin main develop
+    git checkout --detach "$ref"
     commit=$(git rev-parse HEAD)
+    [ "$commit" = "$(git rev-parse origin/main)" ] || echo "NOTE: $ref is not origin/main; publish will refuse this build."
     # same shape as the deploy of 2026-11-30 (manual-<id>-<commit>), so the menu and client errors name it
     build_id="manual-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')-$(git rev-parse --short=8 HEAD)"
     # the production build needs more than the default heap of a machine with 8 GB (it stops at about 2 GB),
@@ -125,14 +151,33 @@ case "$cmd" in
     echo "$build_id" > "$OUT/build-id"
     (cd "$OUT" && find build functions -type f | LC_ALL=C sort | while read -r f; do sha256 "$f"; done > SHA256SUMS)
     check
-    echo "Check $OUT, then run: bash \"$OUT/tools/deploy-prd-by-hand.sh\" publish"
+    echo "Check $OUT, then run: bash \"$OUT/tools/deploy-prd-by-hand.sh\" publish (or pack)"
     ;;
   check)
     check
     ;;
+  pack)
+    check
+    name="dfx-app-prd-$(cat "$OUT/build-id")"
+    archive="$(dirname "$OUT")/$name.tar.gz"
+    stage=$(mktemp -d)
+    trap 'rm -rf "$stage"' EXIT
+    mkdir "$stage/$name"
+    (cd "$OUT" && cp -R tools build functions SHA256SUMS source-commit build-id "$stage/$name/")
+    tar -czf "$archive" -C "$stage" "$name"
+    (cd "$(dirname "$archive")" && sha256 "$name.tar.gz" > "$name.tar.gz.sha256")
+    echo "Archive: $archive ($(du -h "$archive" | cut -f1)), $(cut -d' ' -f1 < "$archive.sha256")"
+    echo "On the other machine:"
+    echo "  shasum -a 256 -c $name.tar.gz.sha256 && tar -xzf $name.tar.gz"
+    echo "  bash $name/tools/deploy-prd-by-hand.sh publish"
+    ;;
   publish)
     check
     command -v curl >/dev/null || fail "curl is needed for the smoke test"
+    head=$(main_head)
+    [ -n "$head" ] || fail "cannot read the head of main from GitHub"
+    [ "$head" = "$(cat "$OUT/source-commit")" ] \
+      || fail "this build is of $(cat "$OUT/source-commit"), the head of main is $head: build main again"
     logged_in_here=false
     if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] && ! "${WRANGLER[@]}" whoami 2>/dev/null | grep -q 'You are logged in'; then
       "${WRANGLER[@]}" login

@@ -131,22 +131,36 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 # from a clean checkout, Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB);
 # OUT defaults to ~/dfx-app-prd-out, must neither lie inside the checkout
 # nor contain it, and is replaced only when it is empty or the output of an earlier build
-bash scripts/deploy-prd-by-hand.sh build                       # origin/main only; deploys nothing
+bash scripts/deploy-prd-by-hand.sh build                       # origin/main; deploys nothing
 bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh publish     # Cloudflare sign-in in the browser
 ```
 
 `build` checks out `origin/main` detached and runs what `prd.yml` runs: `npm ci`, lint, the Jest suite,
 `npm run build` with the build id `manual-<random>-<commit>` and `npm run widget`, and copies the widget
 the same way. It writes the build id to `deploy-id.txt`, copies `build/` and `functions/` to `$OUT` and
-writes `SHA256SUMS`. It builds nothing but `origin/main`: what goes to PRD is the reviewed release, never a
-`develop` or feature head.
+writes `SHA256SUMS`. `build <ref>` builds another ref (for example the head of a release pull request) for
+checks only: `publish` refuses every build whose source commit is not the head of `main` on GitHub, so what
+goes to PRD is the reviewed release, never a `develop` or feature head.
 
-`check` (also run by `build` and `publish`) refuses the output when `SHA256SUMS` does not match, when
-`version.json` does not name the source commit, when the build id is not in the bundle, when the bundle
-does not call `https://api.dfx.swiss` or names a DEV, STG or local API, or when `_headers`, `_routes.json`,
-the widget or `functions/[[path]].js` is missing.
+`check` (also run by `build`, `pack` and `publish`) refuses the output when `SHA256SUMS` does not match or
+does not list every file of `build/` and `functions/`, when `version.json` does not name the source commit,
+when the build id is not in the bundle, when the bundle does not call `https://api.dfx.swiss` or names a DEV,
+STG or local API, or when `_headers`, `_routes.json`, the widget or `functions/[[path]].js` is missing. It
+prints a fingerprint, the SHA-256 of `SHA256SUMS`.
 
-`publish` signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN`), saves the list of production
+The machine that builds need not be the one that publishes. `pack` writes the checked build as
+`dfx-app-prd-<build id>.tar.gz` next to `$OUT`, with a `.sha256` file. The person who publishes needs no
+checkout and no build, only `curl`, `tar` and Node 20 or later for `wrangler`:
+
+```bash
+shasum -a 256 -c dfx-app-prd-<build id>.tar.gz.sha256 && tar -xzf dfx-app-prd-<build id>.tar.gz
+bash dfx-app-prd-<build id>/tools/deploy-prd-by-hand.sh publish   # OUT is the unpacked directory
+```
+
+Compare the fingerprint that `publish` prints with the one the builder reported before signing in.
+
+`publish` runs `check`, refuses a source commit that is not the head of `main`, signs in with `wrangler login`
+(or uses `CLOUDFLARE_API_TOKEN`), saves the list of production
 deployments to `$OUT/deployments-before.txt`, runs `wrangler pages deploy build --project-name=dfx-app-prd
 --branch=main` from `$OUT` (so the Pages Functions in `functions/` go along), and then runs the smoke test of
 `prd.yml`: the deploy marker is live, and a missing `/static/*` asset answers a bare 404. Last, it checks that
