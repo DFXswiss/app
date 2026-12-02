@@ -134,10 +134,11 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   and the change as two browser requests: a browser that switches customers, reloads or closes
   between them leaves a change without its log entry (#1682).
 - **Late answers.** A request whose answer updates a form (save, load, delete) carries an attempt
-  number that the screen raises on every new attempt and every account switch. An answer whose
-  number is no longer current closes no form, releases no lock and shows no message; checking the
-  account id is not enough, because A → B → A makes an old answer match again (#1684). When a late
-  save succeeded and its account is shown again, the reload of that account still runs (#1686).
+  number that the screen raises on every account switch, while a lock keeps a second save from
+  overlapping the first. An answer whose number is no longer current closes no form, releases no
+  lock and shows no message; checking the account id is not enough, because A → B → A makes an old
+  answer match again (#1684). When a late save succeeded and its account is shown again, the reload
+  of that account still runs (#1686).
 
 ## Testing
 
@@ -401,10 +402,9 @@ the loaded form's new line in its deviation, not only the confirmation).
 
 A handbook spec that answers the API itself (`page.route(…)`) only brings the
 screen into the state it photographs and takes the screenshot; clicking Save to
-show a save error answered by a fixture is fine. It does not perform a change
-and check its outcome against the intercepted answer: performing the save,
-reset or other change and checking what it did is the real test's job in
-`e2e-stack/` (#1724).
+show a save error answered by a fixture is fine. It does not assert the outcome
+of a change against the intercepted answer: checking what a save, reset or other
+change did is the real test's job in `e2e-stack/` (#1724).
 
 The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling

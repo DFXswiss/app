@@ -135,10 +135,9 @@ The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (ov
 The API encrypts some columns at rest, for example `notification.data`, `support_log.message`,
 `kyc_step.comment` and `support_message.fileUrl`; the authoritative list is
 `src/shared/pii/pii-encrypted-columns.ts` in the backend repository. Check that list for every column
-you match, because it grows. SQL returns `enc:v1:…` for them. Tests read such a column only through
-`decryptPii` (`fixtures/pii.ts`) and never compare it in SQL — a `LIKE` or `=` on it in a `WHERE`
-clause matches nothing (#1696):
-select the rows by unencrypted columns and compare the decrypted value in the test, waiting with
+you match, because it grows. SQL returns `enc:v1:…` for the listed columns. Tests read such a
+column only through `decryptPii` (`fixtures/pii.ts`) and never compare it in SQL — a `LIKE` or `=`
+on it in a `WHERE` clause matches nothing (#1696): select the rows by unencrypted columns and compare the decrypted value in the test, waiting with
 `waitForMatchingRow` (`fixtures/db.ts`) where needed. Values without the prefix are plaintext, so
 fixtures may still insert plaintext. The key comes from `E2E_PII_ENCRYPTION_KEYS`, set in
 `compose.tests.yml`, and must match `PII_ENCRYPTION_KEYS` in `env/api.env`.
@@ -166,13 +165,15 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
   not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Switch it on in
   the backend's `loc` configuration through the backend companion pull request. Do not add a
   variable for it to `env/api.env`: the API ignores it, and the test then runs against the switched-off
-  route (#1685, #1686). A route that is also gated by a process (HTTP 503 `TRANSACTIONS_PAUSED`)
-  additionally needs `!<Process>` in `DISABLED_PROCESSES` here, as `!UserDataRiskStatus` does (#1684).
+  route (#1685, #1686). A route whose backend guard also checks a process additionally needs
+  `!<Process>` in `DISABLED_PROCESSES` here. The status code does not tell the two apart: the
+  risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
+  gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - When you change `DISABLED_PROCESSES` in `env/api.env`, update in the same pull request every
   place that names the enabled processes: its comment there, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
-  `DISABLED_PROCESSES` and the process names).
-  A stale list there claims a coverage the run does not have (#1684).
+  `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
+  not have (#1684).
 - A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
   ends at a paused or switched-off answer does not test what its title says: move it to a path that
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
