@@ -505,6 +505,12 @@
   background: var(--wallet-canvas);
 }
 
+/* The SDK moves the border between the asset picker wrapper and input on focus. */
+.dfx-wallet-shell .dfx-wallet-amount-card :where(.relative.h-\[58px\]:has(input[type='text'])) {
+  border-radius: 12px;
+  background: var(--wallet-canvas);
+}
+
 .dfx-wallet-shell .dfx-wallet-rate-card {
   overflow: hidden;
   border: 1px solid var(--wallet-line);
