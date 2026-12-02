@@ -77,6 +77,22 @@ const HTML_WRITERS = new Set([
 /** HTML_WRITERS that count only on a document (`stream.write`, `window.open` are other methods). */
 const DOCUMENT_WRITERS = new Set(['write', 'writeln', 'open']);
 
+/**
+ * A document, by the text of the expression: `document`, `el.ownerDocument`, `frame.contentDocument`,
+ * `Document.prototype`, `document.open()`.
+ */
+const DOCUMENT_TEXT = /(document|Document\.prototype)(\.open\(\))?$/i;
+
+const COMPARISONS = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+]);
+
+/** Members that hand a function on instead of calling it. */
+const FUNCTION_BINDERS = new Set(['bind', 'call', 'apply']);
+
 const WORKER_GLOBALS = new Set(['Worker', 'SharedWorker', 'importScripts', 'serviceWorker']);
 
 const WEBPACK_LOADERS = new Set(['__webpack_require__', '__non_webpack_require__']);
@@ -523,9 +539,9 @@ export function findViolations(file: string, text: string): string[] {
         checkImport(node, node.arguments[0], 'runtime');
       }
     }
-    // A name imported through FILE_EXCEPTIONS stays in its file: it may only be called, constructed or have a member
-    // read (`new DfxHttpClient(…)`, `useWalletContext()`, `WalletType.PASSKEY`). Any other use could pass it on
-    // (`export { X }`, `export default X`, `const Y = X`, `{ X }`, `return X`).
+    // A name imported through FILE_EXCEPTIONS stays in its file: it may only be called, constructed, have a member read
+    // (`new DfxHttpClient(…)`, `useWalletContext()`, `WalletType.PASSKEY`) or stand right of `instanceof`. Any other
+    // use could pass it on (`export { X }`, `export default X`, `const Y = X`, `{ X }`, `return X`, `X.bind(…)`).
     if (
       ts.isIdentifier(node) &&
       exceptionNames.has(node.text) &&
@@ -535,7 +551,12 @@ export function findViolations(file: string, text: string): string[] {
       const parent = node.parent;
       const used =
         ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node) ||
-        (ts.isPropertyAccessExpression(parent) && parent.expression === node);
+        (ts.isPropertyAccessExpression(parent) &&
+          parent.expression === node &&
+          !FUNCTION_BINDERS.has(parent.name.text)) ||
+        (ts.isBinaryExpression(parent) &&
+          parent.right === node &&
+          parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword);
       if (!used) report(node, `passes on ${node.text}, an exception of this file only`);
     }
     // `require` other than called directly (`require.context(...)`, `const r = require`) loads modules unchecked.
@@ -569,7 +590,7 @@ export function findViolations(file: string, text: string): string[] {
       if (!name || !HTML_WRITERS.has(name)) return false;
       // `stream.write(…)` is not the document: `write`, `writeln` and `open` count only on a document.
       if (!DOCUMENT_WRITERS.has(name)) return true;
-      return !!owner && /(\bdocument|\.open\(\))$/.test(unwrap(owner).getText(source));
+      return !!owner && DOCUMENT_TEXT.test(unwrap(owner).getText(source));
     };
     if (ts.isPropertyAccessExpression(node) && htmlWriter(node.name.text, node.expression)) {
       report(node, `writes HTML with ${node.name.text}, whose elements may load from any URL`);
@@ -697,15 +718,16 @@ export function findViolations(file: string, text: string): string[] {
         : ts.isElementAccessExpression(member)
           ? staticKey(member.argumentExpression)
           : undefined;
-    if (memberName(node) === 'constructor') {
+    // A `constructor` in any use except reading its name or comparing it (`x.constructor.name`,
+    // `x.constructor === Y`), also destructured (`const { constructor: F } = f`).
+    const destructuredConstructor =
+      ts.isBindingElement(node) && staticKey(node.propertyName ?? node.name) === 'constructor';
+    if (memberName(node) === 'constructor' || destructuredConstructor) {
       const parent = node.parent;
-      // `x.constructor.name` and `x.constructor === Y` only read it.
       const reads =
-        (ts.isPropertyAccessExpression(parent) && parent.expression === node) ||
-        (ts.isBinaryExpression(parent) &&
-          [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(
-            parent.operatorToken.kind,
-          ));
+        !destructuredConstructor &&
+        ((ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === 'name') ||
+          (ts.isBinaryExpression(parent) && COMPARISONS.has(parent.operatorToken.kind)));
       if (!reads) report(node, 'uses a constructor, which may be Function and run code from a string');
     }
     const timerOf = (expression: ts.Expression) => {
@@ -730,13 +752,23 @@ export function findViolations(file: string, text: string): string[] {
     }
     if (ts.isCallExpression(node) && node.arguments[0]) {
       const timer = timerOf(node.expression);
-      const first = unwrap(node.arguments[0]);
-      const stringy =
-        ts.isStringLiteralLike(first) ||
-        ts.isTemplateExpression(first) ||
-        ts.isTaggedTemplateExpression(first) ||
-        (ts.isBinaryExpression(first) && first.operatorToken.kind === ts.SyntaxKind.PlusToken);
-      if (timer && TIMER_GLOBALS.has(timer) && stringy) report(node, `runs code from a string with ${timer}`);
+      // A string written out, built, chosen (`ok ? '…' : '…'`) or spread in (`...['…', 0]`).
+      const stringy = (argument: ts.Expression): boolean => {
+        const value = unwrap(argument);
+        return (
+          ts.isStringLiteralLike(value) ||
+          ts.isTemplateExpression(value) ||
+          ts.isTaggedTemplateExpression(value) ||
+          ts.isSpreadElement(value) ||
+          (ts.isBinaryExpression(value) &&
+            (value.operatorToken.kind === ts.SyntaxKind.PlusToken ||
+              (LOGICAL_OPERATORS.has(value.operatorToken.kind) && (stringy(value.left) || stringy(value.right))))) ||
+          (ts.isConditionalExpression(value) && (stringy(value.whenTrue) || stringy(value.whenFalse)))
+        );
+      };
+      if (timer && TIMER_GLOBALS.has(timer) && stringy(node.arguments[0])) {
+        report(node, `runs code from a string with ${timer}`);
+      }
     }
     // Elements that load from a URL: a script, frame or plugin always; media when the URL may leave the app.
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -1112,6 +1144,29 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ],
     ['a.ts', 'let f; [{ fetch: f }] = [window];', 'a.ts:1: uses the network global window.fetch'],
     [
+      'a.ts',
+      "const { constructor: F } = () => 0; F('return fetch')()(u);",
+      'a.ts:1: uses a constructor, which may be Function and run code from a string',
+    ],
+    [
+      'a.ts',
+      "(() => 0).constructor.call(null, 'return fetch')()(u);",
+      'a.ts:1: uses a constructor, which may be Function and run code from a string',
+    ],
+    ['a.ts', 'el.ownerDocument.write(h);', 'a.ts:1: writes HTML with write, whose elements may load from any URL'],
+    [
+      'a.ts',
+      'Document.prototype.write.call(document, h);',
+      'a.ts:1: writes HTML with write, whose elements may load from any URL',
+    ],
+    ['a.ts', "setTimeout(ok ? 'fetch(u)' : 'x', 0);", 'a.ts:1: runs code from a string with setTimeout'],
+    ['a.ts', "setTimeout(...['fetch(u)', 0]);", 'a.ts:1: runs code from a string with setTimeout'],
+    [
+      'wallet-client.ts',
+      "import { DfxHttpClient } from '@dfx.swiss/core';\nexport const Http = DfxHttpClient.bind(null);",
+      'wallet-client.ts:2: passes on DfxHttpClient, an exception of this file only',
+    ],
+    [
       'passkey-x.tsx',
       'const a = <feImage href={u} />;',
       'passkey-x.tsx:1: loads <feImage href> from a URL that may leave the app',
@@ -1336,6 +1391,9 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', 'if (x instanceof Function) x();'],
     ['a.ts', 'const kind = x.constructor.name;'],
     ['a.ts', 'const id = setTimeout(() => done(), 0); clearTimeout(id);'],
+    ['a.ts', 'const plain = v.constructor == Object;'],
+    ['a.ts', 'const file = (await handle.open()).write(bytes);'],
+    ['wallet-client.ts', "import { WalletApi } from '@dfx.swiss/core';\nconst ok = x instanceof WalletApi;"],
   ])('accepts %s %s', (file, text) => {
     expect(findViolations(file, text)).toEqual([]);
   });
