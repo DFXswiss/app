@@ -119,19 +119,26 @@ and the app's modules outside the wallet folder, because the app's contexts and 
 fixed list of other npm packages (`react`, `react-router-dom`, `bignumber.js`, `@dfx.swiss/react-components`); any
 other package fails. Type-only imports are free. `import()` and `require` are checked against the same lists; one
 with a computed module name fails, and so do `require` used other than as a direct call (`require.context`),
-`module.require`, webpack's own loader, `import.meta`, workers (also as `window.Worker` or
-`navigator.serviceWorker`), network globals reached through a global object (`window['fetch']`,
-`window.navigator.sendBeacon`, also through `top`, `parent`, `frames`, `opener`, a frame `window[0]` or
-`document.defaultView`), destructuring one from a global object, `RTCPeerConnection`, `WebTransport`, `new Image()`,
-`new Audio()`, a computed property of a global object, code from a string (`eval`, `Function`, a timer given a
-string), `<script>`, `<iframe>`, `<object>`, `<embed>` and `<link>`, media elements whose URL may leave the app (only
-app paths and inline data are allowed), and `createElement` of such elements. Every wallet file is checked, whatever
-its script extension (JSX also in `.js`) and also in a subfolder of a wallet name (`passkey-*/`); no other file may
-carry a wallet name or sit in such a subfolder (a `package.json` there could redirect the import), and an import of a
-non-source file with a wallet name fails. A syntax check cannot follow every indirection (a global object under
-another name, `Reflect.get`, `Object.getOwnPropertyDescriptor`) and does not read styles (a CSS `url(…)` outside the
-app); the review rejects those. A pull request that breaks
-it is rejected.
+`module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
+name, `webpackChunk*`), `import.meta`, workers (also as `window.Worker` or `navigator.serviceWorker`), network globals
+reached through a global object (`window['fetch']`, `window.navigator.sendBeacon`, also through `top`, `parent`,
+`frames`, `opener`, a frame `window[0]` or `document.defaultView`), destructuring one from a global object, copying a
+global object (`{ ...window }`, `const { ...all } = window`), `RTCPeerConnection`, `WebTransport`, `caches`,
+`new Image()`, `new Audio()`, a computed property of a global object, code from a string (`eval` and `Function` in any
+use, also `(0, eval)` and through a global object, and a timer given a string, also `window.setTimeout`), HTML written
+as a string (`innerHTML`, `outerHTML`, `srcdoc`, `insertAdjacentHTML`, `document.write`, `dangerouslySetInnerHTML`),
+`<script>`, `<iframe>`, `<object>`, `<embed>`, `<link>`, `<form>` and `<base>`, media elements whose URL may leave the
+app (only app paths and inline data are allowed, for `srcSet` in every candidate; `/\` counts as leaving), spread
+attributes on media elements, and `createElement` of such elements (also React's `createElement` imported by name).
+Every wallet file is checked, whatever its script extension (JSX also in `.js`, platform files such as
+`wallet-client.web.ts`) and also in a subfolder of a wallet name (`passkey-*/`); no other file may carry a wallet name
+or sit in such a subfolder (a `package.json` there could redirect the import), a symbolic link with a wallet name
+fails (webpack resolves imports from its target), and an import of a non-source file with a wallet name fails. A syntax
+check cannot follow every indirection, and the review rejects these: a global object under another name, `Reflect.get`,
+`Object.getOwnPropertyDescriptor` or `Object.assign` of a global object, a tag name or a string for a timer passed
+through a variable, `element['innerHTML']`, setting `.src` or `setAttribute` on an existing element, `FontFace`,
+`Notification` with an icon, worklets, a link's `ping`, and styles (a CSS `url(…)` outside the app). A pull request
+that breaks it is rejected.
 
 ## Compliance AML UI
 

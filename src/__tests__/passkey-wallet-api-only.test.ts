@@ -1,14 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, posix } from 'path';
 import * as ts from 'typescript';
@@ -53,7 +43,17 @@ const NETWORK_GLOBALS = new Set([
   'sendBeacon',
   'RTCPeerConnection',
   'WebTransport',
+  'caches',
 ]);
+
+/** Globals that run code given as a string, which the check cannot read. */
+const CODE_GLOBALS = new Set(['eval', 'Function']);
+
+/** Timers that run their first argument as code when it is a string. */
+const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval']);
+
+/** Properties and methods that write HTML, whose elements may load from any URL. */
+const HTML_WRITERS = new Set(['innerHTML', 'outerHTML', 'srcdoc', 'insertAdjacentHTML', 'write', 'writeln']);
 
 const WORKER_GLOBALS = new Set(['Worker', 'SharedWorker', 'importScripts', 'serviceWorker']);
 
@@ -140,7 +140,9 @@ const WALLET_FOLDER = 'components/home/wallet';
  * import of checked code.
  */
 function isWalletFile(module: string): boolean {
-  const first = module.split('/')[0];
+  // The name up to its first dot: `wallet-client.web.ts`, which webpack and Jest resolve before `wallet-client.ts`, is a
+  // wallet file as well.
+  const first = module.split('/')[0].split('.')[0];
   return /^passkey-/.test(first) || first === 'wallet-client' || first === 'connect-passkey';
 }
 
@@ -163,37 +165,31 @@ export function governedModule(specifier: string, fromFile = 'a.ts'): string {
 
 const SOURCE_FILE = /\.(tsx?|jsx?|mjs|cjs)$/;
 
-/**
- * Every source file of the wallet code, also in subfolders of a wallet name (symbolic links followed) and whatever its
- * script extension.
- */
+/** Every source file of the wallet code, also in subfolders of a wallet name and whatever its script extension. */
 export function walletFiles(directory = WALLET_DIR): string[] {
   return walletEntries(directory).sources;
 }
 
 /**
- * Files with a wallet name that are not source files, and every file in a wallet subfolder that is not one: a
- * `package.json` there can redirect an import of the folder, and webpack resolves `.json` and `.wasm` without the
- * extension being written. The check cannot read them, so they must not exist.
+ * Entries with a wallet name the check cannot read, so they must not exist: a file that is not a source file, every
+ * such file in a wallet subfolder (a `package.json` there can redirect an import of the folder, and webpack resolves
+ * `.json` and `.wasm` without the extension being written), and a symbolic link (webpack resolves imports from its
+ * target, the check would from the link).
  */
 export function walletNonSourceFiles(directory = WALLET_DIR): string[] {
   return walletEntries(directory).others;
 }
 
-function walletEntries(
-  directory: string,
-  prefix = '',
-  seen = new Set<string>(),
-): { sources: string[]; others: string[] } {
+function walletEntries(directory: string, prefix = ''): { sources: string[]; others: string[] } {
   const result = { sources: [] as string[], others: [] as string[] };
-  const real = realpathSync(directory);
-  if (seen.has(real)) throw new Error(`wallet folder ${prefix || '.'} loops through a symbolic link`);
-  seen.add(real);
   for (const entry of readdirSync(directory)) {
     const name = `${prefix}${entry}`;
     if (!prefix && !isWalletFile(name.replace(SOURCE_FILE, ''))) continue;
-    if (statSync(join(directory, entry)).isDirectory()) {
-      const inner = walletEntries(join(directory, entry), `${name}/`, seen);
+    const stat = lstatSync(join(directory, entry));
+    if (stat.isSymbolicLink()) {
+      result.others.push(name);
+    } else if (stat.isDirectory()) {
+      const inner = walletEntries(join(directory, entry), `${name}/`);
       result.sources.push(...inner.sources);
       result.others.push(...inner.others);
     } else if (SOURCE_FILE.test(entry) && !entry.endsWith('.d.ts')) {
@@ -224,6 +220,11 @@ function unwrap(node: ts.Expression): ts.Expression {
     current = current.expression;
   }
   return current;
+}
+
+/** `=`, `+=`, `||=` and the other assignment operators. */
+function isAssignment(kind: ts.SyntaxKind): boolean {
+  return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 }
 
 /** The built-in names of the global object (and its `navigator`). */
@@ -302,14 +303,20 @@ function destructuredOwner(pattern: ts.BindingPattern): string | undefined {
 }
 
 /** Elements that load a document, a script or a plugin from their URL. */
-const LOADING_ELEMENTS = new Set(['script', 'iframe', 'frame', 'object', 'embed', 'link', 'portal']);
+const LOADING_ELEMENTS = new Set(['script', 'iframe', 'frame', 'object', 'embed', 'link', 'portal', 'form', 'base']);
 
 /** Elements that fetch their `src` (or `poster`, `srcset`, `data`) when it is set. */
 const MEDIA_ELEMENTS = new Set(['img', 'audio', 'video', 'source', 'track', 'input', 'image']);
 
-/** A URL that stays in the app: a path of the app or inline data. */
+/**
+ * A URL that stays in the app: a path of the app or inline data. `/` followed by `\` or whitespace is not one: browsers
+ * read `/\host` like `//host`. A `srcset` stays in the app only when every candidate does.
+ */
 function isLocalUrl(value: string): boolean {
-  return /^(\/(?!\/)|\.\.?\/|data:|blob:|#)/.test(value);
+  return value
+    .split(',')
+    .map((candidate) => candidate.trim())
+    .every((candidate) => /^(\/(?![/\\\s])|\.\.?\/|data:|blob:|#)/.test(candidate));
 }
 
 function isGlobalReference(node: ts.Identifier): boolean {
@@ -473,9 +480,39 @@ export function findViolations(file: string, text: string): string[] {
       if (name === 'Image') report(node, 'creates an Image, whose src sends a request');
       if (name === 'Audio') report(node, 'creates an Audio, which loads from its URL');
     }
-    // `module.require('axios')` and webpack's own loader reach any module of the bundle.
-    if (ts.isIdentifier(node) && WEBPACK_LOADERS.has(node.text) && isGlobalReference(node)) {
+    // `module.require('axios')` and webpack's own runtime (`__webpack_require__`, `__webpack_modules__`,
+    // `self.webpackChunk…`) reach any module of the bundle.
+    if (
+      ts.isIdentifier(node) &&
+      (WEBPACK_LOADERS.has(node.text) || node.text.startsWith('__webpack_')) &&
+      isGlobalReference(node)
+    ) {
       report(node, `uses ${node.text}, which loads modules the check does not see`);
+    }
+    if (ts.isPropertyAccessExpression(node) && node.name.text.startsWith('webpackChunk')) {
+      report(node, `uses ${node.name.text}, which loads modules the check does not see`);
+    }
+    // HTML written as a string: its elements load from whatever URL the string carries.
+    if (ts.isPropertyAccessExpression(node) && HTML_WRITERS.has(node.name.text)) {
+      const name = node.name.text;
+      const parent = node.parent;
+      const assigned = ts.isBinaryExpression(parent) && parent.left === node && isAssignment(parent.operatorToken.kind);
+      const called = ts.isCallExpression(parent) && parent.expression === node;
+      // `stream.write(…)` is not the document: `write` and `writeln` count only on `document`.
+      const onDocument = /\bdocument$/.test(unwrap(node.expression).getText(source));
+      const writes =
+        (assigned && ['innerHTML', 'outerHTML', 'srcdoc'].includes(name)) ||
+        (called && name === 'insertAdjacentHTML') ||
+        (called && ['write', 'writeln'].includes(name) && onDocument);
+      if (writes) report(node, `writes HTML with ${name}, whose elements may load from any URL`);
+    }
+    if (ts.isJsxAttribute(node) && node.name.getText(source) === 'dangerouslySetInnerHTML') {
+      report(node, 'writes HTML with dangerouslySetInnerHTML, whose elements may load from any URL');
+    }
+    // Spreading a global object copies its properties: `const g = { ...window }`.
+    if (ts.isSpreadAssignment(node)) {
+      const owner = globalOwner(node.expression);
+      if (owner) report(node, `copies the properties of ${owner}`);
     }
     if (
       ts.isPropertyAccessExpression(node) &&
@@ -497,6 +534,9 @@ export function findViolations(file: string, text: string): string[] {
       if (owner && NETWORK_GLOBALS.has(node.name.text)) {
         report(node, `uses the network global ${owner}.${node.name.text}`);
       }
+      if (owner && CODE_GLOBALS.has(node.name.text)) {
+        report(node, `runs code from a string with ${owner}.${node.name.text}`);
+      }
       if (owner && WORKER_GLOBALS.has(node.name.text)) {
         report(node, `starts a worker with ${owner}.${node.name.text}, whose code the check does not see`);
       }
@@ -507,6 +547,7 @@ export function findViolations(file: string, text: string): string[] {
       const key = node.argumentExpression;
       if (owner && ts.isStringLiteralLike(key)) {
         if (NETWORK_GLOBALS.has(key.text)) report(node, `uses the network global ${owner}.${key.text}`);
+        if (CODE_GLOBALS.has(key.text)) report(node, `runs code from a string with ${owner}.${key.text}`);
         if (WORKER_GLOBALS.has(key.text)) {
           report(node, `starts a worker with ${owner}.${key.text}, whose code the check does not see`);
         }
@@ -521,6 +562,7 @@ export function findViolations(file: string, text: string): string[] {
       if (rest) report(element, `copies the properties of ${owner}`);
       else if (name === undefined) report(element, `reads a computed property of ${owner}`);
       else if (NETWORK_GLOBALS.has(name)) report(element, `uses the network global ${owner}.${name}`);
+      else if (CODE_GLOBALS.has(name)) report(element, `runs code from a string with ${owner}.${name}`);
       else if (WORKER_GLOBALS.has(name)) {
         report(element, `starts a worker with ${owner}.${name}, whose code the check does not see`);
       }
@@ -545,23 +587,27 @@ export function findViolations(file: string, text: string): string[] {
         );
       }
     }
-    // Code from a string runs unchecked: `eval`, `Function`, and a timer given a string.
-    if (ts.isIdentifier(node) && (node.text === 'eval' || node.text === 'Function') && isGlobalReference(node)) {
-      const parent = node.parent;
-      if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node) {
-        report(node, `runs code from a string with ${node.text}`);
-      }
+    // Code from a string runs unchecked: `eval` and `Function` in any use (`(0, eval)(…)`, `const F = Function`), and
+    // a timer given a string, also through a global object (`window.setTimeout('…')`).
+    if (ts.isIdentifier(node) && CODE_GLOBALS.has(node.text) && isGlobalReference(node)) {
+      report(node, `runs code from a string with ${node.text}`);
     }
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      ['setTimeout', 'setInterval'].includes(node.expression.text) &&
-      node.arguments[0] &&
-      (ts.isStringLiteralLike(unwrap(node.arguments[0])) ||
-        ts.isTemplateExpression(unwrap(node.arguments[0])) ||
-        ts.isBinaryExpression(unwrap(node.arguments[0])))
-    ) {
-      report(node, `runs code from a string with ${node.expression.text}`);
+    if (ts.isCallExpression(node) && node.arguments[0]) {
+      const callee = unwrap(node.expression);
+      const timer = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee) && globalOwner(callee.expression)
+          ? callee.name.text
+          : ts.isElementAccessExpression(callee) && globalOwner(callee.expression)
+            ? staticKey(callee.argumentExpression)
+            : undefined;
+      const first = unwrap(node.arguments[0]);
+      const stringy =
+        ts.isStringLiteralLike(first) ||
+        ts.isTemplateExpression(first) ||
+        ts.isTaggedTemplateExpression(first) ||
+        (ts.isBinaryExpression(first) && first.operatorToken.kind === ts.SyntaxKind.PlusToken);
+      if (timer && TIMER_GLOBALS.has(timer) && stringy) report(node, `runs code from a string with ${timer}`);
     }
     // Elements that load from a URL: a script, frame or plugin always; media when the URL may leave the app.
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -569,7 +615,11 @@ export function findViolations(file: string, text: string): string[] {
       if (LOADING_ELEMENTS.has(tag)) report(node, `renders <${tag}>, which loads from its URL`);
       if (MEDIA_ELEMENTS.has(tag)) {
         node.attributes.properties.forEach((attribute) => {
-          if (!ts.isJsxAttribute(attribute)) return;
+          if (!ts.isJsxAttribute(attribute)) {
+            // `<img {...props} />` may carry any `src`.
+            report(attribute, `spreads attributes into <${tag}>, whose URL the check cannot see`);
+            return;
+          }
           const name = attribute.name.getText(source);
           if (!['src', 'srcSet', 'srcset', 'poster', 'data', 'href', 'xlinkHref'].includes(name)) return;
           const value = attribute.initializer;
@@ -585,12 +635,16 @@ export function findViolations(file: string, text: string): string[] {
         });
       }
     }
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      ['createElement', 'createElementNS'].includes(node.expression.name.text)
-    ) {
-      const tag = node.arguments[node.expression.name.text === 'createElementNS' ? 1 : 0];
+    // `document.createElement('img')`, also React's `createElement('img', { src })` imported by name.
+    const createName = ts.isCallExpression(node)
+      ? ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : ts.isIdentifier(node.expression)
+          ? node.expression.text
+          : undefined
+      : undefined;
+    if (ts.isCallExpression(node) && createName && ['createElement', 'createElementNS'].includes(createName)) {
+      const tag = node.arguments[createName === 'createElementNS' ? 1 : 0];
       if (!tag || !ts.isStringLiteralLike(tag)) {
         report(node, 'creates an element of a computed kind');
       } else if (LOADING_ELEMENTS.has(tag.text.toLowerCase()) || MEDIA_ELEMENTS.has(tag.text.toLowerCase())) {
@@ -834,6 +888,43 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "Function('return this')().fetch(u);", 'a.ts:1: runs code from a string with Function'],
     ['a.ts', "const f = new Function('u', 'return fetch(u)');", 'a.ts:1: runs code from a string with Function'],
     ['a.ts', "setTimeout('fetch(u)', 0);", 'a.ts:1: runs code from a string with setTimeout'],
+    ['a.ts', '(0, eval)(code);', 'a.ts:1: runs code from a string with eval'],
+    ['a.ts', 'const run = eval;', 'a.ts:1: runs code from a string with eval'],
+    ['a.ts', 'window.eval(code);', 'a.ts:1: runs code from a string with window.eval'],
+    ['a.ts', "globalThis['Function'](code)();", 'a.ts:1: runs code from a string with globalThis.Function'],
+    ['a.ts', 'const { eval: run } = window;', 'a.ts:1: runs code from a string with window.eval'],
+    ['a.ts', "window.setTimeout('fetch(u)', 0);", 'a.ts:1: runs code from a string with setTimeout'],
+    ['a.ts', 'setInterval(`fetch(${u})`, 9);', 'a.ts:1: runs code from a string with setInterval'],
+    // webpack's runtime reaches every module of the bundle.
+    [
+      'a.ts',
+      'const m = __webpack_modules__[id];',
+      'a.ts:1: uses __webpack_modules__, which loads modules the check does not see',
+    ],
+    [
+      'a.ts',
+      'self.webpackChunkapp.push([[0], {}, (r) => r(id)]);',
+      'a.ts:1: uses webpackChunkapp, which loads modules the check does not see',
+    ],
+    // HTML written as a string.
+    [
+      'a.ts',
+      'el.innerHTML = `<img src="${u}">`;',
+      'a.ts:1: writes HTML with innerHTML, whose elements may load from any URL',
+    ],
+    [
+      'a.ts',
+      "el.insertAdjacentHTML('beforeend', html);",
+      'a.ts:1: writes HTML with insertAdjacentHTML, whose elements may load from any URL',
+    ],
+    ['a.ts', 'document.write(html);', 'a.ts:1: writes HTML with write, whose elements may load from any URL'],
+    ['a.ts', 'frame.srcdoc = html;', 'a.ts:1: writes HTML with srcdoc, whose elements may load from any URL'],
+    [
+      'passkey-x.tsx',
+      'const a = <div dangerouslySetInnerHTML={{ __html: html }} />;',
+      'passkey-x.tsx:1: writes HTML with dangerouslySetInnerHTML, whose elements may load from any URL',
+    ],
+    ['a.ts', 'const g = { ...window };', 'a.ts:1: copies the properties of window'],
     // Elements that load from a URL.
     [
       'passkey-x.tsx',
@@ -858,6 +949,29 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ],
     ['a.ts', "const i = document.createElement('img');", 'a.ts:1: creates a <img> element, which loads from its URL'],
     ['a.ts', 'const e = document.createElement(kind);', 'a.ts:1: creates an element of a computed kind'],
+    [
+      'a.ts',
+      "const i = createElement('img', { src: u });",
+      'a.ts:1: creates a <img> element, which loads from its URL',
+    ],
+    ['passkey-x.tsx', 'const a = <form action={u} />;', 'passkey-x.tsx:1: renders <form>, which loads from its URL'],
+    ['passkey-x.tsx', 'const a = <base href={u} />;', 'passkey-x.tsx:1: renders <base>, which loads from its URL'],
+    [
+      'passkey-x.tsx',
+      'const a = <img {...props} />;',
+      'passkey-x.tsx:1: spreads attributes into <img>, whose URL the check cannot see',
+    ],
+    [
+      'passkey-x.tsx',
+      'const a = <img src="/\\x.example/p.png" />;',
+      'passkey-x.tsx:1: loads <img src> from a URL that may leave the app',
+    ],
+    [
+      'passkey-x.tsx',
+      'const a = <img srcSet="/a.png 1x, https://x.example/b.png 2x" />;',
+      'passkey-x.tsx:1: loads <img srcSet> from a URL that may leave the app',
+    ],
+    ['a.ts', 'await caches.open(name);', 'a.ts:1: uses the network global caches'],
     ['a.ts', 'const a = new Audio(u);', 'a.ts:1: creates an Audio, which loads from its URL'],
     ['a.ts', 'const i = new window.Image();', 'a.ts:1: creates an Image, whose src sends a request'],
     ['a.ts', "const i = new window['Image']();", 'a.ts:1: creates an Image, whose src sends a request'],
@@ -974,6 +1088,12 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', 'const { crypto } = globalThis;'],
     ['a.ts', "export { type Alchemy } from 'alchemy-sdk';"],
     ['a.ts', "import { x } from './passkey-desk.tsx';"],
+    ['passkey-x.tsx', 'const a = <img srcSet="/a.png 1x, /b.png 2x" alt="" />;'],
+    ['a.ts', 'window.setTimeout(() => done(), 0);'],
+    ['a.ts', "stream.write('x');"],
+    ['a.ts', 'const text = el.innerHTML;'],
+    ['a.ts', 'const f: Function = () => undefined;'],
+    ['a.ts', 'const o = { ...options };'],
   ])('accepts %s %s', (file, text) => {
     expect(findViolations(file, text)).toEqual([]);
   });
@@ -993,28 +1113,32 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
         'passkey-w.json',
         'connect-ledger.tsx',
         'wallet-client.ts',
+        // webpack may resolve `./wallet-client` to a platform file such as `wallet-client.web.ts`.
+        'wallet-client.web.ts',
       ]) {
         writeFileSync(join(dir, name), '');
       }
       mkdirSync(join(dir, 'other'));
       writeFileSync(join(dir, 'other', 'inner.ts'), '');
+      // A symbolic link is not read: webpack would resolve imports from its target.
       symlinkSync(join(dir, 'other'), join(dir, 'passkey-link'));
+      symlinkSync(join(dir, 'other', 'inner.ts'), join(dir, 'passkey-file.ts'));
       expect(walletFiles(dir).sort()).toEqual([
         'passkey-c.cjs',
-        'passkey-link/inner.ts',
         'passkey-m.mjs',
         'passkey-net/index.ts',
         'passkey-x.js',
         'passkey-z.jsx',
         'wallet-client.ts',
+        'wallet-client.web.ts',
       ]);
       expect(walletNonSourceFiles(dir).sort()).toEqual([
+        'passkey-file.ts',
+        'passkey-link',
         'passkey-net/package.json',
         'passkey-w.json',
         'passkey-y.d.ts',
       ]);
-      symlinkSync(join(dir, 'passkey-link'), join(dir, 'other', 'passkey-loop'));
-      expect(() => walletFiles(dir)).toThrow('loops through a symbolic link');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
