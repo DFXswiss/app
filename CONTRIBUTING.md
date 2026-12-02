@@ -131,13 +131,13 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
 - **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
-  and the change as two browser requests: a customer switch between them loses the log's failure
-  warning (#1682).
+  and the change as two browser requests: a browser that switches customers, reloads or closes
+  between them leaves a change without its log entry (#1682).
 - **Late answers.** A request whose answer updates a form (save, load, delete) carries an attempt
-  number that changes on every new attempt and every account switch. An answer whose number is no
-  longer current closes no form, releases no lock and shows no message; checking the account id is
-  not enough, because A → B → A makes an old answer match again (#1684). Work that belongs to a
-  successful save, such as reloading the saved account, still runs for a late answer (#1686).
+  number that the screen raises on every new attempt and every account switch. An answer whose
+  number is no longer current closes no form, releases no lock and shows no message; checking the
+  account id is not enough, because A → B → A makes an old answer match again (#1684). When a late
+  save succeeded and its account is shown again, the reload of that account still runs (#1686).
 
 ## Testing
 
@@ -382,18 +382,6 @@ changes has to be represented there:
 - an entry in `scripts/handbook/metadata.json` giving the flow a title and a
   description.
 
-A visual variant is every state a visitor can see after the change: the resting
-view of a loaded form or panel with its new lines, each error message a save
-can show, and the confirmation. An existing full-page baseline that shows the
-changed area is affected too; regenerate it. Name every variant you leave out,
-one by one, in the declared deviation of the pull request (#1682 added the save
-error as `compliance-user-20`; #1731 had to name the loaded form's new line in
-its deviation, not only the confirmation).
-
-A handbook spec that answers the API itself (`page.route(…)`) only renders and
-takes screenshots. It does not click a save, reset or other change against the
-intercepted answer: that click is the real test's job in `e2e-stack/` (#1724).
-
 If the screen you touched has no baseline yet, create one. That is the case this
 rule exists for, and it does not conflict with "regenerate only the screenshots
 your change actually affects" above: a screen you changed is affected, whether or
@@ -402,6 +390,21 @@ well as changed ones, so the same command covers both. If the screen has no spec
 at all, add one next to the existing specs in `e2e/` — a spec that navigates to
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.
+
+A visual variant is every state a visitor can see after the change: the resting
+view of a loaded form or panel with its new lines, each error message a save
+can show, and the confirmation. An existing full-page baseline that shows the
+changed area is affected by the change too; regenerate it. Name every variant
+you leave out, one by one, in the declared deviation of the pull request (#1682
+added the save's not-enabled error as `compliance-user-20`; #1731 had to name
+the loaded form's new line in its deviation, not only the confirmation).
+
+A handbook spec that answers the API itself (`page.route(…)`) only brings the
+screen into the state it photographs and takes the screenshot; clicking Save to
+show a save error answered by a fixture is fine. It does not perform a change
+and check its outcome against the intercepted answer: performing the save,
+reset or other change and checking what it did is the real test's job in
+`e2e-stack/` (#1724).
 
 The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling
@@ -450,7 +453,8 @@ the SDK has no hook family — the compliance and support lists, the `userData`
 operator routes, the onboarding-fee and risk-status routes — go through
 `useGuardedApi().call` in a hook under `src/hooks/`, like the existing staff
 hooks (`risk-status.hook.ts`, `user-data-operator-mutation.hook.ts`). Check
-`packages/react/src/hooks/` before you ask for an SDK change: demanding a new
+`packages/react/src/hooks/` in DFXswiss/packages, or the installed
+`@dfx.swiss/react`, before you ask for an SDK change: demanding a new
 SDK family for one staff route is not a finding (#1696, #1699).
 
 ## Full-stack E2E tests
