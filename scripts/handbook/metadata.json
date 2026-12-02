@@ -331,6 +331,10 @@
     "title": "Partner-Wallet-Auswahl",
     "description": "Die Wallet-Liste der zwei geänderten Partner-Verkaufsflüsse und die Bitcoin-Lightning-Wallet-Liste nach dem Entfernen von Alby, ohne Alby-Kachel: bitcoinonly → Verkaufen → Bitcoin mit der Wallet-Auswahl des Partners (Hardware-Wallets; die DFX-App-Kachel ist Lightning-only und wird durch die vorausgewählte Bitcoin-Blockchain ausgeblendet), kevinsoell → Verkaufen → Bitcoin, wo nur die Hardware-Wallet-Kachel erlaubt ist und die App direkt zur Hardware-Wallet-Auswahl weitergeht, sowie die Bitcoin-Lightning-Seite mit DFX-App und Kommandozeilen-Wallet."
   },
+  "partner-dashboard-handbook": {
+    "title": "Partner Wallets – Partnerstatistik",
+    "description": "Die lokale Demo der Partnerstatistik ist in einer Desktop- und einer mobilen Ansicht dokumentiert. Standard ist die helle Darstellung auf Deutsch mit CHF, 30 Tagen, Tagesgruppen und Volumenverlauf. Weitere Bilder zeigen Dunkel, Englisch, Französisch, Italienisch, EUR und USD, alle neun Kombinationen aus Zeitraum und Gruppierung sowie Transaktionsverlauf und die aufgeklappten Tabellen beider Kennzahlen. Die vier Aufschlüsselungen zeigen Kryptowährungen, Fiat-Währungen, Blockchains und Zahlungswege. Unter Referral stehen vier Karten für Volumen, verdiente, ausgezahlte und offene Gutschriften. In beiden Darstellungen zeigen die Bilder je die Fälle Daten werden geladen, vollständig leerer Zeitraum, leeres Diagramm bei angezeigten Kennzahlen, zurückgehaltene Daten mit «Sichtbarkeitsschwelle: 5», Datenfehler, Kurs wird geladen und Kursfehler. Bei den Fehlern erscheint «Wiederholen» und bei ausstehendem oder fehlgeschlagenem Kurs bleibt die Anzeige auf CHF. Das Label «Lokale Demo» weist auf die synthetischen Beispieldaten hin."
+  },
   "docs": {
     "docs/EIP7702-Implementierungsplan.md": {
       "title": "EIP-7702 Implementierungsplan"

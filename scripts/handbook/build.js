@@ -9,7 +9,7 @@
  * Floor guards catch empty/corrupt checkouts; exact counts are never enforced.
  *
  * Usage:
- *   npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
+ *   npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7 sanitize-html@2.18.1
  *   NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js <output-dir>
  */
 
@@ -24,8 +24,9 @@ const MIN_SCREENSHOTS = 170;
 const MIN_DOCS = 4;
 const MIN_PNG_BYTES = 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const MARKED_INSTALL =
-  'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7';
+const MARKDOWN_DEPS_INSTALL =
+  'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund ' +
+  'marked@15.0.7 sanitize-html@2.18.1';
 
 function fail(message) {
   console.error(message);
@@ -43,7 +44,7 @@ function loadMarked() {
       'handbook: marked is required but could not be loaded.\n' +
         'Install it in isolation (do not add to package.json):\n' +
         '  ' +
-        MARKED_INSTALL +
+        MARKDOWN_DEPS_INSTALL +
         '\n' +
         'Then re-run:\n' +
         '  NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js <out>\n' +
@@ -54,6 +55,24 @@ function loadMarked() {
 }
 
 const markedModule = loadMarked();
+function loadSanitizeHtml() {
+  try {
+    // eslint-disable-next-line import/no-extraneous-dependencies
+    return require('sanitize-html');
+  } catch (err) {
+    fail(
+      'handbook: sanitize-html is required but could not be loaded.\n' +
+        'Install it with the isolated Markdown dependencies:\n' +
+        '  ' +
+        MARKDOWN_DEPS_INSTALL +
+        '\n' +
+        'Original error: ' +
+        (err && err.message ? err.message : String(err)),
+    );
+  }
+}
+
+const sanitizeHtml = loadSanitizeHtml();
 const MarkedRenderer =
   typeof markedModule.Renderer === 'function'
     ? markedModule.Renderer
@@ -117,7 +136,62 @@ function createHeadingRenderer() {
 
 // Renderer is created per call so heading-id counters never leak across documents.
 function markedParse(md) {
-  return markedParseImpl(md, { renderer: createHeadingRenderer() });
+  const rendered = markedParseImpl(md, { renderer: createHeadingRenderer() });
+  return sanitizeHtml(rendered, {
+    allowedTags: [
+      'a',
+      'blockquote',
+      'br',
+      'code',
+      'del',
+      'em',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'hr',
+      'img',
+      'li',
+      'ol',
+      'p',
+      'pre',
+      'strong',
+      'table',
+      'tbody',
+      'td',
+      'th',
+      'thead',
+      'tr',
+      'ul',
+    ],
+    allowedAttributes: {
+      a: ['href', 'title'],
+      code: ['class'],
+      h1: ['id'],
+      h2: ['id'],
+      h3: ['id'],
+      h4: ['id'],
+      h5: ['id'],
+      h6: ['id'],
+      img: ['alt', 'src', 'title'],
+      ol: ['start'],
+      td: ['align'],
+      th: ['align'],
+    },
+    allowedClasses: {
+      code: ['language-*'],
+    },
+    allowedSchemes: ['http', 'https', 'mailto'],
+    allowedSchemesByTag: {
+      img: ['http', 'https'],
+    },
+    allowedSchemesAppliedToAttributes: ['href', 'src'],
+    allowProtocolRelative: false,
+    disallowedTagsMode: 'discard',
+    enforceHtmlBoundary: true,
+  });
 }
 
 function escapeHtml(str) {
@@ -1025,6 +1099,16 @@ function main() {
       });
     })();
   `;
+  const scriptOutputPath = 'assets/handbook.js';
+  const scriptDest = path.join(outDir, scriptOutputPath);
+  ensureDir(path.dirname(scriptDest));
+  fs.writeFileSync(scriptDest, script.trimStart() + '\n', 'utf8');
+  artifacts.push({
+    category: 'asset',
+    outputPath: scriptOutputPath,
+    sourcePath: 'scripts/handbook/deep-link.js',
+    title: 'Handbook interaction script',
+  });
 
   // TOC + sections
   let tocItems = [];
@@ -1207,7 +1291,7 @@ function main() {
     `<hr class="sep">\n` +
     sectionsHtml +
     `</main>\n</div>\n` +
-    `<script>${script}\n</script>\n` +
+    `<script src="${scriptOutputPath}" defer></script>\n` +
     `</body>\n</html>\n`;
 
   ensureDir(outDir);
@@ -1273,4 +1357,11 @@ function main() {
   );
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  collectRelativeRefs,
+  markedParse,
+};

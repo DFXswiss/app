@@ -34,3 +34,40 @@ viewport-sized full-page screenshots, verbatim geometry text, decoded RGBA equal
 tolerance and no masks. If the immutable reference directory contains `sections/`, each of the 17 non-error scenes also
 compares `<scene>-breakdown.png` and `<scene>-referral.png` there with decoded RGBA equality. Candidate files are written
 before comparison failures; `--update-snapshots` is rejected.
+
+## Handbook baselines
+
+The handbook spec uses the dashboard component, official assets and synthetic fixtures. It writes 64 Playwright
+baselines to `e2e/screenshots/baseline/` at 1440 and 390 CSS pixels. Both widths show the German, light, CHF default;
+dark mode; English, French and Italian; EUR and USD; all nine period and group combinations; both chart metrics; and
+both expanded data tables. Seven data and exchange-rate states are recorded at each width in both themes.
+
+The empty dashboard has all-zero metrics and no rows. The empty chart keeps the metric cards and the rest of the
+dashboard visible. Privacy suppression shows the visibility threshold. The rate pending and rate error cases show
+the CHF fallback. The local `presentation` query keeps the dashboard or exchange-rate request pending until the
+page closes, or produces the rate error or fully empty dashboard. The rate and data error images show the retry
+controls. The demo badge stays visible and the chart, breakdown and referral are captured as part of the full page
+where those sections exist.
+
+These are handbook baselines for the local frontend preview. The published product depends on the Partner Wallets
+app route and statistics API.
+
+Run only the handbook baselines without changing them:
+
+```sh
+PARTNER_DASHBOARD_HANDBOOK=1 \
+  npx playwright test e2e/partner-dashboard-handbook.spec.ts \
+  --config=e2e/partner-dashboard-visual/playwright.config.ts --project=chromium
+```
+
+Regenerate only this spec on macOS, then use the verification command above to check the generated baselines:
+
+```sh
+PARTNER_DASHBOARD_HANDBOOK=1 \
+  npx playwright test e2e/partner-dashboard-handbook.spec.ts \
+  --config=e2e/partner-dashboard-visual/playwright.config.ts --project=chromium \
+  --update-snapshots
+```
+
+`PARTNER_DASHBOARD_HANDBOOK=1` selects only the handbook spec. Without that mode this config runs the immutable
+external-reference comparator, rejects every `--update-snapshots` form and keeps its zero-tolerance decoded-RGBA comparison.

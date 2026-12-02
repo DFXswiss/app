@@ -263,6 +263,22 @@ describe('PartnerChart', () => {
     expect(screen.getByRole('tab', { name: 'Volume' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('shows the supplied visibility threshold with German text and de-CH number formatting', () => {
+    render(
+      <PartnerChart
+        {...baseProps}
+        labels={{ ...labels, visibilityThreshold: 'Sichtbarkeitsschwelle' }}
+        visibilityThreshold={1234.5}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        /^CHF · 03\. Nov\. 2026 – 02\. Dez\. 2026 · Sichtbarkeitsschwelle: 1(?:['’\u202f ])234\.5$/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('implements wrapping arrow, Home and End keyboard behavior for the tabs', () => {
     render(<PartnerChart {...baseProps} />);
     const volume = screen.getByRole('tab', { name: 'Volume' });

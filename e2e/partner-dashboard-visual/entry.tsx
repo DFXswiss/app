@@ -9,6 +9,16 @@ function language(value: string | null): Language {
   return value === 'en' || value === 'fr' || value === 'it' ? value : 'de';
 }
 
+function pendingUntilAbort(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+    } else {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }
+  });
+}
+
 async function main(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const scenarioParam = params.get('scenario');
@@ -24,6 +34,18 @@ async function main(): Promise<void> {
   const fixtures = (await fixtureResponse.json()) as FixtureResponses;
   const periodInputs = (await periodResponse.json()) as PeriodInputs;
   const provider = createFixtureProvider(fixtures, periodInputs, scenarioParam);
+  const presentation = params.get('presentation');
+  const load: typeof provider.load = async (request, signal) => {
+    if (presentation === 'loading') return pendingUntilAbort(signal);
+    const snapshot = await provider.load(request, signal);
+    if (presentation !== 'no-data') return snapshot;
+    return { ...snapshot, averageVolume: 0 };
+  };
+  const getRate: typeof provider.getRate = async (signal) => {
+    if (presentation === 'rate-pending') return pendingUntilAbort(signal);
+    if (presentation === 'rate-error') throw new Error('Demo exchange rate unavailable');
+    return provider.getRate(signal);
+  };
 
   document.documentElement.lang = language(params.get('language'));
   const mount = document.getElementById('partner-dashboard-preview');
@@ -43,8 +65,8 @@ async function main(): Promise<void> {
         <div className="partner-preview-content">
           <div className="partner-preview-column">
             <PartnerDashboard
-              load={provider.load}
-              getRate={provider.getRate}
+              load={load}
+              getRate={getRate}
               initialLanguage={language(params.get('language'))}
               previewLabel="Lokale Demo"
             />

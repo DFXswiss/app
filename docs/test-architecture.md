@@ -237,6 +237,11 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The Partner Wallets handbook baselines use the synthetic preview provider.**
+  `e2e/partner-dashboard-handbook.spec.ts` renders the real Partner Dashboard component with the committed fixture
+  provider and locally routes one filled fixture to an exchange-rate error. A green run proves those fixture-only
+  visual states match the committed baselines; it does not prove authentication, an API or database response, a live
+  exchange rate, the initial loading timing, or any website function.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes

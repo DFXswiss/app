@@ -5,8 +5,11 @@ import { resolve } from 'node:path';
 const root = resolve(__dirname, '../..');
 const port = Number(process.env.PARTNER_DASHBOARD_VISUAL_PORT ?? '4173');
 const referenceDir = resolve(root, process.env.PARTNER_DASHBOARD_VISUAL_REFERENCE_DIR ?? '.visual-reference');
+const handbookMode = process.env.PARTNER_DASHBOARD_HANDBOOK === '1';
+const handbookSpec = 'partner-dashboard-handbook.spec.ts';
+const updatesSnapshots = process.argv.some((argument) => argument.startsWith('--update-snapshots'));
 
-if (process.argv.some((argument) => argument.startsWith('--update-snapshots'))) {
+if (updatesSnapshots && !handbookMode) {
   throw new Error(
     'Reference updates are disabled. Use PARTNER_DASHBOARD_VISUAL_REGENERATE=1 with a separate PARTNER_DASHBOARD_VISUAL_OUTPUT_DIR.',
   );
@@ -14,9 +17,11 @@ if (process.argv.some((argument) => argument.startsWith('--update-snapshots'))) 
 
 export default defineConfig({
   testDir: '..',
-  testMatch: 'partner-dashboard-visual.spec.ts',
-  snapshotDir: referenceDir,
-  snapshotPathTemplate: '{snapshotDir}/{arg}',
+  testMatch: handbookMode ? handbookSpec : 'partner-dashboard-visual.spec.ts',
+  snapshotDir: handbookMode ? resolve(root, 'e2e/screenshots/baseline') : referenceDir,
+  snapshotPathTemplate: handbookMode
+    ? '{snapshotDir}/{testFileName}-{arg}-{projectName}-{platform}{ext}'
+    : '{snapshotDir}/{arg}',
   outputDir: resolve(tmpdir(), `partner-dashboard-visual-results-${process.pid}`),
   fullyParallel: false,
   workers: 1,
