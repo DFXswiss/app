@@ -444,6 +444,51 @@ describe('TransactionsTable route change', () => {
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    [
+      'answers',
+      (older: { resolve: (v: Transaction) => void }) =>
+        older.resolve({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction),
+    ],
+    ['fails', (older: { reject: (e: unknown) => void }) => older.reject(new Error('Late reload failure'))],
+  ] as const)('keeps the newer transaction detail when an older reload %s last', async (_label, settleOlder) => {
+    const older: { resolve: (v: Transaction) => void; reject: (e: unknown) => void } = {
+      resolve: () => undefined,
+      reject: () => undefined,
+    };
+    mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+    mockStopTransaction.mockResolvedValue(undefined);
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockReturnValueOnce(
+        new Promise<Transaction>((resolve, reject) => {
+          older.resolve = resolve;
+          older.reject = reject;
+        }),
+      )
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
+    renderTable({ onStatusChanged: jest.fn() });
+
+    // The route change succeeds; its detail reload hangs.
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    await waitFor(() => expect(screen.queryByText('Route ändern')).not.toBeInTheDocument());
+
+    // A stop of the same row reloads the detail as Stopped.
+    await click(screen.getByRole('button', { name: 'Stop' }));
+    const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+
+    // The older reload settles last and changes nothing.
+    await act(async () => {
+      settleOlder(older as never);
+    });
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByText('Late reload failure')).not.toBeInTheDocument();
+  });
+
   it('changes the route, closes the dialog, refreshes the list and the transaction details', async () => {
     const onStatusChanged = jest.fn();
     mockChangeBuyCryptoRoute.mockResolvedValue(undefined);

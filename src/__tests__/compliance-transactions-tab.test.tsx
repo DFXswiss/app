@@ -723,6 +723,56 @@ describe('TransactionsTable stop and resume', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('reloads the list and the details after a refused stop', async () => {
+    const onStatusChanged = jest.fn();
+    mockStopTransaction.mockRejectedValue(new Error('Transaction is already stopped'));
+    renderTable({ transactions: [tx()], onStatusChanged });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+
+    expect(await screen.findByText('Transaction is already stopped')).toBeInTheDocument();
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
+    expect(mockGetTransactionByUid).toHaveBeenLastCalledWith('T-TAB-100');
+  });
+
+  it('keeps the Stop of a row disabled while its stop still reloads, also after another row stopped', async () => {
+    const refreshA = deferred<Transaction>();
+    mockStopTransaction.mockResolvedValue(undefined);
+    mockGetTransactionByUid
+      .mockResolvedValueOnce(detail('Processing'))
+      .mockReturnValueOnce(refreshA.promise)
+      .mockResolvedValueOnce(detail('Processing'))
+      .mockResolvedValueOnce(detail('Stopped'));
+    renderTable({ transactions: [tx(), tx({ id: 101, uid: 'T-TAB-101' })], onStatusChanged: jest.fn() });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    let stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    await waitFor(() => expect(screen.queryByText('Transaktion stoppen')).not.toBeInTheDocument());
+
+    await click(screen.getByText('T-TAB-101'));
+    stopButtons = await screen.findAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    await waitFor(() => expect(screen.queryByText('Transaktion stoppen')).not.toBeInTheDocument());
+    expect(mockStopTransaction).toHaveBeenCalledTimes(2);
+
+    // Row A's first stop still waits for its detail reload: its Stop stays disabled.
+    await click(screen.getByText('T-TAB-100'));
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+
+    await act(async () => {
+      refreshA.resolve(detail('Stopped'));
+    });
+    expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+  });
+
   it('cancels the stop dialog', async () => {
     renderTable({ transactions: [tx()] });
 
@@ -813,6 +863,22 @@ describe('TransactionsTable stop and resume', () => {
 
     expect(await within(dialogPanel('Transaktion fortsetzen')).findByText('Resume failed')).toBeInTheDocument();
     expect(screen.getAllByText('Resume failed')).toHaveLength(1);
+  });
+
+  it('reloads the list and the details after a refused resume', async () => {
+    const onStatusChanged = jest.fn();
+    mockResumeTransaction.mockRejectedValue(new Error('Transaction is not stopped'));
+    mockGetTransactionByUid.mockResolvedValue(detail('Stopped'));
+    renderTable({ transactions: [tx()], onStatusChanged });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: 'Resume' }));
+    const resumeButtons = screen.getAllByRole('button', { name: 'Resume' });
+    await click(resumeButtons[resumeButtons.length - 1]);
+
+    expect(await screen.findByText('Transaction is not stopped')).toBeInTheDocument();
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
   });
 
   it('clears the resume error when the dialog is cancelled and opened again', async () => {

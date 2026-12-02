@@ -869,6 +869,9 @@ test.describe('Compliance area (cases)', () => {
 
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.getByText('Transaction is already stopped', { exact: true })).toHaveCount(0);
+    // The refused stop reloaded the row: it shows the other clerk's stop and offers no route change.
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
 
     // Reloaded, the stopped transaction offers Resume; the API refuses it because the AML check is not passed.
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);

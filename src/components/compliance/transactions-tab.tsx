@@ -1,6 +1,6 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
@@ -87,6 +87,8 @@ export function TransactionsTable({
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
   const [routeChangeTx, setRouteChangeTx] = useState<RouteChangeableTransaction>();
+  // The newest detail reload per transaction uid: an older answer that arrives later is dropped.
+  const detailRequestsRef = useRef<Map<string, number>>(new Map());
   // Every transaction whose stop is still running or reloading; stopping a second row must not release the first.
   const [stopsInFlight, setStopsInFlight] = useState<ReadonlySet<number>>(new Set());
   // Every transaction refunded on this screen; a refund is final, so the set is never cleared.
@@ -107,11 +109,16 @@ export function TransactionsTable({
   }
 
   async function refreshTxDetail(uid: string): Promise<void> {
+    const request = (detailRequestsRef.current.get(uid) ?? 0) + 1;
+    detailRequestsRef.current.set(uid, request);
+    const isNewest = (): boolean => detailRequestsRef.current.get(uid) === request;
     try {
       const updatedDetail = await getTransactionByUid(uid);
+      if (!isNewest()) return;
       setTxDetailCache((prev) => new Map(prev).set(uid, updatedDetail));
       clearTxDetailError(uid);
     } catch (e) {
+      if (!isNewest()) return;
       setTxDetailCache((prev) => {
         const next = new Map(prev);
         next.delete(uid);
@@ -119,6 +126,12 @@ export function TransactionsTable({
       });
       setTxDetailError(uid, e instanceof Error ? e.message : 'Failed to refresh transaction details');
     }
+  }
+
+  // After a stop or resume call, also a refused one: the API may know a newer status than this screen.
+  async function reloadAfterStatusCall(tx?: TransactionInfo): Promise<void> {
+    onStatusChanged?.();
+    if (tx) await refreshTxDetail(tx.uid);
   }
 
   async function confirmStop(txId: number): Promise<void> {
@@ -131,12 +144,12 @@ export function TransactionsTable({
         await stopTransaction(txId);
       } catch (e) {
         setStopError(e instanceof Error ? e.message : 'Stop failed');
+        await reloadAfterStatusCall(tx);
         return;
       }
 
       setStopConfirmTxId(undefined);
-      onStatusChanged?.();
-      if (tx) await refreshTxDetail(tx.uid);
+      await reloadAfterStatusCall(tx);
     } finally {
       setStoppingTxId((current) => (current === txId ? undefined : current));
       setStopsInFlight((prev) => {
@@ -156,12 +169,12 @@ export function TransactionsTable({
         await resumeTransaction(txId);
       } catch (e) {
         setResumeError(e instanceof Error ? e.message : 'Resume failed');
+        await reloadAfterStatusCall(tx);
         return;
       }
 
       setResumeConfirmTxId(undefined);
-      onStatusChanged?.();
-      if (tx) await refreshTxDetail(tx.uid);
+      await reloadAfterStatusCall(tx);
     } finally {
       setResumingTxId((current) => (current === txId ? undefined : current));
     }
@@ -670,7 +683,7 @@ export function TransactionsTable({
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxRed-100 hover:bg-dfxRed-100/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                           onClick={() => setStopConfirmTxId(tx.id)}
-                                          disabled={stoppingTxId === tx.id || isStopped}
+                                          disabled={stoppingTxId === tx.id || stopsInFlight.has(tx.id) || isStopped}
                                         >
                                           {stoppingTxId === tx.id ? 'Stopping...' : isStopped ? 'Stopped' : 'Stop'}
                                         </button>
