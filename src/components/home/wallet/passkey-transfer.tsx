@@ -1339,7 +1339,7 @@ export function PasskeySendPanel({
             {t('Fee estimates are not available.')}
           </p>
         ) : null}
-        <div className={`${actions} max-sm:mt-0`}>
+        <div className={`passkey-amount-actions ${actions} max-sm:mt-0`}>
           <button
             type="button"
             className={`${primary} passkey-amount-continue`}

@@ -1,29 +1,38 @@
-.dfx-layout-content:has(.passkey-amount-resting[data-send-desk]) {
-  /* Draw the desktop amount controls in the same layer as the design. */
+.dfx-layout-content:has(.passkey-amount-resting[data-send-desk]),
+[data-standalone-layout] .dfx-layout-content:has(.passkey-amount-resting) {
   will-change: opacity;
 }
 
 section:has(.passkey-amount-resting[data-send-desk]) #passkey-wallet-page-title,
-.passkey-amount-resting[data-send-desk],
-.passkey-amount-resting[data-send-desk] :is(button, input) {
+[data-standalone-layout] section:has(.passkey-amount-resting) #passkey-wallet-page-title,
+:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting),
+:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) :is(button, input) {
   font-family: var(--passkey-camera-font);
 }
 
-.passkey-amount-resting[data-send-desk] .passkey-amount-address {
+:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-address {
   font-family: 'Source Code Pro', ui-monospace, monospace;
 }
 
-.passkey-amount-resting[data-send-desk] .passkey-amount-person {
+:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-person {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.passkey-amount-resting[data-send-desk] .passkey-amount-hold {
+:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-hold {
   font-size: 16px;
   font-weight: 400;
   line-height: 1.5;
 }
 
-.passkey-amount-resting[data-send-desk] .passkey-amount-continue {
+:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-continue {
   font-weight: 400;
+}
+
+@media (max-width: 639px) {
+  [data-standalone-layout] .passkey-amount-resting .passkey-amount-actions {
+    background: none;
+    border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
+      max(1.25rem, (100vw - 520px) / 2);
+  }
 }

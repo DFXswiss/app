@@ -65,7 +65,7 @@ Gib den Betrag in Sats ein oder halte **Alles senden** gedrückt, bis die Leiste
 
 ![Desktop-Betragseingabe in Sats mit gespeichertem Empfänger und den Schaltflächen Alles senden und Weiter](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-amount-chromium-darwin.png)
 
-![Mobile Betragseingabe mit Empfänger, Betrag in Sats und den Schaltflächen für das gesamte Guthaben und zum Weitergehen](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
+![Mobile Betragseingabe mit Empfängeradresse, Sats-Feld, Halteknopf für das gesamte Guthaben und Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
 
 Reicht das Guthaben nicht, fordert der Hinweis direkt unter dem Betrag dazu auf, einen kleineren Betrag einzugeben.
 
