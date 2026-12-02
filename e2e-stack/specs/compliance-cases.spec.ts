@@ -897,7 +897,8 @@ test.describe('Compliance area (cases)', () => {
     await expect(countryInput).toBeVisible({ timeout: 10000 });
     await countryInput.click();
     await countryInput.fill('Switzerland');
-    await page.getByText('Switzerland', { exact: true }).first().click();
+    // Pick the dropdown option: the customer data behind the modal also shows a "Switzerland" cell.
+    await page.getByRole('button', { name: 'Switzerland', exact: true }).click();
 
     const confirm = page.getByRole('button', { name: 'Confirm refund', exact: true });
     await expect(confirm).toBeEnabled({ timeout: 10000 });
