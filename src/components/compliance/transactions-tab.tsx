@@ -89,6 +89,8 @@ export function TransactionsTable({
   const [routeChangeTx, setRouteChangeTx] = useState<RouteChangeableTransaction>();
   // Every transaction whose stop is still running or reloading; stopping a second row must not release the first.
   const [stopsInFlight, setStopsInFlight] = useState<ReadonlySet<number>>(new Set());
+  // Every transaction refunded on this screen; a refund is final, so the set is never cleared.
+  const [refundedTxIds, setRefundedTxIds] = useState<ReadonlySet<number>>(new Set());
   const [isChangingRoute, setIsChangingRoute] = useState(false);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
@@ -611,11 +613,15 @@ export function TransactionsTable({
                                   const showRecall = canRecall && canPerformActions;
                                   // A stopped transaction is never offered: the loaded detail (which drives
                                   // Stop/Resume) can say Stopped before the reloaded list does, and while a stop
-                                  // of this row runs or its reloads are pending neither says it yet.
+                                  // of this row runs or its reloads are pending neither says it yet. The same holds
+                                  // for a refund: the list says so only after its reload, so the loaded detail and
+                                  // the refunds of this screen count as well.
                                   const routeChangeableTx =
                                     canPerformActions &&
                                     !isStopped &&
                                     !stopsInFlight.has(tx.id) &&
+                                    !detail.chargebackAmount &&
+                                    !refundedTxIds.has(tx.id) &&
                                     canChangeBuyCryptoRoute(tx)
                                       ? tx
                                       : undefined;
@@ -777,6 +783,7 @@ export function TransactionsTable({
         sourceType={chargebackTx?.sourceType}
         onClose={() => setChargebackTxId(undefined)}
         onSuccess={() => {
+          if (chargebackTxId != null) setRefundedTxIds((ids) => new Set(ids).add(chargebackTxId));
           if (chargebackTx) void refreshTxDetail(chargebackTx.uid);
           setChargebackTxId(undefined);
           onStatusChanged?.();

@@ -62,7 +62,12 @@ jest.mock('src/contexts/layout.context', () => ({
 }));
 
 jest.mock('src/components/compliance/chargeback-modal', () => ({
-  ChargebackModal: () => null,
+  ChargebackModal: ({ isOpen, onSuccess }: any) =>
+    isOpen ? (
+      <button type="button" onClick={onSuccess}>
+        Refund succeeds
+      </button>
+    ) : null,
 }));
 
 jest.mock('src/components/compliance/recall-modal', () => ({
@@ -216,6 +221,50 @@ describe('TransactionsTable route change', () => {
 
     await click(screen.getByText(refundedTx.uid));
     await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer the change while the loaded detail already shows a refund and the list does not yet', async () => {
+    mockGetTransactionByUid.mockResolvedValue({
+      uid: pendingTx.uid,
+      state: 'Failed',
+      chargebackAmount: 88,
+    } as unknown as Transaction);
+    renderTable();
+
+    await click(screen.getByText(pendingTx.uid));
+    await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
+    expect(screen.queryByRole('button', { name: 'Chargeback' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer the change right after a refund, while the details and the list still reload', async () => {
+    let resolveRefresh: (value: Transaction) => void = () => undefined;
+    const onStatusChanged = jest.fn();
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'CheckPending' } as unknown as Transaction)
+      .mockReturnValueOnce(
+        new Promise<Transaction>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+      );
+    renderTable({ rows: [{ ...pendingTx, amlCheck: 'Pending' }], onStatusChanged });
+
+    await click(screen.getByText(pendingTx.uid));
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Chargeback' }));
+    await click(screen.getByRole('button', { name: 'Refund succeeds' }));
+
+    // The refund is released; the list row (never reloaded here) still says it has none.
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    // The reloaded detail still in the old state does not bring the change back either.
+    await act(async () => {
+      resolveRefresh({ uid: pendingTx.uid, state: 'CheckPending' } as unknown as Transaction);
+    });
+    expect(await screen.findByRole('button', { name: 'Transaction PDF (DE)' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
