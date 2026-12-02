@@ -50,6 +50,8 @@ const NETWORK_GLOBALS = new Set([
   'caches',
   'Image',
   'Audio',
+  'PaymentRequest', // fetches the payment method manifest from its URL
+  'PresentationRequest',
 ]);
 
 /** Globals that run code given as a string, which the check cannot read. */
@@ -132,8 +134,8 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
  * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
- * and sell, with the DFX session contexts and the app's wallet context for it. These names stay in their file: passing
- * one on (`export { X } from`, `export { X }`, `export default X`, `export const Y = X`) fails.
+ * and sell, with the DFX session contexts and the app's wallet context for it. These names stay in their file: they may
+ * not be re-exported, and in the file they may only be called, constructed or have a member read.
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
@@ -515,33 +517,26 @@ export function findViolations(file: string, text: string): string[] {
           : 'all',
         true,
       );
-    } else if (ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly) {
-      // `export { DfxHttpClient }`: a name imported through FILE_EXCEPTIONS stays in its file.
-      const clause = node.exportClause;
-      if (clause && ts.isNamedExports(clause)) {
-        clause.elements
-          .filter((element) => !element.isTypeOnly && exceptionNames.has((element.propertyName ?? element.name).text))
-          .forEach((element) =>
-            report(element, `passes on ${(element.propertyName ?? element.name).text}, an exception of this file only`),
-          );
-      }
-    } else if (ts.isExportAssignment(node) || ts.isVariableStatement(node)) {
-      // `export default useWalletContext`, `export const C = DfxHttpClient`.
-      const exported = ts.isExportAssignment(node)
-        ? [node.expression]
-        : node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-          ? node.declarationList.declarations.map((declaration) => declaration.initializer)
-          : [];
-      exported
-        .map((expression) => expression && unwrap(expression))
-        .filter((expression): expression is ts.Identifier => !!expression && ts.isIdentifier(expression))
-        .filter((expression) => exceptionNames.has(expression.text))
-        .forEach((expression) => report(expression, `passes on ${expression.text}, an exception of this file only`));
     } else if (ts.isCallExpression(node)) {
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
       if (isRequire || node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         checkImport(node, node.arguments[0], 'runtime');
       }
+    }
+    // A name imported through FILE_EXCEPTIONS stays in its file: it may only be called, constructed or have a member
+    // read (`new DfxHttpClient(…)`, `useWalletContext()`, `WalletType.PASSKEY`). Any other use could pass it on
+    // (`export { X }`, `export default X`, `const Y = X`, `{ X }`, `return X`).
+    if (
+      ts.isIdentifier(node) &&
+      exceptionNames.has(node.text) &&
+      !ts.isImportSpecifier(node.parent) &&
+      (isGlobalReference(node) || ts.isExportSpecifier(node.parent) || ts.isShorthandPropertyAssignment(node.parent))
+    ) {
+      const parent = node.parent;
+      const used =
+        ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node) ||
+        (ts.isPropertyAccessExpression(parent) && parent.expression === node);
+      if (!used) report(node, `passes on ${node.text}, an exception of this file only`);
     }
     // `require` other than called directly (`require.context(...)`, `const r = require`) loads modules unchecked.
     if (ts.isIdentifier(node) && node.text === 'require' && isGlobalReference(node)) {
@@ -1147,6 +1142,22 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { useAuthContext as a } from '@dfx.swiss/react';\nexport default a;",
       'passkey-dfx-account.ts:2: passes on a, an exception of this file only',
     ],
+    [
+      'wallet-client.ts',
+      "import { DfxHttpClient } from '@dfx.swiss/core';\nconst X = DfxHttpClient;\nexport { X };",
+      'wallet-client.ts:2: passes on DfxHttpClient, an exception of this file only',
+    ],
+    [
+      'wallet-client.ts',
+      "import { DfxHttpClient } from '@dfx.swiss/core';\nexport const clients = { DfxHttpClient };",
+      'wallet-client.ts:2: passes on DfxHttpClient, an exception of this file only',
+    ],
+    [
+      'wallet-client.ts',
+      "import { WalletApi } from '@dfx.swiss/core';\nexport function c() {\n  return WalletApi;\n}",
+      'wallet-client.ts:3: passes on WalletApi, an exception of this file only',
+    ],
+    ['a.ts', 'new PaymentRequest([{ supportedMethods: u }], d);', 'a.ts:1: uses the network global PaymentRequest'],
     // Elements that load from a URL.
     [
       'passkey-x.tsx',

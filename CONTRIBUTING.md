@@ -122,8 +122,10 @@ and `DfxData`, which stay out) and the app's modules outside the wallet folder, 
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). These per-file names stay in their file: passing one on (`export { X } from`, `export { X }`,
-`export default X`, `export const Y = X`) fails, and `WalletApi` itself may be imported only in `wallet-client.ts`. Of
+`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+in the file they may only be called, constructed or have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
+`WalletType.PASSKEY`); any other use (`export { X }`, `const Y = X`, `{ X }`, `return X`) fails. `WalletApi` itself
+may be imported only in `wallet-client.ts`. Of
 other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and `@dfx.swiss/react-components`; any
 other package fails. Type-only imports are free. `import()` and `require` may load only allowed npm packages and
 wallet files; at runtime the DFX packages and the app's modules always fail, as does a computed module name. Also
@@ -131,7 +133,8 @@ failing are `require` used other than as a direct call (`require.context`), `mod
 (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*` name, `webpackChunk*`), `import.meta`,
 workers (`Worker`, `SharedWorker`, `importScripts`, `navigator.serviceWorker`), the network globals `fetch`,
 `fetchLater`, `WebSocket`, `WebSocketStream`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `RTCPeerConnection`
-(also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image` and `Audio` in any use, each also reached through a
+(also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image`, `Audio`, `PaymentRequest` and
+`PresentationRequest` in any use, each also reached through a
 global object (`window['fetch']`, `window.navigator.sendBeacon`, through `globalThis`, `window`, `self`, `global`,
 `top`, `parent`, `frames`, `opener`, a frame `window[0]` or `window['0']`, the `defaultView` of any document,
 `(0, window)` or `ok ? window : self`) or destructured from one (also nested, in an assignment and element by element
