@@ -90,8 +90,8 @@ const COMPARISONS = new Set([
   ts.SyntaxKind.ExclamationEqualsToken,
 ]);
 
-/** Members that hand a function on instead of calling it. */
-const FUNCTION_BINDERS = new Set(['bind', 'call', 'apply']);
+/** Members that hand a function or class on instead of calling it. */
+const FUNCTION_BINDERS = new Set(['bind', 'call', 'apply', 'prototype']);
 
 const WORKER_GLOBALS = new Set(['Worker', 'SharedWorker', 'importScripts', 'serviceWorker']);
 
@@ -752,7 +752,8 @@ export function findViolations(file: string, text: string): string[] {
     }
     if (ts.isCallExpression(node) && node.arguments[0]) {
       const timer = timerOf(node.expression);
-      // A string written out, built, chosen (`ok ? '…' : '…'`) or spread in (`...['…', 0]`).
+      // A string written out, built, chosen (`ok ? '…' : '…'`), spread in (`...['…', 0]`) or taken from an array
+      // literal (`['…'][0]`).
       const stringy = (argument: ts.Expression): boolean => {
         const value = unwrap(argument);
         return (
@@ -760,6 +761,9 @@ export function findViolations(file: string, text: string): string[] {
           ts.isTemplateExpression(value) ||
           ts.isTaggedTemplateExpression(value) ||
           ts.isSpreadElement(value) ||
+          (ts.isElementAccessExpression(value) &&
+            ts.isArrayLiteralExpression(unwrap(value.expression)) &&
+            (unwrap(value.expression) as ts.ArrayLiteralExpression).elements.some(stringy)) ||
           (ts.isBinaryExpression(value) &&
             (value.operatorToken.kind === ts.SyntaxKind.PlusToken ||
               (LOGICAL_OPERATORS.has(value.operatorToken.kind) && (stringy(value.left) || stringy(value.right))))) ||
@@ -1161,6 +1165,13 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ],
     ['a.ts', "setTimeout(ok ? 'fetch(u)' : 'x', 0);", 'a.ts:1: runs code from a string with setTimeout'],
     ['a.ts', "setTimeout(...['fetch(u)', 0]);", 'a.ts:1: runs code from a string with setTimeout'],
+    ['a.ts', "setTimeout(['fetch(u)'][0], 0);", 'a.ts:1: runs code from a string with setTimeout'],
+    ['a.ts', "setTimeout(code ?? 'fetch(u)', 0);", 'a.ts:1: runs code from a string with setTimeout'],
+    [
+      'wallet-client.ts',
+      "import { DfxHttpClient } from '@dfx.swiss/core';\nexport const P = DfxHttpClient.prototype;",
+      'wallet-client.ts:2: passes on DfxHttpClient, an exception of this file only',
+    ],
     [
       'wallet-client.ts',
       "import { DfxHttpClient } from '@dfx.swiss/core';\nexport const Http = DfxHttpClient.bind(null);",

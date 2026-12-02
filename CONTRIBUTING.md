@@ -125,25 +125,24 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
-`return X`, `X.bind(…)`, `Object.values(X)`) fails. `WalletApi` itself
-may be imported only in `wallet-client.ts`. Of
-other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and `@dfx.swiss/react-components`; any
-other package fails. Type-only imports are free. `import()` and `require` may load only allowed npm packages and
-wallet files; at runtime the DFX packages and the app's modules always fail, as does a computed module name. Also
-failing are `require` used other than as a direct call (`require.context`), `module.require`, webpack's own runtime
-(`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*` name, `webpackChunk*`), `import.meta`,
-workers (`Worker`, `SharedWorker`, `importScripts`, `navigator.serviceWorker`), the network globals `fetch`,
-`fetchLater`, `WebSocket`, `WebSocketStream`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `RTCPeerConnection`
-(also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image`, `Audio`, `PaymentRequest` and
-`PresentationRequest` in any use, each also reached through a
-global object (`window['fetch']`, `window.navigator.sendBeacon`, through `globalThis`, `window`, `self`, `global`,
-`top`, `parent`, `frames`, `opener`, a frame `window[0]` or `window['0']`, the `defaultView` of any document,
-`(0, window)` or `ok ? window : self`) or destructured from one (in a declaration, also nested; in an assignment, also
-nested and element by element from an array), copying a global object (`{ ...window }`, `const { ...all } = window`),
-a computed property of a global object, code from a string (`eval` and `Function` in any use except
-`instanceof Function`, also `(0, eval)` and through a global object; `constructor` in any use except reading its
-`.name` or comparing it, also destructured; a timer given a string written out, built, chosen by `?:`, `||` or `&&`,
-or spread in, also `window.setTimeout`, and a timer used other than as a direct call, `setTimeout.call(…)`), HTML
+`return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
+`wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and
+`@dfx.swiss/react-components`; any other package fails. Type-only imports are free. `import()` and `require` may load
+only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
+computed module name. Also failing are `require` used other than as a direct call (`require.context`),
+`module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
+name, `webpackChunk*`), `import.meta`, workers (`Worker`, `SharedWorker`, `importScripts`, `navigator.serviceWorker`),
+the network globals `fetch`, `fetchLater`, `WebSocket`, `WebSocketStream`, `XMLHttpRequest`, `EventSource`,
+`sendBeacon`, `RTCPeerConnection` (also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image`, `Audio`,
+`PaymentRequest` and `PresentationRequest` in any use, each also reached through a global object (`window['fetch']`,
+`window.navigator.sendBeacon`, through `globalThis`, `window`, `self`, `global`, `top`, `parent`, `frames`, `opener`,
+a frame `window[0]` or `window['0']`, the `defaultView` of any document, `(0, window)` or `ok ? window : self`) or
+destructured from one (in a declaration, also nested; in an assignment, also nested and element by element from an
+array), copying a global object (`{ ...window }`, `const { ...all } = window`), a computed property of a global
+object, code from a string (`eval` and `Function` in any use except `instanceof Function`, also `(0, eval)` and
+through a global object; `constructor` in any use except reading its `.name` or comparing it, also destructured; a
+timer given a string written out, built, chosen by `?:`, `||`, `&&` or `??`, spread in or taken from an array literal,
+also `window.setTimeout`, and a timer used other than as a direct call, `setTimeout.call(…)`), HTML
 written or parsed from a string in any use (`innerHTML`, `outerHTML`, `srcdoc`, `insertAdjacentHTML`,
 `setHTMLUnsafe`, `createContextualFragment`, `parseFromString`, and `write`, `writeln` and `open` of an expression
 named like a document: `document`, `el.ownerDocument`, `frame.contentDocument`, `Document.prototype`; also through
@@ -162,12 +161,11 @@ another name, `Reflect.get`, `Reflect.set`, `Object.getOwnPropertyDescriptor` or
 or an element, destructuring in a `for … of` assignment or from nested arrays, a wrapper that hands a per-file
 exception on (`export const useX = () => useWalletContext()`), a computed object key spread into JSX, a tag name or a
 string for a timer passed through a variable, setting `.src` or `setAttribute` on an existing element, an
-`<input type="image">`
-whose `src` comes through a spread or is set later, `cloneElement` with a new URL, components of the allowed
-packages that render such elements (`StyledVideoGrid` of `@dfx.swiss/react-components`, `<Form reloadDocument>` of
-`react-router-dom`), `FontFace`, `Notification` with an icon, worklets, a link's `ping`, navigation by script that
-carries wallet data (`window.open`, `location`), and styles (a CSS `url(…)` outside the app). A pull request that
-breaks it is rejected.
+`<input type="image">` whose `src` comes through a spread or is set later, `cloneElement` with a new URL, components
+of the allowed packages that render such elements (`StyledVideoGrid` of `@dfx.swiss/react-components`,
+`<Form reloadDocument>` of `react-router-dom`), `FontFace`, `Notification` with an icon, worklets, a link's `ping`,
+navigation by script that carries wallet data (`window.open`, `location`), and styles (a CSS `url(…)` outside the
+app). A pull request that breaks it is rejected.
 
 ## Compliance AML UI
 
