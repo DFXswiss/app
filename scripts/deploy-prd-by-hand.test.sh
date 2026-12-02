@@ -64,8 +64,15 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == '/repos/DFXswiss/app/commits/main':
             head = read('.github-head')
             return self.answer(200, head) if head else self.answer(403, '{"message":"API rate limit exceeded"}')
-        if path == '/deploy-id.txt' and mode == 'nomarker':
+        def late(name):
+            # the first two answers come from an edge node that has not caught up
+            n = int(read('.count-' + name) or 0) + 1
+            open(os.path.join(root, '.count-' + name), 'w').write(str(n))
+            return n <= 2
+        if path == '/deploy-id.txt' and (mode == 'nomarker' or (mode == 'latemarker' and late('marker'))):
             return self.answer(404, '')
+        if path.startswith('/static/js/does-not-exist') and mode == 'late404' and late('404'):
+            return self.answer(200, '<!doctype html>', 'text/html')
         if path == '/version.json' and mode in ('oldversion', 'lateversion'):
             # lateversion: the old version twice, as from an edge node that has not caught up, then the new one
             n = int(read('.count') or 0) + 1
@@ -279,6 +286,12 @@ echo nomarker > "$work/site/.mode"
 expect_fail "publish fails when the deploy marker does not go live" "deploy marker not live" pub "$fp"
 echo oldversion > "$work/site/.mode"
 expect_fail "publish fails when version.json names another commit" "/version.json does not name" pub "$fp"
+for late in marker 404; do
+  echo "late$late" > "$work/site/.mode"; rm -f "$work/site/.count-$late"
+  expect_ok "publish waits for a late $late" pub "$fp"
+  [ "$(cat "$work/site/.count-$late")" = 3 ] && ok "publish asks again until the $late is right" \
+    || bad "publish asks again until the $late is right"
+done
 echo lateversion > "$work/site/.mode"; rm -f "$work/site/.count"
 expect_ok "publish waits for version.json to name the commit" pub "$fp"
 [ "$(cat "$work/site/.count")" = 3 ] && ok "publish asks version.json again until it names the commit" \
