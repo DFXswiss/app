@@ -489,17 +489,20 @@ async function openCameraFixture(page: Page): Promise<void> {
   });
 }
 
-async function installSavedCameraAddressBook(page: Page): Promise<void> {
+async function installSavedCameraAddressBook(
+  page: Page,
+  entries = [
+    { name: 'Anna', address: 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080' },
+    { name: 'Cold Storage', address: 'bcrt1q000000000000000000000000000000000000000' },
+  ],
+): Promise<void> {
   await openCameraFixture(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((entries) => {
     (window as unknown as HistoryWindow).__dfxHandbookPasskeyAddressBook = {
-      entries: [
-        { name: 'Anna', address: 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080' },
-        { name: 'Cold Storage', address: 'bcrt1q000000000000000000000000000000000000000' },
-      ],
+      entries,
       save() {},
     };
-  });
+  }, entries);
 }
 
 // Compact stacked tiles: four-slot width at 390px, 24px icon, 14px from the top.
@@ -1587,16 +1590,27 @@ test.describe('Passkey login', () => {
   });
 
   test('shows the saved entries in the address book', async ({ page }) => {
-    await installSavedCameraAddressBook(page);
-    await registerUnlockedDesk(page);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openSend(page);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await walletPage(page, SEND_PAGE).getByRole('button', { name: 'Address book' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Address book' });
-    await expect(dialog.getByRole('button', { name: /Anna/ })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: /Cold Storage/ })).toBeVisible();
-    await expect(page).toHaveScreenshot('passkey-desk-send-address-book.png', { fullPage: true });
+    await installSavedCameraAddressBook(page, [
+      { name: 'Anna', address: 'bc1q8xk2fa…9d2r7k3m' },
+      { name: 'Cold Storage', address: 'bc1qz9fmw4…h6t002wd' },
+    ]);
+    const send = await openSendInGerman(page);
+    const book = send.getByRole('button', { name: 'Adressbuch', exact: true });
+    await book.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Adressbuch' });
+    await expect(dialog).toBeFocused();
+    await expect(book).toBeHidden();
+    const anna = dialog.getByRole('button', { name: /Anna/ });
+    const coldStorage = dialog.getByRole('button', { name: /Cold Storage/ });
+    await expect(anna.getByText('bc1q8xk2fa…9d2r7k3m', { exact: true })).toBeVisible();
+    await expect(coldStorage.getByText('bc1qz9fmw4…h6t002wd', { exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-desk-send-address-book.png', { maxDiffPixels: 0, threshold: 0 });
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(book).toBeFocused();
   });
 
   test('shows the empty address-book design', async ({ page }) => {

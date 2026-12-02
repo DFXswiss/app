@@ -1461,7 +1461,7 @@ export function PasskeySendPanel({
         </div>
       </div>
       {manualOpen ? (
-        <div className={`passkey-manual-recipient ${MANUAL_SHEET_ANCHOR}`}>
+        <div className={`passkey-camera-sheet ${MANUAL_SHEET_ANCHOR}`}>
           <PasskeySheet title={t('Enter recipient')} onClose={closeManual} returnFocus={enterButtonRef.current}>
             <div className="grid gap-5">
               <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
@@ -1489,12 +1489,14 @@ export function PasskeySendPanel({
         </div>
       ) : null}
       {addressBookOpen && addressBook ? (
-        <PasskeyAddressBook
-          entries={addressBook.entries}
-          returnFocus={addressBookButtonRef.current}
-          onClose={closeAddressBook}
-          onSelect={selectDestination}
-        />
+        <div className={addressBook.entries.length > 0 ? 'passkey-camera-sheet' : undefined}>
+          <PasskeyAddressBook
+            entries={addressBook.entries}
+            returnFocus={addressBookButtonRef.current}
+            onClose={closeAddressBook}
+            onSelect={selectDestination}
+          />
+        </div>
       ) : null}
     </CameraSurface>
   );

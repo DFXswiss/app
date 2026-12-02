@@ -11,6 +11,14 @@
 @font-face {
   font-family: 'DFX Passkey Inter';
   font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../../../static/assets/passkey/Inter-Medium.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'DFX Passkey Inter';
+  font-style: normal;
   font-weight: 600;
   font-display: swap;
   src: url('../../../static/assets/passkey/Inter-SemiBold.woff2') format('woff2');
@@ -81,26 +89,30 @@ section:has(.passkey-camera-surface .passkey-camera-hint):not(:has(.passkey-came
   }
 }
 
-section:has(.passkey-manual-recipient)
-  :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-manual-recipient, .passkey-manual-recipient :is(button, input)) {
+section:has(.passkey-camera-sheet)
+  :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-sheet, .passkey-camera-sheet :is(button, input)) {
   font-family: var(--passkey-camera-font);
 }
 
-.passkey-camera-surface:has(.passkey-manual-recipient) .passkey-camera-hint {
+.passkey-camera-surface:has(.passkey-camera-sheet) .passkey-camera-hint {
   z-index: 0;
 }
 
-.passkey-camera-surface:has(.passkey-manual-recipient) .passkey-camera-tools {
+.passkey-camera-surface:has(.passkey-camera-sheet) .passkey-camera-tools {
   visibility: hidden;
 }
 
-.passkey-manual-recipient .passkey-manual-submit {
+.passkey-camera-sheet .passkey-manual-submit {
   font-weight: 400;
 }
 
+.passkey-address-book-address {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
 @media (min-width: 640px) and (min-height: 441px) {
-  /* Paint the desktop camera and scrim together above the page background. */
-  [data-standalone-layout] .dfx-layout-content:has(.passkey-manual-recipient) {
+  /* Paint the desktop camera and its dialog scrim together above the page background. */
+  [data-standalone-layout] .dfx-layout-content:has(.passkey-camera-sheet) {
     position: fixed;
     inset: 0;
     max-width: none;
@@ -108,18 +120,18 @@ section:has(.passkey-manual-recipient)
     background: transparent;
   }
 
-  [data-standalone-layout] main:has(.passkey-manual-recipient),
-  [data-standalone-layout] .passkey-camera-surface:has(.passkey-manual-recipient) {
+  [data-standalone-layout] main:has(.passkey-camera-sheet),
+  [data-standalone-layout] .passkey-camera-surface:has(.passkey-camera-sheet) {
     position: static;
   }
 
-  [data-standalone-layout] .passkey-camera-surface:has(.passkey-manual-recipient) {
+  [data-standalone-layout] .passkey-camera-surface:has(.passkey-camera-sheet) {
     --passkey-camera-stage-background: none;
 
     background: var(--passkey-camera-background);
   }
 
-  [data-standalone-layout] .passkey-manual-recipient > div {
+  [data-standalone-layout] .passkey-camera-sheet > div {
     position: absolute;
   }
 }

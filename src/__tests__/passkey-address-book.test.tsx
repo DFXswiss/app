@@ -23,13 +23,15 @@ describe('PasskeyAddressBook', () => {
         entries={[
           { name: 'Anna', address },
           { name: 'Cold Storage', address: 'bcrt1q000000000000000000000000000000000000000' },
+          { name: 'Short address', address: 'bcrt1qanna' },
         ]}
         onClose={jest.fn()}
         onSelect={onSelect}
       />,
     );
     expect(screen.getByText('Anna')).toBeInTheDocument();
-    expect(screen.getByText('bcrt1qw508d6…xw7kygt080')).toBeInTheDocument();
+    expect(screen.getByText('bcrt1qw508…7kygt080')).toBeInTheDocument();
+    expect(screen.getByText('bcrt1qanna')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Anna/ }));
     expect(onSelect).toHaveBeenCalledWith(address);
   });
