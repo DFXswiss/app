@@ -333,11 +333,14 @@
   },
   "partner-dashboard-handbook": {
     "title": "Partner Wallets – Partnerstatistik",
-    "description": "Die lokale Demo der Partnerstatistik ist in einer Desktop- und einer mobilen Ansicht dokumentiert. Standard ist die helle Darstellung auf Deutsch mit CHF, 30 Tagen, Tagesgruppen und Volumenverlauf. Weitere Bilder zeigen Dunkel, Englisch, Französisch, Italienisch, EUR und USD, alle neun Kombinationen aus Zeitraum und Gruppierung sowie Transaktionsverlauf und die aufgeklappten Tabellen beider Kennzahlen. Die vier Aufschlüsselungen zeigen Kryptowährungen, Fiat-Währungen, Blockchains und Zahlungswege. Unter Referral stehen vier Karten für Volumen, verdiente, ausgezahlte und offene Gutschriften. In beiden Darstellungen zeigen die Bilder je die Fälle Daten werden geladen, vollständig leerer Zeitraum, leeres Diagramm bei angezeigten Kennzahlen, zurückgehaltene Daten mit «Sichtbarkeitsschwelle: 5», Datenfehler, Kurs wird geladen und Kursfehler. Bei den Fehlern erscheint «Wiederholen» und bei ausstehendem oder fehlgeschlagenem Kurs bleibt die Anzeige auf CHF. Das Label «Lokale Demo» weist auf die synthetischen Beispieldaten hin."
+    "description": "Die Partnerstatistik ist mit synthetischen Beispieldaten für Desktop und Mobilgeräte dokumentiert. Die Seite «Partner Wallets – Vorher/Nachher» zeigt die Designvorlage und das neue Frontend nebeneinander. Standard ist die helle Darstellung auf Deutsch mit CHF, 30 Tagen, Tagesgruppen und Volumenverlauf. Weitere Bilder zeigen Dunkel, Englisch, Französisch, Italienisch, EUR und USD, alle neun Kombinationen aus Zeitraum und Gruppierung sowie Transaktionsverlauf und die aufgeklappten Tabellen beider Kennzahlen. Die vier Aufschlüsselungen zeigen Kryptowährungen, Fiat-Währungen, Blockchains und Zahlungswege. Unter Referral stehen vier Karten für Volumen, verdiente, ausgezahlte und offene Gutschriften. In beiden Darstellungen zeigen die Bilder je die Fälle Daten werden geladen, vollständig leerer Zeitraum, leeres Diagramm bei angezeigten Kennzahlen, zurückgehaltene Daten mit «Sichtbarkeitsschwelle: 5», Datenfehler, Kurs wird geladen und Kursfehler. Bei den Fehlern erscheint «Wiederholen» und bei ausstehendem oder fehlgeschlagenem Kurs bleibt die Anzeige auf CHF."
   },
   "docs": {
     "docs/EIP7702-Implementierungsplan.md": {
       "title": "EIP-7702 Implementierungsplan"
+    },
+    "docs/partner-wallets-visual-comparison.md": {
+      "title": "Partner Wallets – Vorher/Nachher"
     },
     "infrastructure/Readme.md": {
       "title": "Infrastruktur (Azure, Legacy)"

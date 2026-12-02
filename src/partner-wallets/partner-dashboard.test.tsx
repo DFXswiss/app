@@ -60,11 +60,10 @@ describe('PartnerDashboard', () => {
   it('renders the filled view, converts currencies and handles every control', async () => {
     const load = jest.fn().mockResolvedValue(snapshot());
     const getRate = jest.fn().mockResolvedValue(demoRate);
-    render(<PartnerDashboard load={load} getRate={getRate} previewLabel="Local demo" />);
+    render(<PartnerDashboard load={load} getRate={getRate} />);
 
     expect(screen.getByTestId('dashboard-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100 CHF');
-    expect(screen.getByText('Local demo')).toBeInTheDocument();
     expect(screen.getByTestId('currency-status')).toHaveTextContent('Demokurs vom 1.12.2026');
     expect(screen.getByTestId('currency-chf')).toHaveTextContent(/^CHF$/);
     expect(screen.getByTestId('currency-eur')).toHaveTextContent(/^EUR$/);
@@ -170,7 +169,6 @@ describe('PartnerDashboard', () => {
     expect(screen.getByTestId('referral-volume')).toHaveTextContent('–');
     expect(screen.getByTestId('referral-volume-caption')).toHaveTextContent('Nicht verfügbar');
     expect(screen.getByTestId('referral-block')).toHaveTextContent('Nicht verfügbare Werte werden zurückgehalten.');
-    expect(screen.queryByText('Local demo')).not.toBeInTheDocument();
 
     unmount();
     expect(loadSignal?.aborted).toBe(true);

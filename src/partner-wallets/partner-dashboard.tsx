@@ -43,12 +43,7 @@ const LANGUAGES: Language[] = ['en', 'de', 'fr', 'it'];
 const PERIODS: Period[] = [30, 90, 365];
 const GRANULARITIES: Granularity[] = ['day', 'week', 'month'];
 
-export function PartnerDashboard({
-  load,
-  getRate,
-  initialLanguage = 'de',
-  previewLabel,
-}: PartnerDashboardProps): JSX.Element {
+export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: PartnerDashboardProps): JSX.Element {
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const [theme, setTheme] = useState<Theme>('light');
   const [currency, setCurrency] = useState<Currency>('CHF');
@@ -133,7 +128,6 @@ export function PartnerDashboard({
             <img className="partner-logo" src={theme === 'light' ? logoDark : logoWhite} alt="DFX" />
             <div className="partner-title-wrap">
               <h1 data-testid="partner-title">{copy.title}</h1>
-              {previewLabel ? <span className="partner-preview-badge">{previewLabel}</span> : null}
             </div>
           </div>
           <div className="partner-switchers" data-testid="partner-switchers">

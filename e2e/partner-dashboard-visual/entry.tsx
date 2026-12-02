@@ -68,7 +68,6 @@ async function main(): Promise<void> {
               load={load}
               getRate={getRate}
               initialLanguage={language(params.get('language'))}
-              previewLabel="Lokale Demo"
             />
           </div>
         </div>

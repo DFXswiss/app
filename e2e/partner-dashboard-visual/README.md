@@ -52,6 +52,10 @@ where those sections exist.
 These are handbook baselines for the local frontend preview. The published product depends on the Partner Wallets
 app route and statistics API.
 
+The handbook spec captures full-page states and two viewport-sized frontend screenshots for the design comparison. The
+comparison page pairs them with date-matched screenshots of the original design, which are kept as historical reference
+images. Both sides use the same synthetic figures, German, CHF and the light theme.
+
 Run only the handbook baselines without changing them:
 
 ```sh

@@ -183,7 +183,11 @@ async function exposeWholeDocument(page: Page): Promise<void> {
   });
 }
 
-async function openHandbookCase(page: Page, viewport: ViewportCase, visualCase: HandbookCase): Promise<void> {
+async function openHandbookCase(
+  page: Page,
+  viewport: ViewportCase,
+  visualCase: HandbookCase,
+): Promise<void> {
   await isolateLocalPreview(page);
 
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -198,7 +202,7 @@ async function openHandbookCase(page: Page, viewport: ViewportCase, visualCase: 
   const dashboard = page.getByTestId('partner-dashboard-root');
   await dashboard.waitFor({ state: 'visible' });
   await expect(page.locator('html')).toHaveAttribute('lang', visualCase.language ?? 'de');
-  await expect(page.locator('.partner-preview-badge')).toHaveText('Lokale Demo');
+  await expect(dashboard.getByText('Lokale Demo', { exact: true })).toHaveCount(0);
   await waitForScenario(page, visualCase);
 
   if (visualCase.theme === 'dark') {
@@ -225,6 +229,9 @@ async function openHandbookCase(page: Page, viewport: ViewportCase, visualCase: 
 
   await loadFonts(page);
   await page.mouse.move(0, 0);
+}
+
+async function verifyFullPage(page: Page, visualCase: HandbookCase): Promise<void> {
   await exposeWholeDocument(page);
 
   if (visualCase.scenario !== 'error' && visualCase.presentation !== 'loading' && visualCase.presentation !== 'no-data') {
@@ -237,10 +244,22 @@ async function openHandbookCase(page: Page, viewport: ViewportCase, visualCase: 
 }
 
 for (const viewport of VIEWPORTS) {
+  test(`${viewport.label}-comparison-frontend`, async ({ page }) => {
+    const caseName = `${viewport.label}-comparison-frontend`;
+    await openHandbookCase(page, viewport, { name: caseName });
+    await expect(page).toHaveScreenshot(`${caseName}.png`, {
+      animations: 'disabled',
+      caret: 'hide',
+      maxDiffPixels: 0,
+      threshold: 0,
+    });
+  });
+
   for (const visualCase of CASES) {
     const caseName = `${viewport.label}-${visualCase.name}`;
     test(caseName, async ({ page }) => {
       await openHandbookCase(page, viewport, visualCase);
+      await verifyFullPage(page, visualCase);
       await expect(page).toHaveScreenshot(`${caseName}.png`, {
         animations: 'disabled',
         caret: 'hide',

@@ -60,7 +60,6 @@
   --partner-primary-hover: #0b57cf;
   --partner-primary-soft: #eef3fa;
   --partner-on-primary: #ffffff;
-  --partner-preview: rgba(255, 193, 92, 0.14);
   --partner-bar-1: #1e6ef7;
   --partner-bar-2: #3b82f6;
   --partner-bar-3: #4f8cf7;
@@ -155,22 +154,6 @@
   font-weight: 700;
   letter-spacing: normal;
   line-height: 1.5;
-}
-
-.partner-preview-badge {
-  display: flex;
-  flex: none;
-  align-items: center;
-  padding: 3px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: var(--partner-preview);
-  color: var(--partner-text);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.1px;
-  line-height: 1.2;
-  white-space: nowrap;
 }
 
 .partner-switchers {

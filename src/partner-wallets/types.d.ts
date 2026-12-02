@@ -60,7 +60,6 @@ export interface PartnerDashboardProps {
   load: (request: DashboardRequest, signal: AbortSignal) => Promise<PartnerSnapshot>;
   getRate: (signal: AbortSignal) => Promise<ReferenceRate>;
   initialLanguage?: Language;
-  previewLabel?: string;
 }
 
 export interface PartnerChartProps {
