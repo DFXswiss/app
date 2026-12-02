@@ -35,10 +35,14 @@ jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <p data-testid="error-hint">{message}</p>,
 }));
 
+// A plain function, not jest.fn: the test config resets mock implementations before each test.
+const mockTranslatedKeys: [string, string][] = [];
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({
-    translate: (_key: string, text: string, params?: Record<string, string>) =>
-      Object.entries(params ?? {}).reduce((t, [name, value]) => t.replace(`{{${name}}}`, value), text),
+    translate: (key: string, text: string, params?: Record<string, string>) => {
+      mockTranslatedKeys.push([key, text]);
+      return Object.entries(params ?? {}).reduce((t, [name, value]) => t.replace(`{{${name}}}`, value), text);
+    },
   }),
 }));
 
@@ -65,8 +69,11 @@ const OPEN_PREVIEW = {
   accountMail: 'mast***@example.com',
 };
 
-const ADD = 'Add address';
-const REJECT = 'Reject address';
+const ADD = 'Add wallet address';
+const REJECT = 'Reject wallet address';
+// A request that lists no address adds another account: its buttons name no address.
+const CONFIRM_NEUTRAL = 'Confirm';
+const REJECT_NEUTRAL = 'Reject';
 
 function apiError(statusCode: number, message = 'nope'): Error {
   return Object.assign(new Error(message), { statusCode });
@@ -85,17 +92,19 @@ function deferred<T>() {
 async function renderOpen(preview: object = OPEN_PREVIEW) {
   mockGetMergePreview.mockResolvedValue(preview);
   const utils = render(<AccountMergeScreen />);
-  await screen.findByRole('button', { name: ADD });
+  await screen.findByRole('heading', { name: 'Add wallet address' });
   return utils;
 }
 
 function expectNoButtons() {
-  expect(screen.queryByRole('button', { name: ADD })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: REJECT })).not.toBeInTheDocument();
+  [ADD, REJECT, CONFIRM_NEUTRAL, REJECT_NEUTRAL].forEach((name) =>
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument(),
+  );
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockTranslatedKeys.length = 0;
   sessionStorage.clear();
   mockUrlParams = new URLSearchParams('otp=the-otp');
 });
@@ -234,7 +243,7 @@ describe('AccountMerge preview', () => {
   it('names the masked address, the masked account and that both end up in one account', async () => {
     await renderOpen();
 
-    expect(screen.getByText('Add wallet address')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add wallet address' })).toBeInTheDocument();
     expect(
       screen.getByText('This wallet address will be added to the account mast***@example.com:'),
     ).toBeInTheDocument();
@@ -270,6 +279,52 @@ describe('AccountMerge preview', () => {
 
     expect(screen.getByText('Another account will be added to the account mast***@example.com.')).toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it.each([[[]], [undefined]])(
+    'offers neutral Confirm and Reject buttons for a request with addresses %p',
+    async (addresses) => {
+      await renderOpen({ ...OPEN_PREVIEW, addresses });
+
+      expect(screen.getByRole('button', { name: CONFIRM_NEUTRAL })).toBeEnabled();
+      expect(screen.getByRole('button', { name: REJECT_NEUTRAL })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: ADD })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: REJECT })).not.toBeInTheDocument();
+      // the app's shared action labels, so every language reuses its existing "Confirm" and "Reject"
+      expect(mockTranslatedKeys).toContainEqual(['general/actions', CONFIRM_NEUTRAL]);
+      expect(mockTranslatedKeys).toContainEqual(['general/actions', REJECT_NEUTRAL]);
+    },
+  );
+
+  it('confirms through the neutral Confirm button', async () => {
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
+    await renderOpen({ ...OPEN_PREVIEW, addresses: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: CONFIRM_NEUTRAL }));
+
+    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    expect(mockConfirmMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+  });
+
+  it('rejects through the neutral Reject button', async () => {
+    mockRejectMerge.mockResolvedValue(undefined);
+    await renderOpen({ ...OPEN_PREVIEW, addresses: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_NEUTRAL }));
+
+    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+    expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+  });
+
+  it('names the wallet address on both buttons when the request lists one', async () => {
+    await renderOpen();
+
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: CONFIRM_NEUTRAL })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: REJECT_NEUTRAL })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -474,7 +529,7 @@ describe('AccountMerge reject', () => {
 
     fireEvent.click(screen.getByRole('button', { name: REJECT }));
 
-    expect(await screen.findByText('Address rejected')).toBeInTheDocument();
+    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
     expect(screen.getByText('Nothing was merged. The accounts stay separate.')).toBeInTheDocument();
     expect(mockRejectMerge).toHaveBeenCalledTimes(1);
     expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
@@ -502,7 +557,7 @@ describe('AccountMerge reject', () => {
     expect(mockConfirmMerge).not.toHaveBeenCalled();
 
     await act(async () => rejection.resolve());
-    expect(screen.getByText('Address rejected')).toBeInTheDocument();
+    expect(screen.getByText('Wallet address rejected')).toBeInTheDocument();
   });
 
   it.each([
@@ -531,7 +586,7 @@ describe('AccountMerge reject', () => {
     mockRejectMerge.mockResolvedValueOnce(undefined);
     fireEvent.click(screen.getByRole('button', { name: REJECT }));
 
-    expect(await screen.findByText('Address rejected')).toBeInTheDocument();
+    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
   });
 
   it('stays silent when the screen unmounts before the rejection lands', async () => {

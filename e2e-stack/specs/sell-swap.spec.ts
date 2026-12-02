@@ -477,9 +477,9 @@ function accountMergeLink(data: string): URL | undefined {
   return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
 }
 
-/** Confirms the merge on the opened `/account-merge` page, which only previews the request until "Add address". */
+/** Confirms the merge on the opened `/account-merge` page, which only previews the request until "Add wallet address". */
 async function addAddressOnPreview(page: Page): Promise<void> {
-  const add = page.getByRole('button', { name: 'Add address', exact: true });
+  const add = page.getByRole('button', { name: 'Add wallet address', exact: true });
   await expect(add).toBeEnabled({ timeout: 30000 });
   await add.click();
 }

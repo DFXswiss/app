@@ -1498,8 +1498,8 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Invalid link', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Please check the link in your email.', { exact: true })).toBeVisible();
     expect(normPath(new URL(page.url()).pathname)).toBe('/account-merge');
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
   });
 
   /** Lets B request A's mail after 2FA — the way the product creates a merge request — and returns its code. */
@@ -1542,11 +1542,13 @@ test.describe('Auth area e2e', () => {
   async function openPreview(page: Page, code: string, slaveId: number) {
     await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
 
-    await expect(page.getByText('Add wallet address', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'Add wallet address', exact: true })).toBeVisible({
+      timeout: 30000,
+    });
     await expect(page.getByText(/will be added to the account .+:$/)).toBeVisible();
     await expect(page.getByText('Both accounts use the same email address.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toBeEnabled();
 
     const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
       `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge
@@ -1568,24 +1570,26 @@ test.describe('Auth area e2e', () => {
     // The same link open in a second tab, still showing the preview when the first tab adds the address.
     const secondTab = await page.context().newPage();
     await secondTab.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
-    await expect(secondTab.getByRole('button', { name: 'Add address', exact: true })).toBeEnabled({ timeout: 30000 });
+    await expect(secondTab.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled({
+      timeout: 30000,
+    });
 
-    await page.getByRole('button', { name: 'Add address', exact: true }).click();
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
 
     await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('You can now access your account.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'My account' })).toBeVisible();
 
     // The code is used up: the second tab's click is refused and ends on a final state.
-    await secondTab.getByRole('button', { name: 'Add address', exact: true }).click();
+    await secondTab.getByRole('button', { name: 'Add wallet address', exact: true }).click();
     await expect(secondTab.getByText('Link already used', { exact: true })).toBeVisible({ timeout: 30000 });
-    await expect(secondTab.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+    await expect(secondTab.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
     await secondTab.close();
 
     // Opening the link again shows the completed request instead of the buttons.
     await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
     await expect(page.getByText('Request already confirmed', { exact: true })).toBeVisible({ timeout: 30000 });
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
 
     const completed = await waitForRow<{ isCompleted: boolean }>(
       `SELECT "isCompleted" AS "isCompleted" FROM account_merge
@@ -1612,11 +1616,11 @@ test.describe('Auth area e2e', () => {
     const { userB, code } = await requestMerge(page, 'merge-reject');
     await openPreview(page, code, userB.userDataId);
 
-    await page.getByRole('button', { name: 'Reject address', exact: true }).click();
+    await page.getByRole('button', { name: 'Reject wallet address', exact: true }).click();
 
-    await expect(page.getByText('Address rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Wallet address rejected', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
 
     const rejected = await waitForRow<{ isCompleted: boolean }>(
       `SELECT "isCompleted" AS "isCompleted" FROM account_merge
@@ -1632,7 +1636,7 @@ test.describe('Auth area e2e', () => {
     // The link is used up: opening it again shows the final state instead of the buttons.
     await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
     await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
-    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
   });
 
   test('/account-merge?otp=… shows an expired request as final and merges nothing (UI + Postgres)', async ({
@@ -1648,8 +1652,8 @@ test.describe('Auth area e2e', () => {
 
     await expect(page.getByText('Link expired', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Nothing was merged. Please request the merge again.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
 
     const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
       `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,

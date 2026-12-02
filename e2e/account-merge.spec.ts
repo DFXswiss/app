@@ -121,8 +121,8 @@ async function openMergeLink(page: Page): Promise<void> {
 }
 
 async function expectNoButtons(page: Page): Promise<void> {
-  await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
 }
 
 async function expectScreenshot(page: Page, name: string): Promise<void> {
@@ -135,7 +135,7 @@ test.describe('Account Merge - UI Flow', () => {
 
     await openMergeLink(page);
 
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
     await page.waitForTimeout(1000);
     await expectScreenshot(page, 'account-merge-loading.png');
   });
@@ -149,8 +149,8 @@ test.describe('Account Merge - UI Flow', () => {
       timeout: 15000,
     });
     await expect(page.getByText('0x12***1234', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toBeEnabled();
     expect(calls).toEqual({ confirm: 0, reject: 0 });
     await expectScreenshot(page, 'account-merge-preview.png');
   });
@@ -159,7 +159,7 @@ test.describe('Account Merge - UI Flow', () => {
     const calls = await installRoutes(page);
 
     await openMergeLink(page);
-    await page.getByRole('button', { name: 'Add address', exact: true }).click({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click({ timeout: 15000 });
 
     await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: 'My account', exact: true })).toBeVisible();
@@ -171,9 +171,9 @@ test.describe('Account Merge - UI Flow', () => {
     const calls = await installRoutes(page);
 
     await openMergeLink(page);
-    await page.getByRole('button', { name: 'Reject address', exact: true }).click({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Reject wallet address', exact: true }).click({ timeout: 15000 });
 
-    await expect(page.getByText('Address rejected', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Wallet address rejected', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
     expect(calls).toEqual({ confirm: 0, reject: 1 });
     await expectScreenshot(page, 'account-merge-rejected.png');
@@ -241,7 +241,7 @@ test.describe('Account Merge - UI Flow', () => {
       const calls = await installRoutes(page, { ...OPEN, confirm });
 
       await openMergeLink(page);
-      await page.getByRole('button', { name: 'Add address', exact: true }).click({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Add wallet address', exact: true }).click({ timeout: 15000 });
 
       await expect(page.getByText(title, { exact: true })).toBeVisible({ timeout: 15000 });
       await expectNoButtons(page);
@@ -254,13 +254,13 @@ test.describe('Account Merge - UI Flow', () => {
     const calls = await installRoutes(page, { ...OPEN, confirm: apiError(400, 'The merge failed for another reason') });
 
     await openMergeLink(page);
-    await page.getByRole('button', { name: 'Add address', exact: true }).click({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click({ timeout: 15000 });
 
     await expect(page.getByText('The merge failed for another reason', { exact: true })).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByRole('button', { name: 'Add address', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Reject address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toBeEnabled();
     expect(calls).toEqual({ confirm: 1, reject: 0 });
     await expectScreenshot(page, 'account-merge-action-error.png');
   });

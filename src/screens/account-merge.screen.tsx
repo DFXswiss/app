@@ -283,6 +283,8 @@ export default function AccountMergeScreen(): JSX.Element {
       case 'Open': {
         const { preview } = view;
         const reason = reasonText(preview.reason);
+        // Without a listed address the request adds another account, so the buttons name no address.
+        const hasAddresses = !!preview.addresses?.length;
 
         return (
           <>
@@ -301,21 +303,27 @@ export default function AccountMergeScreen(): JSX.Element {
                 {translate('screens/kyc', 'Afterwards, everything belongs to one single account.')}
               </p>
               <p className="text-dfxGray-700">
-                {translate('screens/kyc', 'If you do not recognise this request, reject it.')}
+                {translate('screens/kyc', 'If you do not recognize this request, reject it.')}
               </p>
             </div>
 
             {actionError && <ErrorHint message={actionError} />}
 
             <StyledButton
-              label={translate('screens/kyc', 'Add address')}
+              label={
+                hasAddresses ? translate('screens/kyc', 'Add wallet address') : translate('general/actions', 'Confirm')
+              }
               onClick={() => otp && run('confirm', otp)}
               width={StyledButtonWidth.FULL}
               isLoading={running === 'confirm'}
               disabled={!!running}
             />
             <StyledButton
-              label={translate('screens/kyc', 'Reject address')}
+              label={
+                hasAddresses
+                  ? translate('screens/kyc', 'Reject wallet address')
+                  : translate('general/actions', 'Reject')
+              }
               onClick={() => otp && run('reject', otp)}
               width={StyledButtonWidth.FULL}
               color={StyledButtonColor.STURDY_WHITE}
@@ -341,7 +349,7 @@ export default function AccountMergeScreen(): JSX.Element {
 
       case 'RejectedNow':
         return message(
-          translate('screens/kyc', 'Address rejected'),
+          translate('screens/kyc', 'Wallet address rejected'),
           translate('screens/kyc', 'Nothing was merged. The accounts stay separate.'),
         );
 

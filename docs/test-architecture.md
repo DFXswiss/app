@@ -1383,7 +1383,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `develop` since DFXswiss/backend#6352). The case reads the merge mail from the `notification` table and opens its
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
   `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
-  the link only shows the preview; the case clicks "Add address", then asserts the confirmation and that
+  the link only shows the preview; the case clicks "Add wallet address", then asserts the confirmation and that
   "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
   `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
   `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
@@ -1400,7 +1400,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `redirectUri` check and the merge mail from the `notification` table), but opens the mail's link in a new page of
   the WebView's own browser context (`page.context().newPage()`). That page shares the cookies and `localStorage`,
   and with them the signed-in session, but starts with its own empty `sessionStorage`. The case clicks
-  "Add address" on the preview, asserts the confirmation and the completed `account_merge` row, then clicks
+  "Add wallet address" on the preview, asserts the confirmation and the completed `account_merge` row, then clicks
   "My account" and expects `/sell` with the amount,
   the partner redirect URI in `sessionStorage`, no `session` left in the address bar and a session whose `account` is
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
@@ -1445,8 +1445,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
   proves how `/account-merge` renders each of those answers (one baseline per visual state), that opening the link
-  calls neither confirm nor reject, that "Add address" sends one confirm and shows "Wallet address added" with the
-  "My account" button, that "Reject address" sends one reject and shows that nothing was merged, and that the final
+  calls neither confirm nor reject, that "Add wallet address" sends one confirm and shows "Wallet address added" with the
+  "My account" button, that "Reject wallet address" sends one reject and shows that nothing was merged, and that the final
   states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
   where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
   `e2e-stack/specs/sell-swap.spec.ts` cover that.
