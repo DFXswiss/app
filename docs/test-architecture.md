@@ -254,6 +254,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   also intercepts `PUT /v1/userData/1005/riskStatus` and answers HTTP 400 with
   `Risk status change refused`. A green run proves how the form renders those values, not that the API
   resolves that clerk or that it refuses a real change.
+- **The route-change visuals answer or hold the change and rewrite the fetched dossier themselves.**
+  `e2e/compliance.spec.ts` (`compliance-user-28` to `-31`): `-28` intercepts `PUT /v1/buyCrypto/:id` and
+  answers HTTP 400 with `Cannot update route: payout already in progress or completed`; `-29` sets
+  `active: false` on every buy route of the fetched dossier `/v1/support/1005`; `-30` and `-31` set the AML
+  check of the pending transaction to `Pending` in that dossier, and `-31` never answers the
+  `PUT /v1/buyCrypto/:id`. A green run proves how the dialog renders the refusal, the missing route, the
+  mail note and the running change, not that the API refuses that change, that the customer has no active
+  route, that the transaction's AML check is pending, or that the API is slow.
 - **The Compliance-role visual gives the browser an unsigned session and the Admin token to the API.**
   `e2e/compliance.spec.ts` (`compliance-user-23`) gives the browser an unsigned session with role
   Compliance and rewrites the Authorization header of every API request to the Admin token. A green

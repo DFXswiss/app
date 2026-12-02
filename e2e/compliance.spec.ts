@@ -856,6 +856,52 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     });
 
+    test('shows the mail reset note and the running route change', async ({ page }) => {
+      // The pending transaction gets AML check Pending, the state in which the change resets the mail send date
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, amlCheck: 'Pending' } : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText(/setzt das Mail-Versanddatum zurück/)).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-30-change-route-mail-reset.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // The route change never gets an answer, so the dialog stays in its loading state and nothing changes
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+      });
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(routeSelect).toBeDisabled();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-31-change-route-loading.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows Users tab', async ({ page }) => {
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
