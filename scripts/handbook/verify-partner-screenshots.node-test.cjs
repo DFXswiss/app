@@ -124,7 +124,31 @@ test('rejects unknown CLI arguments without invoking external tools', () => {
   }
 });
 
-test('requires at least 66 generated images plus both named historical design originals', () => {
+test('requires at least 66 generated images independently of both historical design originals', () => {
+  const scope = createScope();
+  try {
+    const generated = scope.files.filter((filename) => filename.startsWith(GENERATED_PREFIX));
+    assert.equal(generated.length, EXPECTED_GENERATED);
+    fs.rmSync(path.join(scope.baseline, generated[0]));
+    for (const filename of ORIGINAL_SCREENSHOTS) {
+      assert.equal(fs.existsSync(path.join(scope.root, 'e2e/screenshots', filename)), true);
+    }
+
+    assert.throws(
+      () => verify(scope, { runTool: () => assert.fail('inventory validation must run before external tools') }),
+      {
+        message:
+          `Partner Wallets inventory must contain at least ${EXPECTED_GENERATED} generated PNGs and ` +
+          `both historical design originals (${ORIGINAL_SCREENSHOTS.join(', ')}); found ` +
+          `${EXPECTED_GENERATED - 1} generated and ${ORIGINAL_SCREENSHOTS.length} scoped manual images`,
+      },
+    );
+  } finally {
+    removeScope(scope);
+  }
+});
+
+test('requires both named historical design originals independently of the generated image floor', () => {
   const scope = createScope();
   try {
     fs.rmSync(path.join(scope.root, 'e2e/screenshots', ORIGINAL_SCREENSHOTS[0]));

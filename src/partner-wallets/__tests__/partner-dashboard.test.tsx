@@ -64,6 +64,7 @@ describe('PartnerDashboard', () => {
     render(<PartnerDashboard load={load} getRate={getRate} />);
 
     expect(screen.getByTestId('dashboard-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'de');
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100 CHF');
     expect(screen.getByTestId('currency-status')).toHaveTextContent('Demokurs vom 1.12.2026');
     expect(screen.getByTestId('currency-chf')).toHaveTextContent(/^CHF$/);
@@ -108,6 +109,7 @@ describe('PartnerDashboard', () => {
     fireEvent.click(screen.getByTestId('theme-light'));
 
     fireEvent.click(screen.getByTestId('lang-en'));
+    expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'en');
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Non-Custodial Partner Program');
     expect(screen.getByTestId('currency-status')).toHaveTextContent(
       'Approximate display · Demo rate from 12/1/2026',
@@ -116,6 +118,7 @@ describe('PartnerDashboard', () => {
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('On-chain')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Card')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-fr'));
+    expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'fr');
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Programme partenaire non dépositaire');
     expect(screen.getByTestId('currency-status')).toHaveTextContent(
       'Affichage indicatif · Cours de démonstration du 01/12/2026',
@@ -129,6 +132,7 @@ describe('PartnerDashboard', () => {
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Sur la blockchain')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Carte')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-it'));
+    expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'it');
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Programma partner non custodial');
     expect(screen.getByTestId('currency-status')).toHaveTextContent(
       'Visualizzazione indicativa · Tasso demo del 01/12/2026',
@@ -142,6 +146,7 @@ describe('PartnerDashboard', () => {
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Su blockchain')).toBeInTheDocument();
     expect(within(screen.getByTestId('bars-payment-methods')).getByText('Carta')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-de'));
+    expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'de');
 
     fireEvent.click(screen.getByTestId('period-90'));
     await waitFor(() => expect(load).toHaveBeenLastCalledWith({ period: 90, granularity: 'day' }, expect.any(AbortSignal)));

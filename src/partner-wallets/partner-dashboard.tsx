@@ -127,7 +127,12 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
   const changeGranularity = (granularity: Granularity) => setRequest((current) => ({ ...current, granularity }));
 
   return (
-    <section className={`partner-dashboard-root theme-${theme}`} data-testid="partner-dashboard-root" data-theme={theme}>
+    <section
+      className={`partner-dashboard-root theme-${theme}`}
+      data-testid="partner-dashboard-root"
+      data-theme={theme}
+      lang={language}
+    >
       <div className={`partner-dashboard-shell${visibleSnapshotState.status === 'error' ? ' has-error' : ''}`}>
         <header className="partner-header" data-testid="partner-header">
           <div className="partner-brand-lockup">
