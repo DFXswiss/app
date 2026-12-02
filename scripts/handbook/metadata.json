@@ -91,6 +91,10 @@
     "title": "Compliance: Offene Kontozusammenlegungen",
     "description": "Liste offener Merge-Anfragen mit Grund, Ablaufdatum, Status und beiden Konten (Link zum Nutzerdossier) sowie Leerzustand."
   },
+  "compliance-account-merge": {
+    "title": "Compliance-Kontozusammenführung",
+    "description": "Nach dem Laden des anderen Kontos zeigt das Formular, welcher verifizierte Name nach der Zusammenführung erhalten bleibt. Bei abweichenden verifizierten Namen zeigt die API-Ablehnung beide Namen und eine Bestätigung, dass beide Konten derselben Person gehören, mit dem Namen, den das verbleibende Konto behält; erst nach dieser Bestätigung ist die Zusammenführung möglich."
+  },
   "compliance-tag-list": {
     "title": "Compliance: Tag-Liste",
     "description": "Versteckte Kundenliste über /compliance?tag=…: Trefferliste mit Kunden des Tags, Leerzustand und unbekannter Tag."

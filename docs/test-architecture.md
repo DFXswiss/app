@@ -585,6 +585,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   inserts an `account_merge` row between two synthetic accounts with reason `Iban` and a 30-day
   expiry. A green run does **not** prove that the backend creates such a request from a real
   trigger.
+- **The name-mismatch merge test writes both accounts' verified names itself.**
+  `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id merges accounts with different verified names …`)
+  sets `user_data.verifiedName` on both synthetic accounts by SQL, because no identification runs in the stack.
+  A green run proves that the API refuses the merge of the stored names until the clerk confirms it and then
+  keeps the master's name, not that an identification sets those names.
 - **The onboarding-fee full-stack cases write the ref, the fee setting and the starting status
   themselves.** `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id sets and removes an
 onboarding fee …`, `… refuses an onboarding fee outside the allowed range …` and `… shows the
@@ -1433,6 +1438,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   user, KYC or bank accounts. A green run proves how `/account-merge` renders "Wallet address added" and the
   "My account" button for that answer. It does not prove production auth, that the API answers a real merge link that
   way, or where "My account" leads; the full-stack merge cases in `e2e-stack/specs/sell-swap.spec.ts` cover that.
+- **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
+  passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
+  `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,
+  and the bootstrap GETs `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
+  `/v1/setting/infoBanner` and `/v2/user`. `PUT /v1/userData/322301/operatorMerge` always gets
+  `400 Verified name mismatch`. Unmatched `/v1/**` and `/v2/**` calls get `501`. A green run proves how the
+  merge form renders the verified-name preview and the name-mismatch confirmation for those answers. It does not
+  prove production auth, that the API refuses differing verified names, or that a confirmed merge goes through and
+  keeps the master's name; the full-stack test
+  `… merges accounts with different verified names after the clerk confirms it` in
+  `e2e-stack/specs/compliance.spec.ts` covers that.
 - **The wallet rejection unit test answers for the wallets and their SDKs.**
   `src/__tests__/connect-wallet-rejection.test.tsx` renders the real connect components, wallet hooks,
   `ConnectBase` and `ConnectError` with the real web3 and viem (its mock installs Node's `TextEncoder` and

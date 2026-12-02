@@ -1,6 +1,7 @@
 import { UserRole } from '@dfx.swiss/react';
 
 export const MERGED_STATUS = 'Merged';
+export const VERIFIED_NAME_MISMATCH = 'Verified name mismatch';
 
 // Merging accounts is a Compliance and Admin action. The API enforces it fail-closed
 // (RoleGuard(UserRole.COMPLIANCE) on PUT userData/:id/operatorMerge); the UI only hides the button.
@@ -23,6 +24,8 @@ export interface AccountMergePlan {
   // The mail the account that stays really keeps: the API keeps the master's mail and only fills
   // an empty one from the other account (`master.mail ??= mail ?? slave.mail`).
   resultingMail?: string;
+  // The API keeps the master's verified name and only fills an empty one from the other account.
+  resultingVerifiedName?: string;
   errors: string[];
 }
 
@@ -54,6 +57,7 @@ export function planAccountMerge(
     masterId: master.id,
     slaveId: slave.id,
     resultingMail: master.mail ?? slave.mail,
+    resultingVerifiedName: master.verifiedName || slave.verifiedName || undefined,
     errors,
   };
 }
