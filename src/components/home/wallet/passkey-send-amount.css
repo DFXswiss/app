@@ -1,0 +1,29 @@
+.dfx-layout-content:has(.passkey-amount-resting[data-send-desk]) {
+  /* Draw the desktop amount controls in the same layer as the design. */
+  will-change: opacity;
+}
+
+section:has(.passkey-amount-resting[data-send-desk]) #passkey-wallet-page-title,
+.passkey-amount-resting[data-send-desk],
+.passkey-amount-resting[data-send-desk] :is(button, input) {
+  font-family: var(--passkey-camera-font);
+}
+
+.passkey-amount-resting[data-send-desk] .passkey-amount-address {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
+.passkey-amount-resting[data-send-desk] .passkey-amount-person {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.passkey-amount-resting[data-send-desk] .passkey-amount-hold {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.passkey-amount-resting[data-send-desk] .passkey-amount-continue {
+  font-weight: 400;
+}

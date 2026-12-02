@@ -1295,6 +1295,7 @@ describe('PasskeySendPanel', () => {
     const dialog = screen.getByRole('dialog', { name: 'Address book' });
     fireEvent.click(within(dialog).getByRole('button', { name: /Anna/ }));
     expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
+    expect(within(screen.getByTestId('passkey-send-amount')).getByText('Anna')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByTestId('passkey-send-review');

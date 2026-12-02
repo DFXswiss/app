@@ -1728,14 +1728,25 @@ test.describe('Passkey login', () => {
     nearReceive(continueBox.height, 52);
     nearReceive(continueBox.x - amountHeader.x, 20);
     await expect(amountPage.getByTestId('passkey-send-amount')).toHaveAttribute('data-send-desk', '');
-    // The stage just focused the amount field. Blur it so this neutral shot shows the resting control.
-    await amount.blur();
-    await shoot(page, 'passkey-desk-send-amount.png', [
-      ...(await pageControls(page, 'Amount')),
-      amount,
-      amountPage.getByRole('button', { name: 'Send everything' }),
-      amountPage.getByRole('button', { name: 'Continue' }),
-    ]);
+  });
+
+  test('shows the German desktop amount with the saved name and sats', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await installSavedCameraAddressBook(page);
+    const send = await openSendInGerman(page);
+    await send.getByRole('button', { name: 'Adressbuch', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Adressbuch' }).getByRole('button', { name: /Anna/ }).click();
+
+    const amount = page.getByRole('region', { name: 'Betrag', exact: true });
+    const input = amount.getByRole('textbox', { name: 'Betrag (Sats)' });
+    await expect(amount.getByTestId('passkey-send-amount')).toHaveAttribute('data-send-desk', '');
+    await expect(amount.getByText('Anna', { exact: true })).toBeVisible();
+    await expect(amount.getByText('bcrt1qw508d6…xw7kygt080', { exact: true })).toBeVisible();
+    await input.fill('125000');
+    await expect(input).toHaveValue('125000');
+    await expect(amount.getByRole('button', { name: 'Weiter', exact: true })).toBeEnabled();
+    await input.blur();
+    await expect(page).toHaveScreenshot('passkey-desk-send-amount.png', { maxDiffPixels: 0, threshold: 0 });
   });
 
   test('shows the payment review and sent confirmation', async ({ page }) => {

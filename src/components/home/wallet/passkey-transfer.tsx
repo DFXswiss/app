@@ -7,6 +7,7 @@ import { useClipboard } from '../../../hooks/clipboard.hook';
 import PasskeyAddressBook, { type PasskeyAddressBookSource } from './passkey-address-book';
 import './passkey-camera.css';
 import './passkey-receive.css';
+import './passkey-send-amount.css';
 import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
 import PasskeySheet from './passkey-sheet';
@@ -1200,17 +1201,34 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'amount' || stage === 'preparing') {
+    const resting = stage === 'amount' && sendError === undefined;
+    const recipientName = resting ? addressBook?.entries.find((entry) => entry.address === destination)?.name : undefined;
+    const recipientAddress = (
+      <span className="passkey-amount-address block min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-400">
+        {shortAddress(destination)}
+      </span>
+    );
     return (
-      <SendStageFrame className={`${flow} gap-4 data-[send-desk]:min-h-0 data-[send-desk]:gap-0`} testId="passkey-send-amount">
+      <SendStageFrame
+        className={`${flow} gap-4 data-[send-desk]:min-h-0 data-[send-desk]:gap-0 ${resting ? 'passkey-amount-resting' : ''}`}
+        testId="passkey-send-amount"
+      >
         <div className="grid min-h-[68px] grid-cols-[40px_1fr] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white" aria-hidden="true">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
+            <svg viewBox="0 0 24 24" className="passkey-amount-person h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75">
               <path d="M12 4a4 4 0 110 8 4 4 0 010-8zM4.5 20c1.2-3.3 4-5 7.5-5s6.3 1.7 7.5 5" />
             </svg>
           </span>
-          <span className="min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-400">
-            {shortAddress(destination)}
-          </span>
+          {recipientName ? (
+            <span className="min-w-0">
+              <span className="hidden truncate text-base font-medium leading-[1.5] group-data-[send-desk]:block">
+                {recipientName}
+              </span>
+              {recipientAddress}
+            </span>
+          ) : (
+            recipientAddress
+          )}
         </div>
         {/* 218px and the 53px before the hold keep the desktop reference gaps. A prepare error is its own content-sized row directly under the number, inside that reserved block, so the hold and Continue stay put. The insufficient-funds notice is 80px and, with the 8px gap and the 66px amount, fills that block. On a phone the neutral number area stays 1fr / auto / 2fr so the hold meets the footer. A mounted error adds an auto row under the number and keeps those flexible spacers; the stage scrollport carries the whole message. The notice is at most 350px, the full width inside the 20px phone gutters. Fiat, the unit switch and the available balance are omitted. */}
         <div
@@ -1273,7 +1291,7 @@ export function PasskeySendPanel({
             type="button"
             aria-describedby="passkey-send-max-hint"
             disabled={stage === 'preparing'}
-            className={`relative isolate min-h-[44px] min-w-[220px] touch-none select-none overflow-hidden rounded-[12px] border border-dfxGray-500 bg-white px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-300 disabled:text-dfxGray-700 ${
+            className={`passkey-amount-hold relative isolate min-h-[44px] min-w-[220px] touch-none select-none overflow-hidden rounded-[12px] border border-dfxGray-500 bg-white px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-300 disabled:text-dfxGray-700 ${
               sendMax ? 'is-done' : holding ? 'is-holding' : ''
             }`}
             onPointerDown={() => {
@@ -1323,7 +1341,7 @@ export function PasskeySendPanel({
         <div className={`${actions} max-sm:mt-0`}>
           <button
             type="button"
-            className={primary}
+            className={`${primary} passkey-amount-continue`}
             disabled={!canContinue}
             onClick={() => void prepareSend(feeRate, satsAmount as string)}
           >
