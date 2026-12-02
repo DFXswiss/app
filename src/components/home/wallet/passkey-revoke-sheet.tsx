@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { PasskeyFlowNotice } from './passkey-login-frame';
 import PasskeySheet from './passkey-sheet';
 
 interface PasskeyRevokeSheetProps {
@@ -19,35 +20,35 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
     noteRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [props.note]);
   const t = (key: string) => translate('screens/home', key);
-  const button = 'min-h-[52px] rounded-md px-4 text-base font-semibold focus-visible:outline focus-visible:outline-2';
+  const button = 'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
   return (
     <PasskeySheet title={t('Block passkey')} onClose={props.onClose} busy={props.busy} returnFocus={props.returnFocus}>
       {props.note && (
-        <div ref={noteRef} role="alert" className="mb-3 scroll-mt-[68px] rounded-[16px] bg-[#EEF2F8] p-4 text-sm">
-          {t(props.note)}
+        <div ref={noteRef} className="mb-3 scroll-mt-[84px]">
+          <PasskeyFlowNotice tone="danger" body={t(props.note)} />
         </div>
       )}
-      <p className="text-sm leading-5 text-dfxGray-800">
+      <p className="text-sm leading-[1.43] text-dfxGray-800">
         {t('This passkey will no longer open the wallet. This cannot be undone.')}
       </p>
-      <p className="mt-5 text-sm leading-5 text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
-      <label className="mt-5 flex min-h-[44px] items-start gap-3 text-[15px] leading-[22px]">
+      <p className="mt-5 text-sm leading-[1.43] text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
+      <label className="mt-5 flex items-start gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3 text-base leading-[1.5]">
         <input
           type="checkbox"
-          className="mt-0.5 h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
+          className="h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
           checked={props.acknowledged}
           onChange={(event) => props.onAcknowledged(event.target.checked)}
         />
         {t('I understand that this cannot be undone.')}
       </label>
       <div className="mt-5 grid grid-cols-[1fr_1.4fr] gap-2">
-        <button className={`${button} border border-dfxGray-600`} disabled={props.busy} onClick={props.onClose}>
+        <button className={`${button} border border-dfxGray-500 bg-white`} disabled={props.busy} onClick={props.onClose}>
           {t('Cancel')}
         </button>
         <button
           disabled={!props.acknowledged || props.busy}
-          className={`${button} bg-[#B4233D] text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
+          className={`${button} bg-dfxRedBlue-400 text-white disabled:border disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
           onClick={props.onRevoke}
         >
           {t('Block')}

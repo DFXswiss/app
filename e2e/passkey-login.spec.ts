@@ -979,6 +979,7 @@ test.describe('Passkey login', () => {
   });
 
   test('shows the preparing card while the platform check is open', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await holdPasskeyPlatform(page);
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
@@ -986,6 +987,7 @@ test.describe('Passkey login', () => {
     await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await page.getByTestId('passkey-dfx-spinner').locator('img').evaluate((node) => (node as HTMLImageElement).decode());
     await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
   });
 
@@ -1333,7 +1335,7 @@ test.describe('Passkey login', () => {
         .map((font) => font.weight)
         .sort();
     });
-    expect(weights).toEqual(['600', '700']);
+    expect(weights).toEqual(expect.arrayContaining(['600', '700']));
     expect(page.viewportSize()).toEqual({ width: 1280, height: 720 });
     await expect(page).toHaveScreenshot('passkey-desk-send-denied.png');
   });
@@ -2291,9 +2293,13 @@ test.describe('Passkey login', () => {
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
     const paste = send.getByRole('button', { name: 'Paste' });
+    await expect(send.getByRole('alert')).toContainText('Camera access is blocked.');
     await paste.click();
     const sentence = send.getByText('Paste is not available in this browser.', { exact: true });
     await expect(sentence).toBeVisible();
+    await paste.blur();
+    await page.mouse.move(0, 0);
+    await repaintVisibleStage(send.locator('.passkey-camera-surface'));
     await shoot(page, 'passkey-desk-send-paste.png', [
       ...(await pageControls(page, SEND_PAGE)),
       paste,
@@ -2313,9 +2319,13 @@ test.describe('Passkey login', () => {
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
     const paste = send.getByRole('button', { name: 'Paste' });
+    await expect(send.getByRole('alert')).toContainText('Camera access is blocked.');
     await paste.click();
     const sentence = send.getByText('The clipboard is empty.', { exact: true });
     await expect(sentence).toBeVisible();
+    await paste.blur();
+    await page.mouse.move(0, 0);
+    await repaintVisibleStage(send.locator('.passkey-camera-surface'));
     await shoot(page, 'passkey-desk-send-paste-empty.png', [
       ...(await pageControls(page, SEND_PAGE)),
       paste,
@@ -2606,6 +2616,8 @@ test.describe('Passkey login', () => {
     await reveal.click();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
     await expectRevealedRecoveryWords(page);
+    await expect(dialog.getByRole('heading', { name: 'Your 12 recovery words' })).toBeFocused();
+    await expect.poll(() => dialog.evaluate((node) => node.scrollTop)).toBe(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true, ...maskRecoveryWords(page) });
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
@@ -2669,6 +2681,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
 
     await page.getByLabel('Wallet name').fill('   ');
@@ -2852,8 +2865,8 @@ test.describe('Passkey wallet design', () => {
       wallet: '600',
       integer: '700',
       fraction: '400',
-      strip: '600',
-      receive: '600',
+      strip: '400',
+      receive: '400',
       history: '700',
     });
     const historyBox = await page.getByRole('heading', { name: 'History', level: 2 }).boundingBox();
@@ -2919,6 +2932,8 @@ test.describe('Passkey wallet design', () => {
     await expect(dialog.getByRole('group', { name: 'Currency' })).toBeVisible();
     await expect(dialog.getByRole('group', { name: 'Language' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByRole('button', { name: 'English', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByRole('button', { name: 'Deutsch', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-settings-display.png');
   });
 

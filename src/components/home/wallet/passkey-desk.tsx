@@ -516,8 +516,6 @@ export default function PasskeyDesk({
   const network = open.bitcoinNetwork;
   const receiveIndex = open.receiveIndex;
   const shownFamilies = families ?? [];
-  const button =
-    'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const openSheet = (next: typeof sheet) => {
     if (sheetRef.current === undefined) sheetOrigin.current = document.activeElement as HTMLElement | null;
     sheetGeneration.current += 1;
@@ -683,7 +681,7 @@ export default function PasskeyDesk({
   const toastView = toast && (
     <div
       role="status"
-      className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-dfxBlue-800 px-4 py-3 text-white"
+      className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-md bg-dfxBlue-800 px-4 py-3 text-white"
       onClick={dismissToast}
     >
       {toast}
@@ -776,7 +774,7 @@ export default function PasskeyDesk({
   }
 
   return (
-    <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:-mt-3 sm:mt-8 sm:[.p-5_&]:mt-3">
+    <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:-mt-3 sm:mt-8 sm:[.p-5_&]:mt-3 [font-family:var(--passkey-camera-font)] [will-change:opacity]">
       <PasskeyWalletCard
         onHome={onHome}
         total={total}
@@ -805,23 +803,23 @@ export default function PasskeyDesk({
       />
       {expanded && (
         <section id="passkey-wallet-details" className="mt-6">
-          <h2 className="mb-2 text-[20px] font-bold">{t('Your wallet')}</h2>
+          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {shownAssets?.map((asset, index) => {
               const fiat = asset[fiatKey(currentSymbol)];
               return (
                 <div
                   key={`${asset.name}:${index}`}
-                  className="flex min-h-[60px] items-center justify-between gap-2 border-b border-white px-4 py-3"
+                  className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3"
                 >
                   <div>
-                    <b>{asset.name}</b>
-                    {asset.network && <p className="text-sm">{asset.network}</p>}
+                    <b className="font-semibold">{asset.name}</b>
+                    {asset.network && <p className="text-sm leading-[1.43] text-dfxBlue-400">{asset.network}</p>}
                   </div>
                   <div className="text-right">
                     <div>{asset.amount}</div>
                     {fiat !== undefined && (
-                      <div className="text-sm">
+                      <div className="text-sm leading-[1.43] text-dfxBlue-400">
                         {currentSymbol} {formatWalletAmount(fiat, locale)}
                       </div>
                     )}
@@ -829,30 +827,41 @@ export default function PasskeyDesk({
                 </div>
               );
             })}
-            <h3 className="px-4 pt-4 font-semibold">{t('Addresses')}</h3>
+            <h3 className="px-4 pt-4 text-sm font-semibold leading-[1.43] text-dfxGray-800">{t('Addresses')}</h3>
             <ul>
               {receiveRows.map((row) => (
                 <li
                   key={`${row.family}:${'address' in row ? row.address : row.error}`}
-                  className="flex min-h-[58px] items-center justify-between gap-2 px-4 py-2"
+                  className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2"
                 >
                   <div className="min-w-0">
-                    <b>{row.label}</b>
+                    <b className="font-medium">{row.label}</b>
                     {'address' in row ? (
-                      <p className="truncate font-mono text-sm [font-feature-settings:'calt'_0]" title={row.address}>
+                      <p className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]" title={row.address}>
                         {row.address.slice(0, 10)}…{row.address.slice(-8)}
                       </p>
                     ) : (
-                      <p className="text-sm">{row.error}</p>
+                      <p className="text-sm leading-[1.43] text-dfxRedBlue-400">{row.error}</p>
                     )}
                   </div>
                   {'address' in row && (
                     <button
-                      className={button}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                       aria-label={`${t('Copy address')} ${row.label}`}
                       onClick={() => void copyAddress(row.address)}
                     >
-                      ⧉
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-5 w-5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 9h10v10H9zM5 15V5h10" />
+                      </svg>
                     </button>
                   )}
                 </li>

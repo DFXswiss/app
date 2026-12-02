@@ -80,11 +80,11 @@ export default function PasskeyWelcome({
       >
         {t(PASSKEY_WELCOME_HEADING)}
       </h2>
-      <div className="flex flex-col text-left text-base font-normal leading-[1.5]">
-        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_INTRO)}</p>
-        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_WHAT)}</p>
-        <p className="text-dfxGray-800">{t(PASSKEY_WELCOME_SECURE)}</p>
-      </div>
+      <p className="text-left text-base font-normal leading-[1.5]">
+        <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_INTRO)}</span>{' '}
+        <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_WHAT)}</span>{' '}
+        <span className="text-dfxGray-800">{t(PASSKEY_WELCOME_SECURE)}</span>
+      </p>
 
       <div className="grid gap-2 text-left">
         <label htmlFor="passkey-wallet-name" className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
@@ -109,8 +109,8 @@ export default function PasskeyWelcome({
               submit();
             }
           }}
-          className={`h-[52px] rounded-[12px] border bg-white px-4 text-base leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
-            showError ? 'border-dfxRedBlue-400' : 'border-dfxGray-500'
+          className={`h-[52px] rounded-[12px] border bg-white px-4 text-base leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 ${
+            showError ? 'border-dfxRedBlue-400' : 'border-dfxGray-500 focus-visible:border-dfxBlue-800'
           }`}
         />
         <p id="passkey-wallet-name-hint" className="text-sm leading-[1.43] text-dfxGray-800">

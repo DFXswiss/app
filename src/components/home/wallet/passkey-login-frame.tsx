@@ -9,7 +9,7 @@ import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 // at most, so the buttons sit under the copy the way the desktop prototype does.
 const SHELL =
   '-mt-5 flex w-[calc(100%+2.5rem)] min-h-[calc(100dvh-3.5rem)] flex-1 flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none';
-const COLUMN = 'mx-auto flex w-full min-w-0 max-w-[560px] flex-1 flex-col sm:flex-none';
+const COLUMN = 'mx-auto flex w-full min-w-0 max-w-[560px] flex-1 flex-col [font-family:var(--passkey-camera-font)] [will-change:opacity] sm:flex-none';
 const BOTTOM =
   'grid w-full gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] px-5 pt-4 sm:bg-none sm:pt-5';
 const GROW = {
@@ -19,9 +19,9 @@ const GROW = {
 };
 
 const PRIMARY_BUTTON =
-  'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border border-transparent bg-dfxBlue-800 px-4 py-2 text-center text-base font-semibold leading-[1.5] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border-0 bg-dfxBlue-800 px-4 py-2 text-center text-base font-normal leading-[1.5] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 const SECONDARY_BUTTON =
-  'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border border-dfxGray-500 bg-white px-4 py-2 text-center text-base font-semibold leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border border-dfxGray-500 bg-white px-4 py-2 text-center text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 
 export function PasskeyGlyph({ className, strokeWidth }: { className: string; strokeWidth: number }): JSX.Element {
   return (
@@ -62,8 +62,8 @@ export function PasskeyMiniCard({
     <div
       data-testid={testId}
       aria-hidden="true"
-      className="overflow-hidden rounded-[20px] px-5 pb-5 pt-4 text-left text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)]"
-      style={PASSKEY_CARD_BACKGROUND}
+      className="relative overflow-hidden rounded-[20px] px-5 pb-5 pt-4 text-left text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)]"
+      style={{ background: `${PASSKEY_CARD_BACKGROUND.backgroundImage} center / cover` }}
     >
       <div className="flex items-center gap-3 text-lg font-semibold leading-[1.5]">
         <PasskeyDfxLogo className="h-5 w-auto" idPrefix={idPrefix} />
@@ -80,11 +80,20 @@ export function PasskeyMiniCard({
   );
 }
 
-export function PasskeyInfoNotice({ title, body }: { title: string; body: string }): JSX.Element {
+export function PasskeyFlowNotice({
+  title,
+  body,
+  tone = 'info',
+}: {
+  title?: string;
+  body: string;
+  tone?: 'info' | 'danger';
+}): JSX.Element {
   return (
     <div
-      data-testid="passkey-login-notice"
-      className="grid grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] bg-[#eef2f8] p-4 text-left text-sm leading-[1.43] text-dfxBlue-800"
+      data-testid={tone === 'info' ? 'passkey-login-notice' : undefined}
+      role={tone === 'danger' ? 'alert' : undefined}
+      className={`grid grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] p-4 text-left text-sm leading-[1.43] ${tone === 'danger' ? 'bg-[#f7ecef] text-dfxRedBlue-400' : 'bg-[#eef2f8] text-dfxBlue-800'}`}
     >
       <svg
         viewBox="0 0 24 24"
@@ -100,7 +109,7 @@ export function PasskeyInfoNotice({ title, body }: { title: string; body: string
         <path d="M12 3a9 9 0 110 18 9 9 0 010-18zM12 8v5M12 16h.01" />
       </svg>
       <p>
-        <span className="mb-1 block text-base font-semibold leading-[1.5]">{title}</span>
+        {title && <span className="mb-1 block text-base font-semibold leading-[1.5]">{title}</span>}
         {body}
       </p>
     </div>

@@ -82,11 +82,11 @@ export default function PasskeyWalletHistory({
     <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
       <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
       {!history ? (
-        <p className="py-5 text-dfxGray-700">{translate('screens/home', 'Not available yet')}</p>
+        <p className="py-5 text-dfxGray-800">{translate('screens/home', 'Not available yet')}</p>
       ) : (
         <>
           {history.items.length === 0 && !history.hasMore && (
-            <p className="py-5 text-dfxGray-700">{translate('screens/home', 'No transactions yet.')}</p>
+            <p className="py-5 text-dfxGray-800">{translate('screens/home', 'No transactions yet.')}</p>
           )}
           {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
@@ -132,7 +132,7 @@ export default function PasskeyWalletHistory({
                   >
                     {tx.amount}
                   </span>
-                  <span className="block whitespace-nowrap text-sm leading-[1.43] text-dfxGray-800">{tx.fiatValue}</span>
+                  <span className="block whitespace-nowrap text-sm font-semibold leading-[1.43] text-dfxGray-800">{tx.fiatValue}</span>
                 </span>
               </>
             );
@@ -171,7 +171,7 @@ export default function PasskeyWalletHistory({
             </div>
           )}
           {expanded && error && (
-            <div className="text-dfxRed-150">
+            <div className="text-dfxRedBlue-400">
               <p>{translate('screens/home', 'Could not load transactions.')}</p>
               <button className="min-h-[44px] underline" onClick={() => setError(false)}>
                 {translate('screens/home', 'Try again')}

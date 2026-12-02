@@ -11,6 +11,40 @@ Das Gerät fragt anschließend nach dem neuen Passkey.
 
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche zum Erstellen](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
 
+Gib einen Walletnamen mit 1 bis 64 Zeichen ein. Bei leerem Namen markiert die Wallet das Feld und zeigt den Hinweis
+direkt darunter.
+
+![Markiertes Namensfeld mit Fehlermeldung im Dialog zum Erstellen einer Wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-invalid-chromium-darwin.png)
+
+Wenn beim Erstellen ein Fehler auftritt, wähle **Try again**. Ein eigener Hinweis erscheint, wenn der gewählte
+Passkey auf diesem Gerät keine Wallet speichern kann.
+
+![Registrierungsfehler mit einem Hinweis und der Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-login-error-chromium-darwin.png)
+
+![Hinweis auf einen Passkey, der auf dem Gerät keine Wallet speichern kann](../screenshots/baseline/passkey-login.spec.ts-passkey-login-prf-chromium-darwin.png)
+
+Während der Vorbereitung der Passkey-Anmeldung siehst du die DFX-Ladeanimation. Mit **Close** kannst du abbrechen.
+
+![DFX-Ladeanimation mit Status der Passkey-Anmeldung und der Schaltfläche Close](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-darwin.png)
+
+Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
+
+![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-darwin.png)
+
+Wenn DFX zu einem Passkey keine Wallet findet, kannst du die Anmeldung wiederholen oder eine neue Wallet erstellen.
+
+![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Open a new account](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-darwin.png)
+
+Ein Hinweis mit **Close** zeigt dir, wenn dein Browser oder dein Betriebssystem keine Passkey-Anmeldung erlaubt.
+
+![Hinweis auf eine nicht unterstützte Betriebssystemversion](../screenshots/baseline/passkey-login.spec.ts-passkey-login-os-chromium-darwin.png)
+
+Öffnet sich die Wallet innerhalb von Telegram oder einer anderen App, wähle **Open in browser**. Bei Bedarf kannst
+du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Auf dem iPhone zeigt der Hinweis, wo du
+das Browsersymbol findest.
+
+![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-darwin.png)
+
 ## Guthaben und Verlauf ansehen
 
 Die Startseite zeigt das Gesamtguthaben und den Transaktionsverlauf. Über **Show wallet** öffnest du die
@@ -18,6 +52,34 @@ Guthabengrafik mit Zeitraumauswahl und siehst die verfügbaren Wallet-Adressen. 
 die Anzeige zwischen CHF, EUR und USD umstellen.
 
 ![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Empfangen und Senden](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-start-chromium-darwin.png)
+
+![Wallet-Startseite mit Gesamtguthaben in Euro](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-start-eur-chromium-darwin.png)
+
+In der aufgeklappten Wallet kannst du zwischen einem Tag, einer Woche, einem Monat, einem Jahr und dem gesamten
+Zeitraum wechseln. Unter **Addresses** kopierst du die gewünschte Adresse mit dem Kopiersymbol. **Hide wallet**
+klappt die Ansicht wieder ein.
+
+![Aufgeklappte Wallet mit Zeitraumauswahl, Bitcoin-Bestand und Kopiersymbol für die Adresse](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-expanded-chromium-darwin.png)
+
+Wenn die Bitcoin-Kontodaten vorübergehend fehlen, markiert die Wallet die betreffenden Werte als nicht verfügbar
+und zeigt die Fehlermeldung. Die Wallet-Adresse bleibt sichtbar, sofern sie bereits verfügbar ist.
+
+![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-bitcoin-offline-chromium-darwin.png)
+
+Unter **History** stehen die jüngsten Transaktionen. **Show more** erweitert die Liste. Ein ausstehender Vorgang
+zeigt seinen Status unter dem Datum.
+
+![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-history-populated-chromium-darwin.png)
+
+![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-history-expanded-chromium-darwin.png)
+
+Ohne bisherige Transaktionen zeigt der Verlauf **No transactions yet.**
+
+![Leerer Transaktionsverlauf](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-history-empty-chromium-darwin.png)
+
+Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das Laden fehlschlägt, wähle **Try again**.
+
+![Hinweis beim fehlgeschlagenen Laden weiterer Transaktionen und Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-history-error-chromium-darwin.png)
 
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
@@ -34,8 +96,8 @@ Die Kachel **Bank purchase** unter dem QR-Code führt direkt zur DFX-Kaufseite.
 
 ## Bitcoin senden oder auf das Bankkonto verkaufen
 
-Wähle im Wallet **Send**, um die Kamera für den QR-Code zu öffnen. Die Bankkachel öffnet nach der Anmeldung
-die DFX-Verkaufsseite für die Auszahlung auf dein Bankkonto.
+Wähle im Wallet **Send**, um die Kamera für den QR-Code zu öffnen. Die Kachel **Bank account** (**Bankkonto**) führt
+direkt zur DFX-Verkaufsseite für die Auszahlung auf dein Bankkonto.
 
 ### Empfänger wählen
 
@@ -50,6 +112,13 @@ Bei blockierter Kamera stehen **Einfügen**, **Eingeben** und **Bankkonto** zur 
 ![Mobiler Bildschirm bei blockierter Kamera mit den Kacheln Einfügen, Eingeben, Adressbuch und Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-mobile-chromium-darwin.png)
 
 ![Desktop-Bildschirm bei blockierter Kamera auf Deutsch mit den Kacheln zum Einfügen, Eingeben, zum Adressbuch und zum Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-chromium-darwin.png)
+
+Wenn der Browser den Zugriff auf die Zwischenablage verweigert oder sie leer ist, erscheint ein Hinweis unter der
+Kamerameldung. Wähle **Eingeben**, um die Adresse von Hand einzugeben.
+
+![Hinweis bei fehlendem Zugriff auf die Zwischenablage, mit weiterhin sichtbarer Eingabekachel](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-paste-chromium-darwin.png)
+
+![Hinweis bei leerer Zwischenablage, mit weiterhin sichtbarer Eingabekachel](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-paste-empty-chromium-darwin.png)
 
 Öffne **Adressbuch**, um eine gespeicherte Adresse auszuwählen. Du gelangst direkt zur Betragseingabe.
 
@@ -106,14 +175,28 @@ Wenn das Adressbuch verfügbar ist, kannst du die Zieladresse mit **Save address
 
 ## Einstellungen und Wiederherstellung
 
-Unter **Settings** siehst du die Einstellungen für Anzeige, Sicherheit und Hilfe. Mit **Reload data** lädst du
-Guthaben und Verlauf neu. Über **Use another passkey** kommst du zurück zur Geräteanmeldung.
+Öffne **Settings** über das Zahnrad auf der Wallet-Karte. Unter **Display** wählst du die Währung für das
+angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläche zeigt die aktuelle Auswahl.
 
-Mit **Export recovery phrase** öffnest du die Sicherheitshinweise für die Wiederherstellung.
-Nach den sechs Bestätigungen verlangt **Show recovery phrase** den Passkey. Schreibe die Wörter offline auf
-und bewahre sie sicher auf. Wer die Wörter kennt, kann über das Guthaben verfügen.
+![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-settings-display-chromium-darwin.png)
+
+Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
+Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Geräteanmeldung.
+
+Wähle unter **Security** die Aktion **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
+Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
+in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
+Wer die Wörter kennt, kann über das Guthaben verfügen.
 
 ![Sicherheitshinweise vor der Anzeige der Wiederherstellungswörter](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-recovery-warnings-chromium-darwin.png)
+
+![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-login.spec.ts-passkey-wallet-words-warnings-chromium-darwin.png)
+
+Unter **Danger zone** kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
+das Kontrollkästchen und wähle **Block**. Das Gerät fragt ein letztes Mal nach diesem Passkey.
+Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
+
+![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-revoke-active-chromium-darwin.png)
 
 ## Abbildungen
 

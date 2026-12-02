@@ -35,7 +35,7 @@ export default function PasskeyWalletActions({ busy, focused, onAction }: Passke
             buttons.current[action] = element;
           }}
           disabled={busy}
-          className="grid min-h-[80px] min-w-[80px] place-items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:text-dfxGray-700"
+          className="grid min-h-[80px] min-w-[80px] place-items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1 text-base font-normal leading-normal text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:text-dfxGray-700"
           onClick={() => onAction(action)}
         >
           <span className="grid h-14 w-14 place-items-center rounded-[16px] bg-dfxGray-300" aria-hidden="true">

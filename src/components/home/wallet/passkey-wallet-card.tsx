@@ -49,7 +49,7 @@ export default function PasskeyWalletCard({
   return (
     <header
       className="overflow-hidden rounded-[20px] p-[20px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)] [container-type:inline-size]"
-      style={PASSKEY_CARD_BACKGROUND}
+      style={{ background: `${PASSKEY_CARD_BACKGROUND.backgroundImage} center / cover` }}
     >
       <div className="flex items-center gap-3">
         <h1 className="flex min-w-0 items-center gap-3 text-lg font-semibold">
@@ -70,7 +70,7 @@ export default function PasskeyWalletCard({
           <span className="text-[20px] font-semibold">{t('Wallet')}</span>
         </h1>
         <button
-          className={`relative ml-auto inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
+          className={`relative ml-auto inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-base font-normal leading-normal disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
           disabled={busy}
           onClick={onSettings}
         >
@@ -98,7 +98,7 @@ export default function PasskeyWalletCard({
         ) : (
           <span className="flex items-baseline gap-1 whitespace-nowrap">
             <span className="text-4xl font-bold leading-[1.1] sm:text-5xl">{formatted.slice(0, lastSeparator)}</span>
-            <span className="text-xl font-normal leading-[1.1]">
+            <span className="text-xl font-normal leading-normal">
               <span>{formatted.slice(lastSeparator)}</span> <span>{currencySymbol(currency)}</span>
             </span>
           </span>
@@ -113,7 +113,7 @@ export default function PasskeyWalletCard({
       <button
         aria-expanded={expanded}
         aria-controls="passkey-wallet-details"
-        className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-semibold ${focus}`}
+        className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
         onClick={() => onExpandedChange(!expanded)}
       >
         {t(expanded ? 'Hide wallet' : 'Show wallet')}
@@ -125,10 +125,10 @@ export default function PasskeyWalletCard({
         >
           <svg
             viewBox="0 0 24 24"
-            className="h-[18px] w-[18px]"
+            className="h-5 w-5"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.75"
             strokeLinecap="round"
             strokeLinejoin="round"
           >

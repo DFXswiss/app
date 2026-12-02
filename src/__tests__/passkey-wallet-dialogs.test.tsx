@@ -24,7 +24,10 @@ jest.mock('../contexts/settings.context', () => ({
 describe('Passkey wallet dialogs', () => {
   it('scrolls a new or changed revocation note into view', () => {
     const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
-    const scrollIntoView = jest.fn();
+    const scrolledElements: Element[] = [];
+    const scrollIntoView = jest.fn(function trackScrollTarget(this: Element) {
+      scrolledElements.push(this);
+    });
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
     const props = {
       acknowledged: false,
@@ -39,7 +42,9 @@ describe('Passkey wallet dialogs', () => {
       view.rerender(<PasskeyRevokeSheet {...props} note="first" />);
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
-      expect(screen.getByRole('alert')).toHaveClass('scroll-mt-[68px]');
+      const alertContainer = screen.getByRole('alert').parentElement;
+      expect(scrolledElements[0]).toBe(alertContainer);
+      expect(alertContainer).toHaveClass('scroll-mt-[84px]');
       view.rerender(<PasskeyRevokeSheet {...props} note="first" />);
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       view.rerender(<PasskeyRevokeSheet {...props} note="second" />);

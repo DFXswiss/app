@@ -28,7 +28,7 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
   expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveClass(
     'min-h-[48px]',
     'mt-[20px]',
-    'font-semibold',
+    'font-normal',
   );
   // Without a total there is nothing to call a test value.
   expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
@@ -51,7 +51,7 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
   expect(fraction.compareDocumentPosition(symbol)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(whole).toHaveClass('text-4xl', 'font-bold', 'leading-[1.1]', 'sm:text-5xl');
   expect(whole.parentElement).toHaveClass('items-baseline', 'gap-1');
-  expect(fraction.parentElement).toHaveClass('text-xl', 'font-normal', 'leading-[1.1]');
+  expect(fraction.parentElement).toHaveClass('text-xl', 'font-normal', 'leading-normal');
   expect(screen.getByRole('button', { name: /Total balance.*99.*\.25.*€/ })).toBeInTheDocument();
   expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Hide wallet' }));
@@ -146,7 +146,7 @@ it('offers exactly Receive and Send and disables both while busy', () => {
   expect(screen.getByRole('navigation', { name: 'Actions' })).toHaveClass('justify-center', 'mt-[20px]', 'gap-8');
   for (const name of ['Receive', 'Send']) {
     const action = screen.getByRole('button', { name });
-    expect(action).toHaveClass('min-h-[80px]', 'min-w-[80px]', 'gap-2', 'font-semibold');
+    expect(action).toHaveClass('min-h-[80px]', 'min-w-[80px]', 'gap-2', 'font-normal');
     expect(action.querySelector('svg')).toHaveClass('h-6', 'w-6');
     expect(action.querySelector('svg')?.parentElement).toHaveClass('h-14', 'w-14', 'rounded-[16px]');
     expect(action).toBeEnabled();

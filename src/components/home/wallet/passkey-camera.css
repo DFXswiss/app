@@ -50,10 +50,8 @@
     sans-serif;
 }
 
-section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(
-    :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
-  )
-  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-tools button),
+section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(:has(.passkey-camera-surface [role='dialog']))
+  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-text + [role='status'], .passkey-camera-tools button),
 section:has(.passkey-camera-surface .passkey-camera-hint):not(:has(.passkey-camera-surface [role='dialog']))
   :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools button) {
   font-family: var(--passkey-camera-font);

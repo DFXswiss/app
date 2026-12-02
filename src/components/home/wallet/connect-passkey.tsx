@@ -1,13 +1,15 @@
-import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
+import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
+import passkeyLoader from '../../../static/assets/passkey/loader-dark.svg';
+import passkeyLoaderStill from '../../../static/assets/passkey/loader-dark-still.svg';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import type { PasskeyAddressBookSource } from './passkey-address-book';
 import PasskeyDesk from './passkey-desk';
-import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyInfoNotice, PasskeyMiniCard } from './passkey-login-frame';
+import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -101,7 +103,6 @@ async function copyPageUrl(): Promise<boolean> {
 
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
 const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
-const FLOW_ALERT = 'text-center text-base leading-[1.5] text-dfxRed-150';
 
 // Register and log in on the page host, then keep the account in this tab so the rest of the
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
@@ -284,10 +285,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   function preparing(): JSX.Element {
     return (
       <PasskeyFlowFrame variant="preparing" actions={closeButton()}>
-        <div className="grid justify-items-center gap-4 text-center">
-          <div className="grid h-14 w-14 place-items-center [&_svg]:h-14 [&_svg]:w-14" data-testid="passkey-dfx-spinner">
-            <StyledLoadingSpinner size={SpinnerSize.LG} />
-          </div>
+        <div className="grid w-full justify-items-center gap-4 text-center">
+          <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+            <source media="(prefers-reduced-motion: reduce)" srcSet={passkeyLoaderStill} />
+            <img className="h-14 w-14" src={passkeyLoader} alt="" />
+          </picture>
           <p role="status" className={FLOW_COPY}>
             {translate('screens/home', PASSKEY_PREPARING)}
           </p>
@@ -440,7 +442,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           </>
         }
       >
-        <PasskeyInfoNotice
+        <PasskeyFlowNotice
           title={translate('screens/home', PASSKEY_UNKNOWN_HEADING)}
           body={translate('screens/home', PASSKEY_UNKNOWN_BODY)}
         />
@@ -457,9 +459,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           <PasskeyFlowButton tone="primary" label={translate('screens/home', PASSKEY_RETRY)} onClick={() => retryError()} />
         }
       >
-        <p role="alert" className={FLOW_ALERT}>
-          {translate('screens/home', message)}
-        </p>
+        <PasskeyFlowNotice tone="danger" body={translate('screens/home', message)} />
       </PasskeyFlowFrame>
     );
   }
@@ -483,9 +483,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         name=""
       />
       {sheetError ? (
-        <p role="alert" className={FLOW_ALERT}>
-          {translate('screens/home', sheetError)}
-        </p>
+        <PasskeyFlowNotice tone="danger" body={translate('screens/home', sheetError)} />
       ) : null}
       <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
       {notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
