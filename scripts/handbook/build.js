@@ -443,6 +443,66 @@ function collectRelativeRefs(html) {
   return refs;
 }
 
+function isWithinOutput(outDir, candidate) {
+  const child = path.relative(outDir, candidate);
+  return child === '' || (child !== '..' && !child.startsWith(`..${path.sep}`) && !path.isAbsolute(child));
+}
+
+function resolveOwnedReference(outDir, documentOutputPath, rawRef) {
+  const ref = decodeHtmlPath(rawRef);
+  const rootRelative = ref.startsWith('/');
+  const ownedPath = rootRelative ? ref.slice(1) : ref;
+  const documentDir = path.dirname(path.join(outDir, documentOutputPath));
+  const candidate = path.resolve(rootRelative ? outDir : documentDir, ownedPath);
+  const outputRelativePath = path.relative(outDir, candidate).split(path.sep).join('/');
+  const isOwnedPath = (value) => /^(?:screenshots|assets|docs)\//u.test(value);
+  const namesOwnedRoot = /(?:^|\/)(?:screenshots|assets|docs)\//u.test(ownedPath);
+  if (!namesOwnedRoot || (!isOwnedPath(ownedPath) && !isOwnedPath(outputRelativePath))) {
+    return { owned: false };
+  }
+
+  if (!isWithinOutput(outDir, candidate)) {
+    throw new Error(
+      `handbook integrity check failed (${documentOutputPath}): owned reference leaves output root: ${ref}`,
+    );
+  }
+
+  let stats;
+  try {
+    stats = fs.statSync(candidate, { throwIfNoEntry: false });
+  } catch {
+    return { owned: true };
+  }
+  if (!stats?.isFile()) return { owned: true };
+
+  const realCandidate = fs.realpathSync(candidate);
+  const realOutDir = fs.realpathSync(outDir);
+  if (!isWithinOutput(realOutDir, realCandidate)) {
+    throw new Error(
+      `handbook integrity check failed (${documentOutputPath}): owned reference leaves output root: ${ref}`,
+    );
+  }
+  return { owned: true, path: candidate };
+}
+
+function verifyOwnedReferences(outDir, documentOutputPaths) {
+  let checked = 0;
+  for (const documentOutputPath of documentOutputPaths) {
+    const html = fs.readFileSync(path.join(outDir, documentOutputPath), 'utf8');
+    for (const rawRef of collectRelativeRefs(html)) {
+      const resolved = resolveOwnedReference(outDir, documentOutputPath, rawRef);
+      if (!resolved.owned) continue;
+      if (!resolved.path) {
+        throw new Error(
+          `handbook integrity check failed (${documentOutputPath}): missing ${decodeHtmlPath(rawRef)}`,
+        );
+      }
+      checked += 1;
+    }
+  }
+  return checked;
+}
+
 function main() {
   const outArg = process.argv[2];
   if (!outArg) {
@@ -1346,27 +1406,12 @@ function main() {
     }
   }
 
-  // Integrity: local src/href in rendered markdown docs (not in artifacts list)
-  for (const d of renderedDocs) {
-    const html = fs.readFileSync(path.join(outDir, d.out), 'utf8');
-    const refs = collectRelativeRefs(html);
-    for (const rawRef of refs) {
-      // Entity decoding already happened in collectRelativeRefs (before the
-      // fragment/query split); only percent-decoding remains here.
-      const ref = decodeHtmlPath(rawRef);
-      const underOut = path.join(path.dirname(path.join(outDir, d.out)), ref);
-      if (
-        !ref.startsWith('/') &&
-        !fs.existsSync(underOut) &&
-        !fs.existsSync(path.join(outDir, ref))
-      ) {
-        // Markdown may reference external or missing images — only fail for
-        // paths that clearly target handbook output.
-        if (/^(screenshots|assets|docs)\//.test(ref)) {
-          fail(`handbook integrity check failed (${d.out}): missing ${ref}`);
-        }
-      }
-    }
+  // Integrity: recognized handbook-owned src/href values in the index and in
+  // individual rendered documents. A single leading slash is rooted at outDir.
+  try {
+    verifyOwnedReferences(outDir, ['index.html', ...renderedDocs.map((document) => document.out)]);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
 
   console.error(
@@ -1382,4 +1427,7 @@ if (require.main === module) {
 module.exports = {
   collectRelativeRefs,
   markedParse,
+  resolveGroupKeys,
+  resolveOwnedReference,
+  verifyOwnedReferences,
 };

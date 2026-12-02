@@ -39,8 +39,8 @@ Guards (Build bricht ab bei Verletzung):
 - **Floor:** mindestens `MIN_DOCS` (4) Markdown-Dokumente (nach Ausschlussregeln)
 - **PNG-Integrität:** Magic-Bytes `\x89PNG…` und Grösse > 1000 Bytes
 - **HTML-Integrität:** jedes Artefakt im Manifest muss im Ausgabeverzeichnis liegen; zusätzlich
-  muss jedes lokale `src`/`href` in den gerenderten Markdown-Seiten auflösen. Die `index.html`
-  wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab
+  werden Handbook-eigene `src`-/`href`-Referenzen in der `index.html` und jeder gerenderten
+  Markdown-Seite geprüft und müssen auf eine vorhandene Ausgabedatei auflösen
 - **Markdown-Sicherheit:** `sanitize-html@2.18.1` entfernt Roh-HTML ausserhalb der engen
   Markdown-Tag-/Attributliste sowie Event-Attribute, protokoll-relative URLs und nicht erlaubte
   Protokolle. Links erlauben relativ/Fragment sowie `http`, `https`, `mailto`; Bilder erlauben

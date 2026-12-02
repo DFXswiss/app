@@ -1,10 +1,11 @@
 import { build } from 'esbuild';
-import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createPreviewRequestHandler } from './preview-server.mjs';
 
 const harnessDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(harnessDir, '../..');
@@ -34,16 +35,6 @@ await build({
   logLevel: 'info',
 });
 
-const contentTypes = new Map([
-  ['.css', 'text/css; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'],
-  ['.png', 'image/png'],
-  ['.svg', 'image/svg+xml'],
-  ['.woff', 'font/woff'],
-  ['.woff2', 'font/woff2'],
-]);
-
 const html = `<!doctype html>
 <html>
   <head>
@@ -65,108 +56,16 @@ const headers = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-function isLoopback(address) {
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
-}
-
-function isLoopbackHost(host) {
-  if (!host) return false;
-  try {
-    const hostname = new URL(`http://${host}`).hostname;
-    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
-function send(response, method, status, contentType, body) {
-  response.writeHead(status, { ...headers, 'Content-Type': contentType });
-  response.end(method === 'HEAD' ? undefined : body);
-}
-
-function sendFile(response, method, path) {
-  response.writeHead(200, {
-    ...headers,
-    'Content-Type': contentTypes.get(extname(path)) ?? 'application/octet-stream',
-  });
-  if (method === 'HEAD') response.end();
-  else createReadStream(path).pipe(response);
-}
-
-function containedFile(base, pathname) {
-  let decoded;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return undefined;
-  }
-  if (decoded.includes('\0')) return undefined;
-
-  const requested = resolve(base, `.${decoded}`);
-  const relativePath = relative(base, requested);
-  if (
-    relativePath === '' ||
-    relativePath === '..' ||
-    relativePath.startsWith(`..${sep}`) ||
-    isAbsolute(relativePath)
-  ) {
-    return undefined;
-  }
-
-  let realPath;
-  try {
-    const stats = statSync(requested, { throwIfNoEntry: false });
-    if (!stats?.isFile()) return undefined;
-    realPath = realpathSync(requested);
-  } catch {
-    return undefined;
-  }
-
-  const realRelativePath = relative(realpathSync(base), realPath);
-  if (realRelativePath === '..' || realRelativePath.startsWith(`..${sep}`) || isAbsolute(realRelativePath)) {
-    return undefined;
-  }
-  return realPath;
-}
-
-const server = createServer((request, response) => {
-  if (!isLoopback(request.socket.remoteAddress) || !isLoopbackHost(request.headers.host)) {
-    response.writeHead(403, headers).end('Loopback clients only');
-    return;
-  }
-
-  const method = request.method ?? '';
-  if (method !== 'GET' && method !== 'HEAD') {
-    response.writeHead(405, { ...headers, Allow: 'GET, HEAD' }).end('Method not allowed');
-    return;
-  }
-
-  const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
-  if (url.pathname === '/') {
-    send(response, method, 200, 'text/html; charset=utf-8', html);
-    return;
-  }
-  if (url.pathname === '/fixture-responses.json') {
-    send(response, method, 200, 'application/json; charset=utf-8', readFileSync(fixturePath));
-    return;
-  }
-  if (url.pathname === '/period-inputs.json') {
-    send(response, method, 200, 'application/json; charset=utf-8', readFileSync(periodInputsPath));
-    return;
-  }
-  if (url.pathname === '/logo.svg') {
-    sendFile(response, method, logoPath);
-    return;
-  }
-
-  const requested = containedFile(outputDir, url.pathname);
-  if (requested) {
-    sendFile(response, method, requested);
-    return;
-  }
-
-  send(response, method, 404, 'text/plain; charset=utf-8', 'Not found');
-});
+const server = createServer(
+  createPreviewRequestHandler({
+    fixturePath,
+    headers,
+    html,
+    logoPath,
+    outputDir,
+    periodInputsPath,
+  }),
+);
 
 async function stop() {
   server.close();

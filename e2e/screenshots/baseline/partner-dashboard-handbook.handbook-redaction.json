@@ -108,12 +108,12 @@
       "ocrTokens": ["DEX","Non-Custodial","Partnerprogramm","=!","et","wahrung","(eHF)","cuR","uso","90","Tage","(365","Tage","(=:",")","Woche)","(","ponat","roa","EEE","Fir","diesen","Zeitraum","sind","keine","Daten","vorhanden."]
     },
     "partner-dashboard-handbook.spec.ts-desktop-state-error-with-retry-chromium-darwin.png": {
-      "sha256": "a45ae0984933fb69812d77b0fba8f749e6555f69797226dbb77fb8d4a0587eab",
-      "ocrTokens": ["SFX","=","®FX","Non-Custodial","Partnerprogramm","=","ws","Local","preview","error","state"]
+      "sha256": "7a927ad6285ccec39ba65f3d3c673d428f6aca5db447409bc4db7a4766a04c75",
+      "ocrTokens": ["SFX","=","®FX","Non-Custodial","Partnerprogramm","=","ws","Die","Partnerstatistik","konnte","nicht","geladen","werden."]
     },
     "partner-dashboard-handbook.spec.ts-desktop-state-error-with-retry-dark-chromium-darwin.png": {
-      "sha256": "20cf85ef050d677777ff09eaa1b2266c6152afca43f8610186387f7ca4c109bd",
-      "ocrTokens": ["DEX","Non-Custodial","Partnerprogramm","=!","et","Local","preview","error","state"]
+      "sha256": "2fcd625c6206a71e2966470fc3041d53d373c4cf3e7eb8ace35fe1f6c6521f52",
+      "ocrTokens": ["DEX","Non-Custodial","Partnerprogramm","=!","et","Die","Partnerstatistik","konnte","nicht","geladen","werden."]
     },
     "partner-dashboard-handbook.spec.ts-desktop-state-loading-chromium-darwin.png": {
       "sha256": "b4afff030d487a8df6c910148b07db3e74161d20bcbb18a2517cbe41e57cddac",
@@ -240,12 +240,12 @@
       "ocrTokens": ["DFX","Non-Custodial","Partnerprogramm","ett","(bunket))","EN","(OE)","FR","IT","waneung","(CHP)","EUR","USD","Ungetahre","Anzeige","-","Demokurs","vom","112.2028","90","Toge","3265","Tage","Woche","wonat","Fir","diesen","Zeitraum","sind","keine","Daten","vorhanden."]
     },
     "partner-dashboard-handbook.spec.ts-mobile-state-error-with-retry-chromium-darwin.png": {
-      "sha256": "908a19e9ce7402a1850577eefecfee5c30386c18a6fc3cba429cc141a982aa6a",
-      "ocrTokens": ["FX","=","FX","Non-Custodial","Partnerprogramm","Wel)","dunkel","EN","(DE)","FR","IT","Local","preview","error","state"]
+      "sha256": "a88c9191f101d74c9da190c9389efac45711a0c6bb1c9c4f1798b61a10a2c0c2",
+      "ocrTokens": ["Non-Custodial","Partnerprogramm","Wel)","dunkel","EN","(DE)","FR","IT","Die","Partnerstatistik","konnte","nicht","geladen","werden."]
     },
     "partner-dashboard-handbook.spec.ts-mobile-state-error-with-retry-dark-chromium-darwin.png": {
-      "sha256": "79ac1ff07ff71e37237791c03f902b207229493578d92773f1c00228825b2990",
-      "ocrTokens": ["DFX","Non-Custodial","Partnerprogramm","ett","(bunket))","EN","(OE)","FR","IT","Local","preview","error","state"]
+      "sha256": "0d33b2990aedcba3d2e0f03a0440b644d0c32102c1ca6477a7ae2ac3b6a27dfc",
+      "ocrTokens": ["DFX","Non-Custodial","Partnerprogramm","ett","(bunket))","EN","(OE)","FR","IT","Die","Partnerstatistik","konnte","nicht","geladen","werden."]
     },
     "partner-dashboard-handbook.spec.ts-mobile-state-loading-chromium-darwin.png": {
       "sha256": "538edbc16d7fa9d80b2089c86099b060dff89b7600baf9fa119531ce3aa4821d",

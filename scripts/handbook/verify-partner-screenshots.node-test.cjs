@@ -11,6 +11,7 @@ const {
   EXPECTED_GENERATED,
   EXPECTED_TOTAL,
   GENERATED_PREFIX,
+  MANUAL_PREFIX,
   OCR_COMMAND,
   ORIGINAL_SCREENSHOTS,
   verifyPartnerScreenshots,
@@ -123,14 +124,42 @@ test('rejects unknown CLI arguments without invoking external tools', () => {
   }
 });
 
-test('requires at least 66 generated images plus both named design originals', () => {
+test('requires at least 66 generated images plus both named historical design originals', () => {
   const scope = createScope();
   try {
     fs.rmSync(path.join(scope.root, 'e2e/screenshots', ORIGINAL_SCREENSHOTS[0]));
     assert.throws(
       () => verify(scope),
-      new RegExp(`at least ${EXPECTED_GENERATED} generated PNGs and both design originals`, 'u'),
+      new RegExp(`at least ${EXPECTED_GENERATED} generated PNGs and both historical design originals`, 'u'),
     );
+  } finally {
+    removeScope(scope);
+  }
+});
+
+test('rejects a third manual design image until reviewed fixture evidence is allowlisted', () => {
+  const scope = createScope();
+  try {
+    const filename = `${MANUAL_PREFIX}tablet.png`;
+    fs.writeFileSync(path.join(scope.root, 'e2e/screenshots', filename), PNG);
+
+    assert.throws(() => verify(scope), /allowlist file set does not exactly match the scoped PNG set/u);
+
+    scope.manifest.files[filename] = { sha256: SHA, ocrTokens: ['A', 'B'] };
+    fs.writeFileSync(scope.manifestPath, JSON.stringify(scope.manifest));
+    const { result } = verify(scope);
+    assert.deepEqual(result, { active: true, bootstrap: false, count: EXPECTED_TOTAL + 1 });
+  } finally {
+    removeScope(scope);
+  }
+});
+
+test('does not pull unrelated top-level legacy PNGs into the Partner Wallets audit', () => {
+  const scope = createScope();
+  try {
+    fs.writeFileSync(path.join(scope.root, 'e2e/screenshots', 'legacy-dashboard.png'), PNG);
+    const { result } = verify(scope);
+    assert.deepEqual(result, { active: true, bootstrap: false, count: EXPECTED_TOTAL });
   } finally {
     removeScope(scope);
   }

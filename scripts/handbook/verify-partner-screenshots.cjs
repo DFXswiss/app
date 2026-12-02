@@ -8,6 +8,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const GENERATED_PREFIX = 'partner-dashboard-handbook.spec.ts-';
+const MANUAL_PREFIX = 'partner-dashboard-design-';
 const ORIGINAL_SCREENSHOTS = [
   'partner-dashboard-design-desktop.png',
   'partner-dashboard-design-mobile.png',
@@ -56,14 +57,24 @@ function verifyPartnerScreenshots(options = {}) {
           )
           .map((entry) => ({ filename: entry.name, filePath: path.join(screenshotDir, entry.name) }))
       : [];
-    const originals = ORIGINAL_SCREENSHOTS.filter((filename) => {
-      const filePath = path.join(manualScreenshotDir, filename);
-      return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
-    }).map((filename) => ({ filename, filePath: path.join(manualScreenshotDir, filename) }));
+    const originals = fs.existsSync(manualScreenshotDir)
+      ? fs
+          .readdirSync(manualScreenshotDir, { withFileTypes: true })
+          .filter(
+            (entry) =>
+              entry.isFile() &&
+              entry.name.startsWith(MANUAL_PREFIX) &&
+              entry.name.toLowerCase().endsWith('.png'),
+          )
+          .map((entry) => ({
+            filename: entry.name,
+            filePath: path.join(manualScreenshotDir, entry.name),
+          }))
+      : [];
 
     return {
       generated: generated.sort((left, right) => left.filename.localeCompare(right.filename, 'en')),
-      originals,
+      originals: originals.sort((left, right) => left.filename.localeCompare(right.filename, 'en')),
       screenshots: [...generated, ...originals].sort((left, right) =>
         left.filename.localeCompare(right.filename, 'en'),
       ),
@@ -188,12 +199,14 @@ function verifyPartnerScreenshots(options = {}) {
   }
   if (
     inventory.generated.length < EXPECTED_GENERATED ||
-    inventory.originals.length !== ORIGINAL_SCREENSHOTS.length
+    ORIGINAL_SCREENSHOTS.some(
+      (required) => !inventory.originals.some(({ filename }) => filename === required),
+    )
   ) {
     fail(
       `Partner Wallets inventory must contain at least ${EXPECTED_GENERATED} generated PNGs and ` +
-        `both design originals (${ORIGINAL_SCREENSHOTS.join(', ')}); found ` +
-        `${inventory.generated.length} generated and ${inventory.originals.length} originals`,
+        `both historical design originals (${ORIGINAL_SCREENSHOTS.join(', ')}); found ` +
+        `${inventory.generated.length} generated and ${inventory.originals.length} scoped manual images`,
     );
   }
 
@@ -276,6 +289,7 @@ module.exports = {
   EXPECTED_GENERATED,
   EXPECTED_TOTAL,
   GENERATED_PREFIX,
+  MANUAL_PREFIX,
   OCR_COMMAND,
   ORIGINAL_SCREENSHOTS,
   VerificationError,

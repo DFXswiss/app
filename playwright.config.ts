@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['**/partner-dashboard-visual.spec.ts', '**/partner-dashboard-handbook.spec.ts'],
   snapshotDir: './e2e/screenshots/baseline',
   snapshotPathTemplate: '{snapshotDir}/{testFileName}-{arg}-{projectName}-{platform}{ext}',
   outputDir: './e2e/test-results',

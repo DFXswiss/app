@@ -164,23 +164,7 @@ function breakdown(rows: SourceBreakdownRow[], asset = false): BreakdownRow[] {
 }
 
 function requestedPeriodInput(periodInputs: PeriodInputs, request: DashboardRequest): PeriodInput {
-  const values = request as unknown as Record<string, unknown>;
-  const periodValue = values.days ?? values.periodDays ?? values.period;
-  const nestedDays =
-    typeof periodValue === 'object' && periodValue !== null
-      ? (periodValue as Record<string, unknown>).days
-      : periodValue;
-  let days = Number(nestedDays);
-
-  if (!Number.isFinite(days) && typeof values.from === 'string' && typeof values.to === 'string') {
-    const span = (Date.parse(values.to) - Date.parse(values.from)) / 86_400_000;
-    days = [30, 90, 365].reduce((closest, candidate) =>
-      Math.abs(candidate - span) < Math.abs(closest - span) ? candidate : closest,
-    );
-  }
-
-  const granularity = String(values.granularity ?? values.group ?? '').toLowerCase();
-  const key = `${days}/${granularity}`;
+  const key = `${request.period}/${request.granularity}`;
   const input = periodInputs[key];
   if (!input) throw new Error(`Missing synthetic period input: ${key}`);
   return input;

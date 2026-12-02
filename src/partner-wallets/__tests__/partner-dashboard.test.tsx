@@ -185,7 +185,8 @@ describe('PartnerDashboard', () => {
     render(<PartnerDashboard load={load} getRate={getRate} />);
 
     let error = await screen.findByTestId('dashboard-error');
-    expect(error).toHaveTextContent('Local preview error state');
+    expect(error).toHaveTextContent('Die Partnerstatistik konnte nicht geladen werden.');
+    expect(error).not.toHaveTextContent('Local preview error state');
     expect(screen.queryByTestId('kpi-period-section')).not.toBeInTheDocument();
     fireEvent.click(within(error).getByRole('button', { name: 'Wiederholen' }));
     await waitFor(() =>

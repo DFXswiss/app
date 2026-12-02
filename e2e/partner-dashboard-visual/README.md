@@ -3,6 +3,20 @@
 This localhost-only visual aid renders `PartnerDashboard` with committed synthetic fixtures. It does not exercise a
 product route, authentication, an API, a database or any website function.
 
+The repository's two general Playwright configs deliberately ignore `partner-dashboard-visual.spec.ts` and
+`partner-dashboard-handbook.spec.ts`; this directory's dedicated config is their only collector. The orchestrator can
+prove collection without starting either web server or running a test:
+
+```sh
+./node_modules/.bin/playwright test --config=playwright.config.ts --list
+./node_modules/.bin/playwright test --config=playwright.local.config.ts --list
+PARTNER_DASHBOARD_HANDBOOK=1 \
+  ./node_modules/.bin/playwright test --config=e2e/partner-dashboard-visual/playwright.config.ts --list
+```
+
+The first two listings must contain neither specialized spec. The dedicated listing must contain only the handbook
+spec in handbook mode (and only the immutable comparator without that mode).
+
 Preview all four data states and the nine period/group combinations from a clean checkout:
 
 ```sh
@@ -11,6 +25,16 @@ node e2e/partner-dashboard-visual/serve.mjs
 
 Open `http://127.0.0.1:4173/?scenario=filled&language=de`. The preview server accepts only loopback GET and HEAD
 requests. `fixture-responses.json` and `period-inputs.json` are test-only synthetic inputs committed with the harness.
+Its request handler and path guards have dependency-free source tests:
+
+```sh
+node --test e2e/partner-dashboard-visual/preview-server.node-test.mjs
+```
+
+Because those tests inject the already-built output directory, the orchestrator should smoke the startup wiring
+separately by starting `node e2e/partner-dashboard-visual/serve.mjs` and requesting `/`, `/entry.js`,
+`/fixture-responses.json` and `/logo.svg`
+with GET and HEAD from `127.0.0.1`; a non-loopback client or non-loopback `Host` must receive 403.
 
 Run the exact comparator against an external immutable reference directory:
 

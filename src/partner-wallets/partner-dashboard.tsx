@@ -31,7 +31,7 @@ import './styles.css';
 type SnapshotState =
   | { status: 'loading' }
   | { status: 'ready'; snapshot: PartnerSnapshot }
-  | { status: 'error'; message?: string };
+  | { status: 'error' };
 
 type RateState =
   | { status: 'pending' }
@@ -60,10 +60,8 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
       try {
         const snapshot = await load(request, controller.signal);
         if (!controller.signal.aborted) setSnapshotState({ status: 'ready', snapshot });
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setSnapshotState({ status: 'error', message: error instanceof Error ? error.message : undefined });
-        }
+      } catch {
+        if (!controller.signal.aborted) setSnapshotState({ status: 'error' });
       }
     })();
     return () => controller.abort();
@@ -154,7 +152,7 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
 
         {snapshotState.status === 'error' ? (
           <div className="partner-state partner-error" data-testid="dashboard-error" role="alert">
-            <p>{snapshotState.message || copy.dataError}</p>
+            <p>{copy.dataError}</p>
             <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
               {copy.retry}
             </button>
