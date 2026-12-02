@@ -13,7 +13,7 @@ function mockMarker(name: string) {
       const React = require('react');
       return React.createElement(
         'div',
-        null,
+        { 'data-testid': `connect-${name}` },
         React.createElement('span', null, `${name}:${props.wallet}:${props.blockchain}:${props.isConnect}`),
         React.createElement('button', { type: 'button', onClick: props.onCancel }, `cancel-${name}`),
       );
@@ -21,39 +21,51 @@ function mockMarker(name: string) {
   };
 }
 
-jest.mock('../contexts/wallet.context', () => ({
-  WalletType: {
-    META_MASK: 'MetaMask',
-    LEDGER_BTC: 'LedgerBtc',
-    LEDGER_ETH: 'LedgerEth',
-    BITBOX_BTC: 'BitBoxBtc',
-    BITBOX_ETH: 'BitBoxEth',
-    TREZOR_BTC: 'TrezorBtc',
-    TREZOR_ETH: 'TrezorEth',
-    CLI_BTC: 'CliBtc',
-    CLI_SPARK: 'CliSpark',
-    CLI_ARK: 'CliArk',
-    CLI_FIRO: 'CliFiro',
-    CLI_XMR: 'CliXmr',
-    CLI_ZANO: 'CliZano',
-    CLI_ICP: 'CliIcp',
-    CLI_ETH: 'CliEth',
-    CLI_ADA: 'CliAda',
-    CLI_AR: 'CliAr',
-    CLI_LN: 'CliLn',
-    CLI_SOL: 'CliSol',
-    CLI_TRX: 'CliTrx',
-    DFX_TARO: 'DfxTaro',
-    WALLET_CONNECT: 'WalletConnect',
-    CAKE: 'Cake',
-    MONERO: 'Monero',
-    PHANTOM_SOL: 'PhantomSol',
-    TRUST_SOL: 'TrustSol',
-    TRUST_TRX: 'TrustTrx',
-    TRONLINK_TRX: 'TronLinkTrx',
-    MAIL: 'Mail',
-    ADDRESS: 'Address',
-  },
+// The real WalletType enum is used, so the dependencies of wallet.context are stubbed.
+jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
+  AuthWalletType: { METAMASK: 'MetaMask', WALLET_BROWSER: 'WalletBrowser', RABBY: 'Rabby' },
+}));
+
+jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { ETHEREUM: 'Ethereum', BITCOIN: 'Bitcoin' },
+  Utils: { isJwt: () => false },
+  useApiSession: () => ({ updateSession: () => undefined }),
+  useAuth: () => ({ getSignMessage: () => undefined }),
+  useSessionContext: () => ({
+    isInitialized: false,
+    isLoggedIn: false,
+    logout: () => undefined,
+    authenticate: () => undefined,
+  }),
+  useUserContext: () => ({ addSpecialCode: () => undefined, reloadUser: () => undefined }),
+}));
+
+jest.mock('../hooks/wallets/metamask.hook', () => ({
+  WalletType: { META_MASK: 'MetaMask', RABBY: 'Rabby', IN_APP_BROWSER: 'InAppBrowser' },
+  useMetaMask: () => ({ getWalletType: () => undefined }),
+}));
+
+jest.mock('../hooks/store.hook', () => ({
+  useStore: () => ({
+    activeWallet: { get: () => undefined, set: () => undefined, remove: () => undefined },
+  }),
+}));
+
+jest.mock('../contexts/balance.context', () => ({
+  useBalanceContext: () => ({ readBalances: () => undefined }),
+}));
+
+jest.mock('browser-lang', () => ({
+  __esModule: true,
+  default: () => 'en',
+}));
+
+jest.mock('jwt-decode', () => ({
+  jwtDecode: () => ({}),
+}));
+
+jest.mock('../contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ isInitialized: true, params: {}, setRedirectPath: () => undefined }),
 }));
 
 jest.mock('../components/home/wallet/connect-metamask', () => mockMarker('metamask'));
@@ -70,11 +82,47 @@ jest.mock('../components/home/wallet/connect-trust-trx', () => mockMarker('trust
 jest.mock('../components/home/wallet/connect-tronlink-trx', () => mockMarker('tronlink-trx'));
 jest.mock('../components/home/wallet/connect-mail', () => mockMarker('mail'));
 jest.mock('../components/home/wallet/connect-address', () => mockMarker('address'));
+jest.mock('../components/home/wallet/connect-passkey', () => mockMarker('passkey'));
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { WalletType } from '../contexts/wallet.context';
+
+// Typed as a full Record so a new WalletType without a connector fails to compile.
+const CONNECTOR: Record<WalletType, string> = {
+  [WalletType.META_MASK]: 'metamask',
+  [WalletType.LEDGER_BTC]: 'ledger',
+  [WalletType.LEDGER_ETH]: 'ledger',
+  [WalletType.BITBOX_BTC]: 'bitbox',
+  [WalletType.BITBOX_ETH]: 'bitbox',
+  [WalletType.TREZOR_BTC]: 'trezor',
+  [WalletType.TREZOR_ETH]: 'trezor',
+  [WalletType.CLI_BTC]: 'cli',
+  [WalletType.CLI_SPARK]: 'cli',
+  [WalletType.CLI_ARK]: 'cli',
+  [WalletType.CLI_FIRO]: 'cli',
+  [WalletType.CLI_XMR]: 'cli',
+  [WalletType.CLI_ZANO]: 'cli',
+  [WalletType.CLI_ICP]: 'cli',
+  [WalletType.CLI_ETH]: 'cli',
+  [WalletType.CLI_ADA]: 'cli',
+  [WalletType.CLI_AR]: 'cli',
+  [WalletType.CLI_LN]: 'cli',
+  [WalletType.CLI_SOL]: 'cli',
+  [WalletType.CLI_TRX]: 'cli',
+  [WalletType.DFX_TARO]: 'taro',
+  [WalletType.WALLET_CONNECT]: 'wallet-connect',
+  [WalletType.CAKE]: 'monero',
+  [WalletType.MONERO]: 'monero',
+  [WalletType.PHANTOM_SOL]: 'phantom',
+  [WalletType.TRUST_SOL]: 'trust-sol',
+  [WalletType.TRUST_TRX]: 'trust-trx',
+  [WalletType.TRONLINK_TRX]: 'tronlink-trx',
+  [WalletType.MAIL]: 'mail',
+  [WalletType.ADDRESS]: 'address',
+  [WalletType.PASSKEY]: 'passkey',
+};
 
 function connectProps(wallet: WalletType) {
   return {
@@ -101,42 +149,15 @@ beforeEach(() => {
 });
 
 describe('ConnectWrapper', () => {
-  it.each<[WalletType, string]>([
-    [WalletType.META_MASK, 'metamask'],
-    [WalletType.LEDGER_BTC, 'ledger'],
-    [WalletType.LEDGER_ETH, 'ledger'],
-    [WalletType.BITBOX_BTC, 'bitbox'],
-    [WalletType.BITBOX_ETH, 'bitbox'],
-    [WalletType.TREZOR_BTC, 'trezor'],
-    [WalletType.TREZOR_ETH, 'trezor'],
-    [WalletType.CLI_BTC, 'cli'],
-    [WalletType.CLI_SPARK, 'cli'],
-    [WalletType.CLI_ARK, 'cli'],
-    [WalletType.CLI_LN, 'cli'],
-    [WalletType.CLI_FIRO, 'cli'],
-    [WalletType.CLI_XMR, 'cli'],
-    [WalletType.CLI_ZANO, 'cli'],
-    [WalletType.CLI_ICP, 'cli'],
-    [WalletType.CLI_ETH, 'cli'],
-    [WalletType.CLI_ADA, 'cli'],
-    [WalletType.CLI_AR, 'cli'],
-    [WalletType.CLI_SOL, 'cli'],
-    [WalletType.CLI_TRX, 'cli'],
-    [WalletType.DFX_TARO, 'taro'],
-    [WalletType.WALLET_CONNECT, 'wallet-connect'],
-    [WalletType.CAKE, 'monero'],
-    [WalletType.MONERO, 'monero'],
-    [WalletType.PHANTOM_SOL, 'phantom'],
-    [WalletType.TRUST_SOL, 'trust-sol'],
-    [WalletType.TRUST_TRX, 'trust-trx'],
-    [WalletType.TRONLINK_TRX, 'tronlink-trx'],
-    [WalletType.MAIL, 'mail'],
-    [WalletType.ADDRESS, 'address'],
-  ])('renders the %s connector', async (wallet, name) => {
-    renderConnect(wallet);
+  it.each((Object.values(WalletType) as WalletType[]).map((wallet) => [wallet, CONNECTOR[wallet]]))(
+    'renders the %s connector',
+    async (wallet, name) => {
+      renderConnect(wallet);
 
-    expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
-  });
+      expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
+      expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
+    },
+  );
 
   it('passes the handlers through to the connector', async () => {
     renderConnect(WalletType.META_MASK);
@@ -150,5 +171,17 @@ describe('ConnectWrapper', () => {
     const element = ConnectWrapper({ ...connectProps(WalletType.MAIL), wallet: 'Unknown' as WalletType });
 
     expect(element).toBeUndefined();
+  });
+
+  it('has no connector for the removed Alby wallet', () => {
+    expect(Object.values(WalletType)).not.toContain('Alby');
+
+    const { container } = render(
+      <Suspense fallback={null}>
+        <ConnectWrapper {...connectProps(WalletType.MAIL)} wallet={'Alby' as WalletType} />
+      </Suspense>,
+    );
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -1,6 +1,8 @@
 /**
  * Auth / session area e2e — owns:
- *   /, /login, /login/mail, /login/wallet, /connect, /mail-login, /2fa, /account-merge
+ *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/pay, /wallet/sell, /wallet/tx/:txid,
+ *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -10,6 +12,8 @@
  *   dependency allowed in this lane). Customer accounts with mail use the mail-code branch.
  */
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { ethers } from 'ethers';
 import {
@@ -34,6 +38,7 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
 function codeFromNotificationData(data: string): string {
@@ -177,6 +182,18 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible();
     await expect(page.locator('img[src*="mail"]')).toBeVisible();
+    await expect(page.locator('img[src$="login-passkey.jpg"]')).toHaveCount(0);
+  });
+
+  test('/login?feature=Passkey shows the passkey tile beside crypto and mail', async ({ page }) => {
+    await page.goto('/login?feature=Passkey');
+    await page.waitForLoadState('networkidle');
+
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login');
+    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible();
+    await expect(page.locator('img[src*="mail"]')).toBeVisible();
+    await expect(page.locator('img[src$="login-passkey.jpg"]')).toBeVisible();
   });
 
   test('command-line wallet login on /login continues to /buy', async ({ page }) => {
@@ -736,6 +753,177 @@ test.describe('Auth area e2e', () => {
     expect(sent).toEqual(['/v1/log/clientError']);
   });
 
+  test('/wallet opens the passkey login form without the feature flag', async ({ page }) => {
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+
+    expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
+    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+  });
+
+  test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {
+    // A reload drops the in-tab key ring, so a direct visit runs the unlock flow on this same URL.
+    const txid = 'a'.repeat(64);
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/tx/${txid}?lang=en`);
+
+    expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
+    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+  });
+
+  test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+
+    // The home Wallet tile (feature-tree tile `wallet`, link /wallet).
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
+    const tile = page.getByAltText('Wallet', { exact: true });
+    await expect(tile).toBeVisible({ timeout: 20000 });
+    await tile.click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
+    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+
+    // The menu entry Wallet, opened from the start page.
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
+    await expect(page.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.locator('div.absolute.right-4').click();
+    const menu = page.getByRole('navigation');
+    await expect(menu.getByText('Swap', { exact: true })).toBeVisible();
+    await menu.getByText('Wallet', { exact: true }).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+  });
+
+  test('a third-party page that frames the app never gets the passkey wallet, also after in-app navigation', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const user = await createUser({ tag: 'wallet-frame' });
+
+    // The embedding site: a page on another origin that frames the URL given in ?src and hands WebAuthn to the
+    // frame, the strongest delegation an embedder can give. It is a real server on loopback: Chromium's private
+    // network checks refuse a frame of the stack's private address inside a page they consider public.
+    const server = createServer((request, response) => {
+      const src = new URL(request.url ?? '/', 'http://embedder').searchParams.get('src') ?? '';
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" allow="publickey-credentials-get *; publickey-credentials-create *" style="width:480px;height:900px;border:0"></iframe></body></html>`,
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const embedder = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    page.once('close', () => server.close());
+
+    // Counts every WebAuthn request of every document, the framed app included.
+    await page.addInitScript(() => {
+      const target = window as unknown as { __e2eWebAuthnCalls: number };
+      target.__e2eWebAuthnCalls = 0;
+      const credentials = navigator.credentials;
+      if (!credentials) return;
+      for (const method of ['create', 'get'] as const) {
+        const native = credentials[method].bind(credentials);
+        credentials[method] = ((options?: CredentialCreationOptions & CredentialRequestOptions) => {
+          if (options?.publicKey) target.__e2eWebAuthnCalls += 1;
+          return native(options);
+        }) as never;
+      }
+    });
+    const framed = async (src: string) => {
+      await page.goto(`${embedder}/embed?src=${encodeURIComponent(src)}`);
+      return page.frameLocator('#app');
+    };
+    const appFrame = () => required(page.frame({ url: (url) => url.origin === new URL(frontend).origin }), 'app frame');
+    const expectFrameNote = async (app: ReturnType<typeof page.frameLocator>) => {
+      const link = app.getByRole('link', { name: 'Open in its own tab' });
+      await expect(link).toBeVisible({ timeout: 20000 });
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('href', `${new URL(frontend).origin}/wallet`);
+      await expect(app.getByText('Log in with your device')).toHaveCount(0);
+      await expect(app.getByRole('button', { name: 'Log in' })).toHaveCount(0);
+    };
+
+    // The same start page outside a frame offers the Wallet tile.
+    await page.goto(`${frontend}/?feature=Passkey&lang=en`);
+    await expect(page.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // Framed: the start page shows its services but neither the Wallet tile nor the menu entry Wallet.
+    let app = await framed(`${frontend}/?feature=Passkey&lang=en`);
+    // The service tiles load their pictures from dfx.swiss, which this harness answers empty: attached, not visible.
+    await expect(app.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 20000 });
+    await expect(app.getByAltText('Wallet', { exact: true })).toHaveCount(0);
+    await app.locator('div.absolute.right-4').click();
+    const menu = app.getByRole('navigation');
+    await expect(menu.getByText('Swap', { exact: true })).toBeVisible();
+    await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
+
+    // In-app navigation: a URL session with ?redirect=/wallet moves the framed app to /wallet without a new
+    // document load, past the /wallet frame headers. Only the note with the link to its own tab appears.
+    app = await framed(`${frontend}/?session=${user.jwt}&redirect=/wallet&lang=en`);
+    await expect.poll(() => normPath(new URL(appFrame().url()).pathname), { timeout: 20000 }).toBe('/wallet');
+    await expectFrameNote(app);
+
+    // A wallet page loaded straight into the frame (this stack serves no public/_headers) shows the same note.
+    app = await framed(`${frontend}/wallet/send?lang=en`);
+    await expectFrameNote(app);
+    expect(
+      await appFrame().evaluate(() => (window as unknown as { __e2eWebAuthnCalls: number }).__e2eWebAuthnCalls),
+    ).toBe(0);
+
+    // The link opens the wallet in its own tab, where it is no longer framed.
+    const [tab] = await Promise.all([
+      page.context().waitForEvent('page'),
+      app.getByRole('link', { name: 'Open in its own tab' }).click(),
+    ]);
+    await tab.waitForLoadState('domcontentloaded');
+    expect(normPath(new URL(tab.url()).pathname)).toBe('/wallet');
+    // Top-level, the wallet entry runs (on this stack host the platform check decides what it offers).
+    await expect(
+      tab.getByText(/Log in with your device|This browser has no passkey support|Preparing your login/).first(),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(tab.getByRole('link', { name: 'Open in its own tab' })).toHaveCount(0);
+    await tab.close();
+  });
+
+  // ---------------------------------------------------------------------------
+  // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
+  // memory only) each one shows the unlock form and keeps its own route and query string, so the
+  // desk opens that same page after the unlock. The unlocked pages are covered by the Jest desk tests
+  // and the e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
+  // ---------------------------------------------------------------------------
+
+  for (const subpage of [
+    '/wallet/receive',
+    '/wallet/receive/address',
+    '/wallet/buy',
+    '/wallet/send',
+    '/wallet/send/address',
+    '/wallet/pay',
+    '/wallet/sell',
+  ]) {
+    test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
+      await ensurePasskeyPage();
+      await installVirtualPasskey(page);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);
+
+      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+      const url = new URL(page.url());
+      expect(normPath(url.pathname)).toBe(subpage);
+      // `lang` is a one-shot parameter the app strips after start-up (urlParamsToRemove); `feature` stays.
+      expect(url.searchParams.get('feature')).toBe('Passkey');
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // /login/wallet — page id 'wallets' (icon grid, no description text)
   // ---------------------------------------------------------------------------
@@ -749,7 +937,27 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
     await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('img[src*="walletconnect"]')).toBeVisible();
+    // Neither the DFX Bitcoin app nor Alby is offered any more.
+    await expect(page.locator('img[src*="bitcoinapp"]')).toHaveCount(0);
     await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    // The DFX Wallet tile is gated like on PRD unless the page host is a DEV/STG/local host.
+    const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
+      new URL(page.url()).hostname,
+    );
+    await expect(page.getByAltText('DFX Wallet')).toHaveCount(testHost ? 1 : 0);
+  });
+
+  test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+    await page.goto('/login/wallet?feature=Passkey');
+    await page.waitForLoadState('networkidle');
+
+    const dfxWallet = page.getByAltText('DFX Wallet');
+    await expect(dfxWallet).toBeVisible({ timeout: 15000 });
+    await expect(dfxWallet).toHaveAttribute('src', '/images/wallet.jpg');
+
+    await dfxWallet.click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
   });
 
   // ---------------------------------------------------------------------------

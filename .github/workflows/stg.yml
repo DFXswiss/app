@@ -64,7 +64,7 @@ jobs:
           cp ./widget/$version-chunks/*.chunk.css ./build/widget/$version-chunks
           cp ./widget/$version-chunks/*.wasm ./build/widget/$version-chunks
 
-          sed -i "s|main-widget.css|https://stg.app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
+          sed -i "s|main-widget.css|https://stg-app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
 
       - name: Install Wrangler
         run: npm install -g wrangler@4
@@ -111,7 +111,7 @@ jobs:
           # a regression still confined to a single node.
 
           expected_deploy_id='${{ github.run_id }}-${{ github.run_attempt }}'
-          marker_url='https://stg.app.dfx.swiss/deploy-id.txt'
+          marker_url='https://stg-app.dfx.swiss/deploy-id.txt'
           max_attempts=12
           sleep_seconds=5
           attempt=1
@@ -154,7 +154,7 @@ jobs:
           # cached anywhere, but randomising removes any dependency on that holding true for
           # this check to be valid.
           asset="/static/js/does-not-exist.${{ github.run_id }}-${{ github.run_attempt }}-$(date +%s).chunk.js"
-          url="https://stg.app.dfx.swiss${asset}"
+          url="https://stg-app.dfx.swiss${asset}"
 
           # A fresh Cloudflare Pages deploy can take a few seconds to become the version served
           # at the custom domain, so a non-matching response (or a transport failure) is retried;
@@ -199,7 +199,7 @@ jobs:
             # last_error is necessarily set here: every one of the $max_attempts attempts in this
             # run failed to complete, not just the final one.
             echo "  last error: $last_error"
-            echo "None of the $max_attempts attempts completed -- the request never received a response to inspect. Investigate connectivity to stg.app.dfx.swiss or the runner's network before trusting this deploy."
+            echo "None of the $max_attempts attempts completed -- the request never received a response to inspect. Investigate connectivity to stg-app.dfx.swiss or the runner's network before trusting this deploy."
           elif [ -n "$last_error" ]; then
             # any_response_received is true, so an earlier attempt did get a complete answer; this
             # is the final attempt failing to complete, not the whole run.

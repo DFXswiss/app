@@ -4,6 +4,7 @@ import { Router } from '@remix-run/router';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { storageGet } from '../util/safe-storage';
@@ -42,6 +43,7 @@ export enum WalletType {
   TRONLINK_TRX = 'TronLinkTrx',
   MAIL = 'Mail',
   ADDRESS = 'Address',
+  PASSKEY = 'Passkey',
 }
 
 export const WalletBlockchains: { [w in WalletType]?: Blockchain[] } = {
@@ -147,6 +149,7 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.MONERO]: undefined,
   [WalletType.MAIL]: undefined,
   [WalletType.ADDRESS]: undefined,
+  [WalletType.PASSKEY]: undefined,
 };
 
 interface WalletInterface {
@@ -199,6 +202,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   );
   const [activeBlockchain, setActiveBlockchain] = useState<Blockchain>();
   const lastAppliedCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
+  const wasLoggedIn = useRef(false);
   const renewSession = useRef(createSession);
   renewSession.current = createSession;
 
@@ -209,6 +213,14 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       () => storageGet('localStorage', SESSION_KEY),
     );
   }, [isWidget]);
+
+  // A DFX logout (the menu, an expired or rejected session) also locks the passkey wallet of this tab. Only the
+  // step from logged in to logged out does: the passkey wallet opens without a DFX session as well.
+  useEffect(() => {
+    if (!isSessionInitialized) return;
+    if (wasLoggedIn.current && !isLoggedIn) lockOpenPasskey();
+    wasLoggedIn.current = isLoggedIn;
+  }, [isSessionInitialized, isLoggedIn]);
 
   // initialize
   useEffect(() => {
@@ -298,14 +310,23 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     onSignMessage: (address: string, message: string) => Promise<string>,
     key?: string,
   ): Promise<void> {
+    const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     try {
       const message = await getSignMessage(address);
       const signature = await onSignMessage(address, message);
       launchCredentials.remove();
       await createSession(address, signature, key, wallet);
     } catch (e) {
-      api.logout();
-      setWallet();
+      // A failed sign-in of the passkey wallet (the buy or sell hand-off) keeps the session that existed: a
+      // logout here would lock the open wallet, and the hand-off page shows the error with Try again instead.
+      // The SDK drops the current token itself when /auth answers 401 for it; restoring it in the same tick
+      // keeps the session (React applies both updates together), so the wallet does not lock either.
+      if (wallet !== WalletType.PASSKEY) {
+        api.logout();
+        setWallet();
+      } else if (previousSession) {
+        updateSession(previousSession);
+      }
 
       throw e;
     }

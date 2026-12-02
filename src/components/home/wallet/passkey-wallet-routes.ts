@@ -1,0 +1,90 @@
+// The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
+// route, so browser back/forward and a reload land on the same page. Further wallet pages join
+// WALLET_ROUTES below and App.tsx the same way.
+export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'pay' | 'sell';
+
+export type WalletSubpage = Exclude<WalletPage, 'home'>;
+
+export const WALLET_ROOT = '/wallet';
+
+export const WALLET_PATHS: Record<WalletPage, string> = {
+  home: WALLET_ROOT,
+  receive: `${WALLET_ROOT}/receive`,
+  'receive-address': `${WALLET_ROOT}/receive/address`,
+  buy: `${WALLET_ROOT}/buy`,
+  send: `${WALLET_ROOT}/send`,
+  'send-address': `${WALLET_ROOT}/send/address`,
+  pay: `${WALLET_ROOT}/pay`,
+  sell: `${WALLET_ROOT}/sell`,
+};
+
+// Back on a page returns to this one: a choice page for a flow, /wallet for a choice page.
+export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
+  receive: 'home',
+  'receive-address': 'receive',
+  buy: 'receive',
+  send: 'home',
+  'send-address': 'send',
+  pay: 'send',
+  sell: 'send',
+};
+
+// The visible heading and the document title of each page (English source, translated on screen).
+export const WALLET_TITLES: Record<WalletSubpage, string> = {
+  receive: 'Receive',
+  'receive-address': 'Receive Bitcoin to my address',
+  buy: 'Buy with a bank transfer',
+  send: 'Send',
+  'send-address': 'Send Bitcoin to an address',
+  pay: 'Pay',
+  sell: 'Sell to my bank account',
+};
+
+// One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
+const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
+export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
+
+// Every route of the passkey wallet. App.tsx declares each of these paths literally (the full-stack
+// route-coverage gate reads it statically); app-routes.test.tsx checks that both lists stay equal, and
+// isWalletPath (and with it getMode) accepts exactly these routes.
+export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_TX_ROUTE];
+
+function trimSlash(pathname: string): string {
+  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+}
+
+function findPage(path: string): WalletPage | undefined {
+  return (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === path);
+}
+
+// /wallet/tx/:txid with a non-empty single-segment txid and an optional trailing slash.
+export function isWalletTxPath(pathname: string): boolean {
+  const path = trimSlash(pathname);
+  if (!path.startsWith(WALLET_TX_PREFIX)) return false;
+  const txid = path.slice(WALLET_TX_PREFIX.length);
+  return txid.length > 0 && !txid.includes('/');
+}
+
+// True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
+export function isWalletPath(pathname: string): boolean {
+  return findPage(trimSlash(pathname)) !== undefined || isWalletTxPath(pathname);
+}
+
+// The page a wallet path shows; a path this table does not know (a transaction page) is the wallet home.
+export function walletPage(pathname: string): WalletPage {
+  return findPage(trimSlash(pathname)) ?? 'home';
+}
+
+// Navigation state: the path of the page that opened this one. Back walks history only when that path
+// is the parent, so it can never land on a screen outside the wallet.
+export interface WalletNavigationState {
+  walletParent?: string;
+}
+
+export function openedFromParent(state: unknown, page: WalletSubpage): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as WalletNavigationState).walletParent === WALLET_PATHS[WALLET_PARENT[page]]
+  );
+}

@@ -58,7 +58,7 @@ on:
   workflow_dispatch:
     inputs:
       api_ref:
-        description: 'Git ref of DFXswiss/backend to check out and build against (empty = develop)'
+        description: 'Git ref of DFXswiss/backend to check out and build against (empty = staging when base_ref is staging, otherwise develop)'
         required: false
         type: string
       pr_number:
@@ -304,12 +304,32 @@ jobs:
             echo "E2E_API_CHECKOUT_KEY is not available to this run (typical for a fork pull request)."
           fi
 
+      # An empty api_ref follows the pull-request base, so staging checks out DFXswiss/backend
+      # at staging; every other base stays on develop; an explicit api_ref wins.
+      - name: Choose the API ref
+        id: api_ref
+        if: steps.scope.outputs.mode != 'none' && steps.api_cred.outputs.available == 'yes'
+        env:
+          API_REF: ${{ inputs.api_ref }}
+          BASE_REF: ${{ inputs.base_ref }}
+        run: |
+          set -euo pipefail
+          ref="${API_REF:-}"
+          if [ -z "$ref" ]; then
+            if [ "${BASE_REF:-}" = "staging" ]; then
+              ref=staging
+            else
+              ref=develop
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Checkout API
         if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
         uses: actions/checkout@v4
         with:
           repository: DFXswiss/backend
-          ref: ${{ inputs.api_ref || 'develop' }}
+          ref: ${{ steps.api_ref.outputs.ref }}
           path: api-repo
           ssh-key: ${{ secrets.E2E_API_CHECKOUT_KEY }}
           persist-credentials: false
@@ -334,7 +354,7 @@ jobs:
           elif [ -n "$API_REF" ]; then
             echo "::error::DFXswiss/backend@${API_REF} does not carry the guarded process error handling"
             echo "::error::(src/shared/utils/safe-log.ts), and api_ref was set explicitly, so no fallback"
-            echo "::error::applies. Point it at a revision that has it, or omit api_ref to use develop."
+            echo "::error::applies. Point it at a revision that has it, or omit api_ref to use the base's backend branch."
             exit 1
           else
             err_file="$(mktemp -p "${RUNNER_TEMP}")"

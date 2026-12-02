@@ -59,6 +59,7 @@ import {
   createBankAccount,
   createSell,
   createSwap,
+  createTransaction,
   createUser,
   e2eMail,
   type KycLevelValue,
@@ -66,6 +67,7 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
 // in-process counter starting at FACTORY_WALLET_INDEX_BASE (100) unless `walletIndex` is
@@ -289,6 +291,8 @@ async function setupSellFullUiFlow(
   page: Page,
   tag: string,
   extraQuery = '',
+  // Another page origin (for example the localhost forwarder, the only page host here that shows the simulations).
+  origin = '',
 ): Promise<{ user: SellSwapUser; paymentInfos: PaymentInfosTracker }> {
   const user = await createUser({
     walletIndex: nextWalletIndex(),
@@ -308,7 +312,7 @@ async function setupSellFullUiFlow(
   // regression test at the end of this file (select existing, do not recreate). Do not wait for
   // 'networkidle' either: pricing effects keep the network busy on this screen, so content-based
   // waits are what gate these tests.
-  await gotoWithSession(page, `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1${extraQuery}`, user.jwt);
+  await gotoWithSession(page, `${origin}/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1${extraQuery}`, user.jwt);
   expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
 
   await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
@@ -1774,6 +1778,88 @@ test.describe('Sell + Swap e2e', () => {
     await expect(
       page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
     ).toBeVisible({ timeout: 15000 });
+    // The stack host is no test host of the app (util/test-network), so the completion offers no simulation.
+    await expect(page.getByTestId('test-simulation')).toHaveCount(0);
+  });
+
+  test('/sell on a test host: Simulate payout books the released payout of the sell route', async ({ page }) => {
+    test.setTimeout(150000);
+    await ensurePasskeyPage();
+    const { user } = await setupSellFullUiFlow(page, 'sell-simulate-payout', '', PASSKEY_PAGE_ORIGIN);
+    const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
+    expect(outcome.kind).toBe('payment_info');
+    const route = await waitForRow<{ id: number }>(
+      `SELECT id FROM deposit_route WHERE "userId" = $1 AND type = 'Sell' ORDER BY id DESC LIMIT 1`,
+      [user.userId],
+    );
+
+    // Starting state: an earlier sale on this route whose payout the bank released. The processing chain that
+    // creates both is off in this stack, so the rows are written here; the simulation is the visitor's action.
+    const sale = await createTransaction({
+      tag: 'sell-simulate-payout',
+      state: 'pending_sell',
+      jwt: user.jwt,
+      sellId: route.id,
+    });
+    const buyFiatId = required(sale.buyFiatId, 'buy_fiat of the sale');
+    const payout = required(
+      await queryOne<{ id: number }>(
+        `INSERT INTO fiat_output (type, "bankId", amount, currency, "remittanceInfo", "isReadyDate", "isComplete")
+         SELECT 'BuyFiat', b.id, 98.5, 'CHF', $1, NOW(), false FROM bank b
+         WHERE b.currency = 'CHF' AND b.iban IS NOT NULL ORDER BY b.id LIMIT 1
+         RETURNING id`,
+        [`E2E-PAYOUT-${buyFiatId}`],
+      ),
+      'released payout row',
+    );
+    await queryRows(`UPDATE buy_fiat SET "fiatOutputId" = $1 WHERE id = $2`, [payout.id, buyFiatId]);
+
+    await page.getByRole('button', { name: /Click here once you have issued the transaction/i }).click();
+    await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
+      timeout: 15000,
+    });
+    const simulation = page.getByTestId('test-simulation');
+    await expect(simulation.getByText('Test environment only')).toBeVisible();
+    const simulated = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && /\/sell\/\d+\/simulatePayout$/.test(new URL(response.url()).pathname),
+      { timeout: 30000 },
+    );
+    await simulation.getByRole('button', { name: 'Simulate payout' }).click();
+    expect((await simulated).ok()).toBe(true);
+    await expect(simulation.getByText('Payout simulated.')).toBeVisible({ timeout: 15000 });
+
+    // The API booked the outgoing transfer of the payout and linked it.
+    const booked = await waitForRow<{ bankTxId: number }>(
+      `SELECT "bankTxId" AS "bankTxId" FROM fiat_output WHERE id = $1 AND "bankTxId" IS NOT NULL`,
+      [payout.id],
+      20000,
+    );
+    const debit = required(
+      await queryOne<{ amount: number; currency: string; creditDebitIndicator: string }>(
+        `SELECT amount, currency, "creditDebitIndicator" AS "creditDebitIndicator" FROM bank_tx WHERE id = $1`,
+        [booked.bankTxId],
+      ),
+      'booked debit',
+    );
+    expect(Number(debit.amount)).toBeCloseTo(98.5, 2);
+    expect(debit.currency).toBe('CHF');
+    expect(debit.creditDebitIndicator).toBe('DBIT');
+  });
+
+  test('/sell on a test host: Simulate payout shows the refusal when no payout awaits its booking', async ({ page }) => {
+    test.setTimeout(120000);
+    await ensurePasskeyPage();
+    await setupSellFullUiFlow(page, 'sell-simulate-payout-none', '', PASSKEY_PAGE_ORIGIN);
+    const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
+    expect(outcome.kind).toBe('payment_info');
+    await page.getByRole('button', { name: /Click here once you have issued the transaction/i }).click();
+    const simulation = page.getByTestId('test-simulation');
+    await simulation.getByRole('button', { name: 'Simulate payout' }).click();
+    await expect(simulation.getByRole('alert')).toContainText(/No released payout of Sell \d+ awaits its bank booking/, {
+      timeout: 15000,
+    });
+    await expect(simulation.getByRole('button', { name: 'Simulate payout' })).toBeVisible();
   });
 
   test('/sell: native form submit does not complete after spend is cleared', async ({ page }) => {

@@ -13,7 +13,7 @@ import { ServiceNoticeBanner } from './service-notice-banner';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
-    config: { title, backButton, onBack, textStart, noPadding, noMaxWidth, smallMenu },
+    config: { title, backButton, onBack, textStart, noPadding, noMaxWidth, smallMenu, noHeader },
   } = useLayoutConfigContext();
 
   const navRef = useRef<HTMLDivElement>(null);
@@ -25,6 +25,10 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const { clearParams } = useNavigation();
   const { borderless } = useAppParams();
   const webComponent = isWebComponent();
+
+  useEffect(() => {
+    if (noHeader) setIsNavigationOpen(false);
+  }, [noHeader]);
 
   // Only navigate when there is a code to drop. This effect runs after the effects of the screen
   // mounted in the same commit (e.g. when the whole tree mounts at once after the deleted-address
@@ -49,15 +53,17 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
       ref={rootRef}
       onClick={onClick}
     >
-      <Navigation
-        ref={navRef}
-        title={title}
-        backButton={backButton}
-        onBack={onBack}
-        isOpen={isNavigationOpen}
-        setIsOpen={setIsNavigationOpen}
-        small={smallMenu}
-      />
+      {!noHeader && (
+        <Navigation
+          ref={navRef}
+          title={title}
+          backButton={backButton}
+          onBack={onBack}
+          isOpen={isNavigationOpen}
+          setIsOpen={setIsNavigationOpen}
+          small={smallMenu}
+        />
+      )}
 
       {/* Widget-scoped stand-in for the navigation's page-wide backdrop */}
       {webComponent && isNavigationOpen && (

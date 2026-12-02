@@ -1,101 +1,336 @@
+import { DEFAULT_DOMAIN } from '@trezor/connect/lib/data/version';
 import fs from 'fs';
 import path from 'path';
+import { onRequest } from '../../functions/csp-report.js';
+import routes from '../../public/_routes.json';
+import { WALLET_ROUTES as WALLET_ROUTE_TEMPLATES } from '../components/home/wallet/passkey-wallet-routes';
 
-// public/_headers is read by the hosting edge, not by the app, so nothing else in the suite looks
-// at it. These cases pin the security headers its `/*` rule adds to every statically served
-// response (Function responses do not get them, see the comment in that file), and pin just as much
-// what it must NOT send: the app is embedded by third-party sites (README.md, Iframe integration)
-// and loads scripts, frames and connections from many origins, so a framing restriction or a
-// fetch directive in the policy would break those integrations without any test noticing.
+// public/_headers is read by Cloudflare Pages at deploy time and by nothing in the app bundle, so no
+// other test sees it. These cases parse the file the way Pages does and pin the security headers its
+// `/*` rule adds to every statically served response (Function responses do not get them, see the
+// comment in that file), the rule structure that keeps embedding working, and the build inputs the
+// report-only Content Security Policy relies on. They pin just as much what it must NOT send: the app
+// is embedded by third-party sites (README.md, Iframe integration) and loads scripts, frames and
+// connections from many origins, so a framing restriction or a fetch directive in the enforced
+// policy would break those integrations without any test noticing. The passkey wallet under /wallet
+// is the exception: it signs payments and is not part of the iframe integration, so its pages refuse
+// framing. mergeHeaders() combines the matching rules for a path as Pages does, which pins that a
+// wallet page gets exactly one enforced policy.
 
-type HeaderRules = Map<string, Map<string, string>>;
+const ROOT = path.join(__dirname, '..', '..');
 
-// Cloudflare Pages format: an unindented line opens a URL pattern, indented `Name: value` lines
-// below it belong to that pattern, `#` starts a comment.
-function parseHeaders(source: string): HeaderRules {
-  const rules: HeaderRules = new Map();
-  let current: Map<string, string> | undefined;
+function read(file: string): string {
+  return fs.readFileSync(path.join(ROOT, file), 'utf8');
+}
 
-  for (const line of source.split(/\r?\n/)) {
-    if (line.trim() === '' || line.trim().startsWith('#')) continue;
+interface Rule {
+  pattern: string;
+  headers: [string, string][];
+  detached: string[];
+}
+
+// Pages syntax: an unindented line starts a rule for a URL pattern, indented lines below it are
+// `Name: value` headers or `! Name` detachments, and lines starting with # are comments.
+function parseHeadersFile(text: string): Rule[] {
+  const rules: Rule[] = [];
+
+  for (const line of text.split(/\r?\n/)) {
+    const entry = line.trim();
+    if (entry === '' || entry.startsWith('#')) continue;
 
     if (!/^\s/.test(line)) {
-      current = new Map();
-      rules.set(line.trim(), current);
+      rules.push({ pattern: entry, headers: [], detached: [] });
       continue;
     }
 
-    const separator = line.indexOf(':');
-    if (!current || separator < 0) throw new Error(`Unexpected line in public/_headers: ${line}`);
-    current.set(line.slice(0, separator).trim().toLowerCase(), line.slice(separator + 1).trim());
+    const rule = rules[rules.length - 1];
+    if (entry.startsWith('! ')) {
+      rule.detached.push(entry.slice(2).trim().toLowerCase());
+      continue;
+    }
+
+    const colon = entry.indexOf(':');
+    if (!rule || colon < 0) throw new Error(`Unexpected line in public/_headers: ${line}`);
+    rule.headers.push([entry.slice(0, colon).trim().toLowerCase(), entry.slice(colon + 1).trim()]);
   }
 
   return rules;
 }
 
-function directives(policy: string): Map<string, string> {
-  return new Map(
+const HEADERS_FILE = read('public/_headers');
+const RULES = parseHeadersFile(HEADERS_FILE);
+
+function header(pattern: string, name: string): string | undefined {
+  return RULES.find((rule) => rule.pattern === pattern)?.headers.find(([key]) => key === name)?.[1];
+}
+
+// A Pages URL pattern as a regular expression: `*` is a splat that matches anything, including `/`.
+function patternRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${escaped}$`);
+}
+
+// The headers Pages sends for a path: every matching rule in file order; per rule the detached headers
+// are removed first, then the listed ones set. A header an earlier rule already set gets the new value
+// appended with a comma (also after a detachment, which leaves nothing to append to).
+function mergeHeaders(rules: Rule[], path: string): Map<string, string> {
+  const headers = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const rule of rules.filter((candidate) => patternRegex(candidate.pattern).test(path))) {
+    for (const name of rule.detached) headers.delete(name);
+    for (const [name, value] of rule.headers) {
+      const previous = seen.has(name) ? headers.get(name) : undefined;
+      headers.set(name, previous === undefined ? value : `${previous}, ${value}`);
+      seen.add(name);
+    }
+  }
+  return headers;
+}
+
+const effectiveHeaders = (path: string) => mergeHeaders(RULES, path);
+
+const WALLET_PATTERNS = ['/wallet', '/wallet/*'];
+const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d'));
+
+function cspDirectives(policy: string): Record<string, string[]> {
+  return Object.fromEntries(
     policy
       .split(';')
-      .map((d) => d.trim())
-      .filter(Boolean)
-      .map((d) => {
-        const [name, ...values] = d.split(/\s+/);
-        return [name.toLowerCase(), values.join(' ')];
-      }),
+      .map((directive) => directive.trim().split(/\s+/))
+      .filter(([name]) => name !== '')
+      .map(([name, ...sources]) => [name.toLowerCase(), sources]),
   );
 }
 
-const rules = parseHeaders(fs.readFileSync(path.join(__dirname, '../../public/_headers'), 'utf8'));
-const all = rules.get('/*') ?? new Map<string, string>();
+function permissions(policy: string): Record<string, string[]> {
+  return Object.fromEntries(
+    policy.split(',').map((entry) => {
+      const [feature, allowlist] = entry.trim().split('=');
+      const inner = allowlist.replace(/^\(/, '').replace(/\)$/, '').trim();
+      return [feature, inner === '' ? [] : inner.split(/\s+/).map((item) => item.replace(/^"|"$/g, ''))];
+    }),
+  );
+}
+
+const SECURITY_HEADERS = [
+  'strict-transport-security',
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'reporting-endpoints',
+  'permissions-policy',
+  'x-content-type-options',
+  'referrer-policy',
+];
+
+const SUMSUB = 'https://api.sumsub.com';
+const TREZOR_CONNECT = 'https://connect.trezor.io';
 
 describe('public/_headers security headers', () => {
-  it('applies them to every path', () => {
-    expect(rules.has('/*')).toBe(true);
+  const csp = header('/*', 'content-security-policy') ?? '';
+  const reportOnlyCsp = header('/*', 'content-security-policy-report-only') ?? '';
+  const permissionsPolicy = header('/*', 'permissions-policy') ?? '';
+
+  it('applies them to every path, in exactly one /* rule', () => {
+    expect(RULES.filter((rule) => rule.pattern === '/*')).toHaveLength(1);
   });
 
   it('enforces HTTPS for a year, limited to the sending host', () => {
-    expect(all.get('strict-transport-security')).toBe('max-age=31536000');
+    expect(header('/*', 'strict-transport-security')).toBe('max-age=31536000');
   });
 
-  it('sends a content security policy that hardens without restricting what the app loads', () => {
-    const policy = directives(all.get('content-security-policy') ?? '');
-
-    expect([...policy.keys()].sort()).toEqual(['base-uri', 'object-src', 'upgrade-insecure-requests']);
-    expect(policy.get('base-uri')).toBe("'self'");
+  it('enforces a content security policy that hardens without restricting what the app loads', () => {
     // blob: is kept for the PDF previews rendered in an <embed> of a blob: URL.
-    expect(policy.get('object-src')).toBe("'self' blob:");
-    expect(policy.get('upgrade-insecure-requests')).toBe('');
+    expect(cspDirectives(csp)).toEqual({
+      'object-src': ["'self'", 'blob:'],
+      'base-uri': ["'self'"],
+      'upgrade-insecure-requests': [],
+    });
   });
 
-  it('switches off unused device and tracking features and leaves the used ones alone', () => {
-    const features = new Map(
-      (all.get('permissions-policy') ?? '')
-        .split(',')
-        .map((f) => f.trim())
-        .filter(Boolean)
-        .map((f) => f.split('=') as [string, string]),
-    );
+  it('ships the stricter Content Security Policy report-only, with exactly these directives', () => {
+    expect(cspDirectives(reportOnlyCsp)).toEqual({
+      'default-src': ["'self'"],
+      'script-src': ["'self'", "'wasm-unsafe-eval'"],
+      'style-src': ["'self'", "'unsafe-inline'"],
+      'img-src': [
+        "'self'",
+        'data:',
+        'blob:',
+        'https://dfx.swiss',
+        'https://assets.website-files.com',
+        'https://uploads-ssl.webflow.com',
+        'https://explorer-api.walletconnect.com',
+        'https://miro.medium.com',
+        'https://logowik.com',
+      ],
+      'font-src': ["'self'"],
+      'connect-src': ["'self'", 'https:', 'wss:'],
+      'frame-src': ["'self'", 'https:'],
+      'worker-src': ["'self'", 'blob:'],
+      'manifest-src': ["'self'"],
+      'media-src': ["'self'", 'blob:'],
+      'object-src': ["'none'"],
+      'base-uri': ["'self'"],
+      'form-action': ["'self'"],
+      'frame-ancestors': ["'self'", 'https:'],
+      'report-uri': ['/csp-report'],
+      'report-to': ['csp-endpoint'],
+    });
+  });
 
-    expect([...features.keys()].sort()).toEqual(['bluetooth', 'browsing-topics', 'display-capture', 'midi', 'serial']);
-    expect([...features.values()].every((allowlist) => allowlist === '()')).toBe(true);
+  it('sends reports from both report mechanisms to the Pages Function that logs them', () => {
+    expect(header('/*', 'reporting-endpoints')).toBe('csp-endpoint="/csp-report"');
+    expect(routes.include).toContain('/csp-report');
+    expect(typeof onRequest).toBe('function');
+  });
+
+  it('switches off unused device and tracking features, keeps WebAuthn in the app document and leaves the used ones alone', () => {
+    expect(permissions(permissionsPolicy)).toEqual({
+      serial: [],
+      bluetooth: [],
+      midi: [],
+      'display-capture': [],
+      'browsing-topics': [],
+      'publickey-credentials-get': ['self'],
+      'publickey-credentials-create': ['self'],
+    });
 
     // KYC identification, hardware wallets, copy buttons and the KYC frame depend on these.
-    for (const used of ['camera', 'microphone', 'hid', 'usb', 'clipboard-write', 'fullscreen']) {
-      expect(features.has(used)).toBe(false);
+    const policy = permissions(permissionsPolicy);
+    for (const used of ['camera', 'microphone', 'geolocation', 'hid', 'usb', 'clipboard-write', 'fullscreen']) {
+      expect(policy[used]).toBeUndefined();
     }
   });
 
-  it('keeps the app embeddable on third-party sites', () => {
-    for (const headers of rules.values()) {
-      expect(headers.has('x-frame-options')).toBe(false);
-      expect(directives(headers.get('content-security-policy') ?? '').has('frame-ancestors')).toBe(false);
+  it('leaves every feature the Sumsub ident frame delegates to itself at the browser default', () => {
+    // A feature this policy names is withheld from a frame unless its origin is listed, so a feature
+    // the SDK asks for must stay unnamed here or identification breaks.
+    const sdk = fs.readFileSync(require.resolve('@sumsub/websdk-react/dist/index.esm.js'), 'utf8');
+    const origin = sdk.match(/getCurrentBaseUrl\("([^"]+)"/)?.[1];
+    const requested = (sdk.match(/\.allow="([^"]+)"/)?.[1] ?? '').split(';').map((feature) => feature.trim());
+
+    expect(origin).toBe(SUMSUB);
+    expect(requested).toEqual(['camera', 'microphone', 'geolocation', 'clipboard-write']);
+
+    const policy = permissions(permissionsPolicy);
+    for (const feature of requested) expect(policy[feature]).toBeUndefined();
+  });
+
+  it('leaves WebUSB at the browser default for the Trezor Connect frame, which reaches the device through it', () => {
+    const iframe = fs.readFileSync(require.resolve('@trezor/connect-web/lib/iframe/index.js'), 'utf8');
+
+    expect(new URL(DEFAULT_DOMAIN).origin).toBe(TREZOR_CONNECT);
+    expect(iframe).toContain("setAttribute('allow', 'usb')");
+    expect(permissions(permissionsPolicy).usb).toBeUndefined();
+  });
+
+  it('sets nosniff and the referrer policy', () => {
+    expect(header('/*', 'x-content-type-options')).toBe('nosniff');
+    expect(header('/*', 'referrer-policy')).toBe('strict-origin-when-cross-origin');
+  });
+
+  it('keeps the app outside the wallet embeddable on third-party sites', () => {
+    for (const path of ['/', '/buy', '/sell', '/login', '/login/wallet', '/widget/v1.0', '/walletconnect']) {
+      const headers = effectiveHeaders(path);
+      expect({ path, frameOptions: headers.get('x-frame-options') }).toEqual({ path, frameOptions: undefined });
+      expect(cspDirectives(headers.get('content-security-policy') ?? '')).not.toHaveProperty('frame-ancestors');
+    }
+    // Only the two wallet rules restrict framing.
+    const framing = RULES.filter(
+      (rule) =>
+        rule.headers.some(([name]) => name === 'x-frame-options') ||
+        rule.headers.some(
+          ([name, value]) => name === 'content-security-policy' && 'frame-ancestors' in cspDirectives(value),
+        ),
+    );
+    expect(framing.map((rule) => rule.pattern)).toEqual(WALLET_PATTERNS);
+  });
+
+  it('refuses framing of every passkey wallet page with exactly one enforced policy', () => {
+    for (const path of [...WALLET_ROUTES, '/wallet/', '/wallet/tx/abc123']) {
+      const headers = effectiveHeaders(path);
+      const policy = headers.get('content-security-policy') ?? '';
+      // One policy: a comma would make the browser enforce two policies, a second copy of /* among them.
+      expect({ path, policy }).toEqual({ path, policy: expect.not.stringContaining(',') });
+      expect(cspDirectives(policy)).toEqual({ ...cspDirectives(csp), 'frame-ancestors': ["'self'"] });
+      expect(headers.get('x-frame-options')).toBe('DENY');
+      // Everything else the /* rule sends reaches the wallet unchanged.
+      for (const name of SECURITY_HEADERS.filter((key) => key !== 'content-security-policy')) {
+        expect(headers.get(name)).toBe(header('/*', name));
+      }
     }
   });
 
-  it('sets each security header in one rule only, so the edge never joins two values', () => {
-    for (const name of ['strict-transport-security', 'content-security-policy', 'permissions-policy']) {
-      expect([...rules.values()].filter((headers) => headers.has(name))).toHaveLength(1);
+  it('builds the wallet policy from the /* policy, so the two cannot drift apart', () => {
+    for (const pattern of WALLET_PATTERNS) {
+      expect(header(pattern, 'content-security-policy')).toBe(`${csp}; frame-ancestors 'self'`);
     }
+  });
+
+  it('sets every security header in the /* rule once and nowhere else, so the edge never joins two values', () => {
+    // Pages joins the values of a header set by several matching rules with commas. The wallet rules
+    // set Content-Security-Policy again only after detaching the one of /*.
+    for (const name of SECURITY_HEADERS) {
+      const sources = RULES.flatMap((rule) => rule.headers.filter(([key]) => key === name).map(() => rule.pattern));
+      const expected = name === 'content-security-policy' ? ['/*', ...WALLET_PATTERNS] : ['/*'];
+      expect({ name, sources }).toEqual({ name, sources: expected });
+    }
+  });
+
+  it('detaches nosniff from the widget script and the /* policy from the wallet pages only', () => {
+    // The widget script is served without a JavaScript content type, so nosniff would block it.
+    expect(RULES.filter((rule) => rule.detached.length > 0)).toEqual([
+      expect.objectContaining({ pattern: '/wallet', detached: ['content-security-policy'] }),
+      expect.objectContaining({ pattern: '/wallet/*', detached: ['content-security-policy'] }),
+      expect.objectContaining({ pattern: '/widget/*', detached: ['x-content-type-options'] }),
+    ]);
+    // The wallet rules come after /*, so their detachment removes its policy (Pages applies rules in order).
+    const position = (pattern: string) => RULES.findIndex((rule) => rule.pattern === pattern);
+    for (const pattern of WALLET_PATTERNS) expect(position(pattern)).toBeGreaterThan(position('/*'));
+  });
+
+  it('merges matching rules the way Pages does', () => {
+    const rules = parseHeadersFile(
+      ['/*', '  A: 1', '  B: 1', '/x/*', '  A: 2', '/x/y', '  ! B', '  B: 3', '  C: 4'].join('\n'),
+    );
+    const merged = mergeHeaders(rules, '/x/y');
+    expect([...merged.entries()]).toEqual([
+      ['a', '1, 2'],
+      ['b', '3'],
+      ['c', '4'],
+    ]);
+    expect([...mergeHeaders(rules, '/z').entries()]).toEqual([
+      ['a', '1'],
+      ['b', '1'],
+    ]);
+  });
+
+  it('stays within the Pages limits of 100 rules and 2,000 characters per line', () => {
+    expect(RULES.length).toBeLessThanOrEqual(100);
+    for (const line of HEADERS_FILE.split('\n')) expect(line.length).toBeLessThanOrEqual(2000);
+  });
+});
+
+describe('inputs the report-only Content Security Policy relies on', () => {
+  it('builds the app without an inline runtime script', () => {
+    expect(read('scripts/build.sh')).toMatch(/^INLINE_RUNTIME_CHUNK=false CI=false react-app-rewired build$/m);
+  });
+
+  it('keeps scripts and third-party stylesheets out of the app shell', () => {
+    const shell = read('public/index.html');
+
+    expect(shell).not.toMatch(/<script/i);
+    expect(shell).not.toContain('fonts.googleapis.com');
+  });
+
+  it('renders text in the self-hosted Inter first', () => {
+    const css = read('src/index.css');
+    const stack = css
+      .match(/font-family:\s*([^;]+);/)?.[1]
+      .split(',')
+      .map((family) => family.trim());
+
+    expect(stack?.slice(0, 2)).toEqual(["'Inter Variable'", "'Inter'"]);
+    expect(read('src/index.tsx')).toContain("import '@fontsource-variable/inter';");
   });
 });

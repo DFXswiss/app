@@ -21,11 +21,11 @@ ENV="${1:-prod}"
 case $ENV in
   dev)
     API_URL="https://dev.api.dfx.swiss"
-    PUBLIC_URL="https://dev.app.dfx.swiss"
+    PUBLIC_URL="https://dev-app.dfx.swiss"
     ;;
   stg)
     API_URL="https://stg.api.dfx.swiss"
-    PUBLIC_URL="https://stg.app.dfx.swiss"
+    PUBLIC_URL="https://stg-app.dfx.swiss"
     ;;
   loc)
     API_URL="http://localhost:3000"
@@ -58,5 +58,7 @@ else
     sed -i "s|^REACT_APP_PUBLIC_URL=.*|REACT_APP_PUBLIC_URL=$PUBLIC_URL|" "$ENV_FILE"
 fi
 
-# Build
-CI=false react-app-rewired build
+# Build. INLINE_RUNTIME_CHUNK=false makes the webpack runtime a file under static/js instead of an
+# inline <script> in index.html, so the Content Security Policy in public/_headers can allow
+# scripts from 'self' only.
+INLINE_RUNTIME_CHUNK=false CI=false react-app-rewired build
