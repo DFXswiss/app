@@ -758,9 +758,63 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         maxDiffPixels: 5000,
       });
 
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/transaction/admin/*/resume', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Only transactions with passed AML check can be resumed' },
+        });
+      });
+      await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+      await expect(page.getByText('Only transactions with passed AML check can be resumed')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-33-resume-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
       // Close without confirming — visual test must not mutate server state
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByText('Transaktion fortsetzen')).not.toBeVisible();
+    });
+
+    test('shows the API refusal of a stop inside the dialog', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await transactionsTab.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      // Expand the pending transaction via its UID cell
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+
+      const stopButton = page.getByRole('button', { name: 'Stop', exact: true });
+      await expect(stopButton).toBeVisible({ timeout: 10000 });
+      await stopButton.scrollIntoViewIfNeeded();
+      await stopButton.click();
+      await expect(page.getByText('Transaktion stoppen')).toBeVisible();
+
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/transaction/admin/*/stop', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        await route.fulfill({ status: 400, json: { statusCode: 400, message: 'Transaction is already stopped' } });
+      });
+      await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+      await expect(page.getByText('Transaction is already stopped')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-34-stop-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Transaktion stoppen')).not.toBeVisible();
     });
 
     test('shows change route action for a pending BuyCrypto', async ({ page }) => {

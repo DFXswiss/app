@@ -277,8 +277,6 @@ export function TransactionsTable({
         )}
       </div>
       {pdfError && <p className="text-xs text-primary-red mb-1">{pdfError}</p>}
-      {stopError && <p className="text-xs text-primary-red mb-1">{stopError}</p>}
-      {resumeError && <p className="text-xs text-primary-red mb-1">{resumeError}</p>}
       <table className="w-full border-collapse">
         <thead className="sticky top-0 bg-dfxGray-300">
           <tr>
@@ -751,8 +749,13 @@ export function TransactionsTable({
           destructive
           isLoading={stoppingTxId === stopConfirmTxId}
           onConfirm={() => confirmStop(stopConfirmTxId)}
-          onCancel={() => setStopConfirmTxId(undefined)}
-        />
+          onCancel={() => {
+            setStopConfirmTxId(undefined);
+            setStopError(undefined);
+          }}
+        >
+          {stopError && <p className="text-xs text-primary-red">{stopError}</p>}
+        </ConfirmDialog>
       )}
       {resumeConfirmTxId != null && (
         <ConfirmDialog
@@ -762,8 +765,13 @@ export function TransactionsTable({
           confirmLabel="Resume"
           isLoading={resumingTxId === resumeConfirmTxId}
           onConfirm={() => confirmResume(resumeConfirmTxId)}
-          onCancel={() => setResumeConfirmTxId(undefined)}
-        />
+          onCancel={() => {
+            setResumeConfirmTxId(undefined);
+            setResumeError(undefined);
+          }}
+        >
+          {resumeError && <p className="text-xs text-primary-red">{resumeError}</p>}
+        </ConfirmDialog>
       )}
       {routeChangeTx && (
         <ChangeRouteDialog

@@ -120,7 +120,7 @@ jest.mock('src/components/compliance/recall-details-modal', () => ({
 }));
 
 import type { Transaction } from '@dfx.swiss/react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { TransactionsTable } from 'src/components/compliance/transactions-tab';
@@ -237,6 +237,13 @@ beforeEach(() => {
   expanded = {};
   mockGetTransactionByUid.mockResolvedValue(detail('Processing'));
 });
+
+// The white panel of an open confirm dialog, found by its title.
+function dialogPanel(title: string): HTMLElement {
+  const panel = screen.getByRole('heading', { name: title }).parentElement;
+  if (!panel) throw new Error(`no dialog panel for ${title}`);
+  return panel;
+}
 
 describe('TransactionsTable rows', () => {
   it('shows an empty table without the PDF download', () => {
@@ -683,7 +690,7 @@ describe('TransactionsTable stop and resume', () => {
   it.each([
     [new Error('Transaction already stopped'), 'Transaction already stopped'],
     ['broken', 'Stop failed'],
-  ])('reports a failed stop (%s) and keeps the dialog open', async (failure, message) => {
+  ])('reports a failed stop (%s) inside the dialog and keeps it open', async (failure, message) => {
     mockStopTransaction.mockRejectedValue(failure);
     renderTable({ transactions: [tx()] });
 
@@ -692,8 +699,28 @@ describe('TransactionsTable stop and resume', () => {
     const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
     await click(stopButtons[stopButtons.length - 1]);
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByText('Transaktion stoppen')).toBeInTheDocument();
+    const dialog = dialogPanel('Transaktion stoppen');
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+  });
+
+  it('clears the stop error when the dialog is cancelled and opened again', async () => {
+    mockStopTransaction.mockRejectedValue(new Error('Transaction already stopped'));
+    renderTable({ transactions: [tx()] });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    expect(await screen.findByText('Transaction already stopped')).toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Transaction already stopped')).not.toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Stop' }));
+    expect(
+      within(dialogPanel('Transaktion stoppen')).queryByText('Transaction already stopped'),
+    ).not.toBeInTheDocument();
   });
 
   it('cancels the stop dialog', async () => {
@@ -774,7 +801,7 @@ describe('TransactionsTable stop and resume', () => {
     await waitFor(() => expect(screen.queryByText('Transaktion fortsetzen')).not.toBeInTheDocument());
   });
 
-  it('reports a resume failure that is no Error with a generic text', async () => {
+  it('reports a resume failure that is no Error with a generic text inside the dialog', async () => {
     mockResumeTransaction.mockRejectedValue('broken');
     mockGetTransactionByUid.mockResolvedValue(detail('Stopped'));
     renderTable({ transactions: [tx()] });
@@ -784,7 +811,31 @@ describe('TransactionsTable stop and resume', () => {
     const resumeButtons = screen.getAllByRole('button', { name: 'Resume' });
     await click(resumeButtons[resumeButtons.length - 1]);
 
-    expect(await screen.findByText('Resume failed')).toBeInTheDocument();
+    expect(await within(dialogPanel('Transaktion fortsetzen')).findByText('Resume failed')).toBeInTheDocument();
+    expect(screen.getAllByText('Resume failed')).toHaveLength(1);
+  });
+
+  it('clears the resume error when the dialog is cancelled and opened again', async () => {
+    mockResumeTransaction.mockRejectedValue(new Error('Only transactions with passed AML check can be resumed'));
+    mockGetTransactionByUid.mockResolvedValue(detail('Stopped'));
+    renderTable({ transactions: [tx()] });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: 'Resume' }));
+    const resumeButtons = screen.getAllByRole('button', { name: 'Resume' });
+    await click(resumeButtons[resumeButtons.length - 1]);
+    expect(await screen.findByText('Only transactions with passed AML check can be resumed')).toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Transaktion fortsetzen')).not.toBeInTheDocument();
+    expect(screen.queryByText('Only transactions with passed AML check can be resumed')).not.toBeInTheDocument();
+
+    await click(screen.getByRole('button', { name: 'Resume' }));
+    expect(
+      within(dialogPanel('Transaktion fortsetzen')).queryByText(
+        'Only transactions with passed AML check can be resumed',
+      ),
+    ).not.toBeInTheDocument();
   });
 
   it('skips the detail refresh when the resumed transaction left the list meanwhile', async () => {

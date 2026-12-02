@@ -838,6 +838,67 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/user/:id — Stop/Resume and Chargeback from the transactions tab
   // -------------------------------------------------------------------------
 
+  test('/compliance/user/:id shows the API refusal of a stop and of a resume inside the dialog', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    // AML check Pending: the API stops such a transaction but refuses to resume it.
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-tx-stop-refused');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    const stopDialog = page
+      .locator('div', { has: page.getByRole('heading', { name: 'Transaktion stoppen', exact: true }) })
+      .last();
+    await expect(stopDialog).toBeVisible();
+
+    // Another clerk stops the transaction while this dialog is open.
+    await queryRows(`UPDATE buy_crypto SET status = 'Stopped' WHERE id = $1`, [tx.buyCryptoId]);
+
+    const stopResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/stop`,
+    );
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+    expect((await stopResponsePromise).status()).toBe(400);
+    await expect(stopDialog.getByText('Transaction is already stopped', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Transaction is already stopped', { exact: true })).toHaveCount(0);
+
+    // Reloaded, the stopped transaction offers Resume; the API refuses it because the AML check is not passed.
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click({ timeout: 15000 });
+    const resumeDialog = page
+      .locator('div', { has: page.getByRole('heading', { name: 'Transaktion fortsetzen', exact: true }) })
+      .last();
+    await expect(resumeDialog).toBeVisible();
+
+    const resumeResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/resume`,
+    );
+    await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+    expect((await resumeResponsePromise).status()).toBe(400);
+    await expect(
+      resumeDialog.getByText('Only transactions with passed AML check can be resumed', { exact: true }),
+    ).toBeVisible();
+
+    const row = await queryOne<{ status: string }>(`SELECT status FROM buy_crypto WHERE id = $1`, [tx.buyCryptoId]);
+    expect(row?.status).toBe('Stopped');
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Only transactions with passed AML check can be resumed', { exact: true })).toHaveCount(
+      0,
+    );
+  });
+
   test('/compliance/user/:id stops and resumes a pending BuyCrypto from the transactions tab', async ({ page }) => {
     test.setTimeout(120000);
     const { jwt, userId } = await loginAs('Compliance');
