@@ -18,7 +18,7 @@ import '../wallet-design.css';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
-    config: { title, backButton, onBack, textStart, noPadding, noMaxWidth, smallMenu, noHeader },
+    config: { title, hasPageHeading, backButton, onBack, textStart, noPadding, noMaxWidth, smallMenu, noHeader },
   } = useLayoutConfigContext();
 
   const navRef = useRef<HTMLDivElement>(null);
@@ -109,7 +109,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             data-dfx-padding={noPadding || borderless ? 'none' : 'default'}
           >
             <ServiceNoticeBanner />
-            {usesWalletDesign && title && <h1 className="dfx-wallet-page-heading">{title}</h1>}
+            {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
             {usesWalletDesign && isTradeStart && (
               <TradeNavigation pathname={pathname} search={search} title={title} />
             )}

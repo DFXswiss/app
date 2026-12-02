@@ -512,6 +512,16 @@ describe('Layout', () => {
     expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute('href', '/buy?lang=de');
   });
 
+  it('uses the screen heading when standalone content already provides one', () => {
+    renderLayout({
+      path: '/dashboard/financial/kundengelder',
+      config: { title: 'Kundengelder', hasPageHeading: true },
+      children: <h1>Kundengelder</h1>,
+    });
+
+    expect(screen.getAllByRole('heading', { name: 'Kundengelder', exact: true })).toHaveLength(1);
+  });
+
   it('does not render trade links without the matching trade title', () => {
     const { unmount } = renderLayout({ path: '/account' });
     expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
