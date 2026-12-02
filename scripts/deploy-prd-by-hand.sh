@@ -11,17 +11,19 @@
 # OUT is the output directory outside the checkout (default: the directory above tools/ when it holds a build,
 # as in an unpacked archive, else $HOME/dfx-app-prd-out).
 # build:   clones the repository into a fresh temporary directory (no local .env files, no ignored files),
-#          checks out the ref (default origin/main) detached, clears REACT_APP_* and the other build variables
-#          of the shell, sets CI=true as GitHub Actions does, then npm ci, lint, test, the PRD build and the PRD
-#          widget exactly as prd.yml, the deploy marker, and copies build/ and functions/ to $OUT with this
-#          script, source-commit, build-id and SHA256SUMS. Another ref than origin/main is for checks only.
+#          checks out the ref (default origin/main) detached, runs npm with a fixed environment (env -i: PATH,
+#          HOME, TMPDIR, LANG, proxies, NODE_OPTIONS, CI=true as on GitHub Actions; no REACT_APP_* and other
+#          build variables of the shell): npm ci, lint, test, the PRD build and the PRD widget exactly as
+#          prd.yml, the deploy marker; copies build/ and functions/ to $OUT with the script of the built commit
+#          (which must be this one), source-commit, build-id and SHA256SUMS. Another ref than origin/main is for
+#          checks only.
 # check:   SHA256SUMS matches and lists every file of build/, functions/ and tools/, $OUT holds nothing else
 #          and no symlink, version.json names the source commit, every API address of the bundle is
 #          https://api.dfx.swiss, index.html is built for https://app.dfx.swiss, the build id is in the bundle,
 #          the widget and the Pages files are there. Prints the fingerprint (SHA-256 of SHA256SUMS).
 # pack:    check, then dfx-app-prd-<build id>.tar.gz next to $OUT with its .sha256 file.
 # publish: check, refuses without EXPECTED_FINGERPRINT equal to the fingerprint, refuses a source commit that
-#          is not the head of main, wrangler sign-in in the browser (or CLOUDFLARE_API_TOKEN with
+#          is not the head of main, refuses a wrangler.toml/.json/.jsonc in $OUT or above, wrangler sign-in in the browser (or CLOUDFLARE_API_TOKEN with
 #          CLOUDFLARE_ACCOUNT_ID), records the production deployments, wrangler pages deploy --branch=main from
 #          $OUT (so functions/ goes along), then the smoke test of prd.yml (deploy marker, a missing asset answers a
 #          bare 404) and version.json. Needs curl, shasum or sha256sum, and Node 20 or later for wrangler.
@@ -34,7 +36,9 @@ set -euo pipefail
 
 cmd=${1:-}
 PROJECT=dfx-app-prd
-if env | grep -q '^DEPLOY_TEST_'; then
+test_mode=false
+for v in $(compgen -e); do case "$v" in DEPLOY_TEST_*) test_mode=true ;; esac; done
+if [ "$test_mode" = true ]; then
   for v in DEPLOY_TEST_REPO_URL DEPLOY_TEST_HOST DEPLOY_TEST_WRANGLER DEPLOY_TEST_GITHUB_API DEPLOY_TEST_CLOUDFLARE_API; do
     [ -n "${!v:-}" ] || { echo "FAIL: test mode needs $v as well (all DEPLOY_TEST_* or none)" >&2; exit 1; }
   done
@@ -139,9 +143,24 @@ smoke() {
     [ "$attempt" = 12 ] && fail "a missing asset answers $status / $ctype / $cache instead of a bare 404 -- consider rollback"
     sleep "${DEPLOY_TEST_SLEEP:-5}"
   done
-  curl -s --max-time 10 "$HOST/version.json?cb=$(date +%s)" | grep -qF "\"$commit\"" \
-    || fail "$HOST/version.json does not name $commit -- consider rollback"
+  for attempt in $(seq 1 12); do
+    curl -s --max-time 10 "$HOST/version.json?cb=$(date +%s)-$attempt" | grep -qF "\"$commit\"" && break
+    [ "$attempt" = 12 ] && fail "$HOST/version.json does not name $commit -- consider rollback"
+    sleep "${DEPLOY_TEST_SLEEP:-5}"
+  done
   echo "OK: $HOST serves $commit."
+}
+
+# wrangler reads a wrangler.toml / .json / .jsonc in the directory it runs in and in every directory above it
+no_wrangler_config() {
+  local dir=$1 f
+  while :; do
+    for f in wrangler.toml wrangler.json wrangler.jsonc; do
+      [ ! -e "$dir/$f" ] || fail "$dir/$f would change the deploy: move it away or publish from another directory"
+    done
+    [ "$dir" = / ] && break
+    dir=$(dirname "$dir")
+  done
 }
 
 case "$cmd" in
@@ -154,10 +173,6 @@ case "$cmd" in
     if [ -n "$(ls -A "$OUT" 2>/dev/null)" ] && [ ! -f "$OUT/tools/deploy-prd-by-hand.sh" ]; then
       fail "OUT exists and is not the output of an earlier build: $OUT"
     fi
-    # the script goes into the build and runs at the publisher: only as committed, never with local changes
-    (cd "$here" && git ls-files --error-unmatch deploy-prd-by-hand.sh >/dev/null 2>&1 \
-      && git diff --quiet HEAD -- deploy-prd-by-hand.sh) \
-      || fail "scripts/deploy-prd-by-hand.sh is not committed as it is: commit or restore it first"
     src=$(mktemp -d)
     trap 'rm -rf "$src"' EXIT
     # a fresh clone: no .env.local, no ignored or untracked file of this checkout reaches the build
@@ -167,20 +182,37 @@ case "$cmd" in
     git checkout --quiet --detach "$ref"
     commit=$(git rev-parse HEAD)
     [ "$commit" = "$(git rev-parse origin/main)" ] || echo "NOTE: $ref is not origin/main; publish will refuse this build."
-    # the build reads only what prd.yml gives it
-    for v in $(env | sed -n 's/^\(REACT_APP_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
-    unset PUBLIC_URL BUILD_PATH GENERATE_SOURCEMAP INLINE_RUNTIME_CHUNK IMAGE_INLINE_SIZE_LIMIT NODE_ENV BABEL_ENV
-    export CI=true
+    # the script goes into the build and runs at the publisher: the one of the built commit, and this one must
+    # be it; a commit without the script (older than it) takes this one, only as committed in this checkout
+    if [ -f scripts/deploy-prd-by-hand.sh ]; then
+      cmp -s scripts/deploy-prd-by-hand.sh "$here/deploy-prd-by-hand.sh" \
+        || fail "this script differs from scripts/deploy-prd-by-hand.sh of $ref: run that one"
+      tool="$src/app/scripts/deploy-prd-by-hand.sh"
+    else
+      (cd "$here" && git ls-files --error-unmatch deploy-prd-by-hand.sh >/dev/null 2>&1 \
+        && git diff --quiet HEAD -- deploy-prd-by-hand.sh) \
+        || fail "scripts/deploy-prd-by-hand.sh is not committed as it is: commit or restore it first"
+      echo "NOTE: $ref has no scripts/deploy-prd-by-hand.sh; the build takes the committed one of this checkout."
+      tool="$here/deploy-prd-by-hand.sh"
+    fi
     # same shape as the deploy of 2026-11-30 (manual-<id>-<commit>), so the menu and client errors name it
     build_id="manual-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')-$(git rev-parse --short=8 HEAD)"
     # the production build needs more than the default heap of a machine with 8 GB (it stops at about 2 GB),
     # and with its workers about 10 GB of memory in all: the GitHub runner of prd.yml has 16 GB
-    case " ${NODE_OPTIONS:-} " in *--max-old-space-size*) ;; *) export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=4096" ;; esac
-    npm ci
-    npm run lint
-    npm run test
-    REACT_APP_BUILD_ID="$build_id" npm run build
-    npm run widget
+    node_options=${NODE_OPTIONS:-}
+    case " $node_options " in *--max-old-space-size*) ;; *) node_options="$node_options --max-old-space-size=4096" ;; esac
+    # npm and the build see only these variables (no REACT_APP_*, PUBLIC_URL, CUSTOM_CHUNK_PATH and the like
+    # of this shell), with CI=true as on GitHub Actions
+    clean_env=(env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C.UTF-8}" CI=true
+      NODE_OPTIONS="$node_options")
+    for v in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy; do
+      [ -z "${!v:-}" ] || clean_env+=("$v=${!v}")
+    done
+    "${clean_env[@]}" npm ci
+    "${clean_env[@]}" npm run lint
+    "${clean_env[@]}" npm run test
+    "${clean_env[@]}" REACT_APP_BUILD_ID="$build_id" npm run build
+    "${clean_env[@]}" npm run widget
     version=$(echo "v$(node -p 'require("./package.json").version')" | cut -d '.' -f1-2)
     mkdir -p "./build/widget/$version-chunks"
     cp ./widget/static/js/main.*.js "./build/widget/$version"
@@ -191,7 +223,7 @@ case "$cmd" in
     sed -i.bak "s|main-widget.css|https://app.dfx.swiss/widget/$version.css|g" "./build/widget/$version" && rm "./build/widget/$version.bak"
     printf '%s' "$build_id" > build/deploy-id.txt
     rm -rf "$OUT" && mkdir -p "$OUT/tools"
-    cp "$here/deploy-prd-by-hand.sh" "$OUT/tools/"
+    cp "$tool" "$OUT/tools/deploy-prd-by-hand.sh"
     cp -R build functions "$OUT/"
     echo "$commit" > "$OUT/source-commit"
     echo "$build_id" > "$OUT/build-id"
@@ -230,6 +262,9 @@ case "$cmd" in
     [ -n "$head" ] || fail "cannot read the head of main from GitHub"
     [ "$head" = "$(cat "$OUT/source-commit")" ] \
       || fail "this build is of $(cat "$OUT/source-commit"), the head of main is $head: build main again"
+    no_wrangler_config "$OUT"
+    [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] \
+      || fail "CLOUDFLARE_API_TOKEN needs CLOUDFLARE_ACCOUNT_ID as well (as in prd.yml)"
     logged_in_here=false
     if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
       whoami=$("${WRANGLER[@]}" whoami 2>&1 || true)
@@ -249,7 +284,8 @@ case "$cmd" in
     if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
       answer=$(curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
         "$CLOUDFLARE_API/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/deployments/$id/rollback")
-      case "$answer" in *'"success":true'*) echo "rolled back to $id" ;; *) fail "rollback refused: $answer" ;; esac
+      printf '%s' "$answer" | grep -Eq '"success"[[:space:]]*:[[:space:]]*true' || fail "rollback refused: $answer"
+      echo "rolled back to $id"
       curl -s --max-time 10 "$HOST/version.json?cb=$(date +%s)"; echo
     else
       echo "Without CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID: Cloudflare dashboard > Workers & Pages >"
@@ -258,7 +294,7 @@ case "$cmd" in
     fi
     ;;
   *)
-    sed -n '2,32p' "$0" >&2
+    awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0" >&2
     exit 1
     ;;
 esac

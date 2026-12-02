@@ -136,11 +136,13 @@ EXPECTED_FINGERPRINT=<fingerprint> bash ~/dfx-app-prd-out/tools/deploy-prd-by-ha
 ```
 
 `build` clones the repository into a fresh temporary directory, so no `.env.local` or other ignored file of
-the checkout reaches the build, and clears `REACT_APP_*` and the other build variables of the shell. It sets
-`CI=true` as GitHub Actions does and runs what `prd.yml` runs on `origin/main`: `npm ci`, lint, the Jest
-suite, `npm run build` with the build id `manual-<random>-<commit>` and `npm run widget`, and copies the
-widget the same way. It writes the build id to `deploy-id.txt`, copies `build/`, `functions/` and the script
-(`tools/`) to `$OUT` and writes `SHA256SUMS`. `build <ref>` builds another ref (for example the head of a
+the checkout reaches the build, and runs npm with a fixed environment (`env -i` with `PATH`, `HOME`,
+`TMPDIR`, `LANG`, proxies, `NODE_OPTIONS` and `CI=true` as on GitHub Actions), so no `REACT_APP_*`,
+`PUBLIC_URL`, `CUSTOM_CHUNK_PATH` or other build variable of the shell reaches it. It runs what `prd.yml`
+runs on `origin/main`: `npm ci`, lint, the Jest suite, `npm run build` with the build id
+`manual-<random>-<commit>` and `npm run widget`, and copies the widget the same way. It writes the build id
+to `deploy-id.txt`, copies `build/`, `functions/` and the script of the built commit (`tools/`; the running
+script must be identical to it) to `$OUT` and writes `SHA256SUMS`. `build <ref>` builds another ref (for example the head of a
 release pull request) for checks only: `publish` refuses every build whose source commit is not the head of
 `main` on GitHub, so what goes to PRD is the reviewed release, never a `develop` or feature head.
 
@@ -164,7 +166,8 @@ EXPECTED_FINGERPRINT=<reported fingerprint> bash dfx-app-prd-<build id>/tools/de
 ```
 
 `publish` runs `check`, refuses without `EXPECTED_FINGERPRINT` or with another one, refuses a source commit
-that is not the head of `main`, signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN` together with
+that is not the head of `main`, refuses a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc` in `$OUT` or
+any directory above it (wrangler would read it), signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN` together with
 `CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
 `wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
 `functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
@@ -175,8 +178,7 @@ source commit. It signs out again when it signed in.
 `pack`, `publish`, the smoke test and `rollback` against a local git repository in place of GitHub, a fake
 `wrangler` and a local HTTP server in place of app.dfx.swiss, the GitHub API and the Cloudflare API; nothing
 leaves the machine. Its `DEPLOY_TEST_*` variables work only all together: with one of them missing the script
-refuses to run. `build` also refuses when `scripts/deploy-prd-by-hand.sh` differs from the committed version,
-because the script goes into the build and runs at the person who publishes.
+refuses to run. The PR workflow runs the test file in its lint job.
 
 Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
 `$OUT/deployments-before.txt`.
