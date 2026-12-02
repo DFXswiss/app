@@ -1,36 +1,36 @@
-.dfx-layout-content:has(.passkey-amount-resting[data-send-desk]),
-[data-standalone-layout] .dfx-layout-content:has(.passkey-amount-resting) {
+.dfx-layout-content:has(.passkey-amount-view[data-send-desk]),
+[data-standalone-layout] .dfx-layout-content:has(.passkey-amount-view) {
   will-change: opacity;
 }
 
-section:has(.passkey-amount-resting[data-send-desk]) #passkey-wallet-page-title,
-[data-standalone-layout] section:has(.passkey-amount-resting) #passkey-wallet-page-title,
-:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting),
-:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) :is(button, input) {
+section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
+[data-standalone-layout] section:has(.passkey-amount-view) #passkey-wallet-page-title,
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view),
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) :is(button, input) {
   font-family: var(--passkey-camera-font);
 }
 
-:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-address {
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-address {
   font-family: 'Source Code Pro', ui-monospace, monospace;
 }
 
-:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-person {
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-person {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-hold {
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-hold {
   font-size: 16px;
   font-weight: 400;
   line-height: 1.5;
 }
 
-:is(.passkey-amount-resting[data-send-desk], [data-standalone-layout] .passkey-amount-resting) .passkey-amount-continue {
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-continue {
   font-weight: 400;
 }
 
 @media (max-width: 639px) {
-  [data-standalone-layout] .passkey-amount-resting .passkey-amount-actions {
+  [data-standalone-layout] .passkey-amount-view .passkey-amount-actions {
     background: none;
     border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
       max(1.25rem, (100vw - 520px) / 2);

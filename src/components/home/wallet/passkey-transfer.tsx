@@ -1203,6 +1203,7 @@ export function PasskeySendPanel({
 
   if (stage === 'amount' || stage === 'preparing') {
     const resting = stage === 'amount' && sendError === undefined;
+    const useAmountStyle = stage === 'amount' && sendError !== INSUFFICIENT_FUNDS;
     const recipientName = resting ? addressBook?.entries.find((entry) => entry.address === destination)?.name : undefined;
     const recipientAddress = (
       <span className="passkey-amount-address block min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-400">
@@ -1211,7 +1212,7 @@ export function PasskeySendPanel({
     );
     return (
       <SendStageFrame
-        className={`${flow} gap-4 data-[send-desk]:min-h-0 data-[send-desk]:gap-0 ${resting ? 'passkey-amount-resting' : ''}`}
+        className={`${flow} gap-4 data-[send-desk]:min-h-0 data-[send-desk]:gap-0 ${useAmountStyle ? 'passkey-amount-view' : ''}`}
         testId="passkey-send-amount"
       >
         <div className="grid min-h-[68px] grid-cols-[40px_1fr] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">

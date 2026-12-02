@@ -73,8 +73,9 @@ Reicht das Guthaben nicht, fordert der Hinweis direkt unter dem Betrag dazu auf,
 
 ![Betrag auf dem Telefon mit dem Hinweis auf unzureichendes Guthaben](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
 
-Längere Hinweise brechen auf dem Telefon um. Bei wenig Platz kannst du die Betragsseite scrollen und es mit einem
-angepassten Betrag erneut versuchen.
+Längere Hinweise zur Vorbereitung erscheinen unter dem Sats-Feld. Der eingegebene Betrag bleibt im Feld.
+Auf einem kurzen Bildschirm kannst du die Betragsseite scrollen, um die ganze Meldung zu lesen und es mit
+einem angepassten Betrag erneut zu versuchen.
 
 ![Betragseingabe auf dem Telefon mit einem mehrzeiligen Vorbereitungshinweis](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-error-chromium-darwin.png)
 
