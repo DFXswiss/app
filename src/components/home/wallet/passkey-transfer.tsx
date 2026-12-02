@@ -1489,7 +1489,7 @@ export function PasskeySendPanel({
         </div>
       ) : null}
       {addressBookOpen && addressBook ? (
-        <div className={addressBook.entries.length > 0 ? 'passkey-camera-sheet' : undefined}>
+        <div className="passkey-camera-sheet">
           <PasskeyAddressBook
             entries={addressBook.entries}
             returnFocus={addressBookButtonRef.current}

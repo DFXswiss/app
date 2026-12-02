@@ -709,6 +709,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The address-book shots set `__dfxHandbookPasskeyAddressBook` to fixed entries or an empty list with a no-op save.
   In the populated German dialog shot, the two strings from the design are display-only and are never selected.
   The address-book unit test checks that choosing a row passes the complete fixture address.
+  The empty German screenshot also supplies the no-frame camera stream and uses an empty address list. A separate
+  permission-denial fixture checks that the same empty dialog remains available and returns focus on close.
   The borderless shot fixes `#root` to a 600×700 box inside a 1280×900 viewport and opens the desk with `borderless=1`, so the camera is measured in that fixed box.
   Scrollport geometry, `ResizeObserver` and computed style are faked in `src/__tests__/passkey-send-scan.test.tsx`: fixed `getBoundingClientRect` boxes, a recording observer the test emits, and a real `CSSStyleDeclaration` (or the saved `getComputedStyle` when the mounted node already has inline padding).
   The phone send-action test sets the viewport to 390×844 and measures Amount, Review and Sent against `__dfxHandbookPasskeySend` (15 000 sats, normal fee 141 at 2 sat/vB, destination `bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080`, txid of 64 `a` characters). With no address book it measures the lone Done; it then installs `__dfxHandbookPasskeyAddressBook` and measures Done plus Save address. The shorter-host test keeps that viewport, opens the desk with `borderless=1`, and fixes `#root` to 390×480 and then 390×280 with overflow hidden. The landscape test sets the viewport to 844×390 and measures Continue, review Send and Done inside that scrollport. The 700px test sets the viewport to 1280×1200, opens the desk with `borderless=1`, and fixes `#root` to 600×700 with overflow hidden, matching the dimensions in `widget.html`; it measures those same controls inside that host. The phone test captures all three payment stages and the optional save-address variant. It also measures the Sats input and Send everything button along with Continue. The shorter-host, landscape and 700px tests measure geometry without a screenshot. The 1280×720 form positions stay on the existing desktop shots. The neutral 390×844 amount shot is not an error state. The wrapped prepare-error shots are a separate test and do not replace it.
@@ -719,6 +721,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The offline shot answers `bitcoin/BitcoinRegtest/account` with 502 `OutboundRequestFailed`; a green run does not prove the real service returns it.
 - **`e2e/passkey-login.spec.ts`: paused clock.**
   The offline shot holds the account response and pauses Playwright's clock before releasing it; a green run does not prove how long a real browser shows the toast.
+- **`e2e/wallet-entry.spec.ts`: graphics on the signed-out wallet screen.**
+  The signed-out screenshot waits for the real navigation logo and the image in the Passkey card's computed
+  background to decode. A green run verifies the captured appearance with those assets loaded.
 - **`e2e/passkey-login.spec.ts` and `e2e/wallet-entry.spec.ts`: viewport expansion.**
   `shoot` sets overflow to visible, grows the viewport to the document scroll height (capped at 5000) and asserts the named controls sit inside that viewport. The prepare-error shots do not use `shoot`. The desktop shot stays at 1280×720, the two phone shots at 390×844 and the constrained error shot at 390×200. A green run of a `shoot` capture does not prove the picture at the unmodified 1280×720 crop.
 - **`e2e/passkey-desk-authenticator.ts`: forced user activation and optional PRF.**

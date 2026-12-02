@@ -53,6 +53,8 @@ Bei blockierter Kamera stehen **Einfügen**, **Eingeben** und **Bankkonto** zur 
 
 ![Desktop-Adressbuch mit den gespeicherten Beispielen Anna und Cold Storage](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-address-book-chromium-darwin.png)
 
+![Leeres Desktop-Adressbuch mit dem Hinweis „Noch keine Adressen gespeichert“](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-address-book-empty-chromium-darwin.png)
+
 Wähle **Eingeben**, um die Adresse oder Zahlungsanforderung von Hand einzutragen. Mit **Weiter** gelangst du zur Betragseingabe.
 
 ![Desktop-Dialog für die manuelle Adresseingabe mit eingetippter Beispieladresse und aktiver Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-manual-chromium-darwin.png)

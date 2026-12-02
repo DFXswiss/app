@@ -32,11 +32,13 @@ export default function PasskeyAddressBook({
   const t = (key: string) => translate('screens/home', key);
   return (
     <PasskeySheet title={t('Address book')} onClose={onClose} returnFocus={returnFocus}>
-      {entries.length === 0 ? (
-        <p className="py-8 text-center text-sm leading-[1.43] text-dfxGray-800">{t('No saved addresses yet.')}</p>
-      ) : (
-        <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-          {entries.map((entry) => (
+      <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+        {entries.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm leading-[1.43] text-dfxGray-800">
+            {t('No saved addresses yet.')}
+          </p>
+        ) : (
+          entries.map((entry) => (
             <button
               key={`${entry.name}:${entry.address}`}
               type="button"
@@ -75,9 +77,9 @@ export default function PasskeyAddressBook({
                 <path d="M9 6l6 6-6 6" />
               </svg>
             </button>
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
     </PasskeySheet>
   );
 }

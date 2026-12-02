@@ -1613,16 +1613,40 @@ test.describe('Passkey login', () => {
     await expect(book).toBeFocused();
   });
 
-  test('shows the empty address-book design', async ({ page }) => {
+  test('opens the empty address book when the camera is blocked', async ({ page }) => {
+    await denyCameraForScreenshot(page);
     await page.addInitScript(() => {
       (window as unknown as HistoryWindow).__dfxHandbookPasskeyAddressBook = { entries: [], save() {} };
     });
     await registerUnlockedDesk(page);
     await openSend(page);
-    await walletPage(page, SEND_PAGE).getByRole('button', { name: 'Address book' }).click();
+    const send = walletPage(page, SEND_PAGE);
+    await expect(send.getByRole('alert')).toBeVisible();
+    const book = send.getByRole('button', { name: 'Address book', exact: true });
+    await book.click();
     const dialog = page.getByRole('dialog', { name: 'Address book' });
     await expect(dialog.getByText('No saved addresses yet.')).toBeVisible();
-    await expect(page).toHaveScreenshot('passkey-desk-send-address-book-empty.png', { fullPage: true });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(book).toBeFocused();
+    await expect(send.getByRole('alert')).toBeVisible();
+  });
+
+  test('shows the German empty address-book design', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await installSavedCameraAddressBook(page, []);
+    const send = await openSendInGerman(page);
+    await expect(send.getByTestId('passkey-send-scan')).toBeVisible();
+    const book = send.getByRole('button', { name: 'Adressbuch', exact: true });
+    await book.click();
+    const dialog = page.getByRole('dialog', { name: 'Adressbuch' });
+    await expect(dialog).toBeFocused();
+    await expect(book).toBeHidden();
+    await expect(dialog.getByText('Noch keine Adressen gespeichert.', { exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-desk-send-address-book-empty.png', { maxDiffPixels: 0, threshold: 0 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(book).toBeFocused();
   });
 
   test('shows the filled German manual recipient dialog', async ({ page }) => {
