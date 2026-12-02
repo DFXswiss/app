@@ -1,9 +1,12 @@
 import { Blockchain, useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, Suspense, useEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
+import PasskeyFrameNote from 'src/components/home/wallet/passkey-frame-note';
+import { getOpenPasskey, sameSession, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { isWalletPath, isWalletTxPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
@@ -12,6 +15,7 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { useSettingsContext } from '../contexts/settings.context';
 import { supportsBlockchain, useWalletContext, WalletType } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
+import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
@@ -19,21 +23,23 @@ import { loginTarget } from '../util/login-redirect';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
-  const { key } = useLocation();
+  const { key, pathname } = useLocation();
 
   return (
-    // reload home on navigation
-    <Fragment key={key}>
+    // Reload home on navigation. The passkey wallet pages share one desk, so its loaded account and the
+    // unlocked session view survive moving between /wallet and its subpages.
+    <Fragment key={isWalletPath(pathname) ? 'wallet' : key}>
       <HomeScreenContent />
     </Fragment>
   );
 }
 
-enum SpecialMode {
+export enum SpecialMode {
   LOGIN = 'Login',
   LOGIN_MAIL = 'LoginMail',
   LOGIN_WALLET = 'LoginWallet',
   CONNECT = 'Connect',
+  WALLET = 'Wallet',
 }
 
 const SpecialModes: { [m in SpecialMode]: string } = {
@@ -41,9 +47,13 @@ const SpecialModes: { [m in SpecialMode]: string } = {
   [SpecialMode.LOGIN_MAIL]: 'login',
   [SpecialMode.LOGIN_WALLET]: 'wallets',
   [SpecialMode.CONNECT]: 'wallets',
+  // Empty so the page under the passkey form is the home service grid.
+  [SpecialMode.WALLET]: '',
 };
 
-function getMode(pathName: string): SpecialMode | undefined {
+// The passkey wallet routes (WALLET_ROUTES in passkey-wallet-routes.ts, including /wallet/tx/:txid) run
+// the wallet unlock flow; any other /wallet/... path is no special mode.
+export function getMode(pathName: string): SpecialMode | undefined {
   switch (pathName) {
     case '/login':
       return SpecialMode.LOGIN;
@@ -54,7 +64,7 @@ function getMode(pathName: string): SpecialMode | undefined {
     case '/connect':
       return SpecialMode.CONNECT;
     default:
-      return undefined;
+      return isWalletPath(pathName) ? SpecialMode.WALLET : undefined;
   }
 }
 
@@ -62,21 +72,31 @@ type Page = { page: string; allowedTiles: string[] | undefined };
 
 function HomeScreenContent(): JSX.Element {
   const { translate } = useSettingsContext();
-  const { isLoggedIn } = useSessionContext();
+  const openPasskey = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  const { isLoggedIn, isInitialized: isSessionInitialized } = useSessionContext();
   const { session } = useAuthContext();
   const { user, isUserLoading, hasAddress } = useUserContext();
   const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices } = useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
-  const { pathname } = useLocation();
+  const { pathname, key: locationKey } = useLocation();
   const { getPage, getWallet, setOptions } = useFeatureTree();
   const appParams = useAppParams();
   const { rootRef } = useLayoutContext();
+  // Embedded in another site (a frame or the widget) the passkey wallet never opens: no form, no desk, no
+  // entry tiles.
+  const framed = isEmbedded;
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   const [pages, setPages] = useState(new Stack<Page>());
   const connectToRef = useRef<Wallet>();
+  const previousLogin = useRef(isLoggedIn);
+  const closedPasskey = useRef<typeof openPasskey>();
+  // A DFX sign-in completed while this wallet page was shown (for example the mail login switched to from
+  // the form). It closes the form; a DFX session that already existed when the page opened does not.
+  const signedInHere = useRef(false);
+  const shownLocation = useRef(locationKey);
 
   const currentPageId = pages.current?.page;
   const allowedTiles = pages.current?.allowedTiles;
@@ -84,8 +104,26 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
+  // A transaction page needs the passkey wallet, so it keeps the unlock form even after a DFX sign-in here.
+  const walletTx = isWalletTxPath(pathname);
+  // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload, the key ring does not:
+  // that session keeps the unlock form, so the wallet can be opened again.
+  const passkeySession = activeWallet === WalletType.PASSKEY;
+  const framedWallet = specialMode === SpecialMode.WALLET && framed;
+  const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
 
   useEffect(() => {
+    // The wallet pages keep this screen mounted, so a navigation reopens a closed wallet here the way
+    // the remount on every other route does.
+    if (shownLocation.current !== locationKey) {
+      shownLocation.current = locationKey;
+      closedPasskey.current = undefined;
+      signedInHere.current = false;
+    }
+    if (closedPasskey.current && !sameSession(openPasskey, closedPasskey.current)) closedPasskey.current = undefined;
+    const justLoggedIn = !previousLogin.current && isLoggedIn;
+    previousLogin.current = isLoggedIn;
+    if (justLoggedIn) signedInHere.current = true;
     const isConnectAddress = connectTo?.type === WalletType.ADDRESS;
 
     if (
@@ -100,8 +138,24 @@ function HomeScreenContent(): JSX.Element {
       setConnectTo(undefined);
     } else if (specialMode === SpecialMode.LOGIN_MAIL) {
       setConnectTo({ type: WalletType.MAIL });
+    } else if (
+      specialMode === SpecialMode.WALLET &&
+      !framed &&
+      isSessionInitialized &&
+      (openPasskey || !isLoggedIn || !signedInHere.current || walletTx || passkeySession) &&
+      (!openPasskey || !closedPasskey.current || !sameSession(openPasskey, closedPasskey.current))
+    ) {
+      setConnectTo({ type: WalletType.PASSKEY });
+    } else if (
+      specialMode === SpecialMode.WALLET &&
+      justLoggedIn &&
+      !openPasskey &&
+      connectTo?.type === WalletType.PASSKEY
+    ) {
+      // A newly completed DFX sign-in leaves the form only when no passkey session is open.
+      setConnectTo(undefined);
     }
-  }, [specialMode, isLoggedIn, session, hasAddress]);
+  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized, openPasskey, locationKey, activeWallet]);
 
   useEffect(() => {
     if (isInitialized && isLoggedIn && user && loginSuccessful) {
@@ -135,6 +189,8 @@ function HomeScreenContent(): JSX.Element {
       const wallet = getWallet(tile, appParams);
       connectToRef.current = wallet;
       setConnectTo(wallet);
+    } else if (tile.link) {
+      navigate(tile.link);
     } else if (tile.next) {
       if (tile.next.options) setOptions(tile.next.options);
       const page = { page: tile.next.page, allowedTiles: tile.next.tiles };
@@ -188,6 +244,7 @@ function HomeScreenContent(): JSX.Element {
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
   useLayoutOptions({
+    noHeader: Boolean(openPasskey && connectTo?.type === WalletType.PASSKEY),
     title: isEmbedded ? title : undefined,
     backButton: hasBackButton,
     onBack: connectTo || (specialMode === SpecialMode.CONNECT && isLoggedIn) || currentPageId ? handleBack : undefined,
@@ -195,7 +252,7 @@ function HomeScreenContent(): JSX.Element {
 
   return (
     <>
-      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage ? (
+      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession ? (
         <div className="mt-4">
           <StyledLoadingSpinner size={SpinnerSize.LG} />
         </div>
@@ -209,10 +266,16 @@ function HomeScreenContent(): JSX.Element {
                 blockchain={selectedBlockchain}
                 isConnect={specialMode === SpecialMode.CONNECT}
                 onLogin={() => setLoginSuccessful(true)}
-                onCancel={() => setConnectTo(undefined)}
+                onCancel={() => {
+                  if (specialMode === SpecialMode.WALLET && connectTo.type === WalletType.PASSKEY)
+                    closedPasskey.current = openPasskey;
+                  setConnectTo(undefined);
+                }}
                 onSwitch={(type) => setConnectTo((c) => ({ ...c, type }))}
               />
             </Suspense>
+          ) : framedWallet ? (
+            <PasskeyFrameNote />
           ) : (
             <>
               <div className="flex self-start mb-6">
@@ -237,6 +300,10 @@ function HomeScreenContent(): JSX.Element {
               </div>
               <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
                 {currentPage.tiles
+                  // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
+                  .filter((t) => t.link !== pathname)
+                  // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
+                  .filter((t) => !framed || t.feature !== PASSKEY_FLAG)
                   .filter(
                     (t) =>
                       !isWallet(t) ||
@@ -246,6 +313,14 @@ function HomeScreenContent(): JSX.Element {
                           !supportsBlockchain(getWallet(t, appParams).type, appParams.blockchain as Blockchain)) ||
                         (appParams.wallets && !appParams.wallets.split(',').includes(getWallet(t, appParams).type))
                       ),
+                  )
+                  // A link tile that stands for a wallet obeys the integrator's wallets allowlist too.
+                  .filter(
+                    (t) => !t.walletType || !appParams.wallets || appParams.wallets.split(',').includes(t.walletType),
+                  )
+                  // ...and the selected blockchain: a wallet that does not serve it is not offered.
+                  .filter(
+                    (t) => !t.blockchains || !appParams.blockchain || t.blockchains.includes(appParams.blockchain as Blockchain),
                   )
                   .map((t) => (
                     <TileComponent key={t.id} tile={t} onClick={handleNext} />
@@ -276,7 +351,12 @@ function TileComponent({ tile, onClick }: { tile: Tile; onClick: (t: Tile) => vo
       className="relative aspect-square overflow-hidden"
       style={{ borderRadius: '4%', boxShadow: '0px 0px 5px 3px rgba(0, 0, 0, 0.25)' }}
     >
-      <img src={tile.img} className={tile.disabled ? 'opacity-60' : 'cursor-pointer'} onClick={() => onClick(tile)} />
+      <img
+        src={tile.img}
+        alt={tile.title && translate('screens/home', tile.title)}
+        className={tile.disabled ? 'opacity-60' : 'cursor-pointer'}
+        onClick={() => onClick(tile)}
+      />
       {tile.disabled && (
         <div
           className="absolute right-2 bottom-3 text-dfxBlue-800 font-extrabold rotate-180 uppercase"

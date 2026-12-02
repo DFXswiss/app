@@ -89,7 +89,7 @@ from develop`).
 
 ### Staging
 
-The `staging` branch deploys to [stg.app.dfx.swiss](https://stg.app.dfx.swiss).
+The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 `staging` is a separate branch: merging into `staging` is the exception a
 contributor consciously chooses; feature pull requests target `develop` by default
 (see above). Which state runs on staging is always a free choice — there
@@ -97,14 +97,29 @@ is NO obligation to keep staging up to date. Staging users decide freely when to
 sync and rebase onto the latest `develop`. No branch protection on `staging`;
 rebasing with force-push to `staging` is allowed.
 
+A pull request into `staging` runs PR CI like one into `develop`: Jest runs
+`--findRelatedTests` on the changed files under `src/` and `functions/` unless
+`ci:full` or another full-run trigger applies, and lint, Markdown format,
+`build:dev` and `widget:dev` run in full. Unlike a `develop` pull request, it
+always brings up the full-stack harness, built against `DFXswiss/backend` at
+`staging` unless a manual run names another `api_ref`.
+
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
 `staging` deploy runs.
 
 | Branch    | URL                                            | Pages project | Workflow                    |
 | --------- | ---------------------------------------------- | ------------- | --------------------------- |
-| `develop` | [dev.app.dfx.swiss](https://dev.app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
-| `staging` | [stg.app.dfx.swiss](https://stg.app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
+| `develop` | [dev-app.dfx.swiss](https://dev-app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
+| `staging` | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
 | `main`    | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
+
+DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
+host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
+passkey (`rpId: "app.dfx.swiss"`) and derive the production seed from its PRF output. No host that serves
+app or handbook code may live under `app.dfx.swiss` other than PRD itself; the handbook therefore runs on
+`handbook-app.dfx.swiss`. The retired hosts `dev.app.dfx.swiss` and `stg.app.dfx.swiss` serve no app code;
+they only answer with a 301 redirect to the new host, keeping path and query. Passkeys created on the retired
+hosts do not work on the new ones; test users create new passkeys on DEV and STG.
 
 ### Report every bug you find, including pre-existing ones
 
@@ -117,6 +132,23 @@ Whether a pre-existing bug is fixed in the same pull request is a separate
 decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
+
+## Where the logic lives
+
+This repository stays a thin client for the wallet. Wallet logic, data preparation, and calculations belong in
+[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what that API returns and sends the
+user's intent back. It does not talk to a chain node. A pull request that does that work here is incomplete, including
+work the service does not expose yet.
+
+For Bitcoin and EVM, balances, prices, fees, input selection, destination checks, history, the unsigned payment, and
+submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
+challenge, and signs the unsigned payment. It returns the signed payment.
+
+Any Spark step that needs `WALLET_BREEZ_API_KEY` or the seed stays on the device. That service may store the Spark
+address and return destination checks and prices. Lightning-address and LNURL lookup belong in that service. A pull
+request that moves the seed or the private key off the device is incomplete.
+
+Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
 
 ## Compliance AML UI
 

@@ -2,7 +2,9 @@
 
 Statische, deutschsprachige Übersichtsseite aller committeten Screenshot-Baselines,
 Design-Tokens und Markdown-Dokumentation dieses Repos. Ausgeliefert von nginx in einem
-Docker-Image hinter Basic Auth unter [handbook.app.dfx.swiss](https://handbook.app.dfx.swiss).
+Docker-Image hinter Basic Auth unter [handbook-app.dfx.swiss](https://handbook-app.dfx.swiss).
+Der Host liegt bewusst nicht unter `app.dfx.swiss`: Code auf einer Subdomain der PRD-Passkey-RP-ID
+könnte den PRD-Passkey anfordern (siehe `CONTRIBUTING.md`, Abschnitt Staging).
 
 ## Wie es funktioniert
 
@@ -63,13 +65,13 @@ HTTP Basic Auth verschluckt `#fragment` oft. Deshalb gilt der **Query-Parameter*
 (überlebt den Login) und klappt alle anderen Gruppen zu:
 
 ```
-https://handbook.app.dfx.swiss/?shot=shot-<id>
+https://handbook-app.dfx.swiss/?shot=shot-<id>
 ```
 
 Beispiel — Call-Queue-Outcome (ein Bild, Formular „Save Outcome“):
 
 ```
-https://handbook.app.dfx.swiss/?shot=shot-compliance-call-queue-outcome-spec-ts-compliance-call-queue-outcome-signature-chromium-darwin
+https://handbook-app.dfx.swiss/?shot=shot-compliance-call-queue-outcome-spec-ts-compliance-call-queue-outcome-signature-chromium-darwin
 ```
 
 `?group=<group-id>` öffnet nur die Gruppe. Jede Karte hat einen „Direktlink“.
@@ -119,7 +121,7 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
 Bei Push auf `develop` (relevante Pfade) baut `.github/workflows/handbook-deploy.yaml`
 das Image `dfxswiss/dfx-app-handbook:latest` (linux/arm64), pusht es und löst den
 serverseitigen Deploy-Hook aus. Anschliessend Smoke gegen
-`https://handbook.app.dfx.swiss/healthz`.
+`https://handbook-app.dfx.swiss/healthz`.
 
 Basic-Auth-Zugangsdaten werden **ausschliesslich** in der Deployment-Umgebung als
 `HANDBOOK_USER` / `HANDBOOK_PASSWORD` gesetzt. Weder Klartext noch Hash gehören in

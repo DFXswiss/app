@@ -1,3 +1,7 @@
+// Every branch of useTxHelper outside the passkey payment (that one lives in tx-helper-passkey.test.ts):
+// balance source per wallet, the MetaMask gasless (EIP-7702, EIP-5792) and plain paths, the browser-wallet
+// paths, the missing-address guards, canSendTransaction and the memoisation. Alby is gone: a stored 'Alby'
+// session falls through to "not supported" and cannot send from the app.
 import BigNumber from 'bignumber.js';
 import { act, renderHook } from '@testing-library/react';
 
@@ -15,6 +19,8 @@ const mockGetParamBalances = jest.fn();
 const mockGetAddressBalances = jest.fn();
 const mockConfirmSell = jest.fn();
 const mockConfirmSwap = jest.fn();
+// One object across renders: walletApi is a useMemo dependency of useTxHelper, so the memoisation case needs it stable.
+const mockWalletApi = { getBitcoinFees: jest.fn() };
 
 let mockActiveWallet: string | undefined;
 let mockSession: { address?: string } | undefined;
@@ -25,6 +31,19 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: mockSession }),
   useSell: () => ({ confirmSell: mockConfirmSell }),
   useSwap: () => ({ confirmSwap: mockConfirmSwap }),
+  useWalletApi: () => mockWalletApi,
+}));
+
+// The passkey payment pulls in the wallet-api client and with it the ESM bundle of @dfx.swiss/core, which this
+// Jest setup does not load; its path is covered by tx-helper-passkey.test.ts.
+jest.mock('../components/home/wallet/passkey-payment', () => ({
+  PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  sendPasskeyPayment: jest.fn(),
+}));
+// The session check of the passkey payment pulls in @dfx.swiss/wallet; it is covered by tx-helper-passkey.test.ts.
+jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  DFX_SESSION_MISMATCH: 'The DFX session does not belong to this wallet. Nothing was signed.',
+  dfxLoginAddress: jest.fn(),
 }));
 
 jest.mock('../contexts/app-handling.context', () => ({
@@ -50,6 +69,7 @@ jest.mock('../contexts/wallet.context', () => ({
     TRONLINK_TRX: 'TronLinkTrx',
     CLI_TRX: 'CliTrx',
     MAIL: 'Mail',
+    PASSKEY: 'Passkey',
   },
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
 }));
@@ -92,6 +112,8 @@ jest.mock('../hooks/wallets/tronlink-trx.hook', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import type { Asset, Sell, Swap } from '@dfx.swiss/react';
+import { dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
+import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WalletType } from '../contexts/wallet.context';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { TranslatedError } from '../util/translated-error';
@@ -210,14 +232,18 @@ describe('useTxHelper getBalances', () => {
     await expect(result.current.getBalances([asset], 'address', Blockchain.BITCOIN)).resolves.toBeUndefined();
   });
 
-  it('returns undefined without asking for balances of an unsupported wallet', async () => {
-    mockActiveWallet = WalletType.MAIL;
-    const { result } = renderHook(() => useTxHelper());
+  // 'LedgerBtc' and the stored 'Alby' session are not part of the WalletType mock; the hook only compares strings.
+  it.each([WalletType.MAIL, WalletType.PASSKEY, 'LedgerBtc', 'Alby'])(
+    'returns undefined without asking for balances of the unsupported wallet %s',
+    async (wallet) => {
+      mockActiveWallet = wallet;
+      const { result } = renderHook(() => useTxHelper());
 
-    await expect(result.current.getBalances([asset], 'address', Blockchain.BITCOIN)).resolves.toBeUndefined();
-    expect(mockGetAddressBalances).not.toHaveBeenCalled();
-    expect(mockGetParamBalances).not.toHaveBeenCalled();
-  });
+      await expect(result.current.getBalances([asset], 'address', Blockchain.BITCOIN)).resolves.toBeUndefined();
+      expect(mockGetAddressBalances).not.toHaveBeenCalled();
+      expect(mockGetParamBalances).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('useTxHelper sendTransaction', () => {
@@ -253,6 +279,9 @@ describe('useTxHelper sendTransaction', () => {
         await expect(result.current.sendTransaction(sell())).rejects.toThrow('Address is not defined');
       });
     }
+
+    expect(mockRequestChangeToBlockchainMetaMask).not.toHaveBeenCalled();
+    expect(mockRequestChangeToBlockchainWalletConnect).not.toHaveBeenCalled();
   });
 
   it('sends a sell through MetaMask', async () => {
@@ -285,7 +314,28 @@ describe('useTxHelper sendTransaction', () => {
     });
 
     expect(mockRequestChangeToBlockchainMetaMask).toHaveBeenCalledWith(Blockchain.ETHEREUM);
-    expect(mockCreateTransactionMetaMask.mock.calls[0][1]).toBe(otherAsset);
+    expect(mockCreateTransactionMetaMask).toHaveBeenCalledWith(
+      new BigNumber(2.5),
+      otherAsset,
+      'session-address',
+      'deposit-address',
+    );
+  });
+
+  it('sends a plain MetaMask swap when gasless is advertised without authorization or eip5792 data', async () => {
+    mockActiveWallet = WalletType.META_MASK;
+    const { result } = renderHook(() => useTxHelper());
+
+    await act(async () => {
+      await expect(result.current.sendTransaction(swap({ gaslessAvailable: true, depositTx: {} }))).resolves.toBe(
+        'metamask-hash',
+      );
+    });
+
+    expect(mockCreateTransactionMetaMask).toHaveBeenCalledTimes(1);
+    expect(mockSignEip7702Authorization).not.toHaveBeenCalled();
+    expect(mockSendCallsWithPaymaster).not.toHaveBeenCalled();
+    expect(mockConfirmSwap).not.toHaveBeenCalled();
   });
 
   it('does not use a deposit transaction without eip5792 data', async () => {
@@ -338,6 +388,14 @@ describe('useTxHelper sendTransaction', () => {
         result.current.sendTransaction(sell({ gaslessAvailable: true, eip7702Authorization: {} })),
       ).rejects.toThrow('Failed to execute gasless sell transaction');
     });
+
+    mockConfirmSell.mockResolvedValue(undefined);
+    await act(async () => {
+      await expect(
+        result.current.sendTransaction(sell({ gaslessAvailable: true, eip7702Authorization: {} })),
+      ).rejects.toBeInstanceOf(TranslatedError);
+    });
+    expect(mockCreateTransactionMetaMask).not.toHaveBeenCalled();
   });
 
   it('rejects a gasless swap without a transaction id', async () => {
@@ -457,6 +515,7 @@ describe('useTxHelper sendTransaction', () => {
     expect(mockCreateTransactionWalletConnect.mock.calls[0][0].toString()).toBe('1.5');
     expect(mockCreateTransactionWalletConnect.mock.calls[0][1]).toBe(asset);
     expect(mockCreateTransactionWalletConnect.mock.calls[0][2]).toBe('session-address');
+    expect(mockCreateTransactionWalletConnect.mock.calls[0][3]).toBe('deposit-address');
   });
 
   it.each([
@@ -477,10 +536,12 @@ describe('useTxHelper sendTransaction', () => {
     expect(createTransaction).toHaveBeenCalledTimes(1);
     expect(createTransaction.mock.calls[0][0].toString()).toBe('2.5');
     expect(createTransaction.mock.calls[0][1]).toBe(otherAsset);
+    expect(createTransaction.mock.calls[0][2]).toBe('session-address');
+    expect(createTransaction.mock.calls[0][3]).toBe('deposit-address');
   });
 
-  it('rejects an unsupported wallet', async () => {
-    mockActiveWallet = WalletType.MAIL;
+  it.each([WalletType.MAIL, 'LedgerBtc', 'Alby'])('rejects the unsupported wallet %s', async (wallet) => {
+    mockActiveWallet = wallet;
     const { result } = renderHook(() => useTxHelper());
 
     await act(async () => {
@@ -512,12 +573,53 @@ describe('useTxHelper canSendTransaction', () => {
     },
   );
 
-  it('does not allow sending for an unsupported wallet', () => {
-    mockActiveWallet = WalletType.MAIL;
-    const { result } = renderHook(() => useTxHelper());
+  describe('the passkey wallet', () => {
+    const keys = {} as NonNullable<OpenPasskey['keys']>;
 
-    expect(result.current.canSendTransaction()).toBe(false);
+    beforeEach(() => {
+      mockActiveWallet = WalletType.PASSKEY;
+      jest.mocked(dfxLoginAddress).mockReturnValue('session-address');
+    });
+
+    afterEach(() => {
+      act(() => setOpenPasskey(undefined));
+      jest.mocked(dfxLoginAddress).mockReset();
+    });
+
+    it('allows sending only while the wallet is open with its own DFX session', () => {
+      const { result } = renderHook(() => useTxHelper());
+      // Locked: after a reload the DFX session survives, the key ring does not.
+      expect(result.current.canSendTransaction()).toBe(false);
+
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' }));
+      expect(result.current.canSendTransaction()).toBe(false);
+
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest', keys }));
+      expect(result.current.canSendTransaction()).toBe(true);
+      expect(dfxLoginAddress).toHaveBeenCalledWith(keys);
+    });
+
+    it('does not allow sending for a DFX session of another address or without an address', () => {
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest', keys }));
+      jest.mocked(dfxLoginAddress).mockReturnValue('other-address');
+      const { result, rerender } = renderHook(() => useTxHelper());
+      expect(result.current.canSendTransaction()).toBe(false);
+
+      mockSession = {};
+      rerender();
+      expect(result.current.canSendTransaction()).toBe(false);
+    });
   });
+
+  it.each([WalletType.MAIL, WalletType.TRUST_TRX, 'Alby', 'LedgerBtc', 'CliBtc'])(
+    'does not allow sending for %s',
+    (wallet) => {
+      mockActiveWallet = wallet;
+      const { result } = renderHook(() => useTxHelper());
+
+      expect(result.current.canSendTransaction()).toBe(false);
+    },
+  );
 });
 
 describe('useTxHelper memoisation', () => {

@@ -13,12 +13,14 @@ import {
   openScreen,
   queryOne,
   queryRows,
+  required,
   test,
   waitForRow,
   withDb,
 } from './fixtures';
 import { apiGet, apiPut } from './fixtures/api-client';
-import { cleanupCreatedData, createBuy, createTransaction, createUser } from './fixtures/factories';
+import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -581,6 +583,60 @@ test.describe('Buy flow', () => {
     await expect(confirmBtn).toBeVisible();
     await confirmBtn.click();
     await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
+    // The stack host is no test host of the app (util/test-network), so the completion offers no simulation.
+    await expect(page.getByTestId('test-simulation')).toHaveCount(0);
+  });
+
+  // The simulation buttons show only on a DEV/STG/local page host; the page opens through the localhost forwarder.
+  test('/buy on a test host: Simulate payment books the bank payment of the confirmed buy', async ({ page }) => {
+    test.setTimeout(120000);
+    const user = await createUser({ tag: 'buy-simulate', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const capture = attachPaymentInfoCapture(page);
+    await ensurePasskeyPage();
+
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/buy?lang=en`, user.jwt);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en`);
+    await page.waitForLoadState('networkidle');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, 'the buy must reach Payment Information').toBe('payment');
+    const apiBuy = required(capture.get(), 'PUT /buy/paymentInfos body');
+
+    await page.getByRole('button', { name: /Click here once you have issued the transfer/i }).click();
+    await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
+    const simulation = page.getByTestId('test-simulation');
+    await expect(simulation.getByText('Test environment only')).toBeVisible();
+
+    const simulated = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && /\/buy\/\d+\/simulatePayment$/.test(new URL(response.url()).pathname),
+      { timeout: 30000 },
+    );
+    await simulation.getByRole('button', { name: 'Simulate payment' }).click();
+    expect((await simulated).ok()).toBe(true);
+    await expect(
+      simulation.getByText('Payment simulated. The purchase is now processed like a real bank transfer.'),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(simulation.getByRole('button', { name: 'Simulate payment' })).toHaveCount(0);
+
+    // The API booked the incoming transfer of this buy: one credit with its remittance, amount and currency.
+    const route = required(
+      await queryOne<{ id: number; bankUsage: string }>(
+        `SELECT id, "bankUsage" AS "bankUsage" FROM buy WHERE "userId" = $1 ORDER BY id DESC LIMIT 1`,
+        [user.userId],
+      ),
+      'buy route of the user',
+    );
+    const credits = await queryRows<{ id: number; amount: number; currency: string; creditDebitIndicator: string }>(
+      `SELECT id, amount, currency, "creditDebitIndicator" AS "creditDebitIndicator"
+       FROM bank_tx WHERE "remittanceInfo" = $1`,
+      [route.bankUsage],
+    );
+    for (const credit of credits) trackRow('bank_tx', credit.id);
+    expect(credits).toHaveLength(1);
+    expect(Number(credits[0].amount)).toBeCloseTo(Number(apiBuy.amount), 2);
+    expect(credits[0].currency).toBe('CHF');
+    expect(credits[0].creditDebitIndicator).toBe('CRDT');
   });
 
   test('/buy and /buy/info: provisional approval exposes bank details without transfer confirmation', async ({

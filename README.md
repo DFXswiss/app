@@ -4,6 +4,12 @@ Reusable web widget to buy, sell and swap crypto assets
 
 ![ ](https://dfx.swiss/images/app/iframe.png)
 
+## Where wallet logic lives
+
+Wallet logic, data preparation, and calculations belong in
+[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). This repository stays a thin client for that wallet.
+The binding rule is [CONTRIBUTING.md](CONTRIBUTING.md#where-the-logic-lives).
+
 ## Local Development
 
 ### Prerequisites
@@ -88,6 +94,8 @@ DFX services can be integrated using a browser redirect to [app.dfx.swiss](https
 
 DFX services can be integrated by opening [app.dfx.swiss](https://app.dfx.swiss/) with the desired parameters (see [below](#query-parameters)) in an Iframe. See the [code example](#iframe-example) below. The `allow="clipboard-write"` attribute should be set on the Iframe, as Chromium-based browsers reject `navigator.clipboard.writeText` in cross-origin Iframes without it.
 
+The DFX Wallet (`/wallet` and its subpages) does not run in an Iframe. Loaded directly, these pages are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`, so the browser refuses to frame them. Inside a framed app (reached by in-app navigation from another page), the app hides the wallet entries and shows on the wallet pages only a link that opens the DFX Wallet in its own tab; it never starts the passkey login or shows the wallet there. Open the DFX Wallet in its own tab or window.
+
 On cancel or completion, a message will be sent on the window object of the browser. See [below](#close-message) for details on the message format. Only accept messages whose `event.origin` is `https://app.dfx.swiss` and whose `event.source` is the Iframe's `contentWindow` (see the [code example](#iframe-example)). If a redirect URI is specified, the user will be redirected to this URI (see [redirect](#redirect)).
 
 #### Web Component
@@ -120,8 +128,14 @@ For selling or swapping, the integrator should provide the available asset balan
 
 If no credentials are provided during opening, the user will be presented with a guided tour. He will be asked to connect a wallet of his choice, which will be used to log in to DFX. The following wallets are currently supported (depending on the crypto asset the user selects).
 
+- DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
+  dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
+  (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
+  `@dfx.swiss/wallet` names as its relying party: the pinned `0.2.0-beta.1` still names the retired
+  `dev.app.dfx.swiss`/`stg.app.dfx.swiss`, so on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` the wallet shows
+  "The wallet is not available on this host." until a release with the new hosts is pinned
 - Mobile apps
-  - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc)
+  - [DFX BTC Taro Wallet](https://dfx.swiss/app/btc) (only in integrations that select it via `mode`)
   - All apps compatible with [WalletConnect](https://walletconnect.com/explorer?type=wallet)
 - Browser extensions
   - [MetaMask](https://metamask.io/)
