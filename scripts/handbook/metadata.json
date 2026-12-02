@@ -337,7 +337,7 @@
   },
   "partner-dashboard-design": {
     "title": "Partner Wallets – historische Designvorlagen",
-    "description": "Die manuell freigegebenen Desktop-, Mobil- und weiteren Designvorlagen der Partnerstatistik. Sie dienen als unveränderliche historische Referenzen für den Vergleich mit dem fixture-basierten Frontend."
+    "description": "Die zwei manuell freigegebenen Originaldesigns der Partnerstatistik: das Desktopdesign und das Mobildesign. Sie dienen als unveränderliche historische Referenzen für den Vergleich mit dem fixture-basierten Frontend."
   },
   "docs": {
     "docs/EIP7702-Implementierungsplan.md": {

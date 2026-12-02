@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DashboardRequest, PartnerChartProps, PartnerSnapshot, ReferenceRate } from '../types';
 
@@ -147,6 +148,82 @@ describe('PartnerDashboard', () => {
     fireEvent.click(screen.getByTestId('granularity-week'));
     await waitFor(() => expect(load).toHaveBeenLastCalledWith({ period: 90, granularity: 'week' }, expect.any(AbortSignal)));
     expect(await screen.findByTestId('partner-metric-chart')).toHaveAttribute('data-granularity', 'week');
+  });
+
+  it('hides a completed snapshot in the commit that selects a different request', async () => {
+    const period90Day = deferred<PartnerSnapshot>();
+    const period90Week = deferred<PartnerSnapshot>();
+    const period365Week = deferred<PartnerSnapshot>();
+    const snapshotWithTotal = (total: number) =>
+      snapshot({
+        volume: total,
+        buckets: [
+          {
+            from: '2026-11-03',
+            to: '2026-11-04',
+            volume: { buy: total, sell: 0, swap: 0, total },
+            transactions: { buy: 1, sell: 0, swap: 0, total: 1 },
+          },
+        ],
+      });
+    const load = jest.fn((request: DashboardRequest) => {
+      if (request.period === 30) return Promise.resolve(snapshot());
+      if (request.period === 90 && request.granularity === 'day') return period90Day.promise;
+      if (request.period === 90) return period90Week.promise;
+      return period365Week.promise;
+    });
+    const commits: Array<{
+      period90: boolean;
+      week: boolean;
+      loading: boolean;
+      chartTotal: string | null;
+      kpiVolume: string | null;
+    }> = [];
+    let observeCommits = false;
+    const recordCommit = () => {
+      if (!observeCommits) return;
+      commits.push({
+        period90: document.querySelector('[data-testid="period-90"]')?.getAttribute('aria-pressed') === 'true',
+        week: document.querySelector('[data-testid="granularity-week"]')?.getAttribute('aria-pressed') === 'true',
+        loading: document.querySelector('[data-testid="dashboard-loading"]') != null,
+        chartTotal: document.querySelector('[data-testid="partner-metric-chart"]')?.getAttribute('data-total') ?? null,
+        kpiVolume: document.querySelector('[data-testid="kpi-volume"]')?.textContent ?? null,
+      });
+    };
+
+    render(
+      <Profiler id="partner-dashboard" onRender={recordCommit}>
+        <PartnerDashboard load={load} getRate={jest.fn().mockResolvedValue(demoRate)} />
+      </Profiler>,
+    );
+    expect(await screen.findByTestId('partner-metric-chart')).toHaveAttribute('data-total', '100');
+    observeCommits = true;
+
+    fireEvent.click(screen.getByTestId('period-90'));
+    expect(screen.getByTestId('period-90')).toHaveAttribute('aria-pressed', 'true');
+    expect(commits.some((commit) => commit.period90 && commit.loading)).toBe(true);
+    expect(commits.some((commit) => commit.period90 && commit.chartTotal === '100')).toBe(false);
+    expect(commits.some((commit) => commit.period90 && commit.kpiVolume?.includes('100 CHF'))).toBe(false);
+
+    await act(async () => period90Day.resolve(snapshotWithTotal(900)));
+    expect(await screen.findByTestId('partner-metric-chart')).toHaveAttribute('data-total', '900');
+
+    commits.length = 0;
+    fireEvent.click(screen.getByTestId('granularity-week'));
+    expect(screen.getByTestId('granularity-week')).toHaveAttribute('aria-pressed', 'true');
+    expect(commits.some((commit) => commit.week && commit.loading)).toBe(true);
+    expect(commits.some((commit) => commit.week && commit.chartTotal === '900')).toBe(false);
+    expect(commits.some((commit) => commit.week && commit.kpiVolume?.includes('900 CHF'))).toBe(false);
+
+    fireEvent.click(screen.getByTestId('period-365'));
+    expect(screen.getByTestId('period-365')).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => period90Week.resolve(snapshotWithTotal(901)));
+    expect(screen.getByTestId('dashboard-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('partner-metric-chart')).not.toBeInTheDocument();
+
+    await act(async () => period365Week.resolve(snapshotWithTotal(365)));
+    expect(await screen.findByTestId('partner-metric-chart')).toHaveAttribute('data-total', '365');
+    expect(load).toHaveBeenLastCalledWith({ period: 365, granularity: 'week' }, expect.any(AbortSignal));
   });
 
   it('shows the pending exchange-rate state without pretending referral conversion is available', async () => {

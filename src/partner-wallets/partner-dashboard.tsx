@@ -30,14 +30,15 @@ import './styles.css';
 
 type SnapshotState =
   | { status: 'loading' }
-  | { status: 'ready'; snapshot: PartnerSnapshot }
-  | { status: 'error' };
+  | { status: 'ready'; request: DashboardRequest; snapshot: PartnerSnapshot }
+  | { status: 'error'; request: DashboardRequest };
 
 type RateState =
   | { status: 'pending' }
   | { status: 'ready'; rate: ReferenceRate }
   | { status: 'error' };
 
+const LOADING_SNAPSHOT_STATE: SnapshotState = { status: 'loading' };
 const CURRENCIES: Currency[] = ['CHF', 'EUR', 'USD'];
 const LANGUAGES: Language[] = ['en', 'de', 'fr', 'it'];
 const PERIODS: Period[] = [30, 90, 365];
@@ -48,20 +49,20 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
   const [theme, setTheme] = useState<Theme>('light');
   const [currency, setCurrency] = useState<Currency>('CHF');
   const [request, setRequest] = useState<DashboardRequest>({ period: 30, granularity: 'day' });
-  const [snapshotState, setSnapshotState] = useState<SnapshotState>({ status: 'loading' });
+  const [snapshotState, setSnapshotState] = useState<SnapshotState>(LOADING_SNAPSHOT_STATE);
   const [rateState, setRateState] = useState<RateState>({ status: 'pending' });
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [rateAttempt, setRateAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    setSnapshotState({ status: 'loading' });
+    setSnapshotState(LOADING_SNAPSHOT_STATE);
     void (async () => {
       try {
         const snapshot = await load(request, controller.signal);
-        if (!controller.signal.aborted) setSnapshotState({ status: 'ready', snapshot });
+        if (!controller.signal.aborted) setSnapshotState({ status: 'ready', request, snapshot });
       } catch {
-        if (!controller.signal.aborted) setSnapshotState({ status: 'error' });
+        if (!controller.signal.aborted) setSnapshotState({ status: 'error', request });
       }
     })();
     return () => controller.abort();
@@ -88,17 +89,24 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
   const effectiveCurrency = rateState.status === 'ready' ? currency : 'CHF';
   const volumeFactor = chfFactor(effectiveCurrency, rate);
   const referralFactor = eurFactor(effectiveCurrency, rate);
+  const snapshotMatchesRequest =
+    snapshotState.status === 'loading' ||
+    (snapshotState.request.period === request.period && snapshotState.request.granularity === request.granularity);
+  const visibleSnapshotState: SnapshotState = snapshotMatchesRequest ? snapshotState : LOADING_SNAPSHOT_STATE;
   const convertedBuckets = useMemo(
-    () => (snapshotState.status === 'ready' ? convertBuckets(snapshotState.snapshot.buckets, volumeFactor) : []),
-    [snapshotState, volumeFactor],
+    () =>
+      visibleSnapshotState.status === 'ready'
+        ? convertBuckets(visibleSnapshotState.snapshot.buckets, volumeFactor)
+        : [],
+    [visibleSnapshotState, volumeFactor],
   );
   const convertedReferral =
-    snapshotState.status === 'ready'
+    visibleSnapshotState.status === 'ready'
       ? {
-          volume: convertValue(snapshotState.snapshot.referral.volume, referralFactor),
-          earned: convertValue(snapshotState.snapshot.referral.earned, referralFactor),
-          paid: convertValue(snapshotState.snapshot.referral.paid, referralFactor),
-          open: convertValue(snapshotState.snapshot.referral.open, referralFactor),
+          volume: convertValue(visibleSnapshotState.snapshot.referral.volume, referralFactor),
+          earned: convertValue(visibleSnapshotState.snapshot.referral.earned, referralFactor),
+          paid: convertValue(visibleSnapshotState.snapshot.referral.paid, referralFactor),
+          open: convertValue(visibleSnapshotState.snapshot.referral.open, referralFactor),
         }
       : null;
   const rateStatus =
@@ -120,7 +128,7 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
 
   return (
     <section className={`partner-dashboard-root theme-${theme}`} data-testid="partner-dashboard-root" data-theme={theme}>
-      <div className={`partner-dashboard-shell${snapshotState.status === 'error' ? ' has-error' : ''}`}>
+      <div className={`partner-dashboard-shell${visibleSnapshotState.status === 'error' ? ' has-error' : ''}`}>
         <header className="partner-header" data-testid="partner-header">
           <div className="partner-brand-lockup">
             <img className="partner-logo" src={theme === 'light' ? logoDark : logoWhite} alt="DFX" />
@@ -150,7 +158,7 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
           </div>
         </header>
 
-        {snapshotState.status === 'error' ? (
+        {visibleSnapshotState.status === 'error' ? (
           <div className="partner-state partner-error" data-testid="dashboard-error" role="alert">
             <p>{copy.dataError}</p>
             <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
@@ -208,12 +216,12 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
               </div>
             </div>
 
-            {snapshotState.status === 'loading' ? (
+            {visibleSnapshotState.status === 'loading' ? (
               <div className="partner-state partner-loading" data-testid="dashboard-loading" role="status">
                 <span className="partner-spinner" aria-hidden="true" />
                 {copy.loading}
               </div>
-            ) : !hasDisplayData(snapshotState.snapshot) ? (
+            ) : !hasDisplayData(visibleSnapshotState.snapshot) ? (
               <div className="partner-state partner-empty" data-testid="dashboard-empty">
                 {copy.empty}
               </div>
@@ -224,10 +232,10 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
                     testId="kpi-volume"
                     label={copy.totalVolume}
                     wide
-                    unavailable={snapshotState.snapshot.volume == null ? copy.unavailable : undefined}
+                    unavailable={visibleSnapshotState.snapshot.volume == null ? copy.unavailable : undefined}
                   >
                     {formatMoney(
-                      convertValue(snapshotState.snapshot.volume, volumeFactor),
+                      convertValue(visibleSnapshotState.snapshot.volume, volumeFactor),
                       effectiveCurrency,
                       locale,
                       copy.withheld,
@@ -237,16 +245,16 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
                   <KpiTile
                     testId="kpi-transactions"
                     label={copy.transactions}
-                    unavailable={snapshotState.snapshot.transactions == null ? copy.unavailable : undefined}
+                    unavailable={visibleSnapshotState.snapshot.transactions == null ? copy.unavailable : undefined}
                   >
-                    {formatNumber(snapshotState.snapshot.transactions, locale, copy.withheld)}
+                    {formatNumber(visibleSnapshotState.snapshot.transactions, locale, copy.withheld)}
                   </KpiTile>
                   <KpiTile
                     testId="kpi-active-users"
                     label={copy.activeUsers}
-                    unavailable={snapshotState.snapshot.activeUsers == null ? copy.unavailable : undefined}
+                    unavailable={visibleSnapshotState.snapshot.activeUsers == null ? copy.unavailable : undefined}
                   >
-                    {formatNumber(snapshotState.snapshot.activeUsers, locale, copy.withheld)}
+                    {formatNumber(visibleSnapshotState.snapshot.activeUsers, locale, copy.withheld)}
                   </KpiTile>
                 </div>
                 <div className="partner-kpi-secondary-grid" data-testid="kpi-secondary-grid">
@@ -254,10 +262,10 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
                     testId="kpi-avg"
                     label={copy.averageVolume}
                     secondary
-                    unavailable={snapshotState.snapshot.averageVolume == null ? copy.unavailable : undefined}
+                    unavailable={visibleSnapshotState.snapshot.averageVolume == null ? copy.unavailable : undefined}
                   >
                     {formatMoney(
-                      convertValue(snapshotState.snapshot.averageVolume, volumeFactor),
+                      convertValue(visibleSnapshotState.snapshot.averageVolume, volumeFactor),
                       effectiveCurrency,
                       locale,
                       copy.withheld,
@@ -268,9 +276,9 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
                     testId="kpi-new-users"
                     label={copy.newUsers}
                     secondary
-                    unavailable={snapshotState.snapshot.newUsers == null ? copy.unavailable : undefined}
+                    unavailable={visibleSnapshotState.snapshot.newUsers == null ? copy.unavailable : undefined}
                   >
-                    {formatNumber(snapshotState.snapshot.newUsers, locale, copy.withheld)}
+                    {formatNumber(visibleSnapshotState.snapshot.newUsers, locale, copy.withheld)}
                   </KpiTile>
                 </div>
               </>
@@ -278,25 +286,25 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
           </section>
         )}
 
-        {snapshotState.status === 'ready' && hasDisplayData(snapshotState.snapshot) ? (
+        {visibleSnapshotState.status === 'ready' && hasDisplayData(visibleSnapshotState.snapshot) ? (
           <div className="partner-dashboard-content">
             <PartnerChart
               buckets={convertedBuckets}
-              from={snapshotState.snapshot.from}
-              to={snapshotState.snapshot.to}
+              from={visibleSnapshotState.snapshot.from}
+              to={visibleSnapshotState.snapshot.to}
               currency={effectiveCurrency}
               locale={locale}
               granularity={request.granularity}
               theme={theme}
               labels={copy.chart}
-              visibilityThreshold={snapshotState.snapshot.visibilityThreshold}
+              visibilityThreshold={visibleSnapshotState.snapshot.visibilityThreshold}
             />
 
             <div className="partner-breakdown-grid">
               <BreakdownPanel
                 testId="bars-assets"
                 title={copy.assets}
-                rows={snapshotState.snapshot.assets}
+                rows={visibleSnapshotState.snapshot.assets}
                 factor={volumeFactor}
                 currency={effectiveCurrency}
                 locale={locale}
@@ -305,7 +313,7 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
               <BreakdownPanel
                 testId="bars-fiat"
                 title={copy.fiat}
-                rows={snapshotState.snapshot.fiat}
+                rows={visibleSnapshotState.snapshot.fiat}
                 factor={volumeFactor}
                 currency={effectiveCurrency}
                 locale={locale}
@@ -314,7 +322,7 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
               <BreakdownPanel
                 testId="bars-blockchains"
                 title={copy.blockchains}
-                rows={snapshotState.snapshot.blockchains}
+                rows={visibleSnapshotState.snapshot.blockchains}
                 factor={volumeFactor}
                 currency={effectiveCurrency}
                 locale={locale}
@@ -323,7 +331,7 @@ export function PartnerDashboard({ load, getRate, initialLanguage = 'de' }: Part
               <BreakdownPanel
                 testId="bars-payment-methods"
                 title={copy.paymentMethods}
-                rows={snapshotState.snapshot.paymentMethods}
+                rows={visibleSnapshotState.snapshot.paymentMethods}
                 factor={volumeFactor}
                 currency={effectiveCurrency}
                 locale={locale}

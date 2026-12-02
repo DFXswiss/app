@@ -36,6 +36,14 @@ Its request handler and path guards have dependency-free source tests:
 node --test e2e/partner-dashboard-visual/preview-server.node-test.mjs
 ```
 
+Run the fixture adapter's committed-baseline and negative-path tests with source coverage:
+
+```sh
+node --test --experimental-test-coverage \
+  --test-coverage-include='e2e/partner-dashboard-visual/fixture.ts' \
+  e2e/partner-dashboard-visual/fixture.node-test.ts
+```
+
 Because those tests inject the already-built output directory, the orchestrator should smoke the startup wiring
 separately by starting `node e2e/partner-dashboard-visual/serve.mjs` and requesting `/`, `/entry.js`,
 `/fixture-responses.json` and `/logo.svg`
