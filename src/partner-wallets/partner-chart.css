@@ -8,7 +8,7 @@
   border: 1px solid var(--partner-chart-border);
   border-radius: 14px;
   color: var(--partner-chart-text);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  font-family: 'Partner Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
   min-width: 0;
   padding: 18px;
 }
@@ -42,7 +42,7 @@
 
 .partner-chart__heading p {
   color: var(--partner-chart-axis);
-  font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'Partner Source Code Pro', 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1.4;
   margin: 3px 0 0;
@@ -65,7 +65,7 @@
   border-radius: 999px;
   color: var(--partner-chart-axis);
   cursor: pointer;
-  font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'Partner Source Code Pro', 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 16.5px;
   min-height: 28px;
@@ -94,12 +94,14 @@
 }
 
 .partner-chart__plot {
-  height: 275px;
+  height: 278px;
   min-width: 0;
 }
 
 .partner-chart__plot .apexcharts-canvas,
 .partner-chart__plot .apexcharts-svg {
+  font-size: 16px !important;
+  line-height: 1.5;
   max-width: 100%;
 }
 
@@ -148,7 +150,7 @@
 .partner-chart__table {
   border-collapse: collapse;
   color: var(--partner-chart-text);
-  font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'Partner Source Code Pro', 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 1.45;
   width: 100%;

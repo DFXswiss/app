@@ -30,10 +30,10 @@ interface SourceBreakdownRow {
 }
 
 interface StatisticPayload {
-  period: { from: string; to: string };
+  period: { from: string };
   totals: {
-    volume: SourceValues & { total: number | null };
-    transactions: SourceValues & { total: number | null };
+    volume: { total: number | null };
+    transactions: { total: number | null };
     averageTransactionVolume: number | null;
     activeUsers: number | null;
     newUsers: number | null;
@@ -62,6 +62,13 @@ interface TimelineBucket {
 interface TimelinePayload {
   buckets: TimelineBucket[];
 }
+
+interface PeriodInput {
+  stats: StatisticPayload;
+  timeline: TimelinePayload;
+}
+
+export type PeriodInputs = Record<string, PeriodInput>;
 
 const FIXTURE_TO = '2026-12-02T11:00:00.000Z';
 
@@ -136,17 +143,54 @@ function breakdown(rows: SourceBreakdownRow[], asset = false): BreakdownRow[] {
   return [...totals.values()].sort((left, right) => (right.volume ?? 0) - (left.volume ?? 0));
 }
 
-function snapshot(responses: FixtureResponses, scenario: Scenario, _request: DashboardRequest): PartnerSnapshot {
-  const [statisticPath, statisticResponse] = fixtureEntry(
-    responses,
-    scenario,
-    (path) => path.startsWith('/v1/statistic/partner?') && !path.includes('/timeline?'),
-  );
-  const [timelinePath, timelineResponse] = fixtureEntry(responses, scenario, (path) =>
-    path.startsWith('/v1/statistic/partner/timeline?'),
-  );
-  const statistic = jsonResponse<StatisticPayload>(statisticPath, statisticResponse);
-  const timeline = jsonResponse<TimelinePayload>(timelinePath, timelineResponse);
+function requestedPeriodInput(periodInputs: PeriodInputs, request: DashboardRequest): PeriodInput {
+  const values = request as unknown as Record<string, unknown>;
+  const periodValue = values.days ?? values.periodDays ?? values.period;
+  const nestedDays =
+    typeof periodValue === 'object' && periodValue !== null
+      ? (periodValue as Record<string, unknown>).days
+      : periodValue;
+  let days = Number(nestedDays);
+
+  if (!Number.isFinite(days) && typeof values.from === 'string' && typeof values.to === 'string') {
+    const span = (Date.parse(values.to) - Date.parse(values.from)) / 86_400_000;
+    days = [30, 90, 365].reduce((closest, candidate) =>
+      Math.abs(candidate - span) < Math.abs(closest - span) ? candidate : closest,
+    );
+  }
+
+  const granularity = String(values.granularity ?? values.group ?? '').toLowerCase();
+  const key = `${days}/${granularity}`;
+  const input = periodInputs[key];
+  if (!input) throw new Error(`Missing synthetic period input: ${key}`);
+  return input;
+}
+
+function snapshot(
+  responses: FixtureResponses,
+  periodInputs: PeriodInputs,
+  scenario: Scenario,
+  request: DashboardRequest,
+): PartnerSnapshot {
+  let statistic: StatisticPayload;
+  let timeline: TimelinePayload;
+
+  if (scenario === 'filled') {
+    const input = requestedPeriodInput(periodInputs, request);
+    statistic = input.stats;
+    timeline = input.timeline;
+  } else {
+    const [statisticPath, statisticResponse] = fixtureEntry(
+      responses,
+      scenario,
+      (path) => path.startsWith('/v1/statistic/partner?') && !path.includes('/timeline?'),
+    );
+    const [timelinePath, timelineResponse] = fixtureEntry(responses, scenario, (path) =>
+      path.startsWith('/v1/statistic/partner/timeline?'),
+    );
+    statistic = jsonResponse<StatisticPayload>(statisticPath, statisticResponse);
+    timeline = jsonResponse<TimelinePayload>(timelinePath, timelineResponse);
+  }
 
   return {
     from: statistic.period.from,
@@ -190,11 +234,11 @@ function abort(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('The operation was aborted', 'AbortError');
 }
 
-export function createFixtureProvider(responses: FixtureResponses, scenario: Scenario) {
+export function createFixtureProvider(responses: FixtureResponses, periodInputs: PeriodInputs, scenario: Scenario) {
   return {
     async load(request: DashboardRequest, signal: AbortSignal): Promise<PartnerSnapshot> {
       abort(signal);
-      const result = snapshot(responses, scenario, request);
+      const result = snapshot(responses, periodInputs, scenario, request);
       abort(signal);
       return result;
     },

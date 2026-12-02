@@ -24,7 +24,7 @@ import type {
   Theme,
 } from './types';
 import { BreakdownPanel, KpiTile, ReferralCard, SegmentedControl } from './ui';
-import logoDark from './assets/logo-dark.svg';
+import logoDark from '../static/assets/logo-dark.svg';
 import logoWhite from './assets/logo-white.svg';
 import './styles.css';
 
@@ -130,31 +130,43 @@ export function PartnerDashboard({
                 { value: 'dark', label: copy.themeDark, testId: 'theme-dark' },
               ]}
               onChange={setTheme}
+              testId="theme-switcher"
             />
             <SegmentedControl
               ariaLabel={copy.language}
               value={language}
               options={LANGUAGES.map((value) => ({ value, label: value.toUpperCase(), testId: `lang-${value}` }))}
               onChange={setLanguage}
+              testId="language-switcher"
             />
           </div>
         </header>
 
         <section className="partner-kpi-period" data-testid="kpi-period-section">
           <div className="partner-filter-row">
-            <div className="partner-currency-wrap">
-              <span className="partner-filter-label">{copy.currency}</span>
-              <SegmentedControl
-                ariaLabel={copy.currency}
-                value={effectiveCurrency}
-                options={CURRENCIES.map((value) => ({ value, label: value, testId: `currency-${value.toLowerCase()}` }))}
-                onChange={setCurrency}
-                disabled={(value) => value !== 'CHF' && rateState.status !== 'ready'}
-                className="partner-currency-switcher"
-                testId="currency-switcher"
-              />
+            <div className="partner-currency-group">
+              <div className="partner-currency-wrap">
+                <span className="partner-filter-label">{copy.currency}</span>
+                <SegmentedControl
+                  ariaLabel={copy.currency}
+                  value={effectiveCurrency}
+                  options={CURRENCIES.map((value) => ({ value, label: value, testId: `currency-${value.toLowerCase()}` }))}
+                  onChange={setCurrency}
+                  disabled={(value) => value !== 'CHF' && rateState.status !== 'ready'}
+                  className="partner-currency-switcher"
+                  testId="currency-switcher"
+                />
+              </div>
+              <div className="partner-currency-status" data-testid="currency-status" data-state={rateState.status}>
+                <span>{rateStatus}</span>
+                {rateState.status === 'error' ? (
+                  <button type="button" onClick={() => setRateAttempt((attempt) => attempt + 1)}>
+                    {copy.retry}
+                  </button>
+                ) : null}
+              </div>
             </div>
-            <div className="partner-time-controls">
+            <div className="partner-time-controls" data-testid="period-controls">
               <SegmentedControl
                 ariaLabel={copy.period}
                 value={request.period}
@@ -174,14 +186,6 @@ export function PartnerDashboard({
                 className="partner-granularity-control"
               />
             </div>
-          </div>
-          <div className="partner-currency-status" data-testid="currency-status" data-state={rateState.status}>
-            <span>{rateStatus}</span>
-            {rateState.status === 'error' ? (
-              <button type="button" onClick={() => setRateAttempt((attempt) => attempt + 1)}>
-                {copy.retry}
-              </button>
-            ) : null}
           </div>
 
           {snapshotState.status === 'loading' ? (

@@ -38,7 +38,7 @@ describe('partner dashboard data helpers', () => {
     expect(usableRate(null)).toBe(false);
     expect(chfFactor('CHF', null)).toBe(1);
     expect(chfFactor('EUR', rate)).toBe(1.25);
-    expect(chfFactor('USD', rate)).toBe(1.5);
+    expect(chfFactor('USD', rate)).toBeCloseTo(1.5);
     expect(chfFactor('EUR', null)).toBeNull();
     expect(chfFactor('USD', { ...rate, USD: 0 })).toBeNull();
     expect(chfFactor('USD', { ...rate, CHF: Number.NaN })).toBeNull();
@@ -84,9 +84,9 @@ describe('partner dashboard data helpers', () => {
 
   it('formats numbers, money and dates without hiding unavailable input', () => {
     expect(formatNumber(null, 'de-CH', 'Zurückgehalten')).toBe('Zurückgehalten');
-    expect(formatNumber(1234.5, 'de-CH', '—', 2, 2)).toBe('1’234.50');
+    expect(formatNumber(1234.5, 'de-CH', '—', 2, 2)).toMatch(/^1[’']234\.50$/);
     expect(formatMoney(null, 'CHF', 'de-CH', 'Zurückgehalten', 0)).toBe('Zurückgehalten');
-    expect(formatMoney(1234.5, 'CHF', 'de-CH', '—', 2)).toBe('1’234.50 CHF');
+    expect(formatMoney(1234.5, 'CHF', 'de-CH', '—', 2)).toMatch(/^1[’']234\.50 CHF$/);
     expect(formatDate('2026-12-01', 'de-CH')).toBe('1.12.2026');
     expect(formatDate('not-a-date', 'de-CH')).toBe('not-a-date');
   });

@@ -1,28 +1,26 @@
 # Partner Dashboard visual harness
 
-This localhost-only harness renders the named `PartnerDashboard` component with synthetic data. It is a visual
-comparison aid only: it does not exercise a product route, authentication, an API, a database, or any website
-function.
+This localhost-only visual aid renders `PartnerDashboard` with committed synthetic fixtures. It does not exercise a
+product route, authentication, an API, a database or any website function.
 
-The immutable reference directory must contain the 18 supplied PNG files, their matching geometry JSON files and
-`fixture-responses.json`. The fixture adapter maps the CHF partner statistic and timeline, the EUR referral fields,
-and the EUR reference-rate feed into `PartnerDashboardProps`. Nothing under `.visual-reference/` is committed or
-served except the synthetic fixture response file on the loopback preview server.
+Preview all four data states and the nine period/group combinations from a clean checkout:
 
-Run the exact comparator from the repository root:
+```sh
+node e2e/partner-dashboard-visual/serve.mjs
+```
+
+Open `http://127.0.0.1:4173/?scenario=filled&language=de`. The preview server accepts only loopback GET and HEAD
+requests. `fixture-responses.json` and `period-inputs.json` are test-only synthetic inputs committed with the harness.
+
+Run the exact comparator against an external immutable reference directory:
 
 ```sh
 PARTNER_DASHBOARD_VISUAL_REFERENCE_DIR=.visual-reference \
   npx playwright test --config=e2e/partner-dashboard-visual/playwright.config.ts
 ```
 
-The config pins Chromium, DPR 1, reduced motion and `Europe/Zurich`; each case pins the clock to 2 December 2026.
-Screenshots use zero differing pixels, zero color threshold and no masks. Geometry JSON is compared independently,
-including viewport dimensions, text, element boxes and horizontal overflow. Traces, videos and incidental failure
-screenshots are disabled.
-
-To produce candidate images without changing or accepting the immutable references, opt in and choose a separate
-directory:
+Generate diagnostic candidate PNG and geometry files in a distinct output directory without updating references. The
+same output directory also receives `sections/*-breakdown.png` and `sections/*-referral.png` element captures:
 
 ```sh
 PARTNER_DASHBOARD_VISUAL_REFERENCE_DIR=.visual-reference \
@@ -31,5 +29,8 @@ PARTNER_DASHBOARD_VISUAL_OUTPUT_DIR=/tmp/partner-dashboard-candidates \
   npx playwright test --config=e2e/partner-dashboard-visual/playwright.config.ts
 ```
 
-Candidate generation still runs the exact comparison and therefore cannot turn a changed render into an accepted
-baseline. Playwright's `--update-snapshots` flag is rejected to protect the supplied reference directory.
+The preview matches the app shell with a fixed 48 px chrome and a native inner scroll viewport. The 18 cases use
+viewport-sized full-page screenshots, verbatim geometry text, decoded RGBA equality, zero Playwright pixel/color
+tolerance and no masks. If the immutable reference directory contains `sections/`, each of the 17 non-error scenes also
+compares `<scene>-breakdown.png` and `<scene>-referral.png` there with decoded RGBA equality. Candidate files are written
+before comparison failures; `--update-snapshots` is rejected.

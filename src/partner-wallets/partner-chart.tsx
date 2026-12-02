@@ -7,6 +7,8 @@ import { type Bucket, type Granularity, type Metric, type PartnerChartProps, typ
 
 type TradeKey = 'buy' | 'sell' | 'swap' | 'total';
 
+const DESKTOP_LABEL_COUNT = 8;
+
 const SHORT_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   day: 'numeric',
   month: 'short',
@@ -68,22 +70,48 @@ export function formatPartnerChartAxis(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
+export function partnerChartLabelIndices(bucketCount: number, compact = false): number[] {
+  if (bucketCount <= 0) return [];
+
+  const labelCount = Math.min(bucketCount, DESKTOP_LABEL_COUNT);
+  const indices = Array.from({ length: labelCount }, (_, index) =>
+    labelCount === 1 ? 0 : Math.round((index * (bucketCount - 1)) / (labelCount - 1)),
+  );
+
+  return compact && indices.length > 4 ? indices.filter((_, index) => index % 2 === 0) : indices;
+}
+
 export function buildPartnerChartOptions(
   props: Pick<PartnerChartProps, 'buckets' | 'currency' | 'granularity' | 'labels' | 'locale' | 'theme'>,
   metric: Metric,
 ): ApexOptions {
   const { buckets, currency, granularity, labels, locale, theme } = props;
-  const bucketByTime = new Map(buckets.map((bucket) => [new Date(bucket.from).getTime(), bucket]));
-  const axisColor = theme === 'dark' ? '#8a99b7' : '#566174';
-  const gridColor = theme === 'dark' ? 'rgba(255,255,255,.08)' : '#dde5f0';
+  const bucketIndexByCategory = new Map(buckets.map((bucket, index) => [bucket.from, index]));
+  const desktopLabelIndices = new Set(partnerChartLabelIndices(buckets.length));
+  const compactLabelIndices = new Set(partnerChartLabelIndices(buckets.length, true));
+  const axisColor = theme === 'dark' ? '#90a1b8' : '#566174';
+  const gridColor = theme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#dde5f0';
   const lineColor = theme === 'dark' ? '#5fa8ff' : '#1e6ef7';
+
+  const categoryLabel = (visibleIndices: ReadonlySet<number>) => (value: string) => {
+    const index = bucketIndexByCategory.get(value);
+    if (index === undefined || !visibleIndices.has(index)) return '';
+    return formatPartnerChartDate(buckets[index], granularity, locale);
+  };
+  const tooltipBucket = (value: number | string, context?: { dataPointIndex?: number }) => {
+    const dataPointIndex = context?.dataPointIndex;
+    if (dataPointIndex !== undefined && Number.isInteger(dataPointIndex)) return buckets[dataPointIndex];
+
+    const index = bucketIndexByCategory.get(String(value));
+    return index === undefined ? undefined : buckets[index];
+  };
 
   return {
     chart: {
       animations: { enabled: false },
-      background: 'transparent',
-      fontFamily: "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif",
-      parentHeightOffset: 0,
+      background: '0',
+      fontFamily: "'Partner Inter','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif",
+      parentHeightOffset: 15,
       toolbar: { show: false },
       type: 'area',
       zoom: { enabled: false },
@@ -93,15 +121,15 @@ export function buildPartnerChartOptions(
     fill: {
       type: 'gradient',
       gradient: {
-        opacityFrom: theme === 'dark' ? 0.18 : 0.12,
-        opacityTo: 0,
+        opacityFrom: theme === 'dark' ? 0.18 : 0.1,
+        opacityTo: 0.01,
         shadeIntensity: 0,
-        stops: [0, 100],
+        stops: [0, 92, 100],
       },
     },
     grid: {
       borderColor: gridColor,
-      padding: { left: 2, right: 4 },
+      padding: { left: 4, right: 4 },
       strokeDashArray: 0,
       xaxis: { lines: { show: false } },
       yaxis: { lines: { show: true } },
@@ -114,8 +142,8 @@ export function buildPartnerChartOptions(
     tooltip: {
       theme,
       x: {
-        formatter: (value: number) => {
-          const bucket = bucketByTime.get(value);
+        formatter: (value: number | string, context?: { dataPointIndex?: number }) => {
+          const bucket = tooltipBucket(value, context);
           return bucket ? formatPartnerChartDate(bucket, granularity, locale, true) : '';
         },
       },
@@ -126,38 +154,32 @@ export function buildPartnerChartOptions(
     },
     xaxis: {
       axisBorder: { color: gridColor, show: true },
-      axisTicks: { show: false },
+      axisTicks: { color: gridColor, show: false },
+      categories: buckets.map((bucket) => bucket.from),
+      crosshairs: { show: false },
       labels: {
-        datetimeUTC: true,
-        formatter: (value: string, timestamp?: number) => {
-          const bucket = bucketByTime.get(timestamp ?? Number(value));
-          return bucket ? formatPartnerChartDate(bucket, granularity, locale) : '';
-        },
+        formatter: categoryLabel(desktopLabelIndices),
         hideOverlappingLabels: true,
         rotate: 0,
         style: { colors: axisColor, fontSize: '11px' },
       },
-      tickAmount: 7,
-      tooltip: { enabled: false },
-      type: 'datetime',
+      tickAmount: 'dataPoints',
+      tickPlacement: 'on',
+      tooltip: { enabled: true },
+      type: 'category',
     },
     yaxis: {
-      decimalsInFloat: 0,
-      forceNiceScale: true,
+      forceNiceScale: metric === 'transactions',
       labels: {
         formatter: (value: number) => formatPartnerChartAxis(value, locale),
-        minWidth: 22,
-        style: { colors: [axisColor], fontSize: '11px' },
+        style: { colors: axisColor, fontSize: '11px' },
       },
-      min: 0,
-      tickAmount: 5,
     },
     responsive: [
       {
         breakpoint: 760,
         options: {
-          grid: { padding: { left: 0, right: 0 } },
-          xaxis: { tickAmount: 3 },
+          xaxis: { labels: { formatter: categoryLabel(compactLabelIndices) } },
         },
       },
     ],
@@ -181,10 +203,7 @@ export function PartnerChart(props: PartnerChartProps) {
     () => [
       {
         name: metric === 'volume' ? labels.volume : labels.transactions,
-        data: buckets.map((bucket) => ({
-          x: new Date(bucket.from).getTime(),
-          y: partnerChartValue(bucket, metric, 'total'),
-        })),
+        data: buckets.map((bucket) => partnerChartValue(bucket, metric, 'total')),
       },
     ],
     [buckets, labels.transactions, labels.volume, metric],
@@ -209,7 +228,7 @@ export function PartnerChart(props: PartnerChartProps) {
     if (!nextMetric) return;
     event.preventDefault();
     setMetric(nextMetric);
-    (nextMetric === 'volume' ? volumeTab.current : transactionsTab.current)!.focus();
+    (nextMetric === 'volume' ? volumeTab.current : transactionsTab.current)?.focus();
   };
 
   return (

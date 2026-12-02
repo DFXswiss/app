@@ -29,6 +29,7 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`,
     browserName: 'chromium',
     deviceScaleFactor: 1,
+    locale: 'de-CH',
     timezoneId: 'Europe/Zurich',
     reducedMotion: 'reduce',
     trace: 'off',

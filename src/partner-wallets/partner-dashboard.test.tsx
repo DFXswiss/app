@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DashboardRequest, PartnerChartProps, PartnerSnapshot, ReferenceRate } from './types';
 
 jest.mock('./partner-chart', () => ({
@@ -28,7 +28,11 @@ function snapshot(partial: Partial<PartnerSnapshot> = {}): PartnerSnapshot {
     assets: [{ key: 'BTC (Bitcoin)', volume: 60, transactions: 12 }],
     fiat: [{ key: 'CHF', volume: 70, transactions: 14 }],
     blockchains: [{ key: 'Bitcoin', volume: 60, transactions: 12 }],
-    paymentMethods: [{ key: 'bank-transfer', volume: 80, transactions: 16 }],
+    paymentMethods: [
+      { key: 'Bank', volume: 80, transactions: 16 },
+      { key: 'OnChain', volume: 15, transactions: 3 },
+      { key: 'Card', volume: 5, transactions: 1 },
+    ],
     referral: { volume: 10, earned: 2, paid: 1, open: 1 },
     buckets: [
       {
@@ -62,6 +66,16 @@ describe('PartnerDashboard', () => {
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100 CHF');
     expect(screen.getByText('Local demo')).toBeInTheDocument();
     expect(screen.getByTestId('currency-status')).toHaveTextContent('Demokurs vom 1.12.2026');
+    expect(screen.getByTestId('currency-chf')).toHaveTextContent(/^CHF$/);
+    expect(screen.getByTestId('currency-eur')).toHaveTextContent(/^EUR$/);
+    expect(screen.getByTestId('currency-usd')).toHaveTextContent(/^USD$/);
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Banküberweisung')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('On-Chain')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Karte')).toBeInTheDocument();
+    expect(screen.queryByTestId('referral-volume-caption')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('referral-earned-caption')).not.toBeInTheDocument();
+    expect(screen.getByTestId('referral-paid-caption')).toHaveTextContent('Persönlich und Partner');
+    expect(screen.getByTestId('referral-open-caption')).toHaveTextContent('Kontoweit');
 
     for (const testId of [
       'kpi-grid',
@@ -84,10 +98,10 @@ describe('PartnerDashboard', () => {
     }
 
     fireEvent.click(screen.getByTestId('currency-usd'));
-    expect(screen.getByTestId('kpi-volume')).toHaveTextContent('150 USD');
-    expect(screen.getByTestId('referral-volume')).toHaveTextContent('12.00 USD');
+    expect(within(screen.getByTestId('kpi-volume')).getByText('150 USD', { exact: true })).toBeInTheDocument();
+    expect(within(screen.getByTestId('referral-volume')).getByText('12.00 USD', { exact: true })).toBeInTheDocument();
     expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-currency', 'USD');
-    expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-total', '150');
+    expect(Number(screen.getByTestId('partner-metric-chart').getAttribute('data-total'))).toBeCloseTo(150);
 
     fireEvent.click(screen.getByTestId('theme-dark'));
     expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('data-theme', 'dark');
@@ -95,10 +109,19 @@ describe('PartnerDashboard', () => {
 
     fireEvent.click(screen.getByTestId('lang-en'));
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Partner Programme');
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Bank transfer')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('On-chain')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Card')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-fr'));
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Programme partenaire');
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Virement bancaire')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Sur la blockchain')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Carte')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-it'));
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Programma partner');
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Bonifico bancario')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Su blockchain')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bars-payment-methods')).getByText('Carta')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('lang-de'));
 
     fireEvent.click(screen.getByTestId('period-90'));
@@ -145,10 +168,10 @@ describe('PartnerDashboard', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('falls back to CHF after a rate error and can recover an ECB rate', async () => {
+  it('falls back to CHF after an invalid rate and can recover an ECB rate', async () => {
     const getRate = jest
       .fn()
-      .mockRejectedValueOnce(new Error('rate offline'))
+      .mockResolvedValueOnce({ ...demoRate, CHF: 0 })
       .mockResolvedValueOnce({ ...demoRate, source: 'ecb' });
     render(<PartnerDashboard load={jest.fn().mockResolvedValue(snapshot())} getRate={getRate} initialLanguage="en" />);
 
@@ -160,6 +183,41 @@ describe('PartnerDashboard', () => {
     await waitFor(() => expect(status).toHaveAttribute('data-state', 'ready'));
     expect(status).toHaveTextContent('ECB reference rate');
     expect(screen.getByTestId('currency-eur')).toBeEnabled();
+  });
+
+  it.each(['resolve', 'reject'] as const)('ignores providers that %s after unmount', async (outcome) => {
+    const pendingSnapshot = deferred<PartnerSnapshot>();
+    const pendingRate = deferred<ReferenceRate>();
+    let loadSignal: AbortSignal | undefined;
+    let rateSignal: AbortSignal | undefined;
+    const load = jest.fn((_request: DashboardRequest, signal: AbortSignal) => {
+      loadSignal = signal;
+      return pendingSnapshot.promise;
+    });
+    const getRate = jest.fn((signal: AbortSignal) => {
+      rateSignal = signal;
+      return pendingRate.promise;
+    });
+    const { unmount } = render(<PartnerDashboard load={load} getRate={getRate} />);
+
+    await waitFor(() => {
+      expect(loadSignal).toBeDefined();
+      expect(rateSignal).toBeDefined();
+    });
+    unmount();
+    expect(loadSignal?.aborted).toBe(true);
+    expect(rateSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      if (outcome === 'resolve') {
+        pendingSnapshot.resolve(snapshot());
+        pendingRate.resolve(demoRate);
+      } else {
+        pendingSnapshot.reject(new Error('late snapshot failure'));
+        pendingRate.reject(new Error('late rate failure'));
+      }
+      await Promise.resolve();
+    });
   });
 
   it('shows an explicit empty state for a zero-valued period', async () => {

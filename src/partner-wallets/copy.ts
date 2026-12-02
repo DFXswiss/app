@@ -105,7 +105,14 @@ export const COPY: Record<Language, DashboardCopy> = {
       swap: 'Swap',
       total: 'Gesamt',
     },
-    rowLabels: { 'bank-transfer': 'Banküberweisung', 'on-chain': 'On-Chain', card: 'Karte' },
+    rowLabels: {
+      Bank: 'Banküberweisung',
+      OnChain: 'On-Chain',
+      Card: 'Karte',
+      'bank-transfer': 'Banküberweisung',
+      'on-chain': 'On-Chain',
+      card: 'Karte',
+    },
   },
   en: {
     title: 'Non-Custodial Partner Programme',
@@ -161,7 +168,14 @@ export const COPY: Record<Language, DashboardCopy> = {
       swap: 'Swap',
       total: 'Total',
     },
-    rowLabels: { 'bank-transfer': 'Bank transfer', 'on-chain': 'On-chain', card: 'Card' },
+    rowLabels: {
+      Bank: 'Bank transfer',
+      OnChain: 'On-chain',
+      Card: 'Card',
+      'bank-transfer': 'Bank transfer',
+      'on-chain': 'On-chain',
+      card: 'Card',
+    },
   },
   fr: {
     title: 'Programme partenaire non dépositaire',
@@ -217,7 +231,14 @@ export const COPY: Record<Language, DashboardCopy> = {
       swap: 'Échange',
       total: 'Total',
     },
-    rowLabels: { 'bank-transfer': 'Virement bancaire', 'on-chain': 'On-chain', card: 'Carte' },
+    rowLabels: {
+      Bank: 'Virement bancaire',
+      OnChain: 'Sur la blockchain',
+      Card: 'Carte',
+      'bank-transfer': 'Virement bancaire',
+      'on-chain': 'Sur la blockchain',
+      card: 'Carte',
+    },
   },
   it: {
     title: 'Programma partner non-custodial',
@@ -273,6 +294,13 @@ export const COPY: Record<Language, DashboardCopy> = {
       swap: 'Scambio',
       total: 'Totale',
     },
-    rowLabels: { 'bank-transfer': 'Bonifico bancario', 'on-chain': 'On-chain', card: 'Carta' },
+    rowLabels: {
+      Bank: 'Bonifico bancario',
+      OnChain: 'Su blockchain',
+      Card: 'Carta',
+      'bank-transfer': 'Bonifico bancario',
+      'on-chain': 'Su blockchain',
+      card: 'Carta',
+    },
   },
 };

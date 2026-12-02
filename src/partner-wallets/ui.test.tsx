@@ -5,7 +5,7 @@ import { BreakdownPanel, KpiTile, ReferralCard, SegmentedControl } from './ui';
 describe('partner dashboard primitives', () => {
   it('renders an accessible segmented control and emits enabled choices', () => {
     const onChange = jest.fn();
-    render(
+    const { rerender } = render(
       <SegmentedControl
         ariaLabel="Choice"
         value="one"
@@ -23,13 +23,31 @@ describe('partner dashboard primitives', () => {
     expect(screen.getByTestId('one')).toBeDisabled();
     fireEvent.click(screen.getByTestId('two'));
     expect(onChange).toHaveBeenCalledWith('two');
+
+    rerender(
+      <SegmentedControl
+        ariaLabel="Numeric choice"
+        value={1}
+        options={[
+          { value: 1, label: 'One' },
+          { value: 2, label: 'Two' },
+        ]}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'One' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Two' }));
+    expect(onChange).toHaveBeenLastCalledWith(2);
   });
 
-  it('renders KPI and referral variants with stable withheld state', () => {
+  it('renders ready and withheld KPI and referral variants', () => {
     render(
       <>
         <KpiTile testId="kpi" label="Label" secondary wide withheld>
           Withheld
+        </KpiTile>
+        <KpiTile testId="ready-kpi" label="Ready label">
+          Ready value
         </KpiTile>
         <ReferralCard
           testId="referral"
@@ -38,15 +56,34 @@ describe('partner dashboard primitives', () => {
           currency="CHF"
           locale="en-CH"
           withheld="Withheld"
+          captionTestId="withheld-referral-caption"
+        />
+        <ReferralCard
+          testId="ready-referral"
+          label="Ready referral"
+          value={12.5}
+          currency="CHF"
+          locale="en-CH"
+          withheld="Withheld"
+          caption="Account-wide"
+          captionTestId="ready-referral-caption"
         />
       </>,
     );
     expect(screen.getByTestId('kpi')).toHaveAttribute('data-state', 'withheld');
+    expect(screen.getByTestId('ready-kpi')).toHaveAttribute('data-state', 'ready');
+    expect(screen.getByTestId('ready-kpi')).toHaveTextContent('Ready label');
+    expect(screen.getByTestId('ready-kpi')).toHaveTextContent('Ready value');
     expect(screen.getByTestId('referral')).toHaveTextContent('Withheld');
+    expect(screen.queryByTestId('withheld-referral-caption')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ready-referral')).toHaveAttribute('data-state', 'ready');
+    expect(screen.getByText('12.50 CHF', { exact: true })).toBeInTheDocument();
+    expect(screen.getByTestId('ready-referral-caption')).toHaveTextContent('Account-wide');
+    expect(screen.getAllByTestId('kpi-value')).toHaveLength(4);
   });
 
   it('renders populated, withheld and empty breakdowns', () => {
-    const { rerender } = render(
+    const { container, rerender } = render(
       <BreakdownPanel
         testId="breakdown"
         title="Assets"
@@ -63,6 +100,7 @@ describe('partner dashboard primitives', () => {
     expect(screen.getByTestId('breakdown')).toHaveTextContent('Bank transfer');
     expect(screen.getByTestId('breakdown')).toHaveTextContent('custom');
     expect(screen.getByTestId('breakdown')).toHaveTextContent('Withheld');
+    expect(container.querySelector('.partner-breakdown-value')?.textContent).toBe('100 CHF(2)');
 
     rerender(
       <BreakdownPanel

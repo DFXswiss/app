@@ -61,7 +61,9 @@ export function KpiTile({ testId, label, children, secondary = false, wide = fal
   return (
     <article className={classes} data-testid={testId} data-state={withheld ? 'withheld' : 'ready'}>
       <span className="partner-kpi-label">{label}</span>
-      <strong className="partner-kpi-value">{children}</strong>
+      <strong className="partner-kpi-value" data-testid="kpi-value">
+        {children}
+      </strong>
     </article>
   );
 }
@@ -85,23 +87,32 @@ export function BreakdownPanel({ testId, title, rows, factor, currency, locale, 
         <p className="partner-no-rows">{copy.noRows}</p>
       ) : (
         <div className="partner-breakdown-rows">
-          {rows.map((row, index) => {
-            const value = converted[index];
-            return (
-              <div className="partner-breakdown-row" key={`${row.key}-${index}`} data-state={value == null ? 'withheld' : 'ready'}>
-                <div className="partner-breakdown-line">
-                  <span>{copy.rowLabels[row.key] ?? row.key}</span>
-                  <span className="partner-breakdown-value">
-                    {formatMoney(value, currency, locale, copy.withheld, 0)}
-                    {row.transactions == null ? '' : ` (${formatNumber(row.transactions, locale, copy.withheld)})`}
+          <ul>
+            {rows.map((row, index) => {
+              const value = converted[index];
+              return (
+                <li
+                  className="partner-breakdown-row"
+                  key={`${row.key}-${index}`}
+                  data-testid="bar-row"
+                  data-state={value == null ? 'withheld' : 'ready'}
+                >
+                  <div className="partner-breakdown-line">
+                    <span>{copy.rowLabels[row.key] ?? row.key}</span>
+                    <span className="partner-breakdown-value">
+                      <span>{formatMoney(value, currency, locale, copy.withheld, 0)}</span>
+                      {row.transactions == null ? null : (
+                        <span>({formatNumber(row.transactions, locale, copy.withheld)})</span>
+                      )}
+                    </span>
+                  </div>
+                  <span className="partner-bar" aria-hidden="true">
+                    <span style={{ width: `${barPercent(value, converted)}%` }} />
                   </span>
-                </div>
-                <span className="partner-bar" aria-hidden="true">
-                  <span style={{ width: `${barPercent(value, converted)}%` }} />
-                </span>
-              </div>
-            );
-          })}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
     </section>
@@ -132,10 +143,14 @@ export function ReferralCard({
   return (
     <article className="partner-referral-card" data-testid={testId} data-state={value == null ? 'withheld' : 'ready'}>
       <span className="partner-referral-label">{label}</span>
-      <strong className="partner-referral-value">{formatMoney(value, currency, locale, withheld, 2)}</strong>
-      <span className="partner-referral-caption" aria-hidden={caption == null} data-testid={captionTestId}>
-        {caption ?? '\u00a0'}
-      </span>
+      <strong className="partner-referral-value" data-testid="kpi-value">
+        {formatMoney(value, currency, locale, withheld, 2)}
+      </strong>
+      {caption == null ? null : (
+        <span className="partner-referral-caption" data-testid={captionTestId}>
+          {caption}
+        </span>
+      )}
     </article>
   );
 }

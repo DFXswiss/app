@@ -7,6 +7,7 @@ import {
   formatPartnerChartDate,
   formatPartnerChartValue,
   PartnerChart,
+  partnerChartLabelIndices,
   partnerChartValue,
 } from './partner-chart';
 import { type Bucket, type ChartLabels, type PartnerChartProps } from './types';
@@ -14,7 +15,7 @@ import { type Bucket, type ChartLabels, type PartnerChartProps } from './types';
 type ChartProps = {
   height: number;
   options: ApexOptions;
-  series: { name: string; data: { x: number; y: number | null }[] }[];
+  series: { name: string; data: (number | null)[] }[];
   type: string;
 };
 
@@ -103,32 +104,110 @@ describe('PartnerChart helpers', () => {
   it('uses compact thousands and locale-aware smaller axis values', () => {
     expect(formatPartnerChartAxis(10000, 'de-CH')).toBe('10k');
     expect(formatPartnerChartAxis(-1500, 'de-CH')).toBe('-1k');
-    expect(formatPartnerChartAxis(999.6, 'de-CH')).toBe('1’000');
+    expect(formatPartnerChartAxis(999.6, 'de-CH')).toMatch(/^1(?:['’\u202f ])000$/);
+  });
+
+  it('selects uniform category slots and halves them for measured narrow layouts', () => {
+    expect(partnerChartLabelIndices(0)).toEqual([]);
+    expect(partnerChartLabelIndices(1)).toEqual([0]);
+    expect(partnerChartLabelIndices(3)).toEqual([0, 1, 2]);
+    expect(partnerChartLabelIndices(3, true)).toEqual([0, 1, 2]);
+    expect(partnerChartLabelIndices(30)).toEqual([0, 4, 8, 12, 17, 21, 25, 29]);
+    expect(partnerChartLabelIndices(30, true)).toEqual([0, 8, 17, 25]);
   });
 
   it('builds measured light and dark options with safe formatter fallbacks', () => {
     const light = buildPartnerChartOptions(baseProps, 'volume');
     const dark = buildPartnerChartOptions({ ...baseProps, theme: 'dark' }, 'transactions');
-    const timestamp = new Date(buckets[0].from).getTime();
-    const xLabel = light.xaxis as { labels: { formatter: (value: string, timestamp?: number) => string } };
+    const xAxis = light.xaxis as {
+      axisBorder: { show: boolean };
+      categories: string[];
+      crosshairs: { show: boolean };
+      labels: { formatter: (value: string) => string };
+      tickPlacement: string;
+      type: string;
+    };
     const tooltip = light.tooltip as {
-      x: { formatter: (value: number) => string };
+      x: { formatter: (value: number | string, context?: { dataPointIndex?: number }) => string };
       y: { formatter: (value: number) => string; title: { formatter: () => string } };
     };
     const darkTooltip = dark.tooltip as { y: { title: { formatter: () => string } } };
+    const yAxis = light.yaxis as { labels: { formatter: (value: number) => string } };
+    const compactFormatter = (
+      light.responsive?.[0]?.options?.xaxis as { labels: { formatter: (value: string) => string } }
+    ).labels.formatter;
 
     expect(light.colors).toEqual(['#1e6ef7']);
     expect(dark.colors).toEqual(['#5fa8ff']);
     expect(light.grid?.borderColor).toBe('#dde5f0');
     expect(dark.grid?.borderColor).toBe('rgba(255,255,255,.08)');
-    expect(xLabel.labels.formatter(String(timestamp))).toBe('3. Nov.');
-    expect(xLabel.labels.formatter('formatted', timestamp)).toBe('3. Nov.');
-    expect(xLabel.labels.formatter('1')).toBe('');
-    expect(tooltip.x.formatter(timestamp)).toBe('03. Nov. 2026');
+    expect(xAxis.axisBorder.show).toBe(true);
+    expect(xAxis.categories).toEqual(buckets.map((bucket) => bucket.from));
+    expect(xAxis.crosshairs.show).toBe(false);
+    expect(xAxis.tickPlacement).toBe('on');
+    expect(xAxis.type).toBe('category');
+    expect(light.grid?.padding).toEqual({ left: 4, right: 4 });
+    expect(light.chart?.fontFamily).toContain('Partner Inter');
+    expect(xAxis.labels.formatter(buckets[0].from)).toBe('3. Nov.');
+    expect(xAxis.labels.formatter(buckets[1].from)).toBe('4. Nov.');
+    expect(xAxis.labels.formatter('not-a-category')).toBe('');
+    expect(compactFormatter(buckets[0].from)).toBe('3. Nov.');
+    expect(compactFormatter(buckets[1].from)).toBe('');
+    expect(compactFormatter('not-a-category')).toBe('');
+    expect(tooltip.x.formatter(buckets[0].from)).toBe('03. Nov. 2026');
+    expect(tooltip.x.formatter(buckets[0].from, { dataPointIndex: 0.5 })).toBe('03. Nov. 2026');
+    expect(tooltip.x.formatter('ignored', { dataPointIndex: 1 })).toBe('04. Nov. 2026');
+    expect(tooltip.x.formatter('ignored', { dataPointIndex: 99 })).toBe('');
     expect(tooltip.x.formatter(1)).toBe('');
-    expect(tooltip.y.formatter(1000)).toBe('1’000 CHF');
+    expect(tooltip.y.formatter(1000)).toMatch(/^1(?:['’\u202f ])000 CHF$/);
     expect(tooltip.y.title.formatter()).toBe('Volume');
     expect(darkTooltip.y.title.formatter()).toBe('Transactions');
+    expect(yAxis.labels.formatter(10000)).toBe('10k');
+  });
+
+  it('keeps axis tick fallbacks safe without buckets', () => {
+    const options = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'volume');
+    const xAxis = options.xaxis as { labels: { formatter: (value: string) => string } };
+    const tooltip = options.tooltip as {
+      x: { formatter: (value: string, context?: { dataPointIndex?: number }) => string };
+    };
+
+    expect(xAxis.labels.formatter(buckets[0].from)).toBe('');
+    expect(tooltip.x.formatter(buckets[0].from)).toBe('');
+    expect(tooltip.x.formatter('ignored', { dataPointIndex: 0 })).toBe('');
+  });
+
+  it('renders labels only at eight desktop and four narrow slots across 30 categories', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const start = new Date(buckets[0].from).getTime();
+    const dailyBuckets = Array.from({ length: 30 }, (_, index) => ({
+      ...buckets[0],
+      from: new Date(start + index * day).toISOString(),
+      to: new Date(start + (index + 1) * day - 1).toISOString(),
+    }));
+    const options = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets }, 'volume');
+    const xAxis = options.xaxis as {
+      categories: string[];
+      labels: { formatter: (value: string) => string };
+    };
+    const compactFormatter = (
+      options.responsive?.[0]?.options?.xaxis as { labels: { formatter: (value: string) => string } }
+    ).labels.formatter;
+    const renderedTicks = dailyBuckets.map((bucket) => xAxis.labels.formatter(bucket.from)).filter(Boolean);
+    const compactTicks = dailyBuckets.map((bucket) => compactFormatter(bucket.from)).filter(Boolean);
+
+    expect(xAxis.categories).toHaveLength(30);
+    expect(renderedTicks).toEqual([
+      '3. Nov.',
+      '7. Nov.',
+      '11. Nov.',
+      '15. Nov.',
+      '20. Nov.',
+      '24. Nov.',
+      '28. Nov.',
+      '2. Dez.',
+    ]);
+    expect(compactTicks).toEqual(['3. Nov.', '11. Nov.', '20. Nov.', '28. Nov.']);
   });
 });
 
@@ -146,7 +225,7 @@ describe('PartnerChart', () => {
     expect(screen.getByTestId('apex-chart')).toBeInTheDocument();
     expect(mockChartProps.at(-1)).toMatchObject({
       height: 260,
-      series: [{ name: 'Volume', data: [{ y: 1000 }, { y: null }, { y: null }] }],
+      series: [{ name: 'Volume', data: [1000, null, null] }],
       type: 'area',
     });
 
@@ -158,11 +237,7 @@ describe('PartnerChart', () => {
     expect(mockChartProps.at(-1)?.series).toEqual([
       {
         name: 'Transactions',
-        data: [
-          { x: new Date(buckets[0].from).getTime(), y: 10 },
-          { x: new Date(buckets[1].from).getTime(), y: null },
-          { x: new Date(buckets[2].from).getTime(), y: null },
-        ],
+        data: [10, null, null],
       },
     ]);
   });

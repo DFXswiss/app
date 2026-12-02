@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { PartnerDashboard } from '../../src/partner-wallets/partner-dashboard';
 import type { Language } from '../../src/partner-wallets/types';
 import { createFixtureProvider, isScenario } from './fixture';
-import type { FixtureResponses } from './fixture';
+import type { FixtureResponses, PeriodInputs } from './fixture';
 import './preview.css';
 
 function language(value: string | null): Language {
@@ -14,10 +14,16 @@ async function main(): Promise<void> {
   const scenarioParam = params.get('scenario');
   if (!isScenario(scenarioParam)) throw new Error('Unknown or missing visual scenario');
 
-  const response = await fetch('/fixture-responses.json', { cache: 'no-store', credentials: 'omit' });
-  if (!response.ok) throw new Error(`Unable to load fixture responses: HTTP ${response.status}`);
-  const fixtures = (await response.json()) as FixtureResponses;
-  const provider = createFixtureProvider(fixtures, scenarioParam);
+  const [fixtureResponse, periodResponse] = await Promise.all(
+    ['/fixture-responses.json', '/period-inputs.json'].map((path) =>
+      fetch(path, { cache: 'no-store', credentials: 'omit' }),
+    ),
+  );
+  if (!fixtureResponse.ok) throw new Error(`Unable to load fixture responses: HTTP ${fixtureResponse.status}`);
+  if (!periodResponse.ok) throw new Error(`Unable to load period inputs: HTTP ${periodResponse.status}`);
+  const fixtures = (await fixtureResponse.json()) as FixtureResponses;
+  const periodInputs = (await periodResponse.json()) as PeriodInputs;
+  const provider = createFixtureProvider(fixtures, periodInputs, scenarioParam);
 
   document.documentElement.lang = language(params.get('language'));
   const mount = document.getElementById('partner-dashboard-preview');
@@ -33,12 +39,14 @@ async function main(): Promise<void> {
           </svg>
         </span>
       </header>
-      <PartnerDashboard
-        load={provider.load}
-        getRate={provider.getRate}
-        initialLanguage={language(params.get('language'))}
-        previewLabel="Lokale Demo"
-      />
+      <div className="partner-preview-scroll" data-testid="partner-preview-scroll">
+        <PartnerDashboard
+          load={provider.load}
+          getRate={provider.getRate}
+          initialLanguage={language(params.get('language'))}
+          previewLabel="Lokale Demo"
+        />
+      </div>
     </>,
   );
 }
