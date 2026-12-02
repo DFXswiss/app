@@ -52,29 +52,17 @@ async function stubPasskeyPlatform(page: Page): Promise<void> {
   });
 }
 
-async function expectLoaded(page: Page, selector: string): Promise<void> {
-  const image = page.locator(selector);
-  await expect(image).toBeVisible();
-  await expect.poll(async () => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-}
-
 test.describe('Login wallet selection', () => {
   test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
     await installRoutes(page);
     await page.goto('/login/wallet?lang=en');
 
-    await expectLoaded(page, 'img[alt="DFX Wallet"]');
-    await expectLoaded(page, 'img[src*="/metamaskrabby_"]');
-    await expectLoaded(page, 'img[src*="/hardwarewallets_"]');
-
-    const sources = await page
-      .locator('div.aspect-square > img')
-      .evaluateAll((images) => images.map((img) => (img as HTMLImageElement).getAttribute('src') ?? ''));
-    expect(sources[0]).toBe('/images/wallet.jpg');
-    expect(sources[1]).toContain('/metamaskrabby_');
-    expect(sources[2]).toContain('/hardwarewallets_');
-    expect(sources.some((src) => src.includes('bitcoinapp'))).toBe(false);
-    expect(sources.some((src) => src.includes('alby'))).toBe(false);
+    const options = page.locator('.dfx-wallet-auth-choices').getByRole('button');
+    await expect(options.nth(0)).toHaveAccessibleName('DFX Bitcoin Wallet');
+    await expect(options.nth(1)).toHaveAccessibleName('MetaMask or Rabby');
+    await expect(options.nth(2)).toHaveAccessibleName('Hardware wallet');
+    await expect(options.filter({ hasText: 'Alby' })).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
 
     await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
   });
@@ -84,7 +72,7 @@ test.describe('Login wallet selection', () => {
     await installRoutes(page);
     await page.goto('/login/wallet?feature=Passkey&lang=en');
 
-    await page.getByAltText('DFX Wallet').click();
+    await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');

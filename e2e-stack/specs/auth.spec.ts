@@ -1067,9 +1067,9 @@ test.describe('Auth area e2e', () => {
     await page.goto('/login/wallet?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
-    const dfxWallet = page.locator('[data-dfx-tile="dfx-passkey-wallet"]');
+    const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
     await expect(dfxWallet).toBeVisible({ timeout: 15000 });
-    await expect(dfxWallet.locator('img')).toHaveAttribute('src', '/images/wallet.jpg');
+    await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
 
     await dfxWallet.click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');

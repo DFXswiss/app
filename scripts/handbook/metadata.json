@@ -213,7 +213,7 @@
   },
   "login-wallets": {
     "title": "Login: Wallet-Auswahl",
-    "description": "Die Wallet-Auswahl (/login/wallet, auch über «Krypto-Wallet» auf /login) beginnt mit der Kachel «DFX Wallet» an der Stelle der früheren DFX-Bitcoin-App; danach folgen MetaMask • Rabby Wallet und Hardware Wallets. Die Kachel zeigt das Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Geräte-Anmeldung, die Query bleibt erhalten. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey; ohne Query öffnet sie /wallet ohne Query. In einem Iframe einer anderen Website erscheint sie nie, ebenso wenig die Passkey-Kachel auf /login. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar. Alby wird nicht mehr angeboten."
+    "description": "Über «Krypto-Wallet» öffnet sich die eigenständige Wallet-Auswahl (/login/wallet) mit DFX Bitcoin Wallet, MetaMask oder Rabby und Hardware-Wallet in dieser Reihenfolge. DFX Bitcoin Wallet öffnet /wallet mit der Geräte-Anmeldung und übernimmt die Query. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey; ohne Query öffnet sie /wallet ohne Query. In einem Iframe einer anderen Website erscheint sie nie, ebenso wenig die Passkey-Kachel auf /login. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar. Alby wird nicht mehr angeboten."
   },
   "sitemap": {
     "title": "Sitemap",
