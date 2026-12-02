@@ -656,32 +656,50 @@
   font-variant-numeric: tabular-nums;
 }
 
-.dfx-wallet-shell .dfx-wallet-rate-section-start,
+.dfx-wallet-shell .dfx-wallet-rate-breakdown > * {
+  min-width: 0;
+}
+
 .dfx-wallet-shell .dfx-wallet-rate-total-row {
   margin-top: 8px;
   padding-top: 9px;
   border-top: 1px solid var(--wallet-line);
 }
 
-.dfx-wallet-shell .dfx-wallet-rate-bank-breakdown {
-  display: flex;
-  flex-direction: column;
+.dfx-wallet-shell .dfx-wallet-rate-bank-components {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
 }
 
-.dfx-wallet-shell .dfx-wallet-rate-bank-breakdown > strong {
-  display: block;
+.dfx-wallet-shell .dfx-wallet-rate-subfee {
+  display: contents;
 }
 
-.dfx-wallet-shell .dfx-wallet-rate-subfee {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+.dfx-wallet-shell .dfx-wallet-rate-subfee > :first-child {
+  min-width: 0;
   padding-left: 10px;
+  overflow-wrap: anywhere;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-subfee > * {
   color: var(--wallet-secondary);
   font-size: 12px;
   line-height: 16px;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-quote-block {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--wallet-line);
+  color: var(--wallet-secondary);
+  overflow-wrap: anywhere;
+}
+
+.dfx-wallet-shell .dfx-wallet-rate-layer-two-hint {
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 480px) {
@@ -759,7 +777,8 @@
     padding-inline: 12px;
   }
 
-  .dfx-wallet-shell .dfx-wallet-rate-breakdown {
+  .dfx-wallet-shell .dfx-wallet-rate-breakdown,
+  .dfx-wallet-shell .dfx-wallet-rate-bank-components {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   }
 
@@ -769,6 +788,20 @@
     align-items: flex-end;
     justify-content: center;
     gap: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .dfx-wallet-shell
+    .dfx-wallet-rate-details
+    > summary:not(.dfx-wallet-rate-summary-unavailable) {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr) auto;
+  }
+
+  .dfx-wallet-shell .dfx-wallet-rate-metric > span {
+    font-size: 10px;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
   }
 }
 

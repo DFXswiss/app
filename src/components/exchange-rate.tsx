@@ -237,22 +237,83 @@ export function ExchangeRate({
   }
 
   function renderStandaloneBreakdown() {
-    const hasBankBreakdown =
-      type !== TransactionType.SWAP &&
-      (fees.bank != null || fees.bankFixed != null || fees.bankVariable != null);
+    const showBankFees = type !== TransactionType.SWAP;
+    const hasBankComponents = showBankFees && (fees.bankFixed != null || fees.bankVariable != null);
 
     return (
       <StyledVerticalStack gap={2}>
-        <div className="dfx-wallet-rate-breakdown grid gap-1 w-full text-sm grid-cols-[10rem_1fr]">
-          <div className="text-dfxGray-800">{translate('screens/buy', 'You spend')}</div>
+        <div className="dfx-wallet-rate-breakdown dfx-wallet-rate-fees grid gap-1 w-full text-sm grid-cols-[10rem_1fr]">
+          <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+            {translate('screens/payment', 'DFX fee')}
+          </div>
+          <div className="dfx-wallet-rate-value">
+            {standaloneFee(fees.dfx)} ({(fees.rate * 100).toFixed(2)}%{standaloneMinFee})
+          </div>
+          {fees.platform != null && (
+            <>
+              <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+                {translate('screens/payment', 'Platform fee')}
+              </div>
+              <div className="dfx-wallet-rate-value">{standaloneFee(fees.platform)}</div>
+            </>
+          )}
+          {showBankFees && fees.bank != null && (
+            <>
+              <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+                {translate('screens/payment', 'Bank fee')}
+              </div>
+              <strong className="dfx-wallet-rate-value">{standaloneFee(fees.bank)}</strong>
+            </>
+          )}
+          {hasBankComponents && (
+            <div className="dfx-wallet-rate-bank-components">
+              {fees.bankFixed != null && (
+                <div className="dfx-wallet-rate-subfee">
+                  <span className="dfx-wallet-rate-fee-label">
+                    {translate('screens/payment', 'Bank fee (fixed)')}
+                  </span>
+                  <span className="dfx-wallet-rate-value">{standaloneFee(fees.bankFixed)}</span>
+                </div>
+              )}
+              {fees.bankVariable != null && (
+                <div className="dfx-wallet-rate-subfee">
+                  <span className="dfx-wallet-rate-fee-label">
+                    {translate('screens/payment', 'Bank fee (percent)')}
+                  </span>
+                  <span className="dfx-wallet-rate-value">{standaloneFee(fees.bankVariable)}</span>
+                </div>
+              )}
+            </div>
+          )}
+          <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+            {translate('screens/payment', 'Network fee')}
+          </div>
+          <div className="dfx-wallet-rate-value">{standaloneFee(fees.network)}</div>
+          {fees.networkStart != null && (
+            <>
+              <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+                {translate('screens/payment', 'Network start fee')}
+              </div>
+              <div className="dfx-wallet-rate-value">{standaloneFee(fees.networkStart)}</div>
+            </>
+          )}
+
+          <div className="dfx-wallet-rate-fee-label dfx-wallet-rate-total-row text-dfxGray-800">
+            {translate('screens/payment', 'Total fee')}
+          </div>
+          <strong className="dfx-wallet-rate-total-row dfx-wallet-rate-value">
+            {standaloneFee(fees.total)}
+          </strong>
+        </div>
+
+        <div className="dfx-wallet-rate-breakdown dfx-wallet-rate-quote-block grid gap-1 w-full text-sm grid-cols-[10rem_1fr]">
+          <div>{translate('screens/buy', 'You spend')}</div>
           <div className="dfx-wallet-rate-value">{standaloneInput}</div>
-          <div className="text-dfxGray-800">{translate('screens/buy', 'You get about')}</div>
+          <div>{translate('screens/buy', 'You get about')}</div>
           <div className="dfx-wallet-rate-value">{standaloneOutput}</div>
 
-          <div className="dfx-wallet-rate-section-start text-dfxGray-800">
-            {translate('screens/payment', 'Base rate')}
-          </div>
-          <div className="dfx-wallet-rate-section-start flex flex-col gap-1">
+          <div>{translate('screens/payment', 'Base rate')}</div>
+          <div className="flex flex-col gap-1">
             <div className="dfx-wallet-rate-value">{baseRate}</div>
             {steps.map((step: PriceStep, index: number) => (
               <div key={index} className="flex flex-row gap-1 text-xs text-dfxGray-700 leading-tight">
@@ -266,68 +327,17 @@ export function ExchangeRate({
               </div>
             ))}
           </div>
-
-          <div className="dfx-wallet-rate-section-start text-dfxGray-800">
-            {translate('screens/payment', 'DFX fee')}
-          </div>
-          <div className="dfx-wallet-rate-section-start dfx-wallet-rate-value">
-            {standaloneFee(fees.dfx)} ({(fees.rate * 100).toFixed(2)}%{standaloneMinFee})
-          </div>
-          {fees.platform != null && (
-            <>
-              <div className="text-dfxGray-800">{translate('screens/payment', 'Platform fee')}</div>
-              <div className="dfx-wallet-rate-value">{standaloneFee(fees.platform)}</div>
-            </>
-          )}
-          {hasBankBreakdown && (
-            <>
-              <div className="text-dfxGray-800">{translate('screens/payment', 'Bank fee')}</div>
-              <div className="dfx-wallet-rate-bank-breakdown">
-                {fees.bank != null && (
-                  <strong className="dfx-wallet-rate-value">{standaloneFee(fees.bank)}</strong>
-                )}
-                {fees.bankFixed != null && (
-                  <div className="dfx-wallet-rate-subfee">
-                    <span>{translate('screens/payment', 'Bank fee (fixed)')}</span>
-                    <span className="dfx-wallet-rate-value">{standaloneFee(fees.bankFixed)}</span>
-                  </div>
-                )}
-                {fees.bankVariable != null && (
-                  <div className="dfx-wallet-rate-subfee">
-                    <span>{translate('screens/payment', 'Bank fee (percent)')}</span>
-                    <span className="dfx-wallet-rate-value">{standaloneFee(fees.bankVariable)}</span>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-          <div className="text-dfxGray-800">{translate('screens/payment', 'Network fee')}</div>
-          <StyledVerticalStack>
-            <div className="dfx-wallet-rate-value">{standaloneFee(fees.network)}</div>
-            {l1Replacement && (
-              <div className="mt-1 text-xs text-dfxGray-700 leading-tight">
-                {translate(
-                  'screens/buy',
-                  'Use {{chain}} as a Layer 2 solution to benefit from lower transaction fees',
-                  { chain: l1Replacement },
-                )}
-              </div>
-            )}
-          </StyledVerticalStack>
-          {fees.networkStart != null && (
-            <>
-              <div className="text-dfxGray-800">{translate('screens/payment', 'Network start fee')}</div>
-              <div className="dfx-wallet-rate-value">{standaloneFee(fees.networkStart)}</div>
-            </>
-          )}
-
-          <div className="dfx-wallet-rate-total-row text-dfxGray-800">
-            {translate('screens/payment', 'Total fee')}
-          </div>
-          <strong className="dfx-wallet-rate-total-row dfx-wallet-rate-value">
-            {standaloneFee(fees.total)}
-          </strong>
         </div>
+
+        {l1Replacement && (
+          <div className="dfx-wallet-rate-layer-two-hint text-xs text-dfxGray-700 leading-tight">
+            {translate(
+              'screens/buy',
+              'Use {{chain}} as a Layer 2 solution to benefit from lower transaction fees',
+              { chain: l1Replacement },
+            )}
+          </div>
+        )}
         <StyledInfoText iconColor={IconColor.GRAY} discreet>
           {translate(
             'screens/payment',
