@@ -161,6 +161,8 @@ const addedHomeKeys = [
   'Everything spendable',
   'Send everything',
   'Hold until the bar is full',
+  'Insufficient funds',
+  'Enter a smaller amount.',
   'Network fee',
   'Fast',
   'Normal',

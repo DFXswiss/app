@@ -1,5 +1,5 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import QRCode from 'react-qr-code';
 import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -656,6 +656,38 @@ export const SEND_MAX_HOLD_MS = 1200;
 export const SEND_AMOUNT_FONT_SIZE =
   'clamp(20px, min(14.5cqw, calc((100cqw - 52px) / (var(--chars) * 0.62))), 60px)';
 
+const INSUFFICIENT_FUNDS = 'Insufficient funds';
+const SMALLER_AMOUNT_HINT = 'Enter a smaller amount.';
+
+function InsufficientFundsNotice({ id, title, hint }: { id: string; title: string; hint: string }): JSX.Element {
+  return (
+    <div
+      id={id}
+      role="alert"
+      className="grid w-[min(100%,350px)] grid-cols-[auto_1fr] items-start gap-3 break-words rounded-[16px] bg-[#f7ecef] p-4 text-left text-[#ae445f] max-sm:row-start-3"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="mt-0.5 h-5 w-5 shrink-0"
+        aria-hidden="true"
+        focusable="false"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v4m0 4h.01" />
+      </svg>
+      <div className="min-w-0">
+        <strong className="mb-1 block text-base font-semibold leading-[24px]">{title}</strong>
+        <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">{hint}</p>
+      </div>
+    </div>
+  );
+}
+
 function shortAddress(address: string): string {
   if (address.length <= 24) return address;
   return `${address.slice(0, 12)}…${address.slice(-10)}`;
@@ -715,6 +747,8 @@ export function PasskeySendPanel({
   const holdTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const holdCompletedRef = useRef(false);
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const sendErrorId = useId();
+  const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
   const addressBookButtonRef = useRef<HTMLButtonElement>(null);
@@ -810,7 +844,9 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setRefreshingReview(false);
-      setSendError(passkeyMessage(caught));
+      // Wallet API uses the error code as Error.message. Normalize it to the localized notice title.
+      const message = passkeyMessage(caught);
+      setSendError(message === 'InsufficientFunds' ? INSUFFICIENT_FUNDS : message);
       setStage('amount');
     }
   }
@@ -1179,8 +1215,14 @@ export function PasskeySendPanel({
             {shortAddress(destination)}
           </span>
         </div>
-        {/* 218px and the 53px before the hold keep the desktop reference gaps. On a phone the number area grows as 1fr / auto / 2fr so the hold meets the footer. Fiat, the unit switch and the available balance are omitted. */}
-        <div className="my-auto grid w-full min-w-0 justify-items-center gap-2 py-6 [container-type:inline-size] max-sm:my-0 max-sm:flex-1 max-sm:grid-rows-[minmax(0,1fr)_auto_minmax(0,2fr)] group-data-[send-desk]:mb-0 group-data-[send-desk]:mt-4 group-data-[send-desk]:min-h-[218px] group-data-[send-desk]:content-start group-data-[send-desk]:py-8">
+        {/* 218px and the 53px before the hold keep the desktop reference gaps. A prepare error is its own content-sized row directly under the number, inside that reserved block, so the hold and Continue stay put. The insufficient-funds notice is 80px and, with the 8px gap and the 66px amount, fills that block. On a phone the neutral number area stays 1fr / auto / 2fr so the hold meets the footer. A mounted error adds an auto row under the number and keeps those flexible spacers; the stage scrollport carries the whole message. The notice is at most 350px, the full width inside the 20px phone gutters. Fiat, the unit switch and the available balance are omitted. */}
+        <div
+          className={`my-auto grid w-full min-w-0 justify-items-center gap-2 py-6 [container-type:inline-size] max-sm:my-0 max-sm:flex-1 ${
+            sendError
+              ? 'max-sm:grid-rows-[minmax(0,1fr)_auto_auto_minmax(0,2fr)]'
+              : 'max-sm:grid-rows-[minmax(0,1fr)_auto_minmax(0,2fr)]'
+          } group-data-[send-desk]:mb-0 group-data-[send-desk]:mt-4 group-data-[send-desk]:min-h-[218px] group-data-[send-desk]:content-start group-data-[send-desk]:py-8`}
+        >
           <label className="inline-flex max-w-full min-w-0 items-baseline justify-center gap-2 max-sm:row-start-2">
             <span className="sr-only">{t('Amount (sats)')}</span>
             <input
@@ -1188,6 +1230,12 @@ export function PasskeySendPanel({
               ref={amountInputRef}
               inputMode="numeric"
               aria-label={t('Amount (sats)')}
+              aria-invalid={sendError ? true : undefined}
+              aria-describedby={
+                [sendError ? sendErrorId : undefined, feesFailed ? feeHelpId : undefined]
+                  .filter((id): id is string => id !== undefined)
+                  .join(' ') || undefined
+              }
               value={sendMax ? '' : amount}
               size={Math.max(1, (sendMax ? t('Everything spendable') : amount).length)}
               readOnly={sendMax}
@@ -1209,6 +1257,19 @@ export function PasskeySendPanel({
               sats
             </span>
           </label>
+          {sendError ? (
+            sendError === INSUFFICIENT_FUNDS ? (
+              <InsufficientFundsNotice id={sendErrorId} title={t(sendError)} hint={t(SMALLER_AMOUNT_HINT)} />
+            ) : (
+              <p
+                id={sendErrorId}
+                role="alert"
+                className="w-full min-w-0 break-words text-center text-dfxRed-150 max-sm:row-start-3"
+              >
+                {t(sendError)}
+              </p>
+            )
+          ) : null}
         </div>
         <div className="grid justify-items-center gap-4 max-sm:mb-4 group-data-[send-desk]:mt-[53px]">
           <button
@@ -1258,13 +1319,8 @@ export function PasskeySendPanel({
           </span>
         </div>
         {feesFailed ? (
-          <p className="text-sm leading-[1.43] text-dfxGray-800 group-data-[send-desk]:mt-4">
+          <p id={feeHelpId} className="text-sm leading-[1.43] text-dfxGray-800 group-data-[send-desk]:mt-4">
             {t('Fee estimates are not available.')}
-          </p>
-        ) : null}
-        {sendError ? (
-          <p role="alert" className="break-words text-dfxRed-150 group-data-[send-desk]:mt-4">
-            {t(sendError)}
           </p>
         ) : null}
         <div className={`${actions} max-sm:mt-0`}>

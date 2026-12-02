@@ -1032,8 +1032,14 @@ describe('PasskeySendPanel', () => {
       'w-full',
       '[container-type:inline-size]',
       'group-data-[send-desk]:min-h-[218px]',
+      'max-sm:grid-rows-[minmax(0,1fr)_auto_minmax(0,2fr)]',
     );
     expect(amount.parentElement?.parentElement).not.toHaveClass('sm:min-h-[218px]');
+    expect(amount.parentElement?.parentElement).not.toHaveClass(
+      'max-sm:grid-rows-[minmax(0,1fr)_auto_auto_minmax(0,2fr)]',
+    );
+    expect(amount).not.toHaveAttribute('aria-describedby');
+    expect(amount).not.toHaveAttribute('aria-invalid');
     expect(screen.getByRole('button', { name: 'Send everything' }).parentElement).toHaveClass(
       'group-data-[send-desk]:mt-[53px]',
     );
@@ -1383,6 +1389,7 @@ describe('PasskeySendPanel', () => {
       />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Broadcast failed');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Enter a smaller amount.');
     expect(screen.getByText(REVIEW.destination)).toBeInTheDocument();
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue(String(REVIEW.amount));
   });
@@ -1608,22 +1615,48 @@ describe('PasskeySendPanel', () => {
       jest.useRealTimers();
     }
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient funds');
+    const failedAlert = await screen.findByRole('alert');
+    expect(failedAlert).toHaveTextContent('Insufficient funds');
+    expect(failedAlert).toHaveTextContent('Enter a smaller amount.');
+    expect(failedAlert.querySelector('strong')).toHaveTextContent('Insufficient funds');
+    expect(failedAlert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     const failedAmount = screen.getByLabelText('Amount (sats)');
     expect(failedAmount).toHaveFocus();
     expect(failedAmount).toHaveAttribute('readonly');
     expect(failedAmount).not.toBeDisabled();
+    expect(failedAmount).toHaveAttribute('aria-invalid', 'true');
+    expect(failedAmount).toHaveAttribute('aria-describedby', failedAlert.id);
+    expect(failedAlert.id).not.toBe('');
+    expect(failedAlert).toHaveClass('max-sm:row-start-3', 'break-words');
+    expect(failedAlert).not.toHaveClass('overflow-y-auto');
+    expect(failedAlert).not.toHaveClass('max-sm:overflow-y-auto');
+    expect(failedAlert).not.toHaveClass('max-sm:max-h-full');
+    expect(failedAlert.parentElement).toHaveClass('max-sm:grid-rows-[minmax(0,1fr)_auto_auto_minmax(0,2fr)]');
+    expect(failedAmount.parentElement?.nextElementSibling).toBe(failedAlert);
   });
 
-  it('shows wallet-api and fee-estimate failures on the amount screen', async () => {
+  it.each([
+    { code: 'InsufficientFunds', message: 'Insufficient funds', title: 'Insufficient funds' },
+    { code: 'AmountBelowDust', message: 'AmountBelowDust', title: undefined },
+  ])('shows wallet-api $code and fee-estimate failures on the amount screen', async ({ code, message, title }) => {
     await renderSend(async () => {
-      throw new Error('Insufficient funds');
+      throw new Error(code);
     }, () => Promise.reject(new Error('503')));
     enterAmount('bcrt1qdest', '100');
     expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient funds');
-    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(alert.querySelector('strong')?.textContent).toBe(title);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    const amount = screen.getByLabelText('Amount (sats)');
+    const feeHelp = screen.getByText('Fee estimates are not available.');
+    expect(amount).toHaveFocus();
+    expect(amount).toHaveAttribute('aria-invalid', 'true');
+    expect(amount).toHaveAttribute('aria-describedby', `${alert.id} ${feeHelp.id}`);
+    expect(alert.id).not.toBe(feeHelp.id);
+    expect(feeHelp).not.toHaveAttribute('role');
   });
 
   it('shows an already-submitted result and calls onDone from Done', async () => {

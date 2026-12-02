@@ -391,6 +391,9 @@ async function openSend(page: Page): Promise<void> {
 
 const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 
+// A synthetic prepare error that exercises wrapping of a longer message at 390px.
+const WRAPPED_PREPARE_MESSAGE = 'Insufficient funds for the amount and the network fee of this payment.';
+
 // Override only the geometry. Chromium still delivers the events to the real listener.
 async function setSendVisualViewport(
   page: Page,
@@ -580,6 +583,66 @@ async function expectSendControlInHost(
   expect(frame.minHeight).not.toContain('dvh');
   expect(Number.parseFloat(frame.minHeight)).toBeGreaterThan(0);
   expect(frame.slack).toBeLessThan(2);
+}
+
+// The alert is one content-sized row. Its own overflow stays visible, and the stage scrollport
+// is what brings each wrapped line into view.
+async function expectPrepareAlertReadable(stage: Locator, alert: Locator): Promise<void> {
+  const metrics = await alert.evaluate((node) => {
+    const host = node.closest('[data-testid="passkey-send-amount"]');
+    if (!(host instanceof HTMLElement)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = Array.from(range.getClientRects());
+    const hostRect = host.getBoundingClientRect();
+    const alertRect = node.getBoundingClientRect();
+    const topInScroll = alertRect.top - hostRect.top + host.scrollTop;
+    return {
+      overflowY: getComputedStyle(node).overflowY,
+      clientHeight: node.clientHeight,
+      scrollHeight: node.scrollHeight,
+      lines: rects.length,
+      lineHeight: rects.reduce((min, rect) => Math.min(min, rect.height), Number.POSITIVE_INFINITY),
+      topInScroll,
+      bottomInScroll: topInScroll + alertRect.height,
+      hostScrollHeight: host.scrollHeight,
+    };
+  });
+  if (metrics === null || !Number.isFinite(metrics.lineHeight)) throw new Error('prepare error geometry is missing');
+  expect(metrics.overflowY).toBe('visible');
+  expect(metrics.clientHeight).toBeGreaterThan(0);
+  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  expect(metrics.lines).toBeGreaterThan(1);
+  expect(metrics.lineHeight).toBeGreaterThan(8);
+  expect(metrics.topInScroll).toBeGreaterThanOrEqual(-1);
+  expect(metrics.bottomInScroll).toBeLessThanOrEqual(metrics.hostScrollHeight + 1);
+
+  for (const edge of ['first', 'last'] as const) {
+    await stage.evaluate((node, which) => {
+      const target = node.querySelector('[role="alert"]');
+      if (!(target instanceof HTMLElement)) throw new Error('alert missing');
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const rects = Array.from(range.getClientRects());
+      const line = which === 'first' ? rects[0] : rects[rects.length - 1];
+      if (!line) throw new Error('alert line is missing');
+      const host = node.getBoundingClientRect();
+      if (line.top < host.top) node.scrollTop -= host.top - line.top;
+      if (line.bottom > host.bottom) node.scrollTop += line.bottom - host.bottom;
+    }, edge);
+    const placed = await alert.evaluate((node, which) => {
+      const host = node.closest('[data-testid="passkey-send-amount"]');
+      if (!(host instanceof HTMLElement)) return false;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = Array.from(range.getClientRects());
+      const line = which === 'first' ? rects[0] : rects[rects.length - 1];
+      if (!line || line.height <= 0) return false;
+      const box = host.getBoundingClientRect();
+      return line.top >= box.top - 1 && line.bottom <= box.bottom + 1;
+    }, edge);
+    expect(placed).toBe(true);
+  }
 }
 
 // The outer address card, not the QR frame. A missing border or a desk top/bottom shift fails here.
@@ -2062,20 +2125,220 @@ test.describe('Passkey login', () => {
 
   test('shows the wallet-api error when the payment cannot be prepared', async ({ page }) => {
     await registerUnlockedDesk(page, {
-      prepareError: { statusCode: 422, code: 'InsufficientFunds', message: 'Insufficient funds' },
+      prepareError: { statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds' },
     });
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
     await send.getByRole('button', { name: 'Enter' }).click();
     const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
-    await dialog.getByLabel('Address or payment request').fill('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
+    await dialog.getByLabel('Address or payment request').fill(SEND_DESTINATION);
     await dialog.getByRole('button', { name: 'Continue' }).click();
     const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
-    await amountPage.getByLabel('Amount (sats)').fill('900000');
+    const amount = amountPage.getByLabel('Amount (sats)');
+    await amount.fill('900000');
     await amountPage.getByRole('button', { name: 'Continue' }).click();
-    const alert = amountPage.getByRole('alert');
+    const stage = amountPage.getByTestId('passkey-send-amount');
+    const alert = stage.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(alert).toBeInViewport();
     await expect(alert).toContainText('Insufficient funds');
-    await shoot(page, 'passkey-desk-send-error.png', [...(await pageControls(page, 'Amount')), alert]);
+    await expect(alert.getByText('Insufficient funds', { exact: true })).toBeVisible();
+    await expect(alert.getByText('Enter a smaller amount.', { exact: true })).toBeVisible();
+    await expect(stage.getByRole('alert')).toHaveCount(1);
+    await expect(alert.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+    const alertId = await alert.getAttribute('id');
+    expect(alertId).toBeTruthy();
+    await expect(amount).toHaveAttribute('aria-describedby', alertId ?? '');
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue('900000');
+    const recipientText = `${SEND_DESTINATION.slice(0, 12)}…${SEND_DESTINATION.slice(-10)}`;
+    await expect(amountPage.getByText(recipientText)).toBeVisible();
+    await expect(stage).toHaveAttribute('data-send-desk', '');
+    const notice = await alert.evaluate((node) => {
+      const title = node.querySelector('strong');
+      const body = node.querySelector('p');
+      const icon = node.querySelector('svg');
+      const box = getComputedStyle(node);
+      return {
+        background: box.backgroundColor,
+        radius: box.borderRadius,
+        padding: box.paddingTop,
+        gap: box.columnGap,
+        titleSize: title === null ? '' : getComputedStyle(title).fontSize,
+        titleLine: title === null ? '' : getComputedStyle(title).lineHeight,
+        titleWeight: title === null ? '' : getComputedStyle(title).fontWeight,
+        titleColor: title === null ? '' : getComputedStyle(title).color,
+        bodySize: body === null ? '' : getComputedStyle(body).fontSize,
+        bodyLine: body === null ? '' : getComputedStyle(body).lineHeight,
+        bodyColor: body === null ? '' : getComputedStyle(body).color,
+        iconColor: icon === null ? '' : getComputedStyle(icon).color,
+        iconStroke: icon === null ? '' : getComputedStyle(icon).strokeWidth,
+      };
+    });
+    expect(notice.background).toBe('rgb(247, 236, 239)');
+    expect(notice.radius).toBe('16px');
+    expect(notice.padding).toBe('16px');
+    expect(notice.gap).toBe('12px');
+    expect(notice.titleSize).toBe('16px');
+    expect(notice.titleLine).toBe('24px');
+    expect(notice.titleWeight).toBe('600');
+    expect(notice.titleColor).toBe('rgb(174, 68, 95)');
+    expect(notice.bodySize).toBe('14px');
+    expect(notice.bodyLine).toBe('20px');
+    expect(notice.bodyColor).toBe('rgb(7, 36, 64)');
+    expect(notice.iconColor).toBe('rgb(174, 68, 95)');
+    expect(notice.iconStroke).toBe('1.75px');
+    const head = amountPage.getByRole('heading', { name: 'Amount', exact: true }).locator('xpath=..');
+    const recipient = amountPage.getByText(recipientText).locator('xpath=..');
+    const headBox = await head.boundingBox();
+    const recipientBox = await recipient.boundingBox();
+    const amountBox = await amount.boundingBox();
+    const alertBox = await alert.boundingBox();
+    const hold = amountPage.getByRole('button', { name: 'Send everything' });
+    const holdBox = await hold.boundingBox();
+    const continueButton = amountPage.getByRole('button', { name: 'Continue' });
+    const continueBox = await continueButton.boundingBox();
+    if (
+      headBox === null ||
+      recipientBox === null ||
+      amountBox === null ||
+      alertBox === null ||
+      holdBox === null ||
+      continueBox === null
+    ) {
+      throw new Error('amount error geometry is missing');
+    }
+    nearReceive(headBox.y, 24);
+    nearReceive(headBox.height, 52);
+    nearReceive(recipientBox.x, 380);
+    nearReceive(recipientBox.y, 76);
+    nearReceive(recipientBox.width, 520);
+    nearReceive(recipientBox.height, 68);
+    nearReceive(amountBox.y, 192);
+    nearReceive(amountBox.height, 66);
+    nearReceive(alertBox.x, 465);
+    nearReceive(alertBox.y, 266);
+    nearReceive(alertBox.width, 350);
+    nearReceive(alertBox.height, 80);
+    nearReceive(alertBox.y - (amountBox.y + amountBox.height), 8);
+    expect(alertBox.y + alertBox.height).toBeLessThan(holdBox.y);
+    expect(alertBox.y + alertBox.height).toBeLessThanOrEqual(720);
+    nearReceive(holdBox.x, 530);
+    nearReceive(holdBox.y, 431);
+    nearReceive(holdBox.width, 220);
+    nearReceive(holdBox.height, 44);
+    nearReceive(continueBox.x, 380);
+    nearReceive(continueBox.y, 531);
+    nearReceive(continueBox.width, 520);
+    nearReceive(continueBox.height, 52);
+    expect(continueBox.y + continueBox.height).toBeLessThanOrEqual(720);
+    await expect(continueButton).toBeEnabled();
+    expect(page.viewportSize()).toEqual({ width: 1280, height: 720 });
+    // The stage focused the amount again after the error. Blur it so this shot shows the resting control.
+    await amount.blur();
+    await expect(page).toHaveScreenshot('passkey-desk-send-error.png', { fullPage: false });
+    expect(page.viewportSize()).toEqual({ width: 1280, height: 720 });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => {
+      const box = await hold.boundingBox();
+      return box === null ? 1000 : Math.abs(box.y - 640);
+    }).toBeLessThan(2);
+    const phoneAlert = await alert.boundingBox();
+    const phoneHold = await hold.boundingBox();
+    const phoneContinue = await continueButton.boundingBox();
+    if (phoneAlert === null || phoneHold === null || phoneContinue === null) {
+      throw new Error('phone amount error geometry is missing');
+    }
+    nearReceive(phoneAlert.x, 20);
+    nearReceive(phoneAlert.width, 350);
+    nearReceive(phoneHold.x, 85);
+    nearReceive(phoneHold.y, 640);
+    nearReceive(phoneHold.width, 220);
+    nearReceive(phoneHold.height, 44);
+    nearReceive(phoneContinue.x, 20);
+    nearReceive(phoneContinue.y, 768);
+    nearReceive(phoneContinue.width, 350);
+    nearReceive(phoneContinue.height, 52);
+    expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+    await expect(page).toHaveScreenshot('passkey-phone-insufficient-funds.png', { fullPage: false });
+  });
+
+  test('keeps a wrapped prepare error readable on a phone and in a short grid', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await registerUnlockedDesk(page, {
+      prepareError: { statusCode: 422, code: 'PrepareFailed', message: WRAPPED_PREPARE_MESSAGE },
+    });
+    await openSend(page);
+    const send = walletPage(page, SEND_PAGE);
+    await send.getByRole('button', { name: 'Enter' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter recipient' });
+    await dialog.getByLabel('Address or payment request').fill(SEND_DESTINATION);
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    const amountPage = page.getByRole('region', { name: 'Amount', exact: true });
+    const amount = amountPage.getByLabel('Amount (sats)');
+    await amount.fill('900000');
+    const continueButton = amountPage.getByRole('button', { name: 'Continue' });
+    await continueButton.click();
+    const stage = amountPage.getByTestId('passkey-send-amount');
+    const alert = stage.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveText(WRAPPED_PREPARE_MESSAGE);
+    await expect(stage.getByRole('alert')).toHaveCount(1);
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue('900000');
+    await expect(amount).toHaveAttribute('aria-invalid', 'true');
+    await expect(amount.locator('xpath=following-sibling::span')).toHaveText('sats');
+    const alertId = await alert.getAttribute('id');
+    expect(alertId).toBeTruthy();
+    await expect(amount).toHaveAttribute('aria-describedby', alertId ?? '');
+    const amountBox = await amount.boundingBox();
+    const alertBox = await alert.boundingBox();
+    const holdBox = await amountPage.getByRole('button', { name: 'Send everything' }).boundingBox();
+    if (amountBox === null || alertBox === null || holdBox === null) throw new Error('amount error geometry is missing');
+    expect(alertBox.y).toBeGreaterThanOrEqual(amountBox.y + amountBox.height - 1);
+    expect(alertBox.y - (amountBox.y + amountBox.height)).toBeLessThan(24);
+    expect(alertBox.y + alertBox.height).toBeLessThan(holdBox.y);
+    await expectPrepareAlertReadable(stage, alert);
+    await expect(continueButton).toBeEnabled();
+    await continueButton.click();
+    await expect(alert).toHaveText(WRAPPED_PREPARE_MESSAGE);
+    await expect(stage.getByRole('alert')).toHaveCount(1);
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue('900000');
+    await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
+    expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
+    await stage.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    // The stage focused the amount again after the error. Blur it so this shot shows the resting control.
+    await amount.blur();
+    await expect(page).toHaveScreenshot('passkey-phone-send-error.png');
+
+    await page.setViewportSize({ width: 390, height: 200 });
+    await expect.poll(() => stage.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
+    await expect(alert).toHaveText(WRAPPED_PREPARE_MESSAGE);
+    await expect(stage.getByRole('alert')).toHaveCount(1);
+    await expectPrepareAlertReadable(stage, alert);
+    await expect(continueButton).toBeEnabled();
+    await continueButton.click();
+    await expect(alert).toHaveText(WRAPPED_PREPARE_MESSAGE);
+    await expect(stage.getByRole('alert')).toHaveCount(1);
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue('900000');
+    await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
+    await expect(amount).toHaveAttribute('aria-describedby', alertId ?? '');
+    expect(page.viewportSize()).toEqual({ width: 390, height: 200 });
+    await expectPrepareAlertReadable(stage, alert);
+    await stage.evaluate((node) => {
+      const target = node.querySelector('[role="alert"]');
+      if (!(target instanceof HTMLElement)) throw new Error('alert missing');
+      const host = node.getBoundingClientRect();
+      const top = target.getBoundingClientRect().top;
+      if (top < host.top) node.scrollTop -= host.top - top;
+    });
+    await amount.blur();
+    await expect(page).toHaveScreenshot('passkey-phone-send-error-constrained.png');
   });
 
   test('returns to the form when starting another ceremony', async ({ page }) => {

@@ -52,6 +52,19 @@ Gib den Betrag in Sats ein oder halte **Send everything** gedrückt, bis die Lei
 
 ![Mobile Betragseingabe mit Empfänger, Betrag in Sats und den Schaltflächen für das gesamte Guthaben und zum Weitergehen](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
 
+Reicht das Guthaben nicht, fordert der Hinweis direkt unter dem Betrag dazu auf, einen kleineren Betrag einzugeben.
+
+![Desktop-Betrag mit Insufficient funds und dem Satz Enter a smaller amount.](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-error-chromium-darwin.png)
+
+![Betrag auf dem Telefon mit dem Hinweis auf unzureichendes Guthaben](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
+
+Längere Hinweise brechen auf dem Telefon um. Bei wenig Platz kannst du die Betragsseite scrollen und es mit einem
+angepassten Betrag erneut versuchen.
+
+![Betragseingabe auf dem Telefon mit einem mehrzeiligen Vorbereitungshinweis](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-error-chromium-darwin.png)
+
+![Mehrzeiliger Vorbereitungshinweis bei kurzer Bildschirmhöhe](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-error-constrained-chromium-darwin.png)
+
 Unter **Check the payment** siehst du die Zieladresse, den Betrag und die Netzwerkgebühr. Wähle die Geschwindigkeit
 und bestätige mit **Send**. Die Bestätigung zeigt die Transaktions-ID.
 

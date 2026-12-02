@@ -556,6 +556,8 @@
     "Everything spendable": "Tutto il disponibile",
     "Send everything": "Invia tutto",
     "Hold until the bar is full": "Tieni premuto finché la barra è piena",
+    "Insufficient funds": "Fondi insufficienti",
+    "Enter a smaller amount.": "Inserisci un importo più piccolo.",
     "Network fee": "Commissione di rete",
     "Fast": "Veloce",
     "Normal": "Normale",

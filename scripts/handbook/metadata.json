@@ -181,7 +181,7 @@
   },
   "passkey-login": {
     "title": "Passkey-Wallet",
-    "description": "Mit dem Passkey anmelden oder ein Wallet erstellen, das Guthaben prüfen und Bitcoin senden oder empfangen. Die Bankoptionen öffnen nach der DFX-Anmeldung direkt Kaufen oder Verkaufen. Die Aufnahmen zeigen auch die manuelle Adresseingabe, die blockierte Kamera, die Gebührenauswahl und die Wiederherstellung. Die Handbuchseite «Passkey-Wallet» führt in der Reihenfolge der Schritte durch die App."
+    "description": "Mit dem Passkey anmelden oder ein Wallet erstellen, das Guthaben prüfen und Bitcoin senden oder empfangen. Die Bankoptionen öffnen nach der DFX-Anmeldung direkt Kaufen oder Verkaufen. Die Aufnahmen zeigen auch die manuelle Adresseingabe, die blockierte Kamera, die Gebührenauswahl, den Hinweis «Insufficient funds» mit «Enter a smaller amount.» direkt unter dem Betrag, wenn das Guthaben nicht reicht, und auf dem Telefon (390×844) sowie auf einem kurzen Bildschirm (390×200) einen längeren Vorbereitungshinweis, der umbricht und in der Betragsseite vollständig lesbar bleibt, und die Wiederherstellung. Die Handbuchseite «Passkey-Wallet» führt in der Reihenfolge der Schritte durch die App."
   },
   "wallet-entry": {
     "title": "Passkey über /wallet",
