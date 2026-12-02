@@ -58,8 +58,22 @@ const CODE_GLOBALS = new Set(['eval', 'Function']);
 /** Timers that run their first argument as code when it is a string. */
 const TIMER_GLOBALS = new Set(['setTimeout', 'setInterval']);
 
-/** Properties and methods that write HTML, whose elements may load from any URL. */
-const HTML_WRITERS = new Set(['innerHTML', 'outerHTML', 'srcdoc', 'insertAdjacentHTML', 'write', 'writeln']);
+/** Properties and methods that write or parse HTML, whose elements may load from any URL. */
+const HTML_WRITERS = new Set([
+  'innerHTML',
+  'outerHTML',
+  'srcdoc',
+  'insertAdjacentHTML',
+  'setHTMLUnsafe',
+  'createContextualFragment',
+  'parseFromString',
+  'write',
+  'writeln',
+  'open',
+]);
+
+/** HTML_WRITERS that count only on a document (`stream.write`, `window.open` are other methods). */
+const DOCUMENT_WRITERS = new Set(['write', 'writeln', 'open']);
 
 const WORKER_GLOBALS = new Set(['Worker', 'SharedWorker', 'importScripts', 'serviceWorker']);
 
@@ -81,7 +95,8 @@ const NETWORK_MODULES: RegExp[] = [
  * contexts and hooks wrap the DFX API (for example `hooks/blockchain-balance.hook` loads balances through `useApi`).
  */
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
-  '@dfx.swiss/core': new Set(['WalletApi', 'ApiException']),
+  // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
+  '@dfx.swiss/core': new Set(['ApiException']),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
   // Not the whole package: it also exports its own data paths (EsploraClient, DfxData, PricePolicy, Blocklists,
   // PasskeyAuth, Spark), which are known violations in DFXswiss/packages.
@@ -117,11 +132,12 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
  * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
- * and sell, with the DFX session contexts and the app's wallet context for it.
+ * and sell, with the DFX session contexts and the app's wallet context for it. These names stay in their file: passing
+ * one on (`export { X } from`, `export { X }`, `export default X`, `export const Y = X`) fails.
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
-    '@dfx.swiss/core': new Set(['DfxHttpClient']),
+    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
     // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache, Bitcoin sending.
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
@@ -228,13 +244,14 @@ function unwrap(node: ts.Expression): ts.Expression {
   return current;
 }
 
-/** `=`, `+=`, `||=` and the other assignment operators. */
-function isAssignment(kind: ts.SyntaxKind): boolean {
-  return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
-}
-
 /** The built-in names of the global object (and its `navigator`). */
 const GLOBAL_OWNERS = ['globalThis', 'window', 'self', 'navigator', 'global', 'top', 'parent', 'frames', 'opener'];
+
+const LOGICAL_OPERATORS = new Set([
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
 
 /** The text of a property key that is written out (`fetch`, `'fetch'`, `['fetch']`), or undefined when computed. */
 function staticKey(key: ts.Node): string | undefined {
@@ -246,23 +263,32 @@ function staticKey(key: ts.Node): string | undefined {
 
 /**
  * The global object `expression` is (through parentheses, casts, `!` and `satisfies`), also reached through another one
- * (`window.navigator`, `globalThis['window']`, a frame `window[0]`, `document.defaultView`), or undefined.
+ * (`window.navigator`, `globalThis['window']`, a frame `window[0]` or `window['0']`, the `defaultView` of any document,
+ * `(0, window)`, `ok ? window : self`), or undefined.
  */
 function globalOwner(expression: ts.Expression): string | undefined {
   const owner = unwrap(expression);
   if (ts.isIdentifier(owner)) return GLOBAL_OWNERS.includes(owner.text) ? owner.text : undefined;
+  if (ts.isBinaryExpression(owner) && owner.operatorToken.kind === ts.SyntaxKind.CommaToken) {
+    return globalOwner(owner.right);
+  }
+  if (ts.isBinaryExpression(owner) && LOGICAL_OPERATORS.has(owner.operatorToken.kind)) {
+    return globalOwner(owner.left) ?? globalOwner(owner.right);
+  }
+  if (ts.isConditionalExpression(owner)) return globalOwner(owner.whenTrue) ?? globalOwner(owner.whenFalse);
   if (ts.isPropertyAccessExpression(owner)) {
     const name = owner.name.text;
-    const inner = unwrap(owner.expression);
-    if (name === 'defaultView' && ts.isIdentifier(inner) && inner.text === 'document') return 'document.defaultView';
+    // `document.defaultView`, `window.document.defaultView`, `el.ownerDocument.defaultView`: a document's window.
+    if (name === 'defaultView') return `${unwrap(owner.expression).getText()}.defaultView`;
     const outer = GLOBAL_OWNERS.includes(name) ? globalOwner(owner.expression) : undefined;
     return outer ? `${outer}.${name}` : undefined;
   }
   if (ts.isElementAccessExpression(owner)) {
     const key = owner.argumentExpression;
     const outer = globalOwner(owner.expression);
-    if (outer && ts.isNumericLiteral(key)) return `${outer}[${key.text}]`;
     const name = staticKey(key);
+    if (outer && name !== undefined && /^\d+$/.test(name)) return `${outer}[${name}]`;
+    if (name === 'defaultView') return `${unwrap(owner.expression).getText()}.defaultView`;
     return outer && name && GLOBAL_OWNERS.includes(name) ? `${outer}.${name}` : undefined;
   }
   return undefined;
@@ -323,15 +349,15 @@ const LOADING_ELEMENTS = new Set([
 ]);
 
 /** Elements that fetch their `src` (or `poster`, `srcset`, `data`) when it is set. */
-const MEDIA_ELEMENTS = new Set(['img', 'audio', 'video', 'source', 'track', 'input', 'image']);
+const MEDIA_ELEMENTS = new Set(['img', 'audio', 'video', 'source', 'track', 'input', 'image', 'feImage']);
 
 /**
- * A URL that stays in the app: a path of the app or inline data. `/` followed by `\` or whitespace is not one: browsers
- * read `/\host` like `//host`. A `srcset` stays in the app only when every candidate does.
+ * A URL that stays in the app: a path of the app, a fragment, or inline data. `/` followed by `\` or whitespace is not
+ * one: browsers read `/\host` like `//host`. A `srcset` (`list`) stays in the app only when every candidate does; any
+ * other URL is one, commas included (`data:image/png;base64,…`).
  */
-function isLocalUrl(value: string): boolean {
-  return value
-    .split(',')
+function isLocalUrl(value: string, list = false): boolean {
+  return (list ? value.split(',') : [value])
     .map((candidate) => candidate.trim())
     .every((candidate) => /^(\/(?![/\\\s])|\.\.?\/|data:|blob:|#)/.test(candidate));
 }
@@ -351,11 +377,19 @@ function isGlobalReference(node: ts.Identifier): boolean {
       ts.isVariableDeclaration(parent) ||
       ts.isParameter(parent) ||
       ts.isBindingElement(parent) ||
-      ts.isJsxAttribute(parent)) &&
+      ts.isJsxAttribute(parent) ||
+      ts.isImportClause(parent) ||
+      ts.isNamespaceImport(parent) ||
+      ts.isTypeAliasDeclaration(parent) ||
+      ts.isInterfaceDeclaration(parent) ||
+      ts.isEnumDeclaration(parent) ||
+      ts.isTypeParameterDeclaration(parent)) &&
     parent.name === node
   ) {
     return false;
   }
+  // `import { Image } from 'x'` names an export of another module; the import itself is checked against the lists.
+  if (ts.isImportSpecifier(parent)) return false;
   return !(ts.isTypeReferenceNode(parent) || ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent));
 }
 
@@ -367,8 +401,16 @@ export function findViolations(file: string, text: string): string[] {
     violations.push(`${file}:${line + 1}: ${finding}`);
   };
   const exceptions = FILE_EXCEPTIONS[file] ?? {};
+  // Local names this file imported through FILE_EXCEPTIONS: they must not be passed on to other wallet files.
+  const exceptionNames = new Set<string>();
   // `names` are the imported value names; 'all' is a default, namespace or `export *`; 'runtime' an import() or require.
-  const checkImport = (node: ts.Node, specifier: ts.Expression | undefined, names: string[] | 'all' | 'runtime') => {
+  // `reexport`: an `export … from`, which passes the names on and so gets no per-file exception.
+  const checkImport = (
+    node: ts.Node,
+    specifier: ts.Expression | undefined,
+    names: string[] | 'all' | 'runtime',
+    reexport = false,
+  ) => {
     if (!specifier || !ts.isStringLiteralLike(specifier)) {
       // Only import() and require take an expression; a computed name (a variable, a template with `${}`) could load
       // any module, and webpack bundles it as a context module. It cannot be checked, so it fails.
@@ -387,13 +429,10 @@ export function findViolations(file: string, text: string): string[] {
       return;
     }
     if (module.startsWith('wallet:')) {
-      const path = module.slice('wallet:'.length);
-      if (!isWalletFile(path)) {
+      // A wallet name always resolves to a checked file: walletNonSourceFiles() must be empty, so `./passkey-x.json`
+      // has nothing to load but a source file, and `./passkey-balance.hook` or `./wallet-client.web` are source files.
+      if (!isWalletFile(module.slice('wallet:'.length))) {
         report(node, `imports '${specifier.text}' from the wallet folder, which is not a wallet file`);
-      } else if (/\.[^/]+$/.test(path) && !/\.web$/.test(path)) {
-        // `./passkey-x.wasm`, `./passkey-x.json`: a wallet name, but not a source file walletFiles() checks. A platform
-        // file (`./wallet-client.web`, resolved to `wallet-client.web.ts`) is one.
-        report(node, `imports '${specifier.text}' from the wallet folder, which is not a checked source file`);
       }
       return;
     }
@@ -401,7 +440,7 @@ export function findViolations(file: string, text: string): string[] {
       report(node, `loads '${specifier.text}' at runtime, outside the allowed imports`);
       return;
     }
-    const allowed = new Set([...(ALLOWED_IMPORTS[module] ?? []), ...(exceptions[module] ?? [])]);
+    const allowed = new Set([...(ALLOWED_IMPORTS[module] ?? []), ...((!reexport && exceptions[module]) || [])]);
     if (allowed.size === 0) {
       report(node, `imports '${specifier.text}', which is not an allowed module for the wallet`);
       return;
@@ -439,6 +478,15 @@ export function findViolations(file: string, text: string): string[] {
               .filter((element) => !element.isTypeOnly)
               .map((element) => (element.propertyName ?? element.name).text),
           );
+          if (ts.isStringLiteralLike(node.moduleSpecifier)) {
+            const module = governedModule(node.moduleSpecifier.text, file);
+            bindings.elements
+              .filter(
+                (element) =>
+                  !element.isTypeOnly && exceptions[module]?.has((element.propertyName ?? element.name).text),
+              )
+              .forEach((element) => exceptionNames.add(element.name.text));
+          }
         }
       }
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
@@ -465,7 +513,30 @@ export function findViolations(file: string, text: string): string[] {
               .filter((element) => !element.isTypeOnly)
               .map((element) => (element.propertyName ?? element.name).text)
           : 'all',
+        true,
       );
+    } else if (ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly) {
+      // `export { DfxHttpClient }`: a name imported through FILE_EXCEPTIONS stays in its file.
+      const clause = node.exportClause;
+      if (clause && ts.isNamedExports(clause)) {
+        clause.elements
+          .filter((element) => !element.isTypeOnly && exceptionNames.has((element.propertyName ?? element.name).text))
+          .forEach((element) =>
+            report(element, `passes on ${(element.propertyName ?? element.name).text}, an exception of this file only`),
+          );
+      }
+    } else if (ts.isExportAssignment(node) || ts.isVariableStatement(node)) {
+      // `export default useWalletContext`, `export const C = DfxHttpClient`.
+      const exported = ts.isExportAssignment(node)
+        ? [node.expression]
+        : node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+          ? node.declarationList.declarations.map((declaration) => declaration.initializer)
+          : [];
+      exported
+        .map((expression) => expression && unwrap(expression))
+        .filter((expression): expression is ts.Identifier => !!expression && ts.isIdentifier(expression))
+        .filter((expression) => exceptionNames.has(expression.text))
+        .forEach((expression) => report(expression, `passes on ${expression.text}, an exception of this file only`));
     } else if (ts.isCallExpression(node)) {
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
       if (isRequire || node.expression.kind === ts.SyntaxKind.ImportKeyword) {
@@ -497,20 +568,28 @@ export function findViolations(file: string, text: string): string[] {
       report(node, `uses ${node.name.text}, which loads modules the check does not see`);
     }
     // HTML written as a string: its elements load from whatever URL the string carries.
-    if (ts.isPropertyAccessExpression(node) && HTML_WRITERS.has(node.name.text)) {
-      const name = node.name.text;
-      const parent = node.parent;
-      const assigned = ts.isBinaryExpression(parent) && parent.left === node && isAssignment(parent.operatorToken.kind);
-      const called = ts.isCallExpression(parent) && parent.expression === node;
-      // `stream.write(…)` is not the document: `write` and `writeln` count only on `document`.
-      const onDocument = /\bdocument$/.test(unwrap(node.expression).getText(source));
-      const writes =
-        (assigned && ['innerHTML', 'outerHTML', 'srcdoc'].includes(name)) ||
-        (called && name === 'insertAdjacentHTML') ||
-        (called && ['write', 'writeln'].includes(name) && onDocument);
-      if (writes) report(node, `writes HTML with ${name}, whose elements may load from any URL`);
+    // In any use, not only as an assignment or a call: `[el.innerHTML] = [h]`, `el.insertAdjacentHTML.call(el, …)`,
+    // `{ dangerouslySetInnerHTML: … }` spread into JSX or passed to createElement.
+    const htmlWriter = (name: string | undefined, owner: ts.Expression | undefined) => {
+      if (!name || !HTML_WRITERS.has(name)) return false;
+      // `stream.write(…)` is not the document: `write`, `writeln` and `open` count only on a document.
+      if (!DOCUMENT_WRITERS.has(name)) return true;
+      return !!owner && /(\bdocument|\.open\(\))$/.test(unwrap(owner).getText(source));
+    };
+    if (ts.isPropertyAccessExpression(node) && htmlWriter(node.name.text, node.expression)) {
+      report(node, `writes HTML with ${node.name.text}, whose elements may load from any URL`);
     }
-    if (ts.isJsxAttribute(node) && node.name.getText(source) === 'dangerouslySetInnerHTML') {
+    if (ts.isElementAccessExpression(node)) {
+      const key = staticKey(node.argumentExpression);
+      if (key && htmlWriter(key, node.expression)) {
+        report(node, `writes HTML with ${key}, whose elements may load from any URL`);
+      }
+    }
+    if (
+      (ts.isIdentifier(node) || ts.isStringLiteral(node)) &&
+      node.text === 'dangerouslySetInnerHTML' &&
+      !ts.isPropertyAccessExpression(node.parent)
+    ) {
       report(node, 'writes HTML with dangerouslySetInnerHTML, whose elements may load from any URL');
     }
     // Spreading a global object copies its properties: `const g = { ...window }`.
@@ -579,32 +658,83 @@ export function findViolations(file: string, text: string): string[] {
         );
       }
     }
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isObjectLiteralExpression(unwrap(node.left))
-    ) {
-      const owner = globalOwner(node.right);
-      if (owner) {
-        (unwrap(node.left) as ts.ObjectLiteralExpression).properties.forEach((property) =>
-          checkDestructured(owner, property, property.name, ts.isSpreadAssignment(property)),
-        );
+    // In an assignment, also nested (`({ navigator: { sendBeacon: s } } = window)`) and element by element
+    // (`[{ fetch: f }] = [window]`).
+    const checkPattern = (pattern: ts.ObjectLiteralExpression, owner: string) => {
+      pattern.properties.forEach((property) => {
+        checkDestructured(owner, property, property.name, ts.isSpreadAssignment(property));
+        const key = property.name && staticKey(property.name);
+        const inner = ts.isPropertyAssignment(property) ? unwrap(property.initializer) : undefined;
+        if (inner && key && GLOBAL_OWNERS.includes(key) && ts.isObjectLiteralExpression(inner)) {
+          checkPattern(inner, `${owner}.${key}`);
+        }
+      });
+    };
+    const checkAssigned = (target: ts.Expression, value: ts.Expression) => {
+      const left = unwrap(target);
+      const right = unwrap(value);
+      if (ts.isArrayLiteralExpression(left) && ts.isArrayLiteralExpression(right)) {
+        left.elements.forEach((element, index) => {
+          if (right.elements[index]) checkAssigned(element, right.elements[index]);
+        });
+        return;
+      }
+      const owner = globalOwner(right);
+      if (owner && ts.isObjectLiteralExpression(left)) checkPattern(left, owner);
+    };
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      checkAssigned(node.left, node.right);
+    }
+    // Code from a string runs unchecked: `eval` and `Function` in any use (`(0, eval)(…)`, `const F = Function`), also
+    // reached as a constructor (`(() => 0).constructor('…')`), and a timer given a string, also through a global object
+    // (`window.setTimeout('…')`); a timer other than called directly (`setTimeout.call(w, '…')`) fails.
+    if (ts.isIdentifier(node) && CODE_GLOBALS.has(node.text) && isGlobalReference(node)) {
+      const parent = node.parent;
+      const instanceOf =
+        ts.isBinaryExpression(parent) &&
+        parent.right === node &&
+        parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword;
+      if (!instanceOf) report(node, `runs code from a string with ${node.text}`);
+    }
+    const memberName = (member: ts.Node) =>
+      ts.isPropertyAccessExpression(member)
+        ? member.name.text
+        : ts.isElementAccessExpression(member)
+          ? staticKey(member.argumentExpression)
+          : undefined;
+    if (memberName(node) === 'constructor') {
+      const parent = node.parent;
+      // `x.constructor.name` and `x.constructor === Y` only read it.
+      const reads =
+        (ts.isPropertyAccessExpression(parent) && parent.expression === node) ||
+        (ts.isBinaryExpression(parent) &&
+          [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(
+            parent.operatorToken.kind,
+          ));
+      if (!reads) report(node, 'uses a constructor, which may be Function and run code from a string');
+    }
+    const timerOf = (expression: ts.Expression) => {
+      const callee = unwrap(expression);
+      if (ts.isIdentifier(callee)) return isGlobalReference(callee) ? callee.text : undefined;
+      if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+        return globalOwner(callee.expression) ? memberName(callee) : undefined;
+      }
+      return undefined;
+    };
+    const referenced =
+      ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
+        ? timerOf(node)
+        : undefined;
+    if (referenced && TIMER_GLOBALS.has(referenced)) {
+      let outer: ts.Node = node;
+      while (ts.isParenthesizedExpression(outer.parent) || ts.isNonNullExpression(outer.parent)) outer = outer.parent;
+      const parent = outer.parent;
+      if (!(ts.isCallExpression(parent) && parent.expression === outer)) {
+        report(node, `uses ${referenced} other than as a direct call`);
       }
     }
-    // Code from a string runs unchecked: `eval` and `Function` in any use (`(0, eval)(…)`, `const F = Function`), and
-    // a timer given a string, also through a global object (`window.setTimeout('…')`).
-    if (ts.isIdentifier(node) && CODE_GLOBALS.has(node.text) && isGlobalReference(node)) {
-      report(node, `runs code from a string with ${node.text}`);
-    }
     if (ts.isCallExpression(node) && node.arguments[0]) {
-      const callee = unwrap(node.expression);
-      const timer = ts.isIdentifier(callee)
-        ? callee.text
-        : ts.isPropertyAccessExpression(callee) && globalOwner(callee.expression)
-          ? callee.name.text
-          : ts.isElementAccessExpression(callee) && globalOwner(callee.expression)
-            ? staticKey(callee.argumentExpression)
-            : undefined;
+      const timer = timerOf(node.expression);
       const first = unwrap(node.arguments[0]);
       const stringy =
         ts.isStringLiteralLike(first) ||
@@ -620,8 +750,11 @@ export function findViolations(file: string, text: string): string[] {
       if (MEDIA_ELEMENTS.has(tag)) {
         node.attributes.properties.forEach((attribute) => {
           if (!ts.isJsxAttribute(attribute)) {
-            // `<img {...props} />` may carry any `src`.
-            report(attribute, `spreads attributes into <${tag}>, whose URL the check cannot see`);
+            // `<img {...props} />` may carry any `src`. An `<input>` loads only as `type="image"`, and form inputs
+            // take spread props (`{...register('amount')}`): that case is for the review.
+            if (tag !== 'input') {
+              report(attribute, `spreads attributes into <${tag}>, whose URL the check cannot see`);
+            }
             return;
           }
           const name = attribute.name.getText(source);
@@ -633,7 +766,7 @@ export function findViolations(file: string, text: string): string[] {
               : value && ts.isJsxExpression(value) && value.expression && ts.isStringLiteralLike(value.expression)
                 ? value.expression.text
                 : undefined;
-          if (literal === undefined || !isLocalUrl(literal)) {
+          if (literal === undefined || !isLocalUrl(literal, name.toLowerCase() === 'srcset')) {
             report(attribute, `loads <${tag} ${name}> from a URL that may leave the app`);
           }
         });
@@ -651,7 +784,11 @@ export function findViolations(file: string, text: string): string[] {
       const tag = node.arguments[createName === 'createElementNS' ? 1 : 0];
       if (!tag || !ts.isStringLiteralLike(tag)) {
         report(node, 'creates an element of a computed kind');
-      } else if (LOADING_ELEMENTS.has(tag.text.toLowerCase()) || MEDIA_ELEMENTS.has(tag.text.toLowerCase())) {
+      } else if (
+        // An `<input>` loads only once it is given `type="image"` and a `src`, which is for the review.
+        tag.text.toLowerCase() !== 'input' &&
+        [tag.text, tag.text.toLowerCase()].some((kind) => LOADING_ELEMENTS.has(kind) || MEDIA_ELEMENTS.has(kind))
+      ) {
         report(node, `creates a <${tag.text}> element, which loads from its URL`);
       }
     }
@@ -929,6 +1066,87 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       'passkey-x.tsx:1: writes HTML with dangerouslySetInnerHTML, whose elements may load from any URL',
     ],
     ['a.ts', 'const g = { ...window };', 'a.ts:1: copies the properties of window'],
+    // Indirect forms of the same.
+    [
+      'a.ts',
+      "(() => undefined).constructor('return fetch')()(u);",
+      'a.ts:1: uses a constructor, which may be Function and run code from a string',
+    ],
+    ['a.ts', "setTimeout.call(window, 'fetch(u)', 0);", 'a.ts:1: uses setTimeout other than as a direct call'],
+    ['a.ts', 'const t = window.setInterval;', 'a.ts:1: uses setInterval other than as a direct call'],
+    [
+      'a.ts',
+      'el.insertAdjacentHTML.call(el, p, h);',
+      'a.ts:1: writes HTML with insertAdjacentHTML, whose elements may load from any URL',
+    ],
+    ['a.ts', 'document.open().write(h);', 'a.ts:1: writes HTML with write, whose elements may load from any URL'],
+    ['a.ts', '[el.innerHTML] = [h];', 'a.ts:1: writes HTML with innerHTML, whose elements may load from any URL'],
+    ['a.ts', 'el.setHTMLUnsafe(h);', 'a.ts:1: writes HTML with setHTMLUnsafe, whose elements may load from any URL'],
+    [
+      'a.ts',
+      'range.createContextualFragment(h);',
+      'a.ts:1: writes HTML with createContextualFragment, whose elements may load from any URL',
+    ],
+    [
+      'a.ts',
+      "new DOMParser().parseFromString(h, 'text/html');",
+      'a.ts:1: writes HTML with parseFromString, whose elements may load from any URL',
+    ],
+    [
+      'passkey-x.tsx',
+      'const a = <div {...{ dangerouslySetInnerHTML: { __html: h } }} />;',
+      'passkey-x.tsx:1: writes HTML with dangerouslySetInnerHTML, whose elements may load from any URL',
+    ],
+    [
+      'a.ts',
+      'window.document.defaultView.fetch(u);',
+      'a.ts:1: uses the network global window.document.defaultView.fetch',
+    ],
+    ['a.ts', "window['0'].fetch(u);", 'a.ts:1: uses the network global window[0].fetch'],
+    [
+      'a.ts',
+      'el.ownerDocument.defaultView.fetch(u);',
+      'a.ts:1: uses the network global el.ownerDocument.defaultView.fetch',
+    ],
+    ['a.ts', '(0, window).fetch(u);', 'a.ts:1: uses the network global window.fetch'],
+    ['a.ts', '(ok ? window : self).fetch(u);', 'a.ts:1: uses the network global window.fetch'],
+    [
+      'a.ts',
+      'let s; ({ navigator: { sendBeacon: s } } = window);',
+      'a.ts:1: uses the network global window.navigator.sendBeacon',
+    ],
+    ['a.ts', 'let f; [{ fetch: f }] = [window];', 'a.ts:1: uses the network global window.fetch'],
+    [
+      'passkey-x.tsx',
+      'const a = <feImage href={u} />;',
+      'passkey-x.tsx:1: loads <feImage href> from a URL that may leave the app',
+    ],
+    // WalletApi and the other per-file exceptions stay in their file.
+    [
+      'passkey-desk.tsx',
+      "import { WalletApi as W } from '@dfx.swiss/core';",
+      "passkey-desk.tsx:1: uses WalletApi of '@dfx.swiss/core', not wallet-api",
+    ],
+    [
+      'wallet-client.ts',
+      "export { DfxHttpClient } from '@dfx.swiss/core';",
+      "wallet-client.ts:1: uses DfxHttpClient of '@dfx.swiss/core', not wallet-api",
+    ],
+    [
+      'passkey-dfx-account.ts',
+      "import { useWalletContext } from '../../../contexts/wallet.context';\nexport { useWalletContext };",
+      'passkey-dfx-account.ts:2: passes on useWalletContext, an exception of this file only',
+    ],
+    [
+      'wallet-client.ts',
+      "import { DfxHttpClient } from '@dfx.swiss/core';\nexport const C = DfxHttpClient;",
+      'wallet-client.ts:2: passes on DfxHttpClient, an exception of this file only',
+    ],
+    [
+      'passkey-dfx-account.ts',
+      "import { useAuthContext as a } from '@dfx.swiss/react';\nexport default a;",
+      'passkey-dfx-account.ts:2: passes on a, an exception of this file only',
+    ],
     // Elements that load from a URL.
     [
       'passkey-x.tsx',
@@ -1003,11 +1221,6 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       'passkey-x.jsx',
       "export const A = () => <div>{import('axios')}</div>;",
       "passkey-x.jsx:1: imports 'axios', which opens its own connections",
-    ],
-    [
-      'a.ts',
-      "import x from './passkey-x.wasm';",
-      "a.ts:1: imports './passkey-x.wasm' from the wallet folder, which is not a checked source file",
     ],
     // @dfx.swiss/wallet: only its allowed names, not its own data paths.
     [
@@ -1101,10 +1314,17 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['passkey-x.tsx', 'const a = <img srcSet="/a.png 1x, /b.png 2x" alt="" />;'],
     ['a.ts', 'window.setTimeout(() => done(), 0);'],
     ['a.ts', "stream.write('x');"],
-    ['a.ts', 'const text = el.innerHTML;'],
     ['a.ts', 'const f: Function = () => undefined;'],
     ['a.ts', 'const o = { ...options };'],
     ['a.ts', "import { x } from './wallet-client.web';"],
+    ['a.ts', "import { useBalance } from './passkey-balance.hook';"],
+    ['passkey-x.tsx', 'const a = <img src="data:image/png;base64,iVBORw0KGgo=" alt="" />;'],
+    ['passkey-x.tsx', "const a = <input {...register('amount')} />;"],
+    ['a.ts', "const t = document.createElement('input');"],
+    ['a.ts', 'type Image = { url: string };'],
+    ['a.ts', 'if (x instanceof Function) x();'],
+    ['a.ts', 'const kind = x.constructor.name;'],
+    ['a.ts', 'const id = setTimeout(() => done(), 0); clearTimeout(id);'],
   ])('accepts %s %s', (file, text) => {
     expect(findViolations(file, text)).toEqual([]);
   });
