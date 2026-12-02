@@ -121,11 +121,17 @@ other package fails. Type-only imports are free. `import()` and `require` are ch
 with a computed module name fails, and so do `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own loader, `import.meta`, workers (also as `window.Worker` or
 `navigator.serviceWorker`), network globals reached through a global object (`window['fetch']`,
-`window.navigator.sendBeacon`), `RTCPeerConnection`, `WebTransport`, `new Image()` and a computed property of a
-global object. Every wallet file is checked, whatever its script extension (JSX also in `.js`) and also in a
-subfolder of a wallet name (`passkey-*/`); an import of a non-source file with a wallet name fails. A syntax check
-cannot follow every indirection (a global object under another name, `Reflect.get`); the review rejects those. A pull
-request that breaks it is rejected.
+`window.navigator.sendBeacon`, also through `top`, `parent`, `frames`, `opener`, a frame `window[0]` or
+`document.defaultView`), destructuring one from a global object, `RTCPeerConnection`, `WebTransport`, `new Image()`,
+`new Audio()`, a computed property of a global object, code from a string (`eval`, `Function`, a timer given a
+string), `<script>`, `<iframe>`, `<object>`, `<embed>` and `<link>`, media elements whose URL may leave the app (only
+app paths and inline data are allowed), and `createElement` of such elements. Every wallet file is checked, whatever
+its script extension (JSX also in `.js`) and also in a subfolder of a wallet name (`passkey-*/`); no other file may
+carry a wallet name or sit in such a subfolder (a `package.json` there could redirect the import), and an import of a
+non-source file with a wallet name fails. A syntax check cannot follow every indirection (a global object under
+another name, `Reflect.get`, `Object.getOwnPropertyDescriptor`) and does not read styles (a CSS `url(…)` outside the
+app); the review rejects those. A pull request that breaks
+it is rejected.
 
 ## Compliance AML UI
 
