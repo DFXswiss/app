@@ -18,6 +18,7 @@ const pendingBuyCrypto: TransactionInfo = {
   buyCryptoId: 11,
   buyCryptoIsComplete: false,
   buyCryptoHasBatch: false,
+  buyCryptoHasChargeback: false,
   buyCryptoStatus: 'Created',
   isCompleted: false,
   created: '2026-01-01T00:00:00.000Z',
@@ -77,6 +78,8 @@ describe('canChangeBuyCryptoRoute', () => {
     ['a completed BuyCrypto', { buyCryptoIsComplete: true }],
     ['an unknown completion state', { buyCryptoIsComplete: undefined }],
     ['an unknown batch link', { buyCryptoHasBatch: undefined }],
+    ['a released refund', { buyCryptoHasChargeback: true }],
+    ['an unknown refund state', { buyCryptoHasChargeback: undefined }],
     ['a missing status', { buyCryptoStatus: undefined }],
   ])('refuses %s', (_label, overrides) => {
     expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, ...overrides })).toBe(false);

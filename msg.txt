@@ -1,0 +1,9 @@
+Do not offer a route change for a BuyCrypto with a released refund
+
+A released refund leaves the BuyCrypto's status and batch link as they are, so
+the API accepts a route change: it would move the refund to the new route and
+asset, reset the fees and, because the AML check is Fail, clear the mail send
+date so the refund mail goes out again. The action now also requires that the
+BuyCrypto has no refund, using the chargeback flag the customer data already
+carries. The full-stack chargeback case checks that the action is gone after
+the refund.

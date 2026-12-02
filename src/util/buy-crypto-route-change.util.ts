@@ -25,6 +25,9 @@ export type RouteChangeableTransaction = TransactionInfo & { buyCryptoId: number
  * Not in a payout batch either: once batched, the API's statuses move on (for example PendingLiquidity or
  * PriceSlippage) while the batch link stays, and a route change would then not be refused although the batch
  * pays out the amount bought for its own asset.
+ *
+ * Not with a released refund either: a refund leaves status and batch as they are, so the API would accept the
+ * change and move the refund to the new route, reset the fees and send the refund mail again.
  */
 export function canChangeBuyCryptoRoute(tx: TransactionInfo): tx is RouteChangeableTransaction {
   return (
@@ -33,6 +36,7 @@ export function canChangeBuyCryptoRoute(tx: TransactionInfo): tx is RouteChangea
     !tx.isCompleted &&
     tx.buyCryptoIsComplete === false &&
     tx.buyCryptoHasBatch === false &&
+    tx.buyCryptoHasChargeback === false &&
     tx.buyCryptoStatus != null &&
     tx.buyCryptoStatus !== BUY_CRYPTO_STOPPED_STATUS &&
     !BUY_CRYPTO_ROUTE_LOCKED_STATUSES.includes(tx.buyCryptoStatus)

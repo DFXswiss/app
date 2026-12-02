@@ -88,6 +88,7 @@ const pendingTx: TransactionInfo = {
   buyCryptoId: 601,
   buyCryptoIsComplete: false,
   buyCryptoHasBatch: false,
+  buyCryptoHasChargeback: false,
   buyCryptoStatus: 'MissingLiquidity',
   isCompleted: false,
   created: '2026-08-01T10:00:00Z',
@@ -205,6 +206,15 @@ describe('TransactionsTable route change', () => {
     renderTable({ rows: [batchedTx] });
 
     await click(screen.getByText(batchedTx.uid));
+    await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer the change for a BuyCrypto whose refund is released', async () => {
+    const refundedTx = { ...pendingTx, amlCheck: 'Fail', buyCryptoHasChargeback: true };
+    renderTable({ rows: [refundedTx] });
+
+    await click(screen.getByText(refundedTx.uid));
     await screen.findByRole('button', { name: 'Transaction PDF (DE)' });
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });

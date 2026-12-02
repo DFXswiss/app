@@ -912,6 +912,13 @@ test.describe('Compliance area (cases)', () => {
     // The modal closes and the reloaded details no longer offer a chargeback.
     await expect(page.getByText('Transaction refund', { exact: true })).not.toBeVisible();
     await expect(page.getByRole('button', { name: 'Chargeback', exact: true })).toHaveCount(0, { timeout: 15000 });
+    // With the refund released, the route change is no longer offered either (it would move the refund).
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
 
     await expect
       .poll(
