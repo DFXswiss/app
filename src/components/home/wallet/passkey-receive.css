@@ -7,6 +7,15 @@
   src: url('../../../static/assets/passkey/SourceCodePro-Regular.woff2') format('woff2');
 }
 
+.dfx-layout-content:has(main.passkey-receive-main .passkey-receive-fit) {
+  will-change: opacity;
+}
+
+main.passkey-receive-main:has(.passkey-receive-fit) #passkey-wallet-page-title,
+main.passkey-receive-main .passkey-receive-tile {
+  font-family: var(--passkey-camera-font);
+}
+
 main.passkey-receive-main {
   container-type: inline-size;
   container-name: passkey-receive;
@@ -29,8 +38,16 @@ main.passkey-receive-main {
 }
 
 @media (max-width: 639px) {
+  .dfx-layout-content:has(main.passkey-receive-main .passkey-receive-fit) {
+    will-change: auto;
+  }
+
   main.passkey-receive-main {
     height: 100dvh;
+  }
+
+  main.passkey-receive-main:has(.passkey-receive-fit) {
+    will-change: opacity;
   }
 }
 
@@ -115,7 +132,7 @@ main.passkey-receive-main {
   width: 100%;
 }
 
-/* Fixed reference columns. A missing action must not stretch the others. Shrink and wrap only if the row cannot fit. */
+/* Keep the action width when the three-column row has to wrap. */
 .passkey-receive-tile {
   width: 111px;
   max-width: 100%;
@@ -124,6 +141,19 @@ main.passkey-receive-main {
 
 .passkey-receive-tiles > .passkey-receive-tile {
   flex-shrink: 1;
+}
+
+/* The three tiles first fit at 389px: 3 × 111px, 2 × 8px gaps and 40px padding. */
+@container passkey-receive (389px <= width < 560px) {
+  .passkey-receive-tiles[data-columns='3'] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .passkey-receive-tiles[data-columns='3'] > .passkey-receive-tile {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 @container passkey-receive (min-width: 560px) {

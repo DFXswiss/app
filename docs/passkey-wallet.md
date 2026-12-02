@@ -24,9 +24,11 @@ die Anzeige zwischen CHF, EUR und USD umstellen.
 Wähle im Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die vollständige
 Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt.
 
-Über die Bankkachel unter dem QR-Code öffnest du die DFX-Kaufseite. Während der Anmeldung bleibt die Empfangsseite sichtbar.
+Die Kachel **Bank purchase** unter dem QR-Code führt direkt zur DFX-Kaufseite.
 
 ![Empfangsseite mit QR-Code, gruppierter Bitcoin-Adresse und Kacheln zum Kopieren und Kaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-receive-bitcoin-chromium-darwin.png)
+
+![Empfangsseite am Desktop mit QR-Code und Kacheln zum Kopieren, Teilen und Kaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-receive-bitcoin-share-chromium-darwin.png)
 
 ![Mobile Empfangsseite mit QR-Code und Kacheln zum Kopieren, Teilen und Kaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-receive-bitcoin-share-chromium-darwin.png)
 

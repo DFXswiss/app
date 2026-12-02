@@ -795,6 +795,22 @@ async function expectReceiveCanvas(page: Page, receive: Locator, kind: 'desk' | 
   });
 }
 
+// Discard the previous composited frame and capture the stage after it is visible again.
+async function repaintVisibleStage(stage: Locator): Promise<void> {
+  await stage.evaluate(async (element) => {
+    const nextPaint = (): Promise<void> =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const visibility = element.style.visibility;
+    try {
+      element.style.visibility = 'hidden';
+      await nextPaint();
+    } finally {
+      element.style.visibility = visibility;
+    }
+    await nextPaint();
+  });
+}
+
 // Fixed-viewport capture. The receive stage fits 1280×720 and 390×844, so the shot must not grow the page.
 async function shootReceive(
   page: Page,
@@ -827,6 +843,7 @@ async function shootReceive(
       );
     }
   }
+  await repaintVisibleStage(page.locator('main.passkey-receive-main'));
   await expect(page).toHaveScreenshot(name, { fullPage: false });
 }
 
@@ -1814,18 +1831,7 @@ test.describe('Passkey login', () => {
     await review.getByRole('button', { name: /Slow/ }).click();
     await expect(review.getByText('0.00000071 BTC (1 sat/vB)')).toBeVisible();
     // Discard the previous composited fee view before capturing the fully visible Slow state.
-    await page.locator('#app-root').evaluate(async (appRoot) => {
-      const nextPaint = (): Promise<void> =>
-        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      const visibility = appRoot.style.visibility;
-      try {
-        appRoot.style.visibility = 'hidden';
-        await nextPaint();
-      } finally {
-        appRoot.style.visibility = visibility;
-      }
-      await nextPaint();
-    });
+    await repaintVisibleStage(page.locator('#app-root'));
     await expect(page).toHaveScreenshot('passkey-desk-send-review-slow.png', { fullPage: true });
     await review.getByRole('button', { name: 'Send' }).click();
     const done = page.getByRole('region', { name: 'Sent', exact: true });
