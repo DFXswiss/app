@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import rawFixtureResponses from './partner-dashboard-visual/fixture-responses.json';
+import { createFixtureProvider, type FixtureResponses, type PeriodInputs } from './partner-dashboard-visual/fixture';
+import rawPeriodInputs from './partner-dashboard-visual/period-inputs.json';
 
 type Scenario = 'filled' | 'empty' | 'suppressed' | 'error';
 type Currency = 'CHF' | 'EUR' | 'USD';
@@ -285,6 +288,61 @@ async function verifyFullPage(page: Page, visualCase: HandbookCase): Promise<voi
     .toBe(true);
 }
 
+async function selectRegressionView(
+  page: Page,
+  period: Period,
+  granularity: Granularity,
+): Promise<void> {
+  await page.getByTestId(`period-${period}`).click();
+  await page.getByTestId(`granularity-${granularity}`).click();
+  await waitForFilledDashboard(page);
+  await expect(page.getByTestId(`period-${period}`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId(`granularity-${granularity}`)).toHaveAttribute('aria-pressed', 'true');
+}
+
+async function regressionTable(page: Page, metric: Metric) {
+  const chart = page.getByTestId('partner-metric-chart');
+  const metricTab = chart.getByRole('tab').nth(metric === 'volume' ? 0 : 1);
+  await metricTab.click();
+  await expect(metricTab).toHaveAttribute('aria-selected', 'true');
+
+  const collapsedToggle = chart.getByRole('button', { expanded: false });
+  if (await collapsedToggle.isVisible()) await collapsedToggle.click();
+  const table = page.getByTestId('partner-metric-chart').getByRole('table');
+  await expect(table).toBeVisible();
+  return table;
+}
+
+interface MutableTimelineDay {
+  date: string;
+  suppressed?: boolean;
+  volume: { buy: number; sell: number; swap: number } | null;
+  transactions: { buy: number; sell: number; swap: number } | null;
+}
+
+async function mutatedSuppressedWeek(mutate: (day: MutableTimelineDay) => void) {
+  const responses = structuredClone(rawFixtureResponses) as FixtureResponses;
+  const periodInputs = structuredClone(rawPeriodInputs) as PeriodInputs;
+  const timelineKey = Object.keys(responses).find(
+    (key) => key.startsWith('suppressed:') && key.includes('/v1/statistic/partner/timeline?'),
+  );
+  if (!timelineKey) throw new Error('Missing suppressed timeline fixture');
+
+  const timeline = JSON.parse(responses[timelineKey].text) as { buckets: MutableTimelineDay[] };
+  const day = timeline.buckets.find((bucket) => bucket.date === '2026-11-09T00:00:00.000Z');
+  if (!day) throw new Error('Missing known-visible source day');
+  mutate(day);
+  responses[timelineKey] = { ...responses[timelineKey], text: JSON.stringify(timeline) };
+
+  const snapshot = await createFixtureProvider(responses, periodInputs, 'suppressed').load(
+    { period: 30, granularity: 'week' },
+    new AbortController().signal,
+  );
+  const bucket = snapshot.buckets.find((candidate) => candidate.from.startsWith('2026-11-09'));
+  expect(bucket).toBeDefined();
+  return bucket;
+}
+
 for (const viewport of VIEWPORTS) {
   test(`${viewport.label}-comparison-frontend`, async ({ page }) => {
     const caseName = `${viewport.label}-comparison-frontend`;
@@ -312,3 +370,136 @@ for (const viewport of VIEWPORTS) {
     });
   }
 }
+
+test('keeps empty and suppressed fixture filters truthful', async ({ page }) => {
+  const explicitlySuppressed = await mutatedSuppressedWeek((day) => {
+    expect(
+      [day.volume, day.transactions].every(
+        (measure) => measure !== null && Object.values(measure).every(Number.isFinite),
+      ),
+    ).toBe(true);
+    day.suppressed = true;
+  });
+  expect(explicitlySuppressed).toMatchObject({ suppressed: true, volume: null, transactions: null });
+
+  const nullMeasure = await mutatedSuppressedWeek((day) => {
+    delete day.suppressed;
+    day.volume = null;
+    expect(day.suppressed).toBeUndefined();
+    expect(day.transactions !== null && Object.values(day.transactions).every(Number.isFinite)).toBe(true);
+  });
+  expect(nullMeasure).toMatchObject({ suppressed: true, volume: null, transactions: null });
+
+  await openHandbookCase(page, VIEWPORTS[0], { name: 'fixture-filter-regression', scenario: 'empty' });
+
+  await page.getByTestId('period-90').click();
+  await expect(page.getByTestId('period-90')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.partner-chart__empty')).toBeVisible();
+  await expect(page.locator('.partner-chart__heading p')).toContainText('04. Sept. 2026 – 02. Dez. 2026');
+
+  await page.goto('/?scenario=suppressed&language=de');
+  await waitForFilledDashboard(page);
+  await selectRegressionView(page, 30, 'week');
+
+  let table = await regressionTable(page, 'volume');
+  let rows = table.getByRole('row');
+  await expect(rows).toHaveCount(6);
+  await expect(rows.getByRole('rowheader')).toHaveText([
+    '03. Nov. 2026 – 08. Nov. 2026',
+    '09. Nov. 2026 – 15. Nov. 2026',
+    '16. Nov. 2026 – 22. Nov. 2026',
+    '23. Nov. 2026 – 29. Nov. 2026',
+    '30. Nov. 2026 – 02. Dez. 2026',
+  ]);
+  await expect(rows.nth(1).getByRole('cell')).toHaveText(Array(4).fill('Nicht verfügbar'));
+  await expect(rows.nth(2).getByRole('cell')).toHaveText([
+    '32’696 CHF',
+    '9’360 CHF',
+    '3’877 CHF',
+    '45’933 CHF',
+  ]);
+
+  table = await regressionTable(page, 'transactions');
+  rows = table.getByRole('row');
+  await expect(rows.nth(2).getByRole('cell')).toHaveText(['291', '59', '41', '391']);
+
+  await selectRegressionView(page, 30, 'month');
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll<SVGTextElement>('.apexcharts-xaxis-texts-g text')].some((label) =>
+      /\b20\d{2}\b/.test(label.textContent ?? ''),
+    ),
+  );
+  table = await regressionTable(page, 'volume');
+  rows = table.getByRole('row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.getByRole('rowheader')).toHaveText(['November 2026', 'Dezember 2026']);
+  await expect(rows.nth(1).getByRole('cell')).toHaveText(Array(4).fill('Nicht verfügbar'));
+  await expect(rows.nth(2).getByRole('cell')).toHaveText([
+    '12’052 CHF',
+    '2’775 CHF',
+    '864 CHF',
+    '15’691 CHF',
+  ]);
+  table = await regressionTable(page, 'transactions');
+  rows = table.getByRole('row');
+  await expect(rows.nth(2).getByRole('cell')).toHaveText(['103', '17', '9', '129']);
+
+  const rangeCases = [
+    { period: 30, granularity: 'day', count: 30, first: '03. Nov. 2026', last: '02. Dez. 2026' },
+    {
+      period: 30,
+      granularity: 'week',
+      count: 5,
+      first: '03. Nov. 2026 – 08. Nov. 2026',
+      last: '30. Nov. 2026 – 02. Dez. 2026',
+    },
+    { period: 30, granularity: 'month', count: 2, first: 'November 2026', last: 'Dezember 2026' },
+    { period: 90, granularity: 'day', count: 90, first: '04. Sept. 2026', last: '02. Dez. 2026' },
+    {
+      period: 90,
+      granularity: 'week',
+      count: 14,
+      first: '04. Sept. 2026 – 06. Sept. 2026',
+      last: '30. Nov. 2026 – 02. Dez. 2026',
+    },
+    { period: 90, granularity: 'month', count: 4, first: 'September 2026', last: 'Dezember 2026' },
+    { period: 365, granularity: 'day', count: 365, first: '03. Dez. 2025', last: '02. Dez. 2026' },
+    {
+      period: 365,
+      granularity: 'week',
+      count: 53,
+      first: '03. Dez. 2025 – 07. Dez. 2025',
+      last: '30. Nov. 2026 – 02. Dez. 2026',
+    },
+    { period: 365, granularity: 'month', count: 13, first: 'Dezember 2025', last: 'Dezember 2026' },
+  ] as const;
+  const periodIntervals = {
+    30: '03. Nov. 2026 – 02. Dez. 2026',
+    90: '04. Sept. 2026 – 02. Dez. 2026',
+    365: '03. Dez. 2025 – 02. Dez. 2026',
+  } as const;
+
+  for (const rangeCase of rangeCases) {
+    await selectRegressionView(page, rangeCase.period, rangeCase.granularity);
+    await expect(page.locator('.partner-chart__heading p')).toContainText(periodIntervals[rangeCase.period]);
+    table = await regressionTable(page, 'volume');
+
+    const rowHeaders = table.getByRole('rowheader');
+    await expect(rowHeaders).toHaveCount(rangeCase.count);
+    const intervals = await rowHeaders.allTextContents();
+    expect(new Set(intervals).size).toBe(rangeCase.count);
+    expect(intervals[0]).toBe(rangeCase.first);
+    expect(intervals.at(-1)).toBe(rangeCase.last);
+    if (rangeCase.period !== 30) {
+      await expect(table.getByRole('row').nth(1).getByRole('cell')).toHaveText(Array(4).fill('Nicht verfügbar'));
+    }
+  }
+
+  await selectRegressionView(page, 30, 'day');
+  table = await regressionTable(page, 'volume');
+  rows = table.getByRole('row');
+  await expect(rows).toHaveCount(31);
+  await expect(rows.nth(1).getByRole('cell')).toHaveText(Array(4).fill('Nicht verfügbar'));
+  await expect(rows.nth(3).getByRole('cell')).toHaveText(['6’336 CHF', '1’480 CHF', '440 CHF', '8’256 CHF']);
+  await expect(rows.nth(15).getByRole('cell')).toHaveText(Array(4).fill('0 CHF'));
+});

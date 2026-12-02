@@ -7,7 +7,9 @@ const port = Number(process.env.PARTNER_DASHBOARD_VISUAL_PORT ?? '4173');
 const referenceDir = resolve(root, process.env.PARTNER_DASHBOARD_VISUAL_REFERENCE_DIR ?? '.visual-reference');
 const handbookMode = process.env.PARTNER_DASHBOARD_HANDBOOK === '1';
 const handbookSpec = 'partner-dashboard-handbook.spec.ts';
-const updatesSnapshots = process.argv.some((argument) => argument.startsWith('--update-snapshots'));
+const updatesSnapshots = process.argv.some(
+  (argument) => argument.startsWith('-u') || argument.startsWith('--update-snapshots'),
+);
 
 if (updatesSnapshots && !handbookMode) {
   throw new Error(

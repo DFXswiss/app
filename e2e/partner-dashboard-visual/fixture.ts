@@ -147,6 +147,68 @@ function buckets(
   }));
 }
 
+function sumSourceValues(rows: SourceValues[]): SourceValues {
+  return rows.reduce(
+    (sum, values) => ({
+      buy: sum.buy + values.buy,
+      sell: sum.sell + values.sell,
+      swap: sum.swap + values.swap,
+    }),
+    { buy: 0, sell: 0, swap: 0 },
+  );
+}
+
+function expectedUtcDays(from: string, to: string): number {
+  const start = new Date(from);
+  const end = new Date(to);
+  const startDay = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+  const endDay = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+  return Math.floor((endDay - startDay) / 86_400_000) + 1;
+}
+
+function suppressedBuckets(
+  rows: TimelineBucket[],
+  anchors: TimelineBucket[],
+  granularity: Granularity,
+  reportFrom: string,
+  reportTo: string,
+): Bucket[] {
+  const reportStart = Date.parse(reportFrom);
+  const reportEnd = Date.parse(reportTo);
+  const fixtureRows = rows.filter((row) => {
+    const date = Date.parse(row.date);
+    return date >= reportStart && date <= reportEnd;
+  });
+
+  return anchors.map((anchor) => {
+    const range = inclusiveBucketRange(anchor.date, granularity, reportFrom, reportTo);
+    const rangeStart = Date.parse(range.from);
+    const rangeEnd = Date.parse(range.to);
+    if (rangeStart > rangeEnd) throw new Error(`Synthetic ${granularity} anchor falls outside the report range`);
+
+    const matchingRows = fixtureRows.filter((row) => {
+      const date = Date.parse(row.date);
+      return date >= rangeStart && date <= rangeEnd;
+    });
+    const hidden =
+      matchingRows.length !== expectedUtcDays(range.from, range.to) ||
+      matchingRows.some(
+        (row) =>
+          row.suppressed ||
+          [row.volume, row.transactions].some(
+            (values) => values == null || ![values.buy, values.sell, values.swap].every(Number.isFinite),
+          ),
+      );
+    if (hidden) return { ...range, suppressed: true, volume: null, transactions: null };
+
+    return {
+      ...range,
+      volume: tradeValues(sumSourceValues(matchingRows.map((row) => row.volume as SourceValues))),
+      transactions: tradeValues(sumSourceValues(matchingRows.map((row) => row.transactions as SourceValues))),
+    };
+  });
+}
+
 function breakdown(rows: SourceBreakdownRow[], asset = false): BreakdownRow[] {
   const totals = new Map<string, BreakdownRow>();
 
@@ -176,13 +238,14 @@ function snapshot(
   scenario: Scenario,
   request: DashboardRequest,
 ): PartnerSnapshot {
+  let requestedInput: PeriodInput | undefined;
   let statistic: StatisticPayload;
   let timeline: TimelinePayload;
 
   if (scenario === 'filled') {
-    const input = requestedPeriodInput(periodInputs, request);
-    statistic = input.stats;
-    timeline = input.timeline;
+    requestedInput = requestedPeriodInput(periodInputs, request);
+    statistic = requestedInput.stats;
+    timeline = requestedInput.timeline;
   } else {
     const [statisticPath, statisticResponse] = fixtureEntry(
       responses,
@@ -194,10 +257,23 @@ function snapshot(
     );
     statistic = jsonResponse<StatisticPayload>(statisticPath, statisticResponse);
     timeline = jsonResponse<TimelinePayload>(timelinePath, timelineResponse);
+    if (scenario !== 'error') requestedInput = requestedPeriodInput(periodInputs, request);
   }
 
+  const reportFrom = requestedInput?.stats.period.from ?? statistic.period.from;
+  const reportBuckets =
+    scenario === 'suppressed' && requestedInput
+      ? suppressedBuckets(
+          timeline.buckets,
+          requestedInput.timeline.buckets,
+          request.granularity,
+          reportFrom,
+          FIXTURE_TO,
+        )
+      : buckets(timeline.buckets, request.granularity, reportFrom, FIXTURE_TO);
+
   return {
-    from: statistic.period.from,
+    from: reportFrom,
     to: FIXTURE_TO,
     visibilityThreshold: statistic.meta?.suppressionThreshold,
     volume: statistic.totals.volume.total,
@@ -215,7 +291,7 @@ function snapshot(
       paid: statistic.referral.creditPaid,
       open: statistic.referral.creditOpen,
     },
-    buckets: buckets(timeline.buckets, request.granularity, statistic.period.from, FIXTURE_TO),
+    buckets: reportBuckets,
   };
 }
 

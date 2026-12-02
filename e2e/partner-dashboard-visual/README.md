@@ -10,12 +10,17 @@ prove collection without starting either web server or running a test:
 ```sh
 ./node_modules/.bin/playwright test --config=playwright.config.ts --list
 ./node_modules/.bin/playwright test --config=playwright.local.config.ts --list
+PARTNER_DASHBOARD_VISUAL_REFERENCE_DIR="$(mktemp -d)" \
+  ./node_modules/.bin/playwright test --config=e2e/partner-dashboard-visual/playwright.config.ts --list
 PARTNER_DASHBOARD_HANDBOOK=1 \
   ./node_modules/.bin/playwright test --config=e2e/partner-dashboard-visual/playwright.config.ts --list
 ```
 
-The first two listings must contain neither specialized spec. The dedicated listing must contain only the handbook
-spec in handbook mode (and only the immutable comparator without that mode).
+The first two listings must contain neither specialized spec. Without handbook mode, the dedicated listing contains
+18 immutable comparator cases plus the focused hard-link safety test (19 tests total); its temporary empty reference
+directory is suitable only for `--list`, while an actual comparator run requires all external reference assets. In
+handbook mode the dedicated listing contains the handbook spec: 66 screenshot cases plus one fixture-filter regression
+that takes no screenshot.
 
 Preview all four data states and the nine period/group combinations from a clean checkout:
 
@@ -57,7 +62,8 @@ The preview matches the app shell with a fixed 48 px chrome and a native inner s
 viewport-sized full-page screenshots, verbatim geometry text, decoded RGBA equality, zero Playwright pixel/color
 tolerance and no masks. If the immutable reference directory contains `sections/`, each of the 17 non-error scenes also
 compares `<scene>-breakdown.png` and `<scene>-referral.png` there with decoded RGBA equality. Candidate files are written
-before comparison failures; `--update-snapshots` is rejected.
+before comparison failures; every `-u` prefix (including `-u`, `-uall`, `-uchanged`, `-umissing` and `-unone`) and
+`--update-snapshots` are rejected.
 
 ## Handbook baselines
 
@@ -103,5 +109,7 @@ PARTNER_DASHBOARD_HANDBOOK=1 \
   --update-snapshots
 ```
 
-`PARTNER_DASHBOARD_HANDBOOK=1` selects only the handbook spec. Without that mode this config runs the immutable
-external-reference comparator, rejects every `--update-snapshots` form and keeps its zero-tolerance decoded-RGBA comparison.
+`PARTNER_DASHBOARD_HANDBOOK=1` selects only the handbook spec. Without that mode this config runs the 18-case immutable
+external-reference comparator and the hard-link safety test, rejects every `-u` prefix and every `--update-snapshots`
+form, and keeps its zero-tolerance decoded-RGBA comparison. This includes Playwright 1.57's attached short forms
+`-uall`, `-uchanged`, `-umissing` and `-unone`.
