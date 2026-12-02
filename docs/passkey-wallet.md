@@ -42,6 +42,8 @@ Bei blockierter Kamera stehen **Paste**, **Enter** und die Bankkachel weiterhin 
 
 ![Mobiler Bildschirm bei blockierter Kamera mit den Kacheln zum Einfügen, Eingeben und Verkaufen](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-mobile-chromium-darwin.png)
 
+![Desktop-Bildschirm bei blockierter Kamera auf Deutsch mit den Kacheln zum Einfügen, Eingeben, zum Adressbuch und zum Bankkonto](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-denied-chromium-darwin.png)
+
 Über **Enter** öffnest du das Eingabefeld für die Adresse oder Zahlungsanforderung.
 
 ![Dialog für die manuelle Adresseingabe mit Eingabefeld und Weiter-Schaltfläche](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-manual-chromium-darwin.png)

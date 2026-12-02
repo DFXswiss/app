@@ -46,7 +46,15 @@ type HistoryWindow = {
 // fixed in-page authenticator and fulfil the wallet-api routes (config, passkey, Bitcoin account and
 // fees). They do not prove a real signature, a real wallet-api answer or a broadcast.
 
-const LANGUAGES = [
+type DeskLanguage = {
+  id: number;
+  name: string;
+  symbol: string;
+  enable: boolean;
+  foreignName?: string;
+};
+
+const LANGUAGES: DeskLanguage[] = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
   { id: 2, name: 'English', symbol: 'EN', enable: true },
   { id: 3, name: 'Français', symbol: 'FR', enable: true },
@@ -57,13 +65,13 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function installLoginRoutes(page: Page): Promise<void> {
+async function installLoginRoutes(page: Page, languages: DeskLanguage[] = LANGUAGES): Promise<void> {
   await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
 
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
+    if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, languages);
     if (request.method() === 'GET' && path === '/v1/fiat') {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
@@ -314,10 +322,10 @@ async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { prepareError?: Record<string, unknown>; borderless?: boolean } = {},
+  options: { prepareError?: Record<string, unknown>; borderless?: boolean; languages?: DeskLanguage[] } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
-  await installLoginRoutes(page);
+  await installLoginRoutes(page, options.languages);
   await installDeskRoutes(page, options);
   await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
   await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
@@ -338,7 +346,7 @@ async function expectBitcoinOnlyRows(page: Page): Promise<void> {
 
 async function registerUnlockedDesk(
   page: Page,
-  options: { prepareError?: Record<string, unknown>; borderless?: boolean } = {},
+  options: { prepareError?: Record<string, unknown>; borderless?: boolean; languages?: DeskLanguage[] } = {},
 ): Promise<void> {
   await openDesk(page, 'unlocked', true, options);
   const account = page.waitForResponse((response) => response.url().endsWith('/bitcoin/BitcoinRegtest/account'));
@@ -1230,25 +1238,57 @@ test.describe('Passkey login', () => {
   });
 
   test('shows the blocked-camera send entry with Paste and Enter', async ({ page }) => {
+    // Physical 1280×720 capture. shoot() would expand the page, so this case does not call it.
+    await page.setViewportSize({ width: 1280, height: 720 });
     await denyCameraForScreenshot(page);
-    await registerUnlockedDesk(page);
-    await openSend(page);
-    const send = walletPage(page, SEND_PAGE);
-    const paste = send.getByRole('button', { name: 'Paste' });
-    const enter = send.getByRole('button', { name: 'Enter' });
-    const bank = send.getByRole('button', { name: 'Bank account' });
+    await registerUnlockedDesk(page, {
+      languages: LANGUAGES.map((language) => ({ ...language, foreignName: language.name })),
+    });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog');
+    const deutsch = settings.getByRole('button', { name: 'Deutsch', exact: true });
+    await deutsch.click();
+    await expect(deutsch).toHaveAttribute('aria-pressed', 'true');
+    const localizedSettings = page.getByRole('dialog', { name: 'Einstellungen' });
+    await localizedSettings.getByLabel('Schliessen', { exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Senden', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
+    await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
+    const send = page.getByRole('region', { name: 'Senden' });
+    const paste = send.getByRole('button', { name: 'Einfügen', exact: true });
+    const enter = send.getByRole('button', { name: 'Eingeben', exact: true });
+    const book = send.getByRole('button', { name: 'Adressbuch', exact: true });
+    const bank = send.getByRole('button', { name: 'Bankkonto', exact: true });
     const alert = send.getByRole('alert');
-    await expect(alert).toContainText('Camera access is blocked.');
+    await expect(alert).toHaveText(
+      'Der Kamerazugriff ist blockiert. Erlaube ihn in den Browser-Einstellungen oder wähle unten einen anderen Weg.',
+    );
+    await expect(paste).toBeVisible();
+    await expect(enter).toBeVisible();
+    await expect(book).toBeVisible();
+    await expect(bank).toBeVisible();
     await expect(send.getByTestId('passkey-send-radial')).toHaveCount(0);
     await expect(bank.locator('svg')).toHaveCount(1);
-    await shoot(page, 'passkey-desk-send-denied.png', [
-      ...(await pageControls(page, SEND_PAGE)),
-      alert,
-      paste,
-      enter,
-      send.getByRole('button', { name: 'Address book' }),
-      bank,
-    ]);
+    const heading = send.getByRole('heading', { level: 1, name: 'Senden' });
+    const face = /^["']?DFX Passkey Inter["']?,/;
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveCSS('font-family', face);
+    await expect(heading).toHaveCSS('font-weight', '700');
+    for (const element of [alert, paste, enter, book, bank]) {
+      await expect(element).toHaveCSS('font-family', face);
+      await expect(element).toHaveCSS('font-weight', '600');
+    }
+    const weights = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts]
+        .filter((font) => font.family.replace(/["']/g, '') === 'DFX Passkey Inter' && font.status === 'loaded')
+        .map((font) => font.weight)
+        .sort();
+    });
+    expect(weights).toEqual(['600', '700']);
+    expect(page.viewportSize()).toEqual({ width: 1280, height: 720 });
+    await expect(page).toHaveScreenshot('passkey-desk-send-denied.png');
   });
 
   test('places the blocked-camera warning above the footer tools', async ({ page }) => {

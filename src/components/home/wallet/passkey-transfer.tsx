@@ -5,6 +5,7 @@ import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import PasskeyAddressBook, { type PasskeyAddressBookSource } from './passkey-address-book';
+import './passkey-camera.css';
 import './passkey-receive.css';
 import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
@@ -116,7 +117,7 @@ function BankMark(): JSX.Element {
 const CAMERA_DESK_INSET = 24;
 const CAMERA_PHONE_MAX_WIDTH = 640;
 const CAMERA_SURFACE =
-  'relative flex min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-[#04121f] text-white max-sm:rounded-none sm:rounded-[20px]';
+  'passkey-camera-surface relative flex min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-[#04121f] text-white max-sm:rounded-none sm:rounded-[20px]';
 
 // The stage is the size container. Below 440px the 46% finder and the 22% warning meet the footer,
 // so those anchors drop into the column and the footer stops using the free-space margin.
@@ -164,7 +165,7 @@ const CAMERA_STATUS =
   'relative z-10 mt-auto shrink-0 px-6 pb-2 text-center text-sm leading-[1.43] [@container(max-height:440px)]:!mt-0';
 const CAMERA_SHORT_SPACER =
   'pointer-events-none hidden min-h-0 [@container(max-height:440px)]:block [@container(max-height:440px)]:flex-1';
-const CAMERA_ACTIONS = `${ACTION_ROW} relative z-20 shrink-0 pb-4 [@container(max-height:440px)]:!mt-0`;
+const CAMERA_ACTIONS = `passkey-camera-tools ${ACTION_ROW} relative z-20 shrink-0 pb-4 [@container(max-height:440px)]:!mt-0`;
 // A short viewport traps the sheet in the camera scrollport. A tall one leaves it on the window.
 const MANUAL_SHEET_ANCHOR = [
   '[@media(max-height:440px)]:absolute',
@@ -1362,7 +1363,7 @@ export function PasskeySendPanel({
         ) : null}
         {cameraBlocked ? (
           <div className={CAMERA_WARNING}>
-            <p role="alert" className="text-[20px] font-semibold leading-[1.3]">
+            <p role="alert" className="passkey-camera-text text-[20px] font-semibold leading-[1.3]">
               {t(CAMERA_BLOCKED)}
             </p>
             {panelMessage ? (
