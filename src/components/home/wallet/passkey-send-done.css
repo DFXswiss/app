@@ -1,0 +1,23 @@
+.dfx-layout-content:has(.passkey-send-done[data-send-desk]) {
+  will-change: opacity;
+}
+
+.passkey-send-done[data-send-desk],
+.passkey-send-done[data-send-desk] button {
+  font-family: var(--passkey-camera-font);
+}
+
+.passkey-send-done[data-send-desk] .font-mono {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
+.passkey-send-done[data-send-desk] button {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.passkey-send-done[data-send-desk] .passkey-send-done-check {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

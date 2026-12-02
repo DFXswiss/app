@@ -8,6 +8,7 @@ import PasskeyAddressBook, { type PasskeyAddressBookSource } from './passkey-add
 import './passkey-camera.css';
 import './passkey-receive.css';
 import './passkey-send-amount.css';
+import './passkey-send-done.css';
 import './passkey-send-review.css';
 import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
@@ -1079,12 +1080,12 @@ export function PasskeySendPanel({
   if (stage === 'done' && result && review) {
     return (
       <SendStageFrame
-        className={`${flow} data-[send-desk]:justify-center data-[send-desk]:gap-0`}
+        className={`${flow} passkey-send-done data-[send-desk]:justify-center data-[send-desk]:gap-0`}
         testId="passkey-send-done"
       >
         <div className="grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-            <svg viewBox="0 0 24 24" className="h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
+            <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
               <path d="M5 12l5 5 9-10" />
             </svg>
           </span>
