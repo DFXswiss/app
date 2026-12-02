@@ -169,7 +169,7 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(within(componentOnlyBankRows).getByText('Bank fee (percent)').nextElementSibling).toHaveTextContent(
       '0 EUR',
     );
-    expect(feeLabels(componentOnlyDisclosure.getByText('DFX fee').closest('.dfx-wallet-rate-fees')!)).toEqual([
+    expect(feeLabels(componentOnlyBankRows.parentElement as HTMLElement)).toEqual([
       'DFX fee',
       'Bank fee (fixed)',
       'Bank fee (percent)',
@@ -198,7 +198,7 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(disclosure.getByText('You spend').nextElementSibling).toHaveTextContent('0.00000001 BTC');
     expect(disclosure.getByText('You get about').nextElementSibling).toHaveTextContent('0 EUR');
     expect(disclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent('0 EUR');
-    expect(feeLabels(details.querySelector('.dfx-wallet-rate-fees')!)).toEqual([
+    expect(feeLabels(details.querySelector('.dfx-wallet-rate-fees') as HTMLElement)).toEqual([
       'DFX fee',
       'Bank fee',
       'Network fee',
