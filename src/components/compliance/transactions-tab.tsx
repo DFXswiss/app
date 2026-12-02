@@ -783,8 +783,10 @@ export function TransactionsTable({
         sourceType={chargebackTx?.sourceType}
         onClose={() => setChargebackTxId(undefined)}
         onSuccess={() => {
-          if (chargebackTxId != null) setRefundedTxIds((ids) => new Set(ids).add(chargebackTxId));
-          if (chargebackTx) void refreshTxDetail(chargebackTx.uid);
+          if (chargebackTx) {
+            setRefundedTxIds((ids) => new Set(ids).add(chargebackTx.id));
+            void refreshTxDetail(chargebackTx.uid);
+          }
           setChargebackTxId(undefined);
           onStatusChanged?.();
         }}
