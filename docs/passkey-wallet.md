@@ -83,16 +83,23 @@ angepassten Betrag erneut versuchen.
 Unter **Check the payment** siehst du die Zieladresse und den Betrag in BTC. Wähle unter **Speed** zwischen
 **Fast**, **Normal** und **Slow**. Jede Option zeigt ihren Gebührensatz in sat/vB. Darunter siehst du die Netzwerkgebühr
 für die gewählte Geschwindigkeit und das Wechselgeld, das an deine Wallet zurückgeht. Bestätige mit **Send**.
-Die Bestätigung zeigt Betrag, Zieladresse und Transaktions-ID. Mit **Done** schließt du die Bestätigung.
-Wenn das Adressbuch verfügbar ist, kannst du die Zieladresse mit **Save address to address book** speichern.
 
 ![Zahlungsprüfung mit markierter Option Normal, Gebührensätzen in sat/vB und den Beträgen für Netzwerkgebühr und Wechselgeld](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
 ![Mobile Zahlungsprüfung mit vollständiger Zieladresse, drei Gebührenoptionen und den Aktionen zum Senden und Abbrechen am unteren Rand](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-review-chromium-darwin.png)
 
-![Sendebestätigung mit Betrag und Transaktions-ID](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-chromium-darwin.png)
+### Zahlungsbestätigung
 
-![Sendebestätigung mit zusätzlicher Schaltfläche zum Speichern der Zieladresse im Adressbuch](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-save-address-chromium-darwin.png)
+Die Bestätigung zeigt Betrag, Zieladresse und Transaktions-ID. Mit **Done** schließt du die Bestätigung.
+Wenn das Adressbuch verfügbar ist, kannst du die Zieladresse mit **Save address to address book** speichern.
+
+![Desktop-Sendebestätigung mit Betrag und Transaktions-ID](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-chromium-darwin.png)
+
+![Desktop-Sendebestätigung mit zusätzlicher Schaltfläche zum Speichern der Zieladresse im Adressbuch](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-done-save-address-chromium-darwin.png)
+
+![Mobile Sendebestätigung mit vollständiger Zieladresse und Transaktions-ID](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-done-chromium-darwin.png)
+
+![Mobile Sendebestätigung mit zusätzlicher Schaltfläche zum Speichern der Zieladresse im Adressbuch](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-done-save-address-chromium-darwin.png)
 
 ## Einstellungen und Wiederherstellung
 

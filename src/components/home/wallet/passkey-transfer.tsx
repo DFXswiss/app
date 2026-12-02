@@ -1068,7 +1068,6 @@ export function PasskeySendPanel({
     }, SEND_MAX_HOLD_MS);
   }
 
-  const reviewValue: CSSProperties = { fontSize: 'clamp(36px, 11cqw, 52px)' };
   const primary =
     'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const quiet =
@@ -1083,7 +1082,7 @@ export function PasskeySendPanel({
         className={`${flow} passkey-send-done data-[send-desk]:justify-center data-[send-desk]:gap-0`}
         testId="passkey-send-done"
       >
-        <div className="grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
+        <div className="passkey-send-done-content grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
             <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
               <path d="M5 12l5 5 9-10" />
@@ -1098,7 +1097,7 @@ export function PasskeySendPanel({
             >
               <span role="status">{t('Sent')}</span>
             </h2>
-            <p className="font-bold leading-[1.1] tabular-nums text-dfxBlue-800" style={reviewValue}>
+            <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
               {formatBtc(review.amount)}
             </p>
             <p className="max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
@@ -1114,7 +1113,7 @@ export function PasskeySendPanel({
             {t('It appears in the history once the network has seen it.')}
           </p>
         </div>
-        <div className={actions}>
+        <div className={`passkey-send-done-actions ${actions}`}>
           <button type="button" className={primary} onClick={onDone}>
             {t('Done')}
           </button>
