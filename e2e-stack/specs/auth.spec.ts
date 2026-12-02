@@ -166,9 +166,10 @@ test.describe('Auth area e2e', () => {
 
   // ---------------------------------------------------------------------------
   // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
-  // memory only) each one shows the unlock form and keeps its own route and query string, so the
-  // desk opens that same page after the unlock. The unlocked pages are covered by the Jest desk tests
-  // and the e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
+  // memory only) each one shows the unlock form and keeps its own route, so the desk opens that same
+  // page after the unlock. The language query is a one-shot configuration parameter and is removed
+  // after setup. The unlocked pages are covered by the Jest desk tests and the
+  // e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
   // ---------------------------------------------------------------------------
 
   for (const subpage of [
@@ -188,7 +189,13 @@ test.describe('Auth area e2e', () => {
       await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
       const url = new URL(page.url());
       expect(normPath(url.pathname)).toBe(subpage);
-      expect(url.searchParams.get('lang')).toBe('en');
+      // Init strips one-shot params after paint, so the address bar can still show lang briefly.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('lang'), {
+          message: `expected lang to be removed from ${subpage} after setup`,
+          timeout: 15000,
+        })
+        .toBeNull();
     });
   }
 
