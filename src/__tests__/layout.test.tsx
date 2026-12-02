@@ -1,6 +1,7 @@
 const mockClearParams = jest.fn();
 const mockNavigate = jest.fn();
-const mockAppParams: { borderless?: boolean; headless?: string; mode?: string; wallet?: string } = {};
+const mockSetAppParams = jest.fn();
+const mockAppParams: Record<string, string | boolean | undefined> = {};
 let mockAttachNavRef = true;
 let mockWebComponent = false;
 let mockIsEmbedded = false;
@@ -25,7 +26,7 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 jest.mock('src/hooks/app-params.hook', () => ({
-  useAppParams: () => mockAppParams,
+  useAppParams: () => ({ ...mockAppParams, setParams: mockSetAppParams }),
 }));
 
 jest.mock('src/contexts/app-handling.context', () => ({
@@ -165,10 +166,8 @@ describe('Layout', () => {
   beforeEach(() => {
     mockClearParams.mockReset();
     mockNavigate.mockReset();
-    mockAppParams.borderless = undefined;
-    mockAppParams.headless = undefined;
-    mockAppParams.mode = undefined;
-    mockAppParams.wallet = undefined;
+    mockSetAppParams.mockReset();
+    Object.keys(mockAppParams).forEach((key) => delete mockAppParams[key]);
     mockAttachNavRef = true;
     mockWebComponent = false;
     mockIsEmbedded = false;
@@ -392,18 +391,125 @@ describe('Layout', () => {
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
   });
 
-  it('renders the trade links only on start routes and keeps navigation params scoped', () => {
-    const { unmount } = renderLayout({ path: '/sell', config: { title: 'Sell' } });
+  it('clears trade URL and stored AppParams on a tab change while preserving app context', () => {
+    Object.assign(mockAppParams, {
+      amountIn: '300',
+      amountOut: '0.1',
+      assets: 'BTC,ETH',
+      assetIn: 'CHF',
+      assetOut: 'BTC',
+      blockchain: 'Bitcoin',
+      paymentMethod: 'Card',
+      bankAccount: 'stored-account',
+      externalTransactionId: 'old-order',
+      personalIban: 'yapeal',
+      lang: 'de',
+      session: 'stored-session',
+      refcode: 'stored-ref',
+    });
+    const path =
+      '/sell?' +
+      [
+        'amount=300',
+        'amount-in=300',
+        'amount-out=0.1',
+        'asset=BTC',
+        'assets=BTC%2CETH',
+        'asset-in=CHF',
+        'asset-out=BTC',
+        'currency=CHF',
+        'blockchain=Bitcoin',
+        'payment-method=Card',
+        'bank-account=url-account',
+        'external-transaction-id=old-order',
+        'personal-iban=yapeal',
+        'lightning=invoice',
+        'key=secret',
+        'lang=de',
+        'session=jwt',
+        'feature=trade',
+        'scope=orders',
+        'ref=campaign',
+        'client=Aktionariat',
+        'redirect-uri=https%3A%2F%2Fpartner.example%2Fdone',
+      ].join('&');
+    const { unmount } = renderLayout({ path, config: { title: 'Sell' } });
     const tradeNavigation = screen.getByRole('navigation', { name: 'Buy, Sell, Swap' });
     expect(tradeNavigation).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sell' })).toHaveAttribute('aria-current', 'page');
 
-    fireEvent.click(screen.getByRole('link', { name: 'Buy' }));
-    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/buy' }, { clearParams: ['lightning', 'key'] });
+    const buy = screen.getByRole('link', { name: 'Buy' });
+    const target = new URL(buy.getAttribute('href') as string, 'https://app.dfx.swiss');
+    expect(target.pathname).toBe('/buy');
+    expect(Array.from(target.searchParams.entries())).toEqual([
+      ['lang', 'de'],
+      ['session', 'jwt'],
+      ['feature', 'trade'],
+      ['scope', 'orders'],
+      ['ref', 'campaign'],
+      ['client', 'Aktionariat'],
+      ['redirect-uri', 'https://partner.example/done'],
+    ]);
+
+    fireEvent.click(buy);
+    expect(mockSetAppParams).toHaveBeenCalledWith({
+      blockchain: undefined,
+      amountIn: undefined,
+      amountOut: undefined,
+      assets: undefined,
+      assetIn: undefined,
+      assetOut: undefined,
+      paymentMethod: undefined,
+      bankAccount: undefined,
+      externalTransactionId: undefined,
+      personalIban: undefined,
+    });
+    expect(mockNavigate).toHaveBeenCalledWith(
+      { pathname: '/buy' },
+      {
+        clearParams: [
+          'amount',
+          'amount-in',
+          'amount-out',
+          'asset',
+          'assets',
+          'asset-in',
+          'asset-out',
+          'currency',
+          'blockchain',
+          'payment-method',
+          'bank-account',
+          'external-transaction-id',
+          'personal-iban',
+          'lightning',
+          'key',
+        ],
+      },
+    );
     unmount();
 
     renderLayout({ path: '/buy/info', config: { title: 'Buy' } });
     expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the active tab untouched and leaves modified or middle tab changes to the browser', () => {
+    renderLayout({ path: '/sell?amount-in=300&lang=de', config: { title: 'Sell' } });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Sell' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Sell' }), { metaKey: true });
+    expect(mockSetAppParams).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Sell' })).toHaveAttribute('href', '/sell?amount-in=300&lang=de');
+
+    const buy = screen.getByRole('link', { name: 'Buy' });
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
+      fireEvent.click(buy, modifier);
+    }
+    fireEvent.click(buy, { button: 1 });
+    fireEvent(screen.getByRole('link', { name: 'Swap' }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+
+    expect(mockSetAppParams).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute('href', '/buy?lang=de');
   });
 
   it('does not render trade links without the matching trade title', () => {

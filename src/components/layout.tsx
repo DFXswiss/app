@@ -1,6 +1,6 @@
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useAppHandlingContext } from 'src/contexts/app-handling.context';
+import { type AppParams, useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -110,7 +110,9 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
           >
             <ServiceNoticeBanner />
             {usesWalletDesign && title && <h1 className="dfx-wallet-page-heading">{title}</h1>}
-            {usesWalletDesign && isTradeStart && <TradeNavigation pathname={pathname} title={title} />}
+            {usesWalletDesign && isTradeStart && (
+              <TradeNavigation pathname={pathname} search={search} title={title} />
+            )}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
             <WalletDesignProvider enabled={usesWalletDesign}>{children}</WalletDesignProvider>
           </div>
@@ -120,8 +122,48 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   );
 }
 
-function TradeNavigation({ pathname, title }: { pathname: string; title?: string }): JSX.Element | null {
+const TRADE_APP_PARAMS: Partial<AppParams> = {
+  blockchain: undefined,
+  amountIn: undefined,
+  amountOut: undefined,
+  assets: undefined,
+  assetIn: undefined,
+  assetOut: undefined,
+  paymentMethod: undefined,
+  bankAccount: undefined,
+  externalTransactionId: undefined,
+  personalIban: undefined,
+};
+
+const TRADE_URL_PARAMS = [
+  'amount',
+  'amount-in',
+  'amount-out',
+  'asset',
+  'assets',
+  'asset-in',
+  'asset-out',
+  'currency',
+  'blockchain',
+  'payment-method',
+  'bank-account',
+  'external-transaction-id',
+  'personal-iban',
+  'lightning',
+  'key',
+];
+
+function TradeNavigation({
+  pathname,
+  search,
+  title,
+}: {
+  pathname: string;
+  search: string;
+  title?: string;
+}): JSX.Element | null {
   const { navigate } = useNavigation();
+  const { setParams } = useAppParams();
   const { translate } = useSettingsContext();
   const links = [
     { path: '/buy', label: translate('navigation/links', 'Buy') },
@@ -132,11 +174,23 @@ function TradeNavigation({ pathname, title }: { pathname: string; title?: string
 
   if (!activeLink || activeLink.label !== title) return null;
 
+  function href(path: string): string {
+    if (path === pathname) return `${pathname}${search}`;
+
+    const params = new URLSearchParams(search);
+    TRADE_URL_PARAMS.forEach((param) => params.delete(param));
+    const query = params.toString();
+    return `${path}${query ? `?${query}` : ''}`;
+  }
+
   function onClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
     event.preventDefault();
-    navigate({ pathname: path }, { clearParams: ['lightning', 'key'] });
+    if (path === pathname) return;
+
+    setParams(TRADE_APP_PARAMS);
+    navigate({ pathname: path }, { clearParams: TRADE_URL_PARAMS });
   }
 
   return (
@@ -144,7 +198,7 @@ function TradeNavigation({ pathname, title }: { pathname: string; title?: string
       {links.map(({ path, label }) => (
         <a
           key={path}
-          href={path}
+          href={href(path)}
           aria-current={pathname === path ? 'page' : undefined}
           onClick={(event) => onClick(event, path)}
         >

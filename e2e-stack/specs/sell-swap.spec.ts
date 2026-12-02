@@ -931,6 +931,62 @@ test.describe('Sell + Swap e2e', () => {
     await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible();
   });
 
+  test('standalone trade tabs drop incompatible quote state without losing session or integration context', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'trade-tab-context',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const redirectUri = 'https://wallet.e2e.test/trade-return';
+    await gotoWithSession(
+      page,
+      '/buy?amount=300&amount-in=300&amount-out=0.01&asset=BTC&assets=Bitcoin&asset-in=CHF&asset-out=BTC' +
+        '&currency=CHF&blockchain=Bitcoin&payment-method=Bank&bank-account=old-bank' +
+        '&external-transaction-id=old-order&lightning=old-invoice&key=old-key' +
+        '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat' +
+        `&redirect-uri=${encodeURIComponent(redirectUri)}`,
+      user.jwt,
+    );
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(await sessionAccount(page)).toBe(user.userDataId);
+
+    await page.getByRole('link', { name: 'Sell' }).click();
+    await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
+
+    const target = new URL(page.url());
+    expect(Array.from(target.searchParams.entries())).toEqual([
+      ['feature', 'trade-tabs'],
+      ['scope', 'orders'],
+      ['ref', 'campaign'],
+      ['client', 'Aktionariat'],
+    ]);
+    expect(await sessionAccount(page)).toBe(user.userDataId);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBe(redirectUri);
+
+    const stored = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('dfx.srv.queryParams');
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    });
+    for (const key of [
+      'amountIn',
+      'amountOut',
+      'assets',
+      'assetIn',
+      'assetOut',
+      'paymentMethod',
+      'bankAccount',
+      'externalTransactionId',
+      'personalIban',
+    ]) {
+      expect(stored).not.toHaveProperty(key);
+    }
+    expect(stored.blockchain).not.toBe('Bitcoin');
+  });
+
   test('/sell checks the connected wallet in parallel and shows no banner when the API answers Ok', async ({
     page,
   }) => {
@@ -1539,7 +1595,7 @@ test.describe('Sell + Swap e2e', () => {
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
       await next.goto('/');
-      await expect(next.locator('img[alt="logo"]')).toBeVisible({ timeout: 15000 });
+      await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
       await expect(headerBackButton(next)).toHaveCount(0);
 
       expect(await next.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBeNull();

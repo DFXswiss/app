@@ -25,7 +25,6 @@ import {
 import { Urls } from 'src/config/urls';
 import {
   AssetIconVariant,
-  Form,
   IconColor,
   SpinnerSize,
   StyledButton,
@@ -59,6 +58,7 @@ import { addressLabel } from '../config/labels';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { TradeForm } from '../components/trade-form';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -1089,6 +1089,7 @@ export default function BuyScreen(): JSX.Element {
     asset: Validations.Required,
     currency: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
   const showsActiveCompletion = showsCompletion && activeCompletedPaymentInfo !== undefined;
   const title = showsActiveCompletion
@@ -1180,21 +1181,7 @@ export default function BuyScreen(): JSX.Element {
           navigateOnClose
         />
       ) : (
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit();
-          }}
-        >
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack">
             {availableCurrencies && availableAssets && (
               <>
@@ -1465,8 +1452,7 @@ export default function BuyScreen(): JSX.Element {
               </>
             )}
           </StyledVerticalStack>
-        </Form>
-        </form>
+        </TradeForm>
       )}
     </>
   );

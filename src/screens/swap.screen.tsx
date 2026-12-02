@@ -3,6 +3,7 @@ import {
   Asset,
   AssetCategory,
   Blockchain,
+  KycLevel,
   Session,
   Swap,
   SwapPaymentInfo,
@@ -20,7 +21,6 @@ import {
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
-  Form,
   SpinnerSize,
   StyledButton,
   StyledButtonColor,
@@ -54,6 +54,7 @@ import { SanctionHint } from '../components/sanction-hint';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { TradeForm } from '../components/trade-form';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -101,9 +102,9 @@ export default function SwapScreen(): JSX.Element {
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
   const { getBalances, sendTransaction, canSendTransaction } = useTxHelper();
   const { logout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, isLoggedIn } = useAuthContext();
   const { width } = useWindowContext();
-  const { userAddresses } = useUserContext();
+  const { user, isUserLoading, userAddresses } = useUserContext();
   const { assets, getAssets } = useAssetContext();
   const { getAsset, isSameAsset } = useAsset();
   const { navigate } = useNavigation();
@@ -122,6 +123,10 @@ export default function SwapScreen(): JSX.Element {
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
   const walletDesign = useWalletDesign();
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
+  const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [sourceAssets, setSourceAssets] = useState<Asset[]>();
   const [targetAssets, setTargetAssets] = useState<Asset[]>();
@@ -693,6 +698,7 @@ export default function SwapScreen(): JSX.Element {
     currency: Validations.Required,
     amount: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
   useLayoutOptions({
     title: isTxDone
@@ -738,21 +744,7 @@ export default function SwapScreen(): JSX.Element {
       ) : showsSwitchScreen ? (
         <AddressSwitch onClose={(r) => (r ? onAddressSwitch() : setShowsSwitchScreen(false))} />
       ) : (
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit();
-          }}
-        >
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {sourceAssets && targetAssets && (
             <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack relative">
               <div className="dfx-wallet-amount-card">
@@ -878,7 +870,21 @@ export default function SwapScreen(): JSX.Element {
                 </StyledVerticalStack>
               ) : (
                 <>
-                  {kycError && !customAmountError && <QuoteErrorHint type={TransactionType.SWAP} error={kycError} />}
+                  {kycError && !customAmountError && (
+                    <QuoteErrorHint
+                      type={TransactionType.SWAP}
+                      error={kycError}
+                      showAlreadyVerifiedLink={
+                        !walletDesign ||
+                        (hasAuthenticatedCustomer &&
+                          !isActiveUserLoading &&
+                          activeUser !== undefined &&
+                          activeUser.kyc.level < KycLevel.Completed)
+                      }
+                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                      showAlreadyVerifiedForIncomplete={walletDesign}
+                    />
+                  )}
 
                   {errorMessage && (
                     <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
@@ -938,8 +944,7 @@ export default function SwapScreen(): JSX.Element {
               )}
             </StyledVerticalStack>
           )}
-        </Form>
-        </form>
+        </TradeForm>
       )}
     </>
   );

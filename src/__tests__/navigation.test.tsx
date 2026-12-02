@@ -208,7 +208,10 @@ describe('Navigation', () => {
       const onBack = jest.fn();
       renderNavigation({ title: 'Login', onBack });
 
-      fireEvent.click(screen.getByTestId('icon-back'));
+      const backButton = screen.getByRole('button', { name: 'Back' });
+      expect(backButton).toHaveAccessibleName('Back');
+      expect(backButton).toContainElement(screen.getByTestId('icon-back'));
+      fireEvent.click(backButton);
       expect(onBack).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
     });

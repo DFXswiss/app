@@ -108,6 +108,7 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
 
 function BackButton({ onBack }: BackButtonProps): JSX.Element {
   const { closeServices } = useAppHandlingContext();
+  const { translate } = useSettingsContext();
   const { pathname } = useLocation();
   const { navigate } = useNavigation();
 
@@ -120,7 +121,12 @@ function BackButton({ onBack }: BackButtonProps): JSX.Element {
   }
 
   return (
-    <button type="button" className="absolute left-4 pl-2" onClick={onBack ?? onClick}>
+    <button
+      type="button"
+      className="absolute left-4 pl-2"
+      aria-label={translate('general/actions', 'Back')}
+      onClick={onBack ?? onClick}
+    >
       <DfxIcon icon={IconVariant.BACK} color={IconColor.BLUE} size={IconSize.LG} />
     </button>
   );

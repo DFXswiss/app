@@ -44,6 +44,8 @@ let mockCurrencies = [
   { name: 'USD', sellable: true },
 ];
 const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+let mockRejectAsset = false;
+const mockAssetRules = { asset: { validate: () => (mockRejectAsset ? 'required' : true) } };
 // Stable reference: buy.screen currency-selection effect depends on prefCurrency by identity.
 let mockPrefCurrency: { name: string } | undefined = { name: 'CHF' };
 
@@ -79,8 +81,11 @@ jest.mock('@dfx.swiss/react', () => {
       EMAIL_REQUIRED: 'EmailRequired',
     },
     TransactionType: { BUY: 'Buy' },
-    Utils: { formatAmount: (n: number) => String(n), createRules: () => ({}) },
-    Validations: { Required: undefined },
+    Utils: {
+      formatAmount: (n: number) => String(n),
+      createRules: () => mockAssetRules,
+    },
+    Validations: { Required: { required: { value: true, message: 'required' } } },
     useAsset: () => ({
       getAsset: mockGetAsset,
       isSameAsset: mockIsSameAsset,
@@ -115,15 +120,20 @@ jest.mock('@dfx.swiss/react-components', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Controller } = require('react-hook-form');
 
-  // Mirror the real Form: inject `control` into descendants that declare `name`.
-  function enrich(elements: any, control: any): any {
+  // Mirror the real Form provider for named descendants.
+  function enrich(elements: any, control: any, rules: any, errors: any): any {
     if (!elements) return elements;
     return React.Children.map(elements, (element: any) => {
       if (!React.isValidElement(element)) return element;
       const props: any = element.props;
-      const newChildren = enrich(props.children, control);
+      const newChildren = enrich(props.children, control, rules, errors);
       if (props.name) {
-        return React.cloneElement(element, { control, children: newChildren });
+        return React.cloneElement(element, {
+          control,
+          rules: rules?.[props.name],
+          error: errors?.[props.name],
+          children: newChildren,
+        });
       }
       return React.cloneElement(element, { children: newChildren });
     });
@@ -131,9 +141,9 @@ jest.mock('@dfx.swiss/react-components', () => {
 
   return {
     AssetIconVariant: {},
-    Form: ({ children, control, onSubmit }: any) => (
+    Form: ({ children, control, errors, onSubmit, rules }: any) => (
       <div>
-        {enrich(children, control)}
+        {enrich(children, control, rules, errors)}
         <button
           type="button"
           data-testid="form-submit"
@@ -152,10 +162,11 @@ jest.mock('@dfx.swiss/react-components', () => {
     ),
     StyledButtonColor: { BLUE: 'blue', STURDY_WHITE: 'sturdy-white' },
     StyledButtonWidth: { MIN: 'min', FULL: 'full' },
-    StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control }: any) => (
+    StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control, rules }: any) => (
       <Controller
         name={name}
         control={control}
+        rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
             {(items ?? []).map((item: any, index: number) => (
@@ -176,11 +187,12 @@ jest.mock('@dfx.swiss/react-components', () => {
     StyledHorizontalStack: ({ children }: any) => <div>{children}</div>,
     StyledInfoText: ({ children }: any) => <div>{children}</div>,
     // Interactive so the clear/retype protection can drive the amount fields like a user would.
-    StyledInput: ({ name, control, forceErrorMessage, loading, disabled }: any) =>
+    StyledInput: ({ name, control, rules, error, forceErrorMessage, loading, disabled }: any) =>
       name ? (
         <Controller
           name={name}
           control={control}
+          rules={rules}
           render={({ field }: any) => (
             <>
               <input
@@ -189,6 +201,7 @@ jest.mock('@dfx.swiss/react-components', () => {
                 disabled={Boolean(loading || disabled)}
                 onChange={(e: any) => field.onChange(e.target.value)}
               />
+              {error && <div data-testid={`field-error-${name}`}>{error.message}</div>}
               {forceErrorMessage && <div data-testid={`input-${name}-error`}>{forceErrorMessage}</div>}
             </>
           )}
@@ -196,10 +209,21 @@ jest.mock('@dfx.swiss/react-components', () => {
       ) : null,
     StyledLink: ({ children, label }: any) => <div>{label ?? children}</div>,
     StyledLoadingSpinner: () => <div data-testid="loading-spinner" />,
-    StyledSearchDropdown: ({ name, items, labelFunc, control, filterFunc, descriptionFunc, assetIconFunc }: any) => (
+    StyledSearchDropdown: ({
+      name,
+      items,
+      labelFunc,
+      control,
+      rules,
+      error,
+      filterFunc,
+      descriptionFunc,
+      assetIconFunc,
+    }: any) => (
       <Controller
         name={name}
         control={control}
+        rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
             {items?.[0] && filterFunc?.(items[0], undefined)}
@@ -216,6 +240,7 @@ jest.mock('@dfx.swiss/react-components', () => {
                 {labelFunc(item)}
               </button>
             ))}
+            {error && <div data-testid={`field-error-${name}`}>{error.message}</div>}
           </div>
         )}
       />
@@ -395,6 +420,7 @@ function baseAppParams(overrides: Record<string, unknown> = {}) {
 
 describe('BuyScreen quote race protection', () => {
   beforeEach(() => {
+    mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
     mockPrefCurrency = { name: 'CHF' };
@@ -536,6 +562,7 @@ describe('BuyScreen quote race protection', () => {
 // the 300 default) into the field mid-typing, making custom amounts nearly impossible to enter.
 describe('BuyScreen cleared amount protection', () => {
   beforeEach(() => {
+    mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
     mockUser = { kyc: { level: 0 }, accountId: 1 };
@@ -1513,6 +1540,22 @@ describe('BuyScreen cleared amount protection', () => {
     expect(mockConfirmFor).toHaveBeenCalled();
   });
 
+  it('validates required controls before a native form submit reaches confirmation', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    mockConfirmFor.mockResolvedValue(undefined);
+    render(<BuyScreen />);
+    await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    mockRejectAsset = true;
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('field-error-asset')).toHaveTextContent('required');
+    expect(mockConfirmFor).not.toHaveBeenCalled();
+  });
+
   it('does not confirm from form submit after spend is cleared', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
@@ -1530,6 +1573,7 @@ describe('BuyScreen cleared amount protection', () => {
     expect(mockConfirmFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
     expect(screen.getByTestId('input-amount')).toHaveValue('');
+    expect(screen.queryByTestId('field-error-amount')).not.toBeInTheDocument();
   });
 
   it('does not confirm from form submit after target is cleared', async () => {
@@ -1548,6 +1592,7 @@ describe('BuyScreen cleared amount protection', () => {
     });
     expect(mockConfirmFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('field-error-targetAmount')).not.toBeInTheDocument();
   });
 
   it('does not confirm from form submit when a quote error is showing', async () => {

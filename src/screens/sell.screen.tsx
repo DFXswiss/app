@@ -5,6 +5,7 @@ import {
   BankAccount,
   Blockchain,
   Fiat,
+  KycLevel,
   Sell,
   SellPaymentInfo,
   TransactionError,
@@ -18,10 +19,10 @@ import {
   useFiat,
   useSell,
   useSessionContext,
+  useUserContext,
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
-  Form,
   SpinnerSize,
   StyledButton,
   StyledButtonColor,
@@ -56,6 +57,7 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { TradeForm } from '../components/trade-form';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
@@ -103,7 +105,8 @@ export default function SellScreen(): JSX.Element {
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
   const { isInitialized, handOff, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, isLoggedIn } = useAuthContext();
+  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { bankAccounts, updateAccount } = useBankAccountContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
@@ -130,6 +133,10 @@ export default function SellScreen(): JSX.Element {
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
   const walletDesign = useWalletDesign();
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
+  const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
@@ -634,6 +641,7 @@ export default function SellScreen(): JSX.Element {
     currency: Validations.Required,
     amount: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
   useLayoutOptions({
     title: bankAccountSelection
@@ -677,21 +685,7 @@ export default function SellScreen(): JSX.Element {
       ) : isTxDone && confirmedPaymentInfo ? (
         <SellCompletion paymentInfo={confirmedPaymentInfo} navigateOnClose={true} txId={sellTxId} />
       ) : (
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit();
-          }}
-        >
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {availableAssets && sellableCurrencies && bankAccounts && (
             <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack relative">
               <SellAddressCheckHint blockchain={selectedAsset?.blockchain} />
@@ -818,7 +812,21 @@ export default function SellScreen(): JSX.Element {
                 </StyledVerticalStack>
               ) : (
                 <>
-                  {kycError && !customAmountError && <QuoteErrorHint type={TransactionType.SELL} error={kycError} />}
+                  {kycError && !customAmountError && (
+                    <QuoteErrorHint
+                      type={TransactionType.SELL}
+                      error={kycError}
+                      showAlreadyVerifiedLink={
+                        !walletDesign ||
+                        (hasAuthenticatedCustomer &&
+                          !isActiveUserLoading &&
+                          activeUser !== undefined &&
+                          activeUser.kyc.level < KycLevel.Completed)
+                      }
+                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                      showAlreadyVerifiedForIncomplete={walletDesign}
+                    />
+                  )}
 
                   {errorMessage && (
                     <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
@@ -873,8 +881,7 @@ export default function SellScreen(): JSX.Element {
               )}
             </StyledVerticalStack>
           )}
-        </Form>
-        </form>
+        </TradeForm>
       )}
     </>
   );

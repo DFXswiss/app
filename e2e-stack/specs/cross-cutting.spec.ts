@@ -344,7 +344,7 @@ test.describe('Cross-cutting', () => {
       await gotoWithSession(page, '/', user.jwt);
       expect(normPath(new URL(page.url()).pathname)).toBe('/');
       expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
-      await expect(page.locator('img[alt="logo"]')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
       await expect(headerBackButton(page)).toHaveCount(0);
     });
 
