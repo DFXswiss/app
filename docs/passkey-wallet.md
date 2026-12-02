@@ -80,10 +80,12 @@ angepassten Betrag erneut versuchen.
 
 ![Mehrzeiliger Vorbereitungshinweis bei kurzer Bildschirmhöhe](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-error-constrained-chromium-darwin.png)
 
-Unter **Check the payment** siehst du die Zieladresse, den Betrag und die Netzwerkgebühr. Wähle die Geschwindigkeit
-und bestätige mit **Send**. Die Bestätigung zeigt die Transaktions-ID.
+Unter **Check the payment** siehst du die Zieladresse und den Betrag in BTC. Wähle unter **Speed** zwischen
+**Fast**, **Normal** und **Slow**. Jede Option zeigt ihren Gebührensatz in sat/vB. Darunter siehst du die Netzwerkgebühr
+für die gewählte Geschwindigkeit und das Wechselgeld, das an deine Wallet zurückgeht. Bestätige mit **Send**.
+Die Bestätigung zeigt die Transaktions-ID.
 
-![Zahlungsprüfung mit Zieladresse und drei gleich aufgebauten Optionen für die Netzwerkgebühr](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-review-chromium-darwin.png)
+![Zahlungsprüfung mit markierter Option Normal, Gebührensätzen in sat/vB und den Beträgen für Netzwerkgebühr und Wechselgeld](../screenshots/baseline/passkey-login.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
 ![Mobile Zahlungsprüfung mit Gebührenauswahl und den Aktionen zum Senden und Abbrechen am unteren Bildschirmrand](../screenshots/baseline/passkey-login.spec.ts-passkey-phone-send-review-chromium-darwin.png)
 

@@ -1813,6 +1813,19 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-desk-send-review-fast.png', { fullPage: true });
     await review.getByRole('button', { name: /Slow/ }).click();
     await expect(review.getByText('0.00000071 BTC (1 sat/vB)')).toBeVisible();
+    // Discard the previous composited fee view before capturing the fully visible Slow state.
+    await page.locator('#app-root').evaluate(async (appRoot) => {
+      const nextPaint = (): Promise<void> =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const visibility = appRoot.style.visibility;
+      try {
+        appRoot.style.visibility = 'hidden';
+        await nextPaint();
+      } finally {
+        appRoot.style.visibility = visibility;
+      }
+      await nextPaint();
+    });
     await expect(page).toHaveScreenshot('passkey-desk-send-review-slow.png', { fullPage: true });
     await review.getByRole('button', { name: 'Send' }).click();
     const done = page.getByRole('region', { name: 'Sent', exact: true });

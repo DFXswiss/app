@@ -8,6 +8,7 @@ import PasskeyAddressBook, { type PasskeyAddressBookSource } from './passkey-add
 import './passkey-camera.css';
 import './passkey-receive.css';
 import './passkey-send-amount.css';
+import './passkey-send-review.css';
 import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
 import PasskeySheet from './passkey-sheet';
@@ -1134,7 +1135,7 @@ export function PasskeySendPanel({
     ];
     return (
       <SendStageFrame
-        className={`${flow} gap-4 [container-type:inline-size] data-[send-desk]:min-h-0 data-[send-desk]:gap-0`}
+        className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0 data-[send-desk]:gap-0`}
         testId="passkey-send-review"
       >
         {sendPageStep ? null : (
@@ -1150,13 +1151,13 @@ export function PasskeySendPanel({
           <p className="font-bold leading-[1.1] tabular-nums text-dfxBlue-800" style={reviewValue}>
             {formatBtc(review.amount)}
           </p>
-          <p className="max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
+          <p className="passkey-review-address max-w-full break-all font-mono text-sm leading-[1.43] text-dfxGray-800">{review.destination}</p>
         </div>
         <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 group-data-[send-desk]:mt-4">
           <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800 group-data-[send-desk]:mb-4">
             {t('Speed')}
           </legend>
-          <div className="grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
+          <div className="passkey-review-speeds grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
             {FEE_CHOICES.map((choice) => (
               <button
                 key={choice}

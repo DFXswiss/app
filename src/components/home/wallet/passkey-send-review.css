@@ -1,0 +1,28 @@
+.dfx-layout-content:has(.passkey-send-review[data-send-desk]) {
+  will-change: opacity;
+}
+
+section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
+.passkey-send-review[data-send-desk],
+.passkey-send-review[data-send-desk] button {
+  font-family: var(--passkey-camera-font);
+}
+
+.passkey-send-review[data-send-desk] .passkey-review-address {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
+.passkey-send-review[data-send-desk] :is(button, .passkey-review-speeds button span) {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.passkey-send-review[data-send-desk] .passkey-review-speeds {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.passkey-send-review[data-send-desk] .passkey-review-speeds button[aria-pressed='true'] {
+  transform: translate(0);
+}
