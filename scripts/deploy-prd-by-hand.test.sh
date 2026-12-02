@@ -66,8 +66,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.answer(200, head) if head else self.answer(403, '{"message":"API rate limit exceeded"}')
         if path == '/deploy-id.txt' and mode == 'nomarker':
             return self.answer(404, '')
-        if path == '/version.json' and mode == 'oldversion':
-            return self.answer(200, '{"commit": "96ae5fc7d3e81d95931bee9df82ea75a6f750fbd"}')
+        if path == '/version.json' and mode in ('oldversion', 'lateversion'):
+            # lateversion: the old version twice, as from an edge node that has not caught up, then the new one
+            n = int(read('.count') or 0) + 1
+            open(os.path.join(root, '.count'), 'w').write(str(n))
+            if mode == 'oldversion' or n <= 2:
+                return self.answer(200, '{"commit": "96ae5fc7d3e81d95931bee9df82ea75a6f750fbd"}')
         if path.startswith('/static/js/does-not-exist'):
             self.send_response(404)
             self.send_header('content-type', 'text/html' if mode == 'bad' else 'text/plain; charset=utf-8')
@@ -97,7 +101,9 @@ case "\$1 \$2" in
   "whoami "*) if [ -f "$work/signed-out" ]; then echo "You are not authenticated."; else echo "You are logged in with an OAuth Token"; fi ;;
   "login "*) rm -f "$work/signed-out" ;;
   "logout "*) touch "$work/signed-out" ;;
-  "pages deployment") echo "Id  Environment  Branch  Source"; echo "prev-deploy-id  Production  main  96ae5fc7" ;;
+  "pages deployment")
+    case "\$*" in *"--project-name=dfx-app-prd"*"--environment=production"*) ;; *) echo "unexpected: \$*" >&2; exit 3 ;; esac
+    echo "Id  Environment  Branch  Source"; echo "prev-deploy-id  Production  main  96ae5fc7" ;;
   "pages deploy") cp -R build/. "$work/site/" ;;
 esac
 SH
@@ -244,6 +250,12 @@ expect_fail "publish refuses CLOUDFLARE_API_TOKEN without CLOUDFLARE_ACCOUNT_ID"
 echo 'name = "x"' > "$work/other/wrangler.toml"
 expect_fail "publish refuses a wrangler.toml above the build" "would change the deploy" pub "$fp"
 rm "$work/other/wrangler.toml"
+echo '{}' > "$work/other/wrangler.json"
+expect_fail "publish refuses a wrangler.json above the build" "wrangler.json would change the deploy" pub "$fp"
+rm "$work/other/wrangler.json"
+echo '{}' > "$work/wrangler.jsonc"
+expect_fail "publish refuses a wrangler.jsonc two levels above the build" "wrangler.jsonc would change the deploy" pub "$fp"
+rm "$work/wrangler.jsonc"
 
 mkdir -p "$work/nocurl"
 for f in /usr/bin/* /bin/*; do [ "$(basename "$f")" = curl ] || ln -sf "$f" "$work/nocurl/" 2>/dev/null || true; done
@@ -267,7 +279,23 @@ echo nomarker > "$work/site/.mode"
 expect_fail "publish fails when the deploy marker does not go live" "deploy marker not live" pub "$fp"
 echo oldversion > "$work/site/.mode"
 expect_fail "publish fails when version.json names another commit" "/version.json does not name" pub "$fp"
-rm "$work/site/.mode"
+echo lateversion > "$work/site/.mode"; rm -f "$work/site/.count"
+expect_ok "publish waits for version.json to name the commit" pub "$fp"
+[ "$(cat "$work/site/.count")" = 3 ] && ok "publish asks version.json again until it names the commit" \
+  || bad "publish asks version.json again until it names the commit"
+rm "$work/site/.mode" "$work/site/.count"
+
+for answer in "$(printf 'z%.0s' $(seq 1 40))" "${commit:0:39}"; do
+  echo "$answer" > "$work/site/.github-head"
+  DEPLOY_TEST_REPO_URL="$work/missing" expect_fail "publish takes no head of main from an API answer '${answer:0:12}...' of ${#answer} characters" \
+    "cannot read the head of main" pub "$fp"
+done
+rm "$work/site/.github-head"
+
+for name in / . ..; do
+  expect_fail "OUT=$name is refused" "OUT must name a directory" env OUT="$name" bash "$script" check
+  grep -q "no build in" "$work/out" && bad "OUT=$name stops the script at once" "$work/out" || ok "OUT=$name stops the script at once"
+done
 
 expect_fail "a partial test mode is refused" "test mode needs DEPLOY_TEST_WRANGLER" \
   env -u DEPLOY_TEST_WRANGLER bash "$unpacked/tools/deploy-prd-by-hand.sh" check
@@ -291,6 +319,7 @@ SH
 cat > "$work/bin/npm" <<SH
 #!/usr/bin/env bash
 echo "npm \$* | CI=\${CI:-} | LEAK=\${REACT_APP_LEAK:-} | CHUNK=\${CUSTOM_CHUNK_PATH:-} | PUBLIC=\${PUBLIC_URL:-} | NO=\${NODE_OPTIONS:-} | ENVLOCAL=\$([ -f .env.local ] && echo yes || echo no)" >> "$work/npm.log"
+echo "env[\$*] HOME=\${HOME:-} TMPDIR=\${TMPDIR:-} LANG=\${LANG:-} HTTPS_PROXY=\${HTTPS_PROXY:-} no_proxy=\${no_proxy:-}" >> "$work/env.log"
 case "\$1 \${2:-}" in
   "run build")
     mkdir -p build/static/js
@@ -317,6 +346,7 @@ gc() { git -c user.name=t -c user.email=t@t commit -q "$@"; }
 old=$(git -C "$work/apprepo" rev-parse main~1)
 git clone -q "$work/apprepo" "$work/checkout"
 echo 'REACT_APP_API_URL=https://dev.api.dfx.swiss' > "$work/checkout/.env.local"
+# shellcheck disable=SC2120 # called with a ref through expect_ok and expect_fail
 bld() { (cd "$work/checkout" && env -u NODE_OPTIONS PATH="$work/bin:$PATH" DEPLOY_TEST_REPO_URL="$work/apprepo" REACT_APP_LEAK=1 \
   CUSTOM_CHUNK_PATH=/widget/ PUBLIC_URL=https://dev-app.dfx.swiss OUT="$work/build-out" bash scripts/deploy-prd-by-hand.sh build "$@"); }
 : > "$work/npm.log"
@@ -331,6 +361,16 @@ done
   OUT="$work/build-out" bash scripts/deploy-prd-by-hand.sh build) > "$work/out" 2>&1 \
   && grep -qF "NO=--max-old-space-size=6144 |" "$work/npm.log" && ! grep -qF "4096" "$work/npm.log" \
   && ok "build keeps a heap size given in NODE_OPTIONS" || bad "build keeps a heap size given in NODE_OPTIONS" "$work/npm.log"
+mkdir -p "$work/tmpdir"; : > "$work/env.log"
+bld_set() { (export TMPDIR="$work/tmpdir" LANG=de_CH.UTF-8 HTTPS_PROXY=http://proxy.test:3128 no_proxy=localhost; bld); }
+bld_unset() { (unset TMPDIR LANG HTTPS_PROXY no_proxy; bld); }
+expect_ok "build with TMPDIR, LANG and proxies set" bld_set
+grep -qxF "env[ci] HOME=$HOME TMPDIR=$work/tmpdir LANG=de_CH.UTF-8 HTTPS_PROXY=http://proxy.test:3128 no_proxy=localhost" "$work/env.log" \
+  && ok "build passes HOME, TMPDIR, LANG and the proxies to npm" || bad "build passes HOME, TMPDIR, LANG and the proxies to npm" "$work/env.log"
+: > "$work/env.log"
+expect_ok "build without TMPDIR and LANG" bld_unset
+grep -qxF "env[ci] HOME=$HOME TMPDIR=/tmp LANG=C.UTF-8 HTTPS_PROXY= no_proxy=" "$work/env.log" \
+  && ok "build gives npm TMPDIR=/tmp and LANG=C.UTF-8 when the shell has none" || bad "build gives npm TMPDIR=/tmp and LANG=C.UTF-8 when the shell has none" "$work/env.log"
 NODE_STUB_VERSION=v22.1.0 expect_fail "build refuses another Node than 24" "use Node 24" bld
 mkdir -p "$work/junk" && touch "$work/junk/file"
 expect_fail "build refuses an OUT that holds something else" "is not the output of an earlier build" \

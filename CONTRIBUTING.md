@@ -142,7 +142,9 @@ the checkout reaches the build, and runs npm with a fixed environment (`env -i` 
 runs on `origin/main`: `npm ci`, lint, the Jest suite, `npm run build` with the build id
 `manual-<random>-<commit>` and `npm run widget`, and copies the widget the same way. It writes the build id
 to `deploy-id.txt`, copies `build/`, `functions/` and the script of the built commit (`tools/`; the running
-script must be identical to it) to `$OUT` and writes `SHA256SUMS`. `build <ref>` builds another ref (for example the head of a
+script must be identical to it) to `$OUT` and writes `SHA256SUMS`. A commit older than the script (as `main`
+is until the first release with it) has no copy; then `build` takes the script of the checkout, only when it
+is committed and unchanged, and says so. `build <ref>` builds another ref (for example the head of a
 release pull request) for checks only: `publish` refuses every build whose source commit is not the head of
 `main` on GitHub, so what goes to PRD is the reviewed release, never a `develop` or feature head.
 
