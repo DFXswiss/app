@@ -170,7 +170,8 @@ function AccountMergeForm({ userDataId, userData, onMerged, onClose }: Readonly<
 
   const current = toMergeAccount(userData);
   const plan = otherAccount ? planAccountMerge(current, otherAccount, keep) : undefined;
-  const canLoad = isPositiveInteger(otherId) && !isLoadingOther;
+  // Load waits for the save so a late refusal cannot attach to a newly loaded account.
+  const canLoad = isPositiveInteger(otherId) && !isLoadingOther && !isSaving;
   const canSubmit =
     !!plan &&
     plan.errors.length === 0 &&

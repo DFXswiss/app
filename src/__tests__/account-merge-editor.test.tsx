@@ -185,6 +185,12 @@ describe('AccountMergeEditor', () => {
       if (!screen.queryByText('Other account')) await load(detail({ id: 88002 }));
       fillReason('Duplicate account');
       submit();
+      expect(mockMergeUserData).toHaveBeenLastCalledWith(
+        expect.any(Number),
+        expect.any(Number),
+        'Duplicate account',
+        false,
+      );
       await screen.findByTestId('account-merge-name-mismatch');
       expect(screen.getByRole('checkbox')).not.toBeChecked();
       expect(mergeButton()).toBeDisabled();
@@ -753,6 +759,28 @@ describe('AccountMergeEditor', () => {
       await deferred.promise;
     });
     expect(screen.getByRole('button', { name: 'Merge accounts' })).toBeInTheDocument();
+  });
+
+  it('disables Load during a merge and enables it again after a refusal', async () => {
+    const deferred = createDeferred<void>();
+    mockMergeUserData.mockReturnValue(deferred.promise);
+    render(element());
+    await openLoadAndFill();
+    expect(loadButton()).toBeEnabled();
+
+    submit();
+
+    expect(loadButton()).toBeDisabled();
+    fireEvent.click(loadButton());
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      deferred.reject(new Error('Merge refused'));
+      await deferred.promise.catch(() => undefined);
+    });
+
+    expect(screen.getByText('Merge refused')).toBeInTheDocument();
+    expect(loadButton()).toBeEnabled();
   });
 
   it('ignores a merge that finishes after the box is gone', async () => {
