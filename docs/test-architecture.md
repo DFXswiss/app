@@ -204,6 +204,16 @@ not excuse a missing real test. Write that limit before adding the
 replacement. Reversed, it becomes documentation written from memory, with
 omissions.
 
+Before you push, search your diff for these; each one needs an entry in the same pull request:
+
+- an `INSERT`, `UPDATE` or `DELETE` in an `e2e-stack/` spec or fixture, including a seeded starting
+  value such as a verified name (#1731) or a failed sale (#1724);
+- a `page.route(…)` in an `e2e/` spec that answers or rewrites an API request with a fixture (#1699);
+- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686).
+
+When the change makes an existing entry or statement here wrong, for example by enabling another
+process, correct it in the same pull request (#1684).
+
 The taxonomy of those harness limits, and the mandatory fields of an entry,
 live in `DFXswiss/backend` under `docs/test-architecture.md`. That document
 owns the taxonomy. Its exact extent is not verifiable from this repository.

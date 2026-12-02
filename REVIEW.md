@@ -76,4 +76,6 @@ function this pull request changes.
 The other duties in CONTRIBUTING.md stay in force: the pull request is
 self-contained, files it touches meet the coverage bar, screens it changes
 have handbook baselines, and an API call the SDK already covers goes through
-the SDK. None of those duties replaces the real test of a website function.
+the SDK. A staff route for which the SDK has no hook family goes through
+`useGuardedApi`; do not raise that as an SDK finding. None of those duties
+replaces the real test of a website function.

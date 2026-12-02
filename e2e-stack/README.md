@@ -133,9 +133,10 @@ The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (ov
 ### Encrypted columns
 
 The API encrypts some columns at rest, for example `notification.data`, `support_log.message`,
-`kyc_step.comment` and `support_message.fileUrl`; the authoritative list is
-`src/shared/pii/pii-encrypted-columns.ts` in the backend repository. SQL returns `enc:v1:…` for them.
-Tests read such a column only through `decryptPii` (`fixtures/pii.ts`) and never compare it in SQL:
+`kyc_step.comment`, `kyc_log.comment`, `kyc_log.result` and `support_message.fileUrl`; the
+authoritative list is `src/shared/pii/pii-encrypted-columns.ts` in the backend repository. SQL
+returns `enc:v1:…` for them. Tests read such a column only through `decryptPii` (`fixtures/pii.ts`)
+and never compare it in SQL — no `LIKE` or `=` on it in a `WHERE` clause, which finds nothing (#1696):
 select the rows by unencrypted columns and compare the decrypted value in the test, waiting with
 `waitForMatchingRow` (`fixtures/db.ts`) where needed. Values without the prefix are plaintext, so
 fixtures may still insert plaintext. The key comes from `E2E_PII_ENCRYPTION_KEYS`, set in
@@ -157,6 +158,22 @@ on, and `expectUnavailableQuoteOnScreen` checks that the swap screen shows the A
 payment information (it also serves the sell case that pauses sell at runtime). A swap quote or
 payment-info case asserts the answer it got and ends there; its other assertions run only once the API
 serves swaps. The swap cases that only render the swap form or its asset lists do not depend on it.
+
+### Switches
+
+- The API reads its feature and service switches from its own `loc` environment configuration, not
+  from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Switch a route on in
+  the backend's `loc` configuration through the backend companion pull request. Do not add a
+  variable for it to `env/api.env`: the API ignores it, and the test then runs against the switched-off
+  route (#1685, #1686).
+- When you change `DISABLED_PROCESSES` in `env/api.env`, update its comment there,
+  `e2e-stack/docs/test-data.md`, and the full-stack row and "Known gaps" of the root
+  `docs/test-architecture.md` in the same pull request.
+  A stale list there claims a coverage the run does not have (#1684).
+- A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
+  ends at a paused or switched-off answer does not test what its title says: move it to a path that
+  is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
+  the allowed values, take them from that endpoint instead of a hard-coded value (#1685).
 
 ## Relation to the existing suite under `e2e/`
 
