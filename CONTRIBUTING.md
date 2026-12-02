@@ -128,43 +128,52 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 `queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps:
 
 ```bash
-# from a clean checkout, Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB);
-# OUT defaults to ~/dfx-app-prd-out, must neither lie inside the checkout
-# nor contain it, and is replaced only when it is empty or the output of an earlier build
-bash scripts/deploy-prd-by-hand.sh build                       # origin/main; deploys nothing
-bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh publish     # Cloudflare sign-in in the browser
+# Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
+# ~/dfx-app-prd-out, must neither lie inside the checkout nor contain it, and is replaced only when it is
+# empty or the output of an earlier build
+bash scripts/deploy-prd-by-hand.sh build              # origin/main; deploys nothing; prints the fingerprint
+EXPECTED_FINGERPRINT=<fingerprint> bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh publish
 ```
 
-`build` checks out `origin/main` detached and runs what `prd.yml` runs: `npm ci`, lint, the Jest suite,
-`npm run build` with the build id `manual-<random>-<commit>` and `npm run widget`, and copies the widget
-the same way. It writes the build id to `deploy-id.txt`, copies `build/` and `functions/` to `$OUT` and
-writes `SHA256SUMS`. `build <ref>` builds another ref (for example the head of a release pull request) for
-checks only: `publish` refuses every build whose source commit is not the head of `main` on GitHub, so what
-goes to PRD is the reviewed release, never a `develop` or feature head.
+`build` clones the repository into a fresh temporary directory, so no `.env.local` or other ignored file of
+the checkout reaches the build, and clears `REACT_APP_*` and the other build variables of the shell. It sets
+`CI=true` as GitHub Actions does and runs what `prd.yml` runs on `origin/main`: `npm ci`, lint, the Jest
+suite, `npm run build` with the build id `manual-<random>-<commit>` and `npm run widget`, and copies the
+widget the same way. It writes the build id to `deploy-id.txt`, copies `build/`, `functions/` and the script
+(`tools/`) to `$OUT` and writes `SHA256SUMS`. `build <ref>` builds another ref (for example the head of a
+release pull request) for checks only: `publish` refuses every build whose source commit is not the head of
+`main` on GitHub, so what goes to PRD is the reviewed release, never a `develop` or feature head.
 
 `check` (also run by `build`, `pack` and `publish`) refuses the output when `SHA256SUMS` does not match or
-does not list every file of `build/` and `functions/`, when `version.json` does not name the source commit,
-when the build id is not in the bundle, when the bundle does not call `https://api.dfx.swiss` or names a DEV,
-STG or local API, or when `_headers`, `_routes.json`, the widget or `functions/[[path]].js` is missing. It
-prints a fingerprint, the SHA-256 of `SHA256SUMS`.
+does not list every file of `build/`, `functions/` and `tools/`, when `$OUT` holds anything else (a
+`wrangler.toml`, for example) or a symlink, when `version.json` does not name the source commit, when the
+build id is not in the bundle, when the bundle names any API address other than `https://api.dfx.swiss`,
+when `index.html` is not built for `https://app.dfx.swiss`, or when `_headers`, `_routes.json`, the widget
+or `functions/[[path]].js` is missing. It prints the fingerprint, the SHA-256 of `SHA256SUMS`.
 
 The machine that builds need not be the one that publishes. `pack` writes the checked build as
 `dfx-app-prd-<build id>.tar.gz` next to `$OUT`, with a `.sha256` file. The person who publishes needs no
-checkout and no build, only `curl`, `tar` and Node 20 or later for `wrangler`:
+checkout and no build, only `curl`, `tar`, `shasum` (or `sha256sum`) and Node 20 or later for `wrangler`.
+The builder reports the fingerprint on another channel than the archive. The person who publishes checks the
+archive with their own tools first, so that not even a changed script can hide a difference:
 
 ```bash
 shasum -a 256 -c dfx-app-prd-<build id>.tar.gz.sha256 && tar -xzf dfx-app-prd-<build id>.tar.gz
-bash dfx-app-prd-<build id>/tools/deploy-prd-by-hand.sh publish   # OUT is the unpacked directory
+(cd dfx-app-prd-<build id> && shasum -a 256 -c SHA256SUMS >/dev/null && shasum -a 256 SHA256SUMS)
+EXPECTED_FINGERPRINT=<reported fingerprint> bash dfx-app-prd-<build id>/tools/deploy-prd-by-hand.sh publish
 ```
 
-Compare the fingerprint that `publish` prints with the one the builder reported before signing in.
+`publish` runs `check`, refuses without `EXPECTED_FINGERPRINT` or with another one, refuses a source commit
+that is not the head of `main`, signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN` together with
+`CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
+`wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
+`functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
+`/static/*` asset answers a bare 404. Last, it checks that `https://app.dfx.swiss/version.json` names the
+source commit. It signs out again when it signed in.
 
-`publish` runs `check`, refuses a source commit that is not the head of `main`, signs in with `wrangler login`
-(or uses `CLOUDFLARE_API_TOKEN`), saves the list of production
-deployments to `$OUT/deployments-before.txt`, runs `wrangler pages deploy build --project-name=dfx-app-prd
---branch=main` from `$OUT` (so the Pages Functions in `functions/` go along), and then runs the smoke test of
-`prd.yml`: the deploy marker is live, and a missing `/static/*` asset answers a bare 404. Last, it checks that
-`https://app.dfx.swiss/version.json` names the source commit. It signs out again when it signed in.
+`bash scripts/deploy-prd-by-hand.test.sh` tests `check`, `pack`, `publish`, the smoke test and `rollback`
+against a synthetic build, a local git repository in place of GitHub, a fake `wrangler` and a local HTTP
+server in place of app.dfx.swiss; nothing leaves the machine.
 
 Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
 `$OUT/deployments-before.txt`.
