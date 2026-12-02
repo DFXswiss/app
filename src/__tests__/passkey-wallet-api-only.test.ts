@@ -36,6 +36,8 @@ const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
 const NETWORK_GLOBALS = new Set(['fetch', 'WebSocket', 'XMLHttpRequest', 'EventSource', 'sendBeacon']);
 
+const WORKER_GLOBALS = new Set(['Worker', 'SharedWorker', 'importScripts']);
+
 const NETWORK_MODULES: RegExp[] = [
   /^(node:)?(http|https|http2|net|tls|dgram|dns)(\/|$)/,
   /^(axios|undici|node-fetch|cross-fetch|isomorphic-fetch|ky|got|ws|isomorphic-ws|socket\.io-client)(\/|$)/,
@@ -54,6 +56,16 @@ const NETWORK_MODULES: RegExp[] = [
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   '@dfx.swiss/core': new Set(['WalletApi', 'ApiException']),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
+  // Not the whole package: it also exports its own data paths (EsploraClient, DfxData, PricePolicy, Blocklists,
+  // PasskeyAuth, Spark), which are known violations in DFXswiss/packages.
+  '@dfx.swiss/wallet': new Set([
+    'checkPasskeyPlatform',
+    'openInSystemBrowser',
+    'passkeyDiagnostic',
+    'LoginAutoSigner',
+    'LoginMessageMismatchError',
+    'RP_IDS',
+  ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   'hooks/navigation.hook': new Set(['useNavigation']),
   'hooks/clipboard.hook': new Set(['useClipboard']),
@@ -63,23 +75,17 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
 };
 
 /**
- * `@dfx.swiss/core` and `@dfx.swiss/react`, also through a subpath (`@dfx.swiss/react/dist/index`): a subpath counts as
- * its package, with the same allowed names.
+ * `@dfx.swiss/core`, `@dfx.swiss/react` and `@dfx.swiss/wallet`, also through a subpath (`@dfx.swiss/react/dist/index`):
+ * a subpath counts as its package, with the same allowed names.
  */
-const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react))(\/|$)/;
+const GOVERNED_PACKAGE = /^(@dfx\.swiss\/(?:core|react|wallet))(\/|$)/;
 
 /**
  * The only other npm packages the wallet code may import, by exact name. Every other package fails, also one that is
  * not a known network module: the app depends on SDKs with their own connections (alchemy-sdk, @tatumio/tatum,
  * @solana/web3.js, tronweb, ...). A package added here needs the same review as a change of the rule.
  */
-const ALLOWED_PACKAGES = new Set([
-  'react',
-  'react-router-dom',
-  'bignumber.js',
-  '@dfx.swiss/wallet',
-  '@dfx.swiss/react-components',
-]);
+const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '@dfx.swiss/react-components']);
 
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
@@ -87,7 +93,17 @@ const ALLOWED_PACKAGES = new Set([
  * and sell, with the DFX session contexts and the app's wallet context for it.
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
-  'wallet-client.ts': { '@dfx.swiss/core': new Set(['DfxHttpClient']) },
+  'wallet-client.ts': {
+    '@dfx.swiss/core': new Set(['DfxHttpClient']),
+    // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache, Bitcoin sending.
+    '@dfx.swiss/wallet': new Set([
+      'BitcoinSend',
+      'CredentialCache',
+      'PasskeyCeremonies',
+      'WalletApiAuth',
+      'walletApiBitcoinNetwork',
+    ]),
+  },
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
@@ -96,30 +112,45 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
 
 const WALLET_FOLDER = 'components/home/wallet';
 
-function isWalletFile(name: string): boolean {
-  return /^passkey-[^/]*$/.test(name) || name === 'wallet-client' || name === 'connect-passkey';
+/**
+ * A module of the wallet folder (its path below the folder, without extension) is a wallet file when its first path
+ * segment is `passkey-*`, `wallet-client` or `connect-passkey`: a file of that name, or anything in a folder of that
+ * name. walletFiles() checks every one of them, whatever its extension, so an import of a wallet file is always an
+ * import of checked code.
+ */
+function isWalletFile(module: string): boolean {
+  const first = module.split('/')[0];
+  return /^passkey-/.test(first) || first === 'wallet-client' || first === 'connect-passkey';
 }
 
 /**
- * The module an import names, as checked here: a governed package (a subpath maps to its package), `wallet:<file>`, an
- * app path, or `package:<name>` for any other npm package.
+ * The module an import names, as checked here: a governed package (a subpath maps to its package), `wallet:<path>`, an
+ * app path, or `package:<name>` for any other npm package. `fromFile` is the importing file below the wallet folder; a
+ * relative import is resolved from its folder.
  */
-export function governedModule(specifier: string): string {
+export function governedModule(specifier: string, fromFile = 'a.ts'): string {
   const governed = GOVERNED_PACKAGE.exec(specifier);
   if (governed) return governed[1];
   if (!specifier.startsWith('.') && !specifier.startsWith('src/')) return `package:${specifier}`;
   const path = specifier.startsWith('src/')
     ? posix.normalize(specifier.slice('src/'.length))
-    : posix.normalize(posix.join(WALLET_FOLDER, specifier));
-  const module = path.replace(/\.(tsx?|jsx?)$/, '');
-  if (posix.dirname(module) === WALLET_FOLDER) return `wallet:${posix.basename(module)}`;
+    : posix.normalize(posix.join(WALLET_FOLDER, posix.dirname(fromFile), specifier));
+  const module = path.replace(/\.(tsx?|jsx?|mjs|cjs)$/, '').replace(/\/index$/, '');
+  if (module.startsWith(`${WALLET_FOLDER}/`)) return `wallet:${module.slice(WALLET_FOLDER.length + 1)}`;
   return module;
 }
 
-export function walletFiles(): string[] {
-  return readdirSync(WALLET_DIR).filter(
-    (name) => /^passkey-.*\.tsx?$/.test(name) || name === 'wallet-client.ts' || name === 'connect-passkey.tsx',
-  );
+const SOURCE_FILE = /\.(tsx?|jsx?|mjs|cjs)$/;
+
+/** Every source file of the wallet code, also in subfolders of a wallet name and whatever its script extension. */
+export function walletFiles(directory = WALLET_DIR, prefix = ''): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const name = `${prefix}${entry.name}`;
+    const module = name.replace(SOURCE_FILE, '');
+    if (!isWalletFile(module)) return [];
+    if (entry.isDirectory()) return walletFiles(join(directory, entry.name), `${name}/`);
+    return SOURCE_FILE.test(entry.name) && !entry.name.endsWith('.d.ts') ? [name] : [];
+  });
 }
 
 function unwrap(node: ts.Expression): ts.Expression {
@@ -172,7 +203,7 @@ export function findViolations(file: string, text: string): string[] {
       report(node, `imports '${specifier.text}', which opens its own connections`);
       return;
     }
-    const module = governedModule(specifier.text);
+    const module = governedModule(specifier.text, file);
     if (module.startsWith('package:')) {
       if (!ALLOWED_PACKAGES.has(specifier.text)) {
         report(node, `imports '${specifier.text}', which is not an allowed package for the wallet`);
@@ -213,7 +244,13 @@ export function findViolations(file: string, text: string): string[] {
         if (clause.name || (bindings && ts.isNamespaceImport(bindings))) {
           checkImport(node, node.moduleSpecifier, 'all');
         }
-        if (bindings && ts.isNamedImports(bindings)) {
+        // `import { type A, type B } from 'x'` loads nothing at runtime, like `import type`; `import {} from 'x'` does.
+        const allTypes =
+          bindings &&
+          ts.isNamedImports(bindings) &&
+          bindings.elements.length > 0 &&
+          bindings.elements.every((element) => element.isTypeOnly);
+        if (bindings && ts.isNamedImports(bindings) && !allTypes) {
           checkImport(
             node,
             node.moduleSpecifier,
@@ -223,6 +260,9 @@ export function findViolations(file: string, text: string): string[] {
           );
         }
       }
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      // `import x = require('axios')`
+      if (!node.isTypeOnly) checkImport(node, node.moduleReference.expression, 'all');
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && !node.isTypeOnly) {
       const clause = node.exportClause;
       checkImport(
@@ -239,6 +279,21 @@ export function findViolations(file: string, text: string): string[] {
       if (isRequire || node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         checkImport(node, node.arguments[0], 'runtime');
       }
+    }
+    // `require` other than called directly (`require.context(...)`, `const r = require`) loads modules unchecked.
+    if (ts.isIdentifier(node) && node.text === 'require' && isGlobalReference(node)) {
+      const parent = node.parent;
+      if (!(ts.isCallExpression(parent) && parent.expression === node)) {
+        report(node, 'uses require other than as a direct call');
+      }
+    }
+    // `import.meta.webpackContext(...)`, `new URL('./x', import.meta.url)` for a worker: module loading the check
+    // cannot follow.
+    if (ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword) {
+      report(node, 'uses import.meta');
+    }
+    if (ts.isIdentifier(node) && WORKER_GLOBALS.has(node.text) && isGlobalReference(node)) {
+      report(node, `starts a worker with ${node.text}, whose code the check does not see`);
     }
     if (ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text) && isGlobalReference(node)) {
       report(node, `uses the network global ${node.text}`);
@@ -420,6 +475,72 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', 'const m = await import(`../../../hooks/${name}`);', 'a.ts:1: loads a computed module'],
     ['a.ts', 'const m = await import(name);', 'a.ts:1: loads a computed module'],
     ['a.ts', "const m = require('../' + name);", 'a.ts:1: loads a computed module'],
+    // Module loading the check cannot follow.
+    [
+      'a.ts',
+      "const hooks = require.context('../../../hooks', true, /\\.hook$/);",
+      'a.ts:1: uses require other than as a direct call',
+    ],
+    ['a.ts', "const r = require; r('axios');", 'a.ts:1: uses require other than as a direct call'],
+    ['a.ts', "const hooks = import.meta.webpackContext('../../../hooks');", 'a.ts:1: uses import.meta'],
+    [
+      'a.ts',
+      "const w = new Worker(new URL('./worker.ts', import.meta.url));",
+      'a.ts:1: starts a worker with Worker, whose code the check does not see',
+    ],
+    ['a.ts', "import axios = require('axios');", "a.ts:1: imports 'axios', which opens its own connections"],
+    // @dfx.swiss/wallet: only its allowed names, not its own data paths.
+    [
+      'a.ts',
+      "import { EsploraClient } from '@dfx.swiss/wallet';",
+      "a.ts:1: uses EsploraClient of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import { DfxData } from '@dfx.swiss/wallet';",
+      "a.ts:1: uses DfxData of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import { PricePolicy } from '@dfx.swiss/wallet';",
+      "a.ts:1: uses PricePolicy of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import { Blocklists } from '@dfx.swiss/wallet';",
+      "a.ts:1: uses Blocklists of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import { PasskeyAuth } from '@dfx.swiss/wallet';",
+      "a.ts:1: uses PasskeyAuth of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import { SparkWallet } from '@dfx.swiss/wallet';",
+      "a.ts:1: uses SparkWallet of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'a.ts',
+      "import * as wallet from '@dfx.swiss/wallet';",
+      "a.ts:1: imports all of '@dfx.swiss/wallet', not only its allowed names",
+    ],
+    [
+      'a.ts',
+      "import { EsploraClient } from '@dfx.swiss/wallet/dist/providers/esplora';",
+      "a.ts:1: uses EsploraClient of '@dfx.swiss/wallet/dist/providers/esplora', not wallet-api",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import { BitcoinSend } from '@dfx.swiss/wallet';",
+      "passkey-desk.tsx:1: uses BitcoinSend of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    // A nested wallet file resolves its relative imports from its own folder.
+    [
+      'passkey-net/index.ts',
+      "import { useApi } from '../../../../hooks/api.hook';",
+      "passkey-net/index.ts:1: imports '../../../../hooks/api.hook', which is not an allowed module for the wallet",
+    ],
   ])('reports %s %s', (file, text, violation) => {
     expect(findViolations(file, text)).toContain(violation);
   });
@@ -442,7 +563,31 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import type { Alchemy } from 'alchemy-sdk';"],
     ['a.ts', "import { useWalletApi } from '@dfx.swiss/react/dist/index';"],
     ['a.ts', 'const m = await import(`./passkey-desk`);'],
+    ['a.ts', "import { type Alchemy } from 'alchemy-sdk';"],
+    ['a.ts', "import { type EsploraClient } from '@dfx.swiss/wallet';"],
+    ['a.ts', "import { RP_IDS, type KeyRing } from '@dfx.swiss/wallet';"],
+    ['wallet-client.ts', "import { BitcoinSend, WalletApiAuth } from '@dfx.swiss/wallet';"],
+    ['a.ts', "import { x } from './passkey-net';"],
+    ['a.ts', "import { x } from './passkey-net/index';"],
+    ['passkey-net/index.ts', "import { x } from '../passkey-desk';"],
   ])('accepts %s %s', (file, text) => {
     expect(findViolations(file, text)).toEqual([]);
+  });
+
+  it('checks every wallet file: other extensions and subfolders of a wallet name included', () => {
+    const files = walletFiles();
+    expect(files.every((name) => /^(passkey-|wallet-client|connect-passkey)/.test(name))).toBe(true);
+    expect(governedModule('./passkey-net.js')).toBe('wallet:passkey-net');
+    expect(governedModule('./passkey-net/index.ts')).toBe('wallet:passkey-net');
+    expect(governedModule('./connect-ledger')).toBe('wallet:connect-ledger');
+    expect(findViolations('a.ts', "import { x } from './connect-ledger';")).toEqual([
+      "a.ts:1: imports './connect-ledger' from the wallet folder, which is not a wallet file",
+    ]);
+  });
+
+  it('does not report `import {} from` as type-only: it loads the module', () => {
+    expect(findViolations('a.ts', "import {} from 'alchemy-sdk';")).toEqual([
+      "a.ts:1: imports 'alchemy-sdk', which is not an allowed package for the wallet",
+    ]);
   });
 });

@@ -111,13 +111,16 @@ sync service instead of from the device to Spark operators and Breez; only then 
 not allowed in the wallet, and Spark code in the wallet files is not exempt from the check below.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
-[docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/staging/docs/architecture-rule.md) on its
-`staging` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it: besides network access, it allows the
-wallet files only a fixed list of imports from `@dfx.swiss/core`, `@dfx.swiss/react` (subpaths included) and the
-app's modules outside the wallet folder, because the app's contexts and hooks wrap the DFX API, and only a fixed list
-of other npm packages (`react`, `react-router-dom`, `bignumber.js`, `@dfx.swiss/wallet`,
-`@dfx.swiss/react-components`); any other package fails. `import()` and `require` are checked against the same lists,
-and one with a computed module name fails. A pull request that breaks it is rejected.
+[docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
+`develop` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it: besides network access, it allows the
+wallet files only a fixed list of imports from `@dfx.swiss/core`, `@dfx.swiss/react`, `@dfx.swiss/wallet` (subpaths
+included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient` and `DfxData`, which stay out)
+and the app's modules outside the wallet folder, because the app's contexts and hooks wrap the DFX API, and only a
+fixed list of other npm packages (`react`, `react-router-dom`, `bignumber.js`, `@dfx.swiss/react-components`); any
+other package fails. Type-only imports are free. `import()` and `require` are checked against the same lists; one
+with a computed module name fails, and so do `require` used other than as a direct call (`require.context`),
+`import.meta` and workers. Every wallet file is checked, whatever its script extension and also in a subfolder of a
+wallet name (`passkey-*/`). A pull request that breaks it is rejected.
 
 ## Compliance AML UI
 
