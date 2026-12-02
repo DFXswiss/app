@@ -173,8 +173,9 @@ any directory above it (wrangler would read it), signs in with `wrangler login` 
 `CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
 `wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
 `functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
-`/static/*` asset answers a bare 404. Last, it checks that `https://app.dfx.swiss/version.json` names the
-source commit. It signs out again when it signed in.
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 12 times),
+because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
+names the source commit. It signs out again when it signed in.
 
 `bash scripts/deploy-prd-by-hand.test.sh` tests `build` (with `npm` and `node` replaced by stubs), `check`,
 `pack`, `publish`, the smoke test and `rollback` against a local git repository in place of GitHub, a fake

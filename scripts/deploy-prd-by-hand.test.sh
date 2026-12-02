@@ -383,10 +383,20 @@ echo '# local change' >> "$work/checkout/scripts/deploy-prd-by-hand.sh"
 expect_fail "build refuses a script with local changes" "not committed as it is" bld "$old"
 expect_fail "build refuses a script that differs from the one of the built commit" "differs from scripts/deploy-prd-by-hand.sh of" bld
 git -C "$work/checkout" checkout -q -- scripts/deploy-prd-by-hand.sh
-expect_ok "build of main again" bld
-grep -q "https://app.dfx.swiss/widget/v1.0.css" "$work/build-out/build/widget/v1.0" \
-  && [ -f "$work/build-out/build/widget/v1.0.css" ] && [ -f "$work/build-out/build/widget/v1.0-chunks/x.wasm" ] \
-  && ok "build copies the widget as prd.yml does" || bad "build copies the widget as prd.yml does"
+rm -rf "$work/tmp-clean" && mkdir -p "$work/tmp-clean"
+bld_tmp() { (export TMPDIR="$work/tmp-clean"; bld); }
+expect_ok "build of main again" bld_tmp
+[ -z "$(ls -A "$work/tmp-clean")" ] && ok "build leaves no temporary directory behind" \
+  || bad "build leaves no temporary directory behind (left: $(ls "$work/tmp-clean"))"
+w="$work/build-out/build/widget"
+grep -q "https://app.dfx.swiss/widget/v1.0.css" "$w/v1.0" && [ -f "$w/v1.0.css" ] && [ -f "$w/v1.0-chunks/x.wasm" ] \
+  && [ -f "$w/v1.0-chunks/1.chunk.js" ] && [ -f "$w/v1.0-chunks/1.chunk.css" ] \
+  && ok "build copies the widget as prd.yml does (main, css, chunk js, chunk css, wasm)" \
+  || bad "build copies the widget as prd.yml does (main, css, chunk js, chunk css, wasm)"
+rm -rf "$work/tmp-clean" && mkdir -p "$work/tmp-clean"
+expect_ok "pack of the build" env TMPDIR="$work/tmp-clean" OUT="$work/build-out" bash "$work/build-out/tools/deploy-prd-by-hand.sh" pack
+[ -z "$(ls -A "$work/tmp-clean")" ] && ok "pack leaves no temporary directory behind" \
+  || bad "pack leaves no temporary directory behind (left: $(ls "$work/tmp-clean"))"
 [ "$(cat "$work/build-out/source-commit")" = "$(git -C "$work/apprepo" rev-parse main)" ] \
   && cmp -s "$work/build-out/tools/deploy-prd-by-hand.sh" "$script" \
   && ok "build records the source commit and puts the script into the build" || bad "build records the source commit and puts the script into the build"

@@ -282,7 +282,8 @@ case "$cmd" in
   rollback)
     id=${2:?deployment id of the earlier production deployment (see $OUT/deployments-before.txt)}
     if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-      answer=$(curl -sS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+      # the token goes in through stdin, so it does not show in the process list
+      answer=$(printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN" | curl -sS -K - -X POST \
         "$CLOUDFLARE_API/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT/deployments/$id/rollback")
       printf '%s' "$answer" | grep -Eq '"success"[[:space:]]*:[[:space:]]*true' || fail "rollback refused: $answer"
       echo "rolled back to $id"
