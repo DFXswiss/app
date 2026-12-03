@@ -125,10 +125,6 @@ export function ExchangeRate({
 
   const standaloneFee = (value: number | string) => `${formatQuoteValue(value)} ${feeCurrency.name}`;
   const standaloneMinFee = fees.min ? `, min. ${standaloneFee(fees.min)}` : '';
-  const standaloneInputUnit = type === TransactionType.SELL ? to : from;
-  const standaloneOutputUnit = type === TransactionType.SELL ? from : to;
-  const standaloneInput = `${formatQuoteValue(amountIn)} ${standaloneInputUnit.name}`;
-  const standaloneOutput = `${formatQuoteValue(amountOut)} ${standaloneOutputUnit.name}`;
 
   const l1Replacement =
     'blockchain' in to &&
@@ -280,29 +276,6 @@ export function ExchangeRate({
           <strong className="dfx-wallet-rate-total-row dfx-wallet-rate-value">
             {standaloneFee(fees.total)}
           </strong>
-        </div>
-
-        <div className="dfx-wallet-rate-breakdown dfx-wallet-rate-quote-block grid gap-1 w-full text-sm grid-cols-[10rem_1fr]">
-          <div>{translate('screens/buy', 'You spend')}</div>
-          <div className="dfx-wallet-rate-value">{standaloneInput}</div>
-          <div>{translate('screens/buy', 'You get about')}</div>
-          <div className="dfx-wallet-rate-value">{standaloneOutput}</div>
-
-          <div>{translate('screens/payment', 'Base rate')}</div>
-          <div className="flex flex-col gap-1">
-            <div className="dfx-wallet-rate-value">{baseRate}</div>
-            {steps.map((step: PriceStep, index: number) => (
-              <div key={index} className="flex flex-row gap-1 text-xs text-dfxGray-700 leading-tight">
-                <PathArrow className="w-2.5 h-2.5" />
-                {translate('screens/payment', '{{from}} to {{to}} at {{price}} {{from}}/{{to}} on {{source}}', {
-                  source: step.source,
-                  from: step.from,
-                  to: step.to,
-                  price: step.price,
-                })}
-              </div>
-            ))}
-          </div>
         </div>
 
         {l1Replacement && (

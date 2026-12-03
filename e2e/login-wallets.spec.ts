@@ -54,6 +54,7 @@ async function stubPasskeyPlatform(page: Page): Promise<void> {
 
 test.describe('Login wallet selection', () => {
   test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
     await installRoutes(page);
     await page.goto('/login/wallet?lang=en');
 
@@ -63,6 +64,24 @@ test.describe('Login wallet selection', () => {
     await expect(options.nth(2)).toHaveAccessibleName('Hardware wallet');
     await expect(options.filter({ hasText: 'Alby' })).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
+
+    const officialWalletIcons = page.locator(
+      '.dfx-wallet-auth-choices img[src^="https://dfx.swiss/images/app/"][src$="_en.jpg"]',
+    );
+    await expect(officialWalletIcons).toHaveCount(6);
+    const iconDimensions = await officialWalletIcons.evaluateAll(async (images) => {
+      await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
+      return images.map((image) => ({
+        src: (image as HTMLImageElement).src,
+        width: (image as HTMLImageElement).naturalWidth,
+        height: (image as HTMLImageElement).naturalHeight,
+      }));
+    });
+    expect(iconDimensions).toHaveLength(6);
+    for (const icon of iconDimensions) {
+      expect(icon.width, `${icon.src} must decode with a non-zero width`).toBeGreaterThan(0);
+      expect(icon.height, `${icon.src} must decode with a non-zero height`).toBeGreaterThan(0);
+    }
 
     await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
   });

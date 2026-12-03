@@ -172,6 +172,13 @@ export const test = base.extend<CustomFixtures>({
 
 export const { expect } = test;
 
+export async function expectDfxAuthenticated(page: Page): Promise<void> {
+  await page.waitForFunction(() => Boolean(window.localStorage.getItem('dfx.authenticationToken')), undefined, {
+    timeout: 30000,
+  });
+  await expect(page.locator('text=Login to DFX').first()).not.toBeVisible();
+}
+
 /**
  * Manual MetaMask wallet setup - bilingual (English + German)
  * Works with MetaMask 11.x onboarding flow
@@ -381,43 +388,38 @@ export async function connectWallet(page: Page, metamask: MetaMask): Promise<voi
 
     // Click the canonical FeatureTree controls for the crypto-wallet route and MetaMask.
     const walletCard = page.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
-    if (await walletCard.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await walletCard.click();
-      await page.waitForTimeout(2000);
+    await expect(walletCard).toBeVisible({ timeout: 5000 });
+    await walletCard.click();
+    await page.waitForTimeout(2000);
 
-      const metamaskTile = page.locator('[data-dfx-tile="metamask"]').first();
-      await metamaskTile.click();
+    const metamaskTile = page.locator('[data-dfx-tile="metamask"]').first();
+    await expect(metamaskTile).toBeVisible({ timeout: 5000 });
+    await metamaskTile.click();
 
-      // MetaMask should pop up for connection
-      try {
-        console.log('Connecting to dApp via MetaMask...');
-        await metamask.connectToDapp();
-        await page.waitForTimeout(2000);
-      } catch (e) {
-        console.log('MetaMask connectToDapp note:', e);
-      }
+    // MetaMask should pop up for connection
+    console.log('Connecting to dApp via MetaMask...');
+    await metamask.connectToDapp();
+    await page.waitForTimeout(2000);
 
-      // MetaMask should pop up for signature (DFX auth message)
-      try {
-        console.log('Signing authentication message...');
-        await metamask.confirmSignature();
-        await page.waitForTimeout(3000);
-      } catch (e) {
-        console.log('MetaMask signature note:', e);
-      }
-    }
-  } else {
-    // Already logged in, try traditional connect button
-    const connectButton = page
-      .locator('button:has-text("Wallet"), button:has-text("Connect"), button:has-text("Verbinden")')
-      .first();
-
-    if (await connectButton.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await connectButton.click();
-      await metamask.connectToDapp();
-      await page.waitForTimeout(2000);
-    }
+    // MetaMask should pop up for signature (DFX auth message)
+    console.log('Signing authentication message...');
+    await metamask.confirmSignature();
+    await expectDfxAuthenticated(page);
+    return;
   }
+
+  // Already logged in, try traditional connect button
+  const connectButton = page
+    .locator('button:has-text("Wallet"), button:has-text("Connect"), button:has-text("Verbinden")')
+    .first();
+
+  if (await connectButton.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await connectButton.click();
+    await metamask.connectToDapp();
+    await page.waitForTimeout(2000);
+  }
+
+  await expectDfxAuthenticated(page);
 }
 
 /**

@@ -145,6 +145,8 @@ test.describe('Account & Settings', () => {
     await page.waitForTimeout(1000);
 
     await expect(page).toHaveScreenshot('account-main.png', {
+      mask: [page.getByRole('heading', { name: /Active address|Aktive Adresse/i }).locator('xpath=following-sibling::form[1]')],
+      maskColor: '#e7edf5',
       maxDiffPixels: 1000,
     });
   });

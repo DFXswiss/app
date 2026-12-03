@@ -92,7 +92,8 @@ async function openLocations(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 1600 });
   await page.goto('/pl?merchant=SPAR&lang=en');
   await expect(page.getByTestId('spar-locations')).toBeVisible();
-  await expect(page.getByRole('img', { name: 'DFX' })).toBeVisible();
+  await expect(page.locator('#app-root')).not.toHaveAttribute('data-dfx-wallet');
+  await expect(page.getByRole('img', { name: 'logo' })).toBeVisible();
 }
 
 async function waitForMap(page: Page): Promise<void> {

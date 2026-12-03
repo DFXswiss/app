@@ -49,8 +49,10 @@ import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-r
 
 const fiat = { name: 'EUR' } as any;
 const bitcoin = { name: 'BTC', blockchain: 'Bitcoin' } as any;
+const ethereum = { name: 'ETH', blockchain: 'Ethereum' } as any;
+const solana = { name: 'SOL', blockchain: 'Solana' } as any;
 
-function renderRate(overrides: Record<string, unknown> = {}) {
+function renderRate(overrides: Record<string, unknown> = {}, includeWalletDesign = true) {
   return render(
     <ExchangeRate
       exchangeRate={50000}
@@ -75,7 +77,7 @@ function renderRate(overrides: Record<string, unknown> = {}) {
       amountIn={100}
       amountOut={0.00204081}
       type={TransactionType.BUY}
-      walletDesign
+      {...(includeWalletDesign ? { walletDesign: true } : {})}
       {...overrides}
     />,
   );
@@ -107,15 +109,17 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(details).toHaveAttribute('open');
   });
 
-  it('orders grouped quoted fees before quote details and prefers the authoritative bank subtotal', () => {
-    renderRate();
+  it('orders grouped quoted fees immediately before the existing notices and omits duplicate quote details', () => {
+    renderRate({ steps: [{ source: 'Kraken', from: 'EUR', to: 'BTC', price: 50000 }] });
 
     const details = document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement;
     const disclosure = within(details);
     const feeBreakdown = details.querySelector('.dfx-wallet-rate-fees') as HTMLElement;
-    const quoteBlock = details.querySelector('.dfx-wallet-rate-quote-block') as HTMLElement;
     const layerTwoHint = disclosure.getByText(
       'Use Lightning as a Layer 2 solution to benefit from lower transaction fees',
+    );
+    const disclaimer = disclosure.getByText(
+      'This exchange rate is not guaranteed. The effective rate will be determined once the transactions have been received by DFX and the crypto assets can be delivered.',
     );
 
     expect(feeLabels(feeBreakdown)).toEqual([
@@ -133,9 +137,13 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(disclosure.queryByText('Bank fee (percent)')).not.toBeInTheDocument();
     expect(disclosure.queryByText('Network start fee')).not.toBeInTheDocument();
     expect(disclosure.getAllByText('9.99 EUR')).toHaveLength(2);
-    expect(feeBreakdown.nextElementSibling).toBe(quoteBlock);
-    expect(quoteBlock.nextElementSibling).toBe(layerTwoHint);
-    expect(layerTwoHint.nextElementSibling).toBe(disclosure.getByTestId('rate-info'));
+    expect(feeBreakdown.nextElementSibling).toBe(layerTwoHint);
+    expect(layerTwoHint.nextElementSibling).toBe(disclaimer);
+    expect(details.querySelector('.dfx-wallet-rate-quote-block')).not.toBeInTheDocument();
+    expect(disclosure.queryByText('You spend')).not.toBeInTheDocument();
+    expect(disclosure.queryByText('You get about')).not.toBeInTheDocument();
+    expect(disclosure.queryByText('Base rate')).not.toBeInTheDocument();
+    expect(details).not.toHaveTextContent('EUR to BTC at 50000 EUR/BTC on Kraken');
     expect(details).not.toHaveTextContent('The output amount is computed');
   });
 
@@ -172,7 +180,7 @@ describe('ExchangeRate standalone disclosure', () => {
     ]);
   });
 
-  it('uses the actual Sell amount units, exact fee order, and preserves zero and small crypto quote values', () => {
+  it('keeps the exact Sell fee order and preserves zero fee values without repeating quote amounts', () => {
     renderRate({
       type: TransactionType.SELL,
       amountIn: 1e-8,
@@ -191,8 +199,8 @@ describe('ExchangeRate standalone disclosure', () => {
 
     const details = document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement;
     const disclosure = within(details);
-    expect(disclosure.getByText('You spend').nextElementSibling).toHaveTextContent('0.00000001 BTC');
-    expect(disclosure.getByText('You get about').nextElementSibling).toHaveTextContent('0 EUR');
+    expect(disclosure.queryByText('You spend')).not.toBeInTheDocument();
+    expect(disclosure.queryByText('You get about')).not.toBeInTheDocument();
     expect(disclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent('0 EUR');
     expect(disclosure.getByText('Network fee').nextElementSibling).toHaveTextContent('0 EUR');
     expect(feeLabels(details.querySelector('.dfx-wallet-rate-fees') as HTMLElement)).toEqual([
@@ -256,6 +264,81 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(within(legacy).getByText('Bank fee (fixed)').nextElementSibling).toHaveTextContent('1 EUR');
     expect(within(legacy).getByText('Bank fee (percent)').nextElementSibling).toHaveTextContent('0.25 EUR');
     expect(within(legacy).getByText('Network start fee').nextElementSibling).toHaveTextContent('0.2 EUR');
+  });
+
+  it('uses the legacy default with crypto fee units, precision steps and the Sell formula', () => {
+    renderRate(
+      {
+        exchangeRate: 2,
+        rate: Number.MAX_VALUE,
+        feeCurrency: bitcoin,
+        from: bitcoin,
+        to: fiat,
+        type: TransactionType.SELL,
+        steps: [{ source: 'Kraken', from: 'BTC', to: 'EUR', price: 50000 }],
+        fees: {
+          total: 4,
+          dfx: 1,
+          rate: 0.01,
+          min: 0.5,
+          bank: 2,
+          network: 1,
+          platform: 0.25,
+        },
+      },
+      false,
+    );
+
+    const legacy = screen.getByTestId('legacy-rate');
+    expect(legacy).toHaveTextContent('∞ BTC/EUR');
+    expect(within(legacy).getByText('DFX fee').nextElementSibling).toHaveTextContent('1 BTC (1.00%, min. 0.5 BTC)');
+    expect(within(legacy).getByText('Platform fee').nextElementSibling).toHaveTextContent('0.25 BTC');
+    expect(within(legacy).getByText('Bank fee').nextElementSibling).toHaveTextContent('2 BTC');
+    expect(legacy).toHaveTextContent('BTC to EUR at 50000 BTC/EUR on Kraken');
+    expect(legacy).toHaveTextContent('The output amount is computed as the input amount times the base rate');
+    expect(legacy).not.toHaveTextContent('Layer 2 solution');
+  });
+
+  it('formats a finite effective and base rate in the legacy crypto-source disclosure', () => {
+    renderRate(
+      {
+        exchangeRate: 50123.456,
+        rate: 49876.543,
+        from: bitcoin,
+        to: fiat,
+      },
+      false,
+    );
+
+    const legacy = screen.getByTestId('legacy-rate');
+    expect(legacy).toHaveTextContent('Exchange rate 49876.543 BTC/EUR');
+    expect(within(legacy).getByText('Base rate').nextElementSibling).toHaveTextContent('50123.456 BTC/EUR');
+  });
+
+  it('uses the Swap legacy formula and the Ethereum layer-two hint', () => {
+    renderRate({ walletDesign: false, type: TransactionType.SWAP, to: ethereum });
+
+    const legacy = screen.getByTestId('legacy-rate');
+    expect(legacy).toHaveTextContent('The output amount is computed as the input amount minus the DFX fee');
+    expect(legacy).toHaveTextContent('Use Arbitrum / Optimism as a Layer 2 solution');
+    expect(within(legacy).queryByText('Bank fee')).not.toBeInTheDocument();
+  });
+
+  it('omits standalone quote details and leaves only the disclaimer when a layer-two hint does not apply', () => {
+    renderRate({
+      to: solana,
+      steps: [{ source: 'Jupiter', from: 'EUR', to: 'SOL', price: 120 }],
+    });
+
+    const details = document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement;
+    const feeBreakdown = details.querySelector('.dfx-wallet-rate-fees') as HTMLElement;
+    const disclaimer = within(details).getByText(
+      'This exchange rate is not guaranteed. The effective rate will be determined once the transactions have been received by DFX and the crypto assets can be delivered.',
+    );
+    expect(details).not.toHaveTextContent('EUR to SOL at 120 EUR/SOL on Jupiter');
+    expect(within(details).queryByText('Base rate')).not.toBeInTheDocument();
+    expect(details).not.toHaveTextContent('Layer 2 solution');
+    expect(feeBreakdown.nextElementSibling).toBe(disclaimer);
   });
 
   it('keeps the fee disclosure discoverable without a quote only in standalone wallet design', () => {

@@ -1,6 +1,6 @@
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { type AppParams, useAppHandlingContext } from 'src/contexts/app-handling.context';
+import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -9,6 +9,7 @@ import { Routes } from '../App';
 import { FeatureTree } from '../config/feature-tree';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { isNode } from '../util/utils';
 import { isWebComponent } from '../util/web-component-mode';
 import { InfoBannerComponent } from './info-banner';
@@ -33,11 +34,14 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const webComponent = isWebComponent();
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
   const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
+  const isMerchantPaymentLink =
+    /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =
     !isEmbedded &&
     !webComponent &&
     !isRealunitWorkspace &&
     !isPartnerWorkspace &&
+    !isMerchantPaymentLink &&
     modeUsesDfxStyle &&
     !borderless &&
     headless !== 'true';
@@ -111,7 +115,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             <ServiceNoticeBanner />
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
             {usesWalletDesign && isTradeStart && (
-              <TradeNavigation pathname={pathname} search={search} title={title} />
+              <TradeNavigation pathname={pathname} title={title} />
             )}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
             <WalletDesignProvider enabled={usesWalletDesign}>{children}</WalletDesignProvider>
@@ -122,48 +126,14 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   );
 }
 
-const TRADE_APP_PARAMS: Partial<AppParams> = {
-  blockchain: undefined,
-  amountIn: undefined,
-  amountOut: undefined,
-  assets: undefined,
-  assetIn: undefined,
-  assetOut: undefined,
-  paymentMethod: undefined,
-  bankAccount: undefined,
-  externalTransactionId: undefined,
-  personalIban: undefined,
-};
-
-const TRADE_URL_PARAMS = [
-  'amount',
-  'amount-in',
-  'amount-out',
-  'asset',
-  'assets',
-  'asset-in',
-  'asset-out',
-  'currency',
-  'blockchain',
-  'payment-method',
-  'bank-account',
-  'external-transaction-id',
-  'personal-iban',
-  'lightning',
-  'key',
-];
-
 function TradeNavigation({
   pathname,
-  search,
   title,
 }: {
   pathname: string;
-  search: string;
   title?: string;
 }): JSX.Element | null {
-  const { navigate } = useNavigation();
-  const { setParams } = useAppParams();
+  const { href, onClick } = useTradeNavigation();
   const { translate } = useSettingsContext();
   const links = [
     { path: '/buy', label: translate('navigation/links', 'Buy') },
@@ -173,25 +143,6 @@ function TradeNavigation({
   const activeLink = links.find(({ path }) => path === pathname);
 
   if (!activeLink || activeLink.label !== title) return null;
-
-  function href(path: string): string {
-    if (path === pathname) return `${pathname}${search}`;
-
-    const params = new URLSearchParams(search);
-    TRADE_URL_PARAMS.forEach((param) => params.delete(param));
-    const query = params.toString();
-    return `${path}${query ? `?${query}` : ''}`;
-  }
-
-  function onClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-
-    event.preventDefault();
-    if (path === pathname) return;
-
-    setParams(TRADE_APP_PARAMS);
-    navigate({ pathname: path }, { clearParams: TRADE_URL_PARAMS });
-  }
 
   return (
     <nav className="dfx-wallet-trade-navigation" aria-label={links.map(({ label }) => label).join(', ')}>

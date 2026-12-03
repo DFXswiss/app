@@ -290,7 +290,7 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
-  const visibleTiles = currentPage?.tiles
+  const visibleTiles = (currentPage?.tiles ?? [])
     // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
     .filter((tile) => tile.link !== pathname)
     // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
@@ -320,7 +320,10 @@ function HomeScreenContent(): JSX.Element {
 
   const authTitle = translate(
     'screens/home',
-    connectTo?.type === WalletType.MAIL || specialMode === SpecialMode.LOGIN || specialMode === SpecialMode.LOGIN_MAIL
+    connectTo?.type === WalletType.MAIL ||
+      currentPage?.id === 'login' ||
+      specialMode === SpecialMode.LOGIN ||
+      specialMode === SpecialMode.LOGIN_MAIL
       ? 'Login to DFX Services'
       : 'Connect your wallet',
   );
@@ -364,7 +367,7 @@ function HomeScreenContent(): JSX.Element {
         <div className="z-1 flex flex-grow flex-col items-center w-full">
           {usesAuthSurface ? (
             <AuthSurface title={authTitle} description={connectTo ? undefined : authDescription}>
-              {connectContent ?? <AuthChoices tiles={visibleTiles ?? []} onSelect={handleNext} />}
+              {connectContent ?? <AuthChoices tiles={visibleTiles} onSelect={handleNext} />}
             </AuthSurface>
           ) : connectContent ? (
             connectContent
@@ -393,7 +396,7 @@ function HomeScreenContent(): JSX.Element {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
-                {visibleTiles?.map((t) => <TileComponent key={t.id} tile={t} onClick={handleNext} />)}
+                {visibleTiles.map((t) => <TileComponent key={t.id} tile={t} onClick={handleNext} />)}
               </div>
             </>
           )}

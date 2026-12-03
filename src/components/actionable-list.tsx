@@ -140,16 +140,14 @@ function OverflowMenu({ menuItems, onClose }: OverflowMenuProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (document) {
-      function closeMenu(event: Event) {
-        if (!menuRef.current?.contains(event.target as Node)) {
-          onClose();
-        }
+    function closeMenu(event: Event) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        onClose();
       }
-
-      document.addEventListener('mousedown', closeMenu);
-      return () => document.removeEventListener('mousedown', closeMenu);
     }
+
+    document.addEventListener('mousedown', closeMenu);
+    return () => document.removeEventListener('mousedown', closeMenu);
   }, []);
 
   return (

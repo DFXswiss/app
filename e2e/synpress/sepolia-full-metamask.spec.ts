@@ -518,7 +518,6 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
     const cryptoWalletTile = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
     await expect(cryptoWalletTile).toBeVisible({ timeout: 5000 });
     await cryptoWalletTile.click();
-    console.log('Clicked CRYPTO WALLET tile');
 
     await appPage.waitForTimeout(2000);
     await appPage.screenshot({ path: 'e2e/screenshots/debug/full-test-02-wallet-selection.png', fullPage: true });
@@ -535,7 +534,6 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
 
     await expect(metamaskTile).toBeVisible({ timeout: 3000 });
     await metamaskTile.click();
-    console.log('Clicked MetaMask tile');
 
     await appPage.waitForTimeout(2000);
     await appPage.screenshot({ path: 'e2e/screenshots/debug/full-test-03-metamask-loading.png', fullPage: true });

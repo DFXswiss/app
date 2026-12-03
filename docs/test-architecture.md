@@ -393,6 +393,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
   bookings capture expands the page with injected CSS and stitches viewport slices, so a green run
   does not prove native scrolling or an unmodified screenshot.
+- **The standalone trade visual spec supplies its own user, session and quote API.**
+  `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
+  the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
+  user and Sell address-check reads with synthetic fixtures and accepts client-error logging with
+  HTTP 204. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
+  quote, records those quote requests, fails unmatched API requests closed with HTTP 501 and blocks
+  every non-loopback request. A green run proves the standalone trade shell, amount cards, grouped
+  fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;
+  it does not prove real API pricing, payment
+  information, authentication, provider access or any payment path.
 - **Two specs force KYC completeness.** Both collection-invoice cases — the refused QR and the
   stored-detail error — override `**/v2/user` so that `kyc.dataComplete` is read as `true`, because
   the invoice button is gated on that value. A green run therefore proves nothing about the gate for

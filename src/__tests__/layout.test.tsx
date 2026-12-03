@@ -91,13 +91,14 @@ jest.mock('src/components/navigation', () => {
   };
 });
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { MutableRefObject, ReactNode, useLayoutEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Layout } from 'src/components/layout';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
 import { useWalletDesign } from 'src/contexts/wallet-design.context';
+import { TRADE_RESET } from 'src/util/app-param-names';
 import { Routes } from '../App';
 
 const defaultRouteChildren = [{ path: 'kyc', isKycScreen: true }, { path: 'account' }];
@@ -385,11 +386,21 @@ describe('Layout', () => {
     ['/buy', { mode: 'Home' }],
     ['/buy', { headless: 'true' }],
     ['/buy', { borderless: true }],
+    ['/pl?merchant=SPAR', {}],
+    ['/pl/offers?merchant=SPAR', {}],
   ])('does not scope the wallet design on excluded route %s', (path, params) => {
     Object.assign(mockAppParams, params);
     renderLayout({ path });
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
   });
+
+  it.each(['/pl', '/pl?merchant=', '/plausible?merchant=SPAR', '/account?merchant=SPAR'])(
+    'keeps wallet design for non-merchant payment-link lookalike %s',
+    (path) => {
+      renderLayout({ path });
+      expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
+    },
+  );
 
   it('clears trade URL and stored AppParams on a tab change while preserving app context', () => {
     Object.assign(mockAppParams, {
@@ -427,6 +438,10 @@ describe('Layout', () => {
         'key=secret',
         'lang=de',
         'session=jwt',
+        'address=0xabc',
+        'signature=customer-signature',
+        'mail=customer%40example.com',
+        'balances=1%40ETH',
         'feature=trade',
         'scope=orders',
         'ref=campaign',
@@ -443,12 +458,12 @@ describe('Layout', () => {
     expect(target.pathname).toBe('/buy');
     expect(Array.from(target.searchParams.entries())).toEqual([
       ['lang', 'de'],
-      ['session', 'jwt'],
       ['feature', 'trade'],
       ['scope', 'orders'],
       ['ref', 'campaign'],
       ['client', 'Aktionariat'],
       ['redirect-uri', 'https://partner.example/done'],
+      [TRADE_RESET.queryParam, TRADE_RESET.queryValue],
     ]);
 
     fireEvent.click(buy);
@@ -466,25 +481,7 @@ describe('Layout', () => {
     });
     expect(mockNavigate).toHaveBeenCalledWith(
       { pathname: '/buy' },
-      {
-        clearParams: [
-          'amount',
-          'amount-in',
-          'amount-out',
-          'asset',
-          'assets',
-          'asset-in',
-          'asset-out',
-          'currency',
-          'blockchain',
-          'payment-method',
-          'bank-account',
-          'external-transaction-id',
-          'personal-iban',
-          'lightning',
-          'key',
-        ],
-      },
+      { clearParams: TRADE_RESET.urlParams },
     );
     unmount();
 
@@ -495,21 +492,34 @@ describe('Layout', () => {
   it('keeps the active tab untouched and leaves modified or middle tab changes to the browser', () => {
     renderLayout({ path: '/sell?amount-in=300&lang=de', config: { title: 'Sell' } });
 
-    fireEvent.click(screen.getByRole('link', { name: 'Sell' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Sell' }), { metaKey: true });
+    const active = screen.getByRole('link', { name: 'Sell' });
+    const activeClick = createEvent.click(active, { cancelable: true });
+    fireEvent(active, activeClick);
+    expect(activeClick.defaultPrevented).toBe(true);
+
+    const activeMetaClick = createEvent.click(active, { cancelable: true, metaKey: true });
+    fireEvent(active, activeMetaClick);
+    expect(activeMetaClick.defaultPrevented).toBe(false);
     expect(mockSetAppParams).not.toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'Sell' })).toHaveAttribute('href', '/sell?amount-in=300&lang=de');
+    expect(active).toHaveAttribute('href', '/sell?amount-in=300&lang=de');
 
     const buy = screen.getByRole('link', { name: 'Buy' });
     for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
-      fireEvent.click(buy, modifier);
+      const event = createEvent.click(buy, { cancelable: true, ...modifier });
+      fireEvent(buy, event);
+      expect(event.defaultPrevented).toBe(false);
     }
-    fireEvent.click(buy, { button: 1 });
+    const middleClick = createEvent.click(buy, { button: 1, cancelable: true });
+    fireEvent(buy, middleClick);
+    expect(middleClick.defaultPrevented).toBe(false);
     fireEvent(screen.getByRole('link', { name: 'Swap' }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
 
     expect(mockSetAppParams).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute('href', '/buy?lang=de');
+    expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute(
+      'href',
+      `/buy?lang=de&${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`,
+    );
   });
 
   it('uses the screen heading when standalone content already provides one', () => {
@@ -529,6 +539,14 @@ describe('Layout', () => {
 
     renderLayout({ path: '/sell', config: { title: 'Buy' } });
     expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
+  it('builds marker-only trade links when there are no other query parameters', () => {
+    renderLayout({ path: '/sell', config: { title: 'Sell' } });
+    expect(screen.getByRole('link', { name: 'Buy' })).toHaveAttribute(
+      'href',
+      `/buy?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`,
+    );
   });
 
   it('never exposes a dynamic route path on the layout root', () => {

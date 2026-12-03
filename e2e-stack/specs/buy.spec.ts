@@ -20,6 +20,12 @@ import {
 } from './fixtures';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
+import {
+  expectQuoteFeeDisclosure,
+  matchesQuoteRequest,
+  type QuoteForFeeDisclosure,
+  type QuoteRequestExpectation,
+} from './fixtures/quote-fees';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // ---------------------------------------------------------------------------
@@ -40,7 +46,7 @@ interface ApiFiat {
   sellable?: boolean;
 }
 
-interface PaymentInfoPayload {
+interface PaymentInfoPayload extends QuoteForFeeDisclosure {
   id?: number;
   amount?: number;
   iban?: string;
@@ -48,8 +54,6 @@ interface PaymentInfoPayload {
   isValid?: boolean;
   provisionalApproval?: boolean;
   error?: string;
-  currency?: { name?: string };
-  asset?: { name?: string };
 }
 
 const PROVISIONAL_ONBOARDING_ERRORS = [
@@ -252,21 +256,39 @@ async function openQuoteCapableBuy(page: Page, tag: string) {
 
 
 
-/** Capture the latest successful PUT /v1/buy/paymentInfos JSON body. */
-function attachPaymentInfoCapture(page: Page): { get: () => PaymentInfoPayload | undefined } {
-  let last: PaymentInfoPayload | undefined;
+/** Capture the successful PUT /v1/buy/paymentInfos response for one exact request. */
+function attachPaymentInfoCapture(
+  page: Page,
+  expected: QuoteRequestExpectation,
+): { get: () => PaymentInfoPayload | undefined } {
+  let matching: PaymentInfoPayload | undefined;
+  let nextSequence = 0;
+  let capturedSequence = -1;
   page.on('response', async (res) => {
     try {
-      const url = res.url();
-      if (!url.includes('/buy/paymentInfos') || res.request().method() !== 'PUT') return;
-      if (url.includes('/confirm') || url.includes('/invoice')) return;
+      if (new URL(res.url()).pathname !== '/v1/buy/paymentInfos' || res.request().method() !== 'PUT') return;
       if (!res.ok()) return;
-      last = (await res.json()) as PaymentInfoPayload;
+      if (!matchesQuoteRequest(res.request().postDataJSON(), expected)) return;
+      const sequence = nextSequence++;
+      const quote = (await res.json()) as PaymentInfoPayload;
+      if (sequence > capturedSequence) {
+        capturedSequence = sequence;
+        matching = quote;
+      }
     } catch {
       /* ignore parse errors */
     }
   });
-  return { get: () => last };
+  return { get: () => matching };
+}
+
+function chfEthQuoteRequest(amount: number, exactPrice?: boolean): QuoteRequestExpectation {
+  return {
+    amount,
+    exactPrice,
+    currency: 'CHF',
+    asset: { name: 'ETH', blockchain: 'Ethereum' },
+  };
 }
 
 type QuoteUiState = 'payment' | 'min-error' | 'error' | 'missing' | 'kyc' | 'limit' | 'pending';
@@ -528,7 +550,7 @@ test.describe('Buy flow', () => {
     const user = await createUser({ tag: 'buy-full-ui', kycLevel: 50, completePersonalData: true });
     // See buy-min: null depositLimit at kycLevel 50 → availableTradingLimit 0 → LIMIT_EXCEEDED on any amount.
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100, true));
 
     await openScreen(page, '/buy', user.jwt);
     await expect(page.getByRole('heading', { name: 'You spend' })).toBeVisible();
@@ -543,27 +565,28 @@ test.describe('Buy flow', () => {
 
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toBeVisible();
 
-    const apiBuy = capture.get();
-    expect(apiBuy, 'PUT /buy/paymentInfos should have returned a body').toBeTruthy();
+    await expect.poll(() => capture.get(), { timeout: 15000 }).toBeDefined();
+    const apiBuy = required(capture.get(), 'PUT /buy/paymentInfos should have returned a successful body');
+    await expectQuoteFeeDisclosure(page, apiBuy, 'buy');
 
     // Displayed values must match the API response (not hardcoded seed IBANs).
     const ibanCell = dataTableValue(page, 'IBAN');
     await expect(ibanCell).toBeVisible();
     await expectAtMostOneIbanSwitch(page);
     const displayedIban = stripIban(await ibanCell.innerText());
-    if (apiBuy?.iban) {
+    if (apiBuy.iban) {
       expect(displayedIban).toContain(stripIban(apiBuy.iban).slice(0, 8));
     }
 
-    const amountLabel = apiBuy?.currency?.name ? new RegExp(`^Amount in ${apiBuy.currency.name}$`) : /^Amount in /;
+    const amountLabel = apiBuy.currency?.name ? new RegExp(`^Amount in ${apiBuy.currency.name}$`) : /^Amount in /;
     const amountCell = dataTableValue(page, amountLabel);
     await expect(amountCell).toBeVisible();
     const amountText = (await amountCell.innerText()).replace(/[^\d.,-]/g, '');
-    if (apiBuy?.amount != null) {
+    if (apiBuy.amount != null) {
       expect(Number(amountText.replace(',', ''))).toBeCloseTo(Number(apiBuy.amount), 2);
     }
 
-    if (apiBuy?.remittanceInfo) {
+    if (apiBuy.remittanceInfo) {
       const remCell = dataTableValue(page, 'Remittance info');
       await expect(remCell).toContainText(apiBuy.remittanceInfo);
     }
@@ -592,7 +615,7 @@ test.describe('Buy flow', () => {
     test.setTimeout(120000);
     const user = await createUser({ tag: 'buy-simulate', kycLevel: 50, completePersonalData: true });
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
     await ensurePasskeyPage();
 
     await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/buy?lang=en`, user.jwt);
@@ -694,7 +717,7 @@ test.describe('Buy flow', () => {
     expect(approval.id).toBe(user.userDataId);
     expect(approval.provisionalApprovalDate).toBeTruthy();
 
-    const buyCapture = attachPaymentInfoCapture(page);
+    const buyCapture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
     await page.reload();
     expect(await waitForQuoteUi(page, 45000)).toBe('payment');
     await expect
@@ -713,7 +736,7 @@ test.describe('Buy flow', () => {
     await expect(page.getByText(PROVISIONAL_NOTICE, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);
 
-    const infoCapture = attachPaymentInfoCapture(page);
+    const infoCapture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
     await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
     expect(await waitForQuoteUi(page, 45000)).toBe('payment');
@@ -883,7 +906,7 @@ test.describe('Buy flow', () => {
 
   test('/buy: retyping a custom spend amount quotes exactly that amount', async ({ page }) => {
     test.setTimeout(90000);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(150));
     await openChfEthAmountIn(page, 'buy-retype-150', '100');
     expect(await waitForQuoteUi(page, 45000)).toBe('payment');
 
@@ -975,7 +998,7 @@ test.describe('Buy flow', () => {
     const user = await createUser({ tag: 'buy-info-ok', kycLevel: 50, completePersonalData: true });
     // See buy-min: null depositLimit at kycLevel 50 → availableTradingLimit 0 → LIMIT_EXCEEDED on any amount.
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    const capture = attachPaymentInfoCapture(page);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
 
     await openScreen(page, '/buy', user.jwt);
     // Session already in localStorage; openScreen cannot carry query params.

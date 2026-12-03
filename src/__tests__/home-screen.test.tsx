@@ -615,6 +615,21 @@ describe('HomeScreen', () => {
     expect(image(legacy.container, 'https://dfx.swiss/images/app/berge.jpg')).not.toBeNull();
   });
 
+  it('keeps the login title for the root login choice selected through mode', () => {
+    mockState.pages.login.tiles = [
+      { id: 'login-with-crypto-wallet', img: 'crypto.jpg', next: { page: 'wallets' } },
+      { id: 'login-with-mail', img: 'mail.jpg', wallet: { type: 'Mail' } },
+    ];
+    mockState.appParams = { mode: 'login' };
+
+    setup('/', true);
+
+    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+  });
+
   it('uses the shared auth surface for an ordinary root-entry wallet choice', () => {
     mockState.pages.wallets.tiles = [
       { id: 'metamask', img: 'mm.jpg', wallet: { type: 'MetaMask', blockchain: 'Bitcoin' } },

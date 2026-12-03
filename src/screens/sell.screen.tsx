@@ -791,9 +791,7 @@ export default function SellScreen(): JSX.Element {
                     isModalOpen={bankAccountSelection}
                     onModalToggle={setBankAccountSelection}
                   />
-                  {!walletDesign && !isLoading && !paymentInfo && !kycError && !errorMessage && (
-                    <AlreadyVerifiedLink />
-                  )}
+                  {!isLoading && !paymentInfo && !kycError && !errorMessage && <AlreadyVerifiedLink />}
                 </StyledVerticalStack>
 
                 {walletDesign &&

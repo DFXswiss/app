@@ -49,9 +49,15 @@ const MODE_CONFIG: Record<
   },
   swap: {
     heading: 'Swap',
-    path: '/swap?blockchain=Ethereum&asset-in=ETH&asset-out=USDC&amount-in=0.1',
+    path: '/swap?blockchain=Ethereum&asset-in=ETH&asset-out=USDC&amount-in=0.1&balances=1%40ETH',
     totalFee: '0.0016 ETH',
   },
+};
+
+const PRICE_STEP_ASSETS: Record<TradeMode, { from: string; to: string }> = {
+  buy: { from: 'CHF', to: 'ETH' },
+  sell: { from: 'ETH', to: 'CHF' },
+  swap: { from: 'ETH', to: 'USDC' },
 };
 
 const ADDRESS = '0x1111111111111111111111111111111111111111';
@@ -203,7 +209,7 @@ function quoteFixture(mode: TradeMode, kycRequired: boolean): Record<string, unk
     uid: `handbook-${mode}-quote`,
     routeId: 41,
     timestamp: '2026-12-02T10:00:00.000Z',
-    priceSteps: [{ source: 'Handbook fixture', from: 0, to: 200, price: 2900 }],
+    priceSteps: [{ source: 'Handbook fixture', ...PRICE_STEP_ASSETS[mode], price: 2900 }],
     exactPrice: true,
     ...verification,
   };
@@ -360,6 +366,9 @@ async function openQuotedTrade(
   await expect(page.locator('.dfx-wallet-amount-card')).toBeVisible();
   await expect(page.getByText('Du zahlst', { exact: true })).toBeVisible();
   await expect(page.getByText('Du erhältst ungefähr', { exact: true })).toBeVisible();
+  if (mode === 'swap') {
+    await expect(page.getByText(/Der eingegebene Betrag liegt über dem verfügbaren Guthaben/)).toHaveCount(0);
+  }
   await expect.poll(() => state.quoteRequests.length).toBeGreaterThan(0);
   expect(state.quoteRequests.every(({ method, path }) => method === 'PUT' && path === `/v1/${mode}/paymentInfos`)).toBe(true);
   expect(state.unexpectedRequests).toEqual([]);
@@ -437,9 +446,8 @@ async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promis
   const feeBreakdown = content.locator('.dfx-wallet-rate-fees');
   const networkFee = feeBreakdown.getByText('Netzwerkgebühr', { exact: true });
   await expect(content).toBeVisible();
-  for (const label of ['Basiskurs', 'DFX-Gebühr', 'Plattformgebühr']) {
-    await expect(content.getByText(label, { exact: true })).toBeVisible();
-  }
+  await expect(feeBreakdown.getByText('DFX-Gebühr', { exact: true })).toBeVisible();
+  await expect(feeBreakdown.getByText('Plattformgebühr', { exact: true })).toBeVisible();
   await expect(networkFee).toHaveCount(1);
   await expect(networkFee.locator('xpath=following-sibling::*[1]')).toHaveText(
     mode === 'swap' ? '0.0003 ETH' : '0.62 CHF',
@@ -454,6 +462,31 @@ async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promis
   }
   await expect(feeBreakdown.getByText('Bankgebühr (fix)', { exact: true })).toHaveCount(0);
   await expect(feeBreakdown.getByText('Bankgebühr (prozentual)', { exact: true })).toHaveCount(0);
+  expect(await feeBreakdown.locator('.dfx-wallet-rate-fee-label').allTextContents()).toEqual([
+    'DFX-Gebühr',
+    'Plattformgebühr',
+    ...(mode === 'swap' ? [] : ['Bankgebühr']),
+    'Netzwerkgebühr',
+    'Gesamtgebühr',
+  ]);
+
+  await expect(content.locator('.dfx-wallet-rate-quote-block')).toHaveCount(0);
+  for (const removedLabel of ['Du zahlst', 'Du erhältst ungefähr', 'Basiskurs']) {
+    await expect(content.getByText(removedLabel, { exact: true })).toHaveCount(0);
+  }
+  await expect(content.getByText(/Handbook fixture/)).toHaveCount(0);
+
+  const disclaimerText =
+    'Dieser Wechselkurs ist nicht garantiert. Der effektive Kurs wird ermittelt, wenn die Transaktionen bei DFX eingegangen ist und die Krypto-Assets ausgeliefert werden können.';
+  const disclaimer = content.getByText(disclaimerText, { exact: true });
+  const firstAfterFees = feeBreakdown.locator('xpath=following-sibling::*[1]');
+  const layerTwoText =
+    'Verwende Arbitrum / Optimism als Layer-2-Lösung, um von niedrigeren Transaktionsgebühren zu profitieren';
+  const layerTwoHint = content.getByText(layerTwoText, { exact: true });
+  await expect(layerTwoHint).toBeVisible();
+  await expect(firstAfterFees).toContainText(layerTwoText);
+  await expect(firstAfterFees.locator('xpath=following-sibling::*[1]')).toContainText(disclaimerText);
+  await expect(disclaimer).toBeVisible();
 }
 
 test.describe('standalone trade design handbook baselines', () => {

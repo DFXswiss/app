@@ -346,8 +346,19 @@ jest.mock('../components/private-asset-hint', () => ({
 }));
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
+    const { AlreadyVerifiedLink } = jest.requireActual('../components/already-verified-link');
     mockQuoteErrorProps(props);
-    return <div data-testid="quote-error">{props.error}</div>;
+    return (
+      <div data-testid="quote-error">
+        {props.error}
+        {props.showAlreadyVerifiedLink && props.showAlreadyVerifiedForIncomplete && (
+          <AlreadyVerifiedLink
+            kycLevel={props.alreadyVerifiedKycLevel}
+            showForIncomplete={props.showAlreadyVerifiedForIncomplete}
+          />
+        )}
+      </div>
+    );
   },
 }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => <div data-testid="sanction-hint" /> }));
@@ -895,6 +906,7 @@ describe('SellScreen', () => {
         showAlreadyVerifiedForIncomplete: true,
       }),
     );
+    expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
   });
 
   it.each([
@@ -1804,7 +1816,7 @@ describe('SellScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
   });
 
-  it('does not duplicate the legacy already-verified link in standalone layout', async () => {
+  it('shows the already-verified link once in standalone layout', async () => {
     mockUser = { kyc: { level: 0 } };
     mockHasBankAccount = false;
     render(
@@ -1814,7 +1826,7 @@ describe('SellScreen', () => {
     );
     await flushQuote();
 
-    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+    expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
   });
 
   it('does not show the already-verified link above KYC level 0', async () => {

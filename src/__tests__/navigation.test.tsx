@@ -7,6 +7,8 @@ let mockSession: { role?: string } | undefined;
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
 const mockCloseServices = jest.fn();
+const mockTradeHref = jest.fn((path: string) => `${path}?dfx-trade-reset=1`);
+const mockTradeClick = jest.fn();
 
 jest.mock('src/util/web-component-mode', () => ({
   isWebComponent: () => mockWebComponent,
@@ -22,7 +24,7 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('@dfx.swiss/react-components', () => ({
   DfxIcon: ({ icon }: { icon: string }) => <span data-testid={`icon-${icon}`} />,
   IconVariant: new Proxy({}, { get: (_target, key) => String(key).toLowerCase() }),
-  IconColor: { BLUE: 'blue' },
+  IconColor: { BLUE: 'blue', RED: 'red' },
   IconSize: { LG: 'lg' },
   StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
   StyledButtonWidth: { FULL: 'full' },
@@ -30,6 +32,11 @@ jest.mock('@dfx.swiss/react-components', () => ({
     <button type="button" data-testid="session-button" data-hidden={hidden ? 'true' : 'false'} onClick={onClick}>
       {label}
     </button>
+  ),
+  StyledLink: ({ label, url }: { label: string; url: string }) => (
+    <a data-testid="nav-link" data-url={url} href={url}>
+      {label}
+    </a>
   ),
 }));
 
@@ -46,6 +53,10 @@ jest.mock('src/contexts/settings.context', () => ({
 
 jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
+}));
+
+jest.mock('src/hooks/trade-navigation.hook', () => ({
+  useTradeNavigation: () => ({ href: mockTradeHref, onClick: mockTradeClick }),
 }));
 
 jest.mock('src/components/navigation-link', () => ({
@@ -66,7 +77,7 @@ jest.mock('src/components/navigation-link', () => ({
   ),
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MutableRefObject, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
@@ -140,6 +151,8 @@ describe('Navigation', () => {
     mockLogout.mockReset().mockResolvedValue(undefined);
     mockNavigate.mockReset();
     mockCloseServices.mockReset();
+    mockTradeHref.mockReset().mockImplementation((path: string) => `${path}?dfx-trade-reset=1`);
+    mockTradeClick.mockReset().mockImplementation((event: React.MouseEvent<HTMLElement>) => event.preventDefault());
     // The real feature-flag hook reads window.location.search, not the MemoryRouter entry
     window.history.replaceState({}, '', '/');
     rectSpy = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
@@ -162,6 +175,7 @@ describe('Navigation', () => {
       mockIsEmbedded = false;
       renderNavigation();
       expect(screen.getByAltText('logo')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open menu' })).toHaveClass('block');
     });
 
     it('shows the title instead of the logo', () => {
@@ -176,6 +190,7 @@ describe('Navigation', () => {
       renderNavigation({ title: 'Buy', walletDesign: true });
       expect(screen.getByAltText('DFX')).toBeInTheDocument();
       expect(screen.queryByText('Buy')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open menu' })).not.toHaveClass('block');
     });
 
     it('hides back button and title in headless mode and drops positioning outside web component mode', () => {
@@ -334,6 +349,47 @@ describe('Navigation', () => {
 
       fireEvent.click(button);
       expect(mockNavigate).toHaveBeenCalledWith('/login');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('passes reset links and clicks to the trade entries and closes the menu', () => {
+      renderNavigation({ title: 'Login', path: '/buy?amount-in=200&asset-out=BTC' });
+      openMenu();
+
+      expect(mockTradeHref.mock.calls.map(([path]) => path)).toEqual(['/buy', '/sell', '/swap']);
+      const sell = screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Sell');
+      expect(sell).toHaveAttribute('href', '/sell?dfx-trade-reset=1');
+
+      fireEvent.click(sell as HTMLElement);
+      expect(mockTradeClick).toHaveBeenCalledWith(expect.anything(), '/sell');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('closes the menu without preventing a modified trade click', () => {
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const sell = screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Sell') as HTMLElement;
+      mockTradeClick.mockImplementation(() => undefined);
+      const event = createEvent.click(sell, { cancelable: true, ctrlKey: true });
+      fireEvent(sell, event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(mockTradeClick).toHaveBeenCalledWith(expect.anything(), '/sell');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('closes the menu without preventing a middle trade click', () => {
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const sell = screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Sell') as HTMLElement;
+      mockTradeClick.mockImplementation(() => undefined);
+      const event = new MouseEvent('auxclick', { bubbles: true, button: 1, cancelable: true });
+      fireEvent(sell, event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(mockTradeClick).toHaveBeenCalledWith(expect.anything(), '/sell');
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     });
 

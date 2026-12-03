@@ -1244,7 +1244,11 @@ test.describe('Auth area e2e', () => {
     await expect(
       page.getByText('We have sent an email with further instructions to the address provided.', { exact: true }),
     ).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Login to DFX Services' })
+        .getByRole('button', { name: 'Back', exact: true }),
+    ).toBeVisible();
 
     const row = await waitForRow<{ data: string }>(
       `SELECT n.data

@@ -8,8 +8,9 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
+  StyledLink,
 } from '@dfx.swiss/react-components';
-import { forwardRef, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
+import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
 import { Urls } from '../config/urls';
@@ -18,6 +19,7 @@ import { useLayoutContext } from '../contexts/layout.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -40,12 +42,20 @@ interface IconContentProps {
   isOpen: boolean;
   label: string;
   setIsNavigationOpen: (value: SetStateAction<boolean>) => void;
+  walletDesign: boolean;
 }
 
 interface NavigationMenuContentProps {
   setIsNavigationOpen: (value: SetStateAction<boolean>) => void;
   small?: boolean;
-  walletDesign?: boolean;
+  walletDesign: boolean;
+}
+
+interface TradeNavigationLinkProps {
+  icon: IconVariant;
+  label: string;
+  path: string;
+  onClose: () => void;
 }
 
 export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
@@ -89,6 +99,7 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
             isOpen={isOpen}
             label={translate('general/actions', isOpen ? 'Close menu' : 'Open menu')}
             setIsNavigationOpen={setIsOpen}
+            walletDesign={walletDesign}
           />
         </div>
 
@@ -145,11 +156,11 @@ function DfxLogo({ walletDesign }: { walletDesign: boolean }): JSX.Element {
   );
 }
 
-function MenuIcon({ icon, isOpen, label, setIsNavigationOpen }: IconContentProps): JSX.Element {
+function MenuIcon({ icon, isOpen, label, setIsNavigationOpen, walletDesign }: IconContentProps): JSX.Element {
   return (
     <button
       type="button"
-      className="cursor-pointer"
+      className={`${walletDesign ? '' : 'block '}cursor-pointer`}
       aria-label={label}
       aria-expanded={isOpen}
       aria-controls="dfx-navigation-menu"
@@ -160,10 +171,29 @@ function MenuIcon({ icon, isOpen, label, setIsNavigationOpen }: IconContentProps
   );
 }
 
+function TradeNavigationLink({ icon, label, path, onClose }: TradeNavigationLinkProps): JSX.Element {
+  const { href, onClick } = useTradeNavigation();
+  const handleClick: MouseEventHandler<HTMLDivElement> = (event) => {
+    onClick(event, path);
+    onClose();
+  };
+
+  return (
+    <div
+      className="flex flex-row items-center space-x-2"
+      onClickCapture={handleClick}
+      onAuxClickCapture={handleClick}
+    >
+      <DfxIcon icon={icon} color={IconColor.RED} />
+      <StyledLink label={label} url={href(path)} target="_self" dark />
+    </div>
+  );
+}
+
 function NavigationMenu({
   setIsNavigationOpen,
   small,
-  walletDesign = false,
+  walletDesign,
 }: NavigationMenuContentProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
@@ -207,25 +237,22 @@ function NavigationMenu({
         <div className="mx-4 py-4 text-dfxGray-800">
           {!small && (
             <>
-              <NavigationLink
+              <TradeNavigationLink
                 icon={IconVariant.BANK}
                 label={translate('navigation/links', 'Buy')}
-                url="/buy"
-                target="_self"
+                path="/buy"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              <NavigationLink
+              <TradeNavigationLink
                 icon={IconVariant.SELL}
                 label={translate('navigation/links', 'Sell')}
-                url="/sell"
-                target="_self"
+                path="/sell"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              <NavigationLink
+              <TradeNavigationLink
                 icon={IconVariant.SWAP}
                 label={translate('navigation/links', 'Swap')}
-                url="/swap"
-                target="_self"
+                path="/swap"
                 onClose={() => setIsNavigationOpen(false)}
               />
               {/* Same gate as the home Wallet tile (feature-tree.ts): only with ?feature=Passkey, never embedded */}
