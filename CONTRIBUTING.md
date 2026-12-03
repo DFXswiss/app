@@ -675,7 +675,11 @@ and proves only the paused state; switch the product on in
 `e2e-stack/env/api.env` and let its cases fail when the answer is paused, and
 keep one separate case that pauses it on purpose (#1677, #1698). Assert the
 paused state on the status and the `code`, not on the wording of the message:
-the API sends one shared message for every product (#1687).
+the API sends one shared message for every product (#1687). A product the
+harness cannot switch on — swap today, which the API's `loc` environment keeps
+off through a feature flag — is the exception: its cases accept the unavailable
+answer only with an entry in the reality declaration of
+`docs/test-architecture.md` that says what a green run of them does not prove.
 
 ### Paired backend and app pull requests
 
