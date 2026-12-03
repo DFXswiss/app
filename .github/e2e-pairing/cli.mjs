@@ -608,14 +608,14 @@ export async function inspectPair({ client, startRepo, startPr }) {
   } catch (error) {
     return invalidateResult(result, error.message);
   }
-  if (startRepo === APP_REPO && startPull.state === 'open' && !appCompanionNamesItself(startCompanion, startNumber)) {
-    return invalidateResult(result, APP_SELF_REASON);
-  }
   const companionPr = startCompanion.pull_request;
   if (startRepo === APP_REPO) {
     result.backend_pr = companionPr;
   } else {
     result.app_pr = companionPr;
+  }
+  if (startRepo === APP_REPO && startPull.state === 'open' && !appCompanionNamesItself(startCompanion, startNumber)) {
+    return invalidateResult(result, APP_SELF_REASON);
   }
   const companionPull = await getPullOrNull(client, companionRepo, companionPr);
   if (!companionPull) {

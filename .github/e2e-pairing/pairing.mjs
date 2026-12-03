@@ -52,14 +52,14 @@ export function parseCompanion(text, expectedRepository) {
     invalidCompanion();
   }
   const keys = Object.keys(value).sort();
-  const namesItself = expectedRepository === BACKEND_REPO && sameKeys(keys, APP_COMPANION_KEYS);
-  if (!namesItself && !sameKeys(keys, COMPANION_KEYS)) {
+  const hasAppPullRequest = expectedRepository === BACKEND_REPO && sameKeys(keys, APP_COMPANION_KEYS);
+  if (!hasAppPullRequest && !sameKeys(keys, COMPANION_KEYS)) {
     invalidCompanion();
   }
   if (value.repository !== expectedRepository || !positiveInteger(value.pull_request)) {
     invalidCompanion();
   }
-  if (!namesItself) {
+  if (!hasAppPullRequest) {
     return { repository: value.repository, pull_request: value.pull_request };
   }
   if (!positiveInteger(value.app_pull_request)) {
@@ -69,9 +69,9 @@ export function parseCompanion(text, expectedRepository) {
 }
 
 // An open app pull request's file must name that pull request itself. A file
-// merged into develop then names a merged pull request, so no open pull
-// request can inherit a byte-identical pointer, and a rebase cannot drop a
-// live pointer from the pull request's diff.
+// on develop either names a merged pull request or, from before this rule, has
+// no app_pull_request at all; neither equals a valid open file, so a rebase
+// cannot drop a live pointer from the pull request's diff.
 export function appCompanionNamesItself(companion, appPr) {
   return isObject(companion) && companion.app_pull_request === Number(appPr);
 }

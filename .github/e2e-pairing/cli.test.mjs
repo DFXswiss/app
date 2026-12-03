@@ -322,6 +322,7 @@ test('inspectPair requires an open app file to name its own pull request', async
     const fromApp = await inspect({ [appFile]: content(text) }, APP_REPO, 12);
     assert.equal(fromApp.valid, false);
     assert.equal(fromApp.paired, true);
+    assert.equal(fromApp.backend_pr, 34);
     assert.match(fromApp.reason, /does not name it as app_pull_request/);
 
     const fromBackend = await inspect({ [appFile]: content(text) }, BACKEND_REPO, 34);

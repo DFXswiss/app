@@ -207,7 +207,7 @@ request with one backend pull request. The file is active only when that pull
 request's own diff changes it, including `added`, `modified`, `renamed`,
 `copied`, and `changed` rows; `removed` and `unchanged` are inactive. An open
 app pull request's file also names that pull request as `app_pull_request`, so
-it never equals the pointer a merged pull request left on `develop`. Both files
+it never equals a pointer left on `develop`. Both files
 must name each other and both pull requests must target `develop`. Every open side must carry
 its own repository's complete A38 review state at its exact head before the
 coordinator runs any pull-request code. Each repository is checked with its

@@ -640,10 +640,11 @@ file is active when the pull request's own diff changes it, including `added`,
 `develop` does not pair anything, and deleting it removes the pairing.
 
 The coordinator marks the pair invalid while the open app pull request's file
-does not name that pull request as `app_pull_request`. A file merged into
-`develop` therefore always names a pull request that is already merged, so an
-open app pull request never carries the same pointer as `develop`, and a
-rebase or a merge of the base keeps its file in the diff (#1685). A merged app
+does not name that pull request as `app_pull_request`. A file on `develop`
+therefore names a pull request that is already merged, or, if it was merged
+before this rule, has no `app_pull_request`. Neither equals a file that names
+its own open app pull request, so a rebase or a merge of the base keeps that
+file in the diff (#1685). A merged app
 side is read at its merge commit; a file merged there without
 `app_pull_request` stays valid. On a conflict with another pointer on
 `develop`, keep this pull request's companion.
