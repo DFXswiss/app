@@ -167,7 +167,8 @@ export default function ComplianceUserScreen(): JSX.Element {
     }
   }
 
-  const loadData = useCallback(() => {
+  // Settles once the load is shown or failed, so a caller can wait for the reloaded dossier.
+  const loadData = useCallback((): Promise<void> | undefined => {
     // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
     // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
     if (userDataId !== currentUserDataIdRef.current) return;
@@ -177,7 +178,7 @@ export default function ComplianceUserScreen(): JSX.Element {
       setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    getUserData(+userDataId)
+    return getUserData(+userDataId)
       .then((response) => {
         if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
       })
@@ -194,7 +195,7 @@ export default function ComplianceUserScreen(): JSX.Element {
   }, [userDataId]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   useEffect(() => {

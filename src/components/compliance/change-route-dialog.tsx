@@ -25,7 +25,9 @@ export function ChangeRouteDialog({
   onConfirm,
   onCancel,
 }: ChangeRouteDialogProps): JSX.Element {
-  const [selectedRouteId, setSelectedRouteId] = useState('');
+  const [chosenRouteId, setChosenRouteId] = useState('');
+  // The routes reload while the dialog stays open (after a refusal): a choice that is no longer listed counts as none.
+  const selectedRouteId = routes.some((route) => String(route.id) === chosenRouteId) ? chosenRouteId : '';
 
   return (
     <ConfirmDialog
@@ -56,7 +58,7 @@ export function ChangeRouteDialog({
           className="w-full rounded border border-dfxGray-400 px-2 py-1 text-sm text-dfxBlue-800"
           value={selectedRouteId}
           disabled={isLoading || !isOffered}
-          onChange={(e) => setSelectedRouteId(e.target.value)}
+          onChange={(e) => setChosenRouteId(e.target.value)}
         >
           <option value="" disabled>
             Route wählen

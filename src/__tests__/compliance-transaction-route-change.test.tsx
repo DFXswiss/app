@@ -653,6 +653,63 @@ describe('TransactionsTable route change', () => {
     expect(dialogConfirmButton()).toBeDisabled();
   });
 
+  it('keeps the dialog locked after a refusal until the list has reloaded too, then no longer offers a batched change', async () => {
+    let resolveList: () => void = () => undefined;
+    mockChangeBuyCryptoRoute.mockRejectedValue(
+      new Error('Cannot update route: payout already in progress or completed'),
+    );
+    function ListReloading() {
+      const [rows, setRows] = useState<TransactionInfo[]>([pendingTx]);
+      const [expandedTxUid, setExpandedTxUid] = useState<string | undefined>();
+      return (
+        <TransactionsTable
+          transactions={rows}
+          bankTxs={[]}
+          cryptoInputs={[]}
+          bankDatas={[]}
+          buyRoutes={routes}
+          userData={{ id: 1 } as any}
+          userDataId={1}
+          onExpandBankTx={jest.fn()}
+          onExpandCryptoInput={jest.fn()}
+          onExpandBankData={jest.fn()}
+          onExpandFiatOutput={jest.fn()}
+          onExpandTxUid={setExpandedTxUid}
+          expandedTxUid={expandedTxUid}
+          onStatusChanged={() =>
+            new Promise<void>((resolve) => {
+              resolveList = () => {
+                setRows([{ ...pendingTx, buyCryptoStatus: 'Batched' }]);
+                resolve();
+              };
+            })
+          }
+        />
+      );
+    }
+    render(<ListReloading />);
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    // The detail has reloaded (still Processing), the list has not answered yet.
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+
+    expect(dialogConfirmButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.queryByText('Cannot update route: payout already in progress or completed')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveList();
+    });
+
+    expect(await screen.findByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
+    expect(screen.getByText(/Die Route kann nicht mehr geändert werden/)).toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeDisabled();
+    expect(mockChangeBuyCryptoRoute).toHaveBeenCalledTimes(1);
+  });
+
   it('takes the mail note of the open dialog from the reloaded list', async () => {
     mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Cannot update route: UserData mismatch'));
     function Reloading() {

@@ -157,6 +157,49 @@ describe('ChangeRouteDialog', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 
+  it('drops a chosen route that the reloaded routes no longer list', () => {
+    const { rerender } = renderDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '22' } });
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeEnabled();
+
+    rerender(
+      <ChangeRouteDialog
+        buyCryptoId={11}
+        resetsMailSendDate={false}
+        routes={routes.filter((route) => route.id !== 22)}
+        isLoading={false}
+        isOffered
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />,
+    );
+
+    expect(screen.getByLabelText('Neue Kaufroute')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Change route' }));
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing to confirm when no route is left after a reload', () => {
+    const { rerender } = renderDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '22' } });
+
+    rerender(
+      <ChangeRouteDialog
+        buyCryptoId={11}
+        resetsMailSendDate={false}
+        routes={[]}
+        isLoading={false}
+        isOffered
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />,
+    );
+
+    expect(screen.getByText('Keine aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
+  });
+
   it('says nothing about a change that is no longer offered while it is offered', () => {
     renderDialog();
 

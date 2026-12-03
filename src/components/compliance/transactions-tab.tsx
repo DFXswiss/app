@@ -46,7 +46,8 @@ interface TransactionsTableProps {
   onExpandBankData: (id: number | undefined) => void;
   onExpandFiatOutput: (id: number | undefined) => void;
   onExpandTxUid: (uid: string | undefined) => void;
-  onStatusChanged?: () => void;
+  /** Reloads the list; a returned promise settles once the reloaded list is shown or the reload failed. */
+  onStatusChanged?: () => void | Promise<void>;
 }
 
 export function TransactionsTable({
@@ -208,11 +209,11 @@ export function TransactionsTable({
     try {
       await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
     } catch (e) {
-      // A refused change keeps the dialog, locked until the detail has reloaded (the list reloads as well): the API
-      // may know a newer status than this screen, for example a stop or a payout that started meanwhile. Only then
-      // the dialog shows the API's message and offers the change again, if the reloaded transaction still allows it.
-      onStatusChanged?.();
-      await refreshTxDetail(tx.uid);
+      // A refused change keeps the dialog, locked until both the list and the detail have reloaded: the API may know
+      // a newer status than this screen, for example a stop (in the detail) or a payout that started meanwhile (in the
+      // list). Only then the dialog shows the API's message and offers the change again, if the reloaded transaction
+      // still allows it.
+      await Promise.all([onStatusChanged?.(), refreshTxDetail(tx.uid)]);
       setRouteChangeError(getRouteChangeErrorMessage(e));
       setIsChangingRoute(false);
       return;

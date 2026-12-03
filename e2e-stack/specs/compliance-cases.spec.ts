@@ -775,6 +775,11 @@ test.describe('Compliance area (cases)', () => {
     ).toBeVisible();
     await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
 
+    // The reloaded row is batched: the open dialog no longer offers the change and cannot be confirmed again.
+    await expect(page.getByText(/Die Route kann nicht mehr geändert werden/)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByLabel('Neue Kaufroute')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
+
     const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
       tx.buyCryptoId,
     ]);

@@ -910,6 +910,56 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     });
 
+    test('shows the change route dialog once the reload after a refusal no longer allows the change', async ({
+      page,
+    }) => {
+      // The refusal is a stub; after it, every reloaded dossier reports the pending transaction as batched, the state
+      // a payout that started meanwhile leaves behind. Nothing on the server changes.
+      let refused = false;
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        refused = true;
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        if (!refused) return route.fulfill({ response, json: data });
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoStatus: 'Batched' } : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText(/Die Route kann nicht mehr geändert werden/)).toBeVisible({ timeout: 10000 });
+      await expect(routeSelect).toBeDisabled();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-35-change-route-not-offered.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+
     test('shows the mail reset note and the running route change', async ({ page }) => {
       // The pending transaction gets AML check Pending, the state in which the change resets the mail send date
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
