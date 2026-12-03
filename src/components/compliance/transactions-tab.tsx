@@ -86,7 +86,7 @@ export function TransactionsTable({
   const [chargebackTxId, setChargebackTxId] = useState<number>();
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
-  const [routeChangeTx, setRouteChangeTx] = useState<RouteChangeableTransaction>();
+  const [routeChangeTxId, setRouteChangeTxId] = useState<number>();
   // The newest detail reload per transaction uid: an older answer that arrives later is dropped.
   const detailRequestsRef = useRef<Map<string, number>>(new Map());
   // Every transaction whose stop is still running or reloading; stopping a second row must not release the first.
@@ -180,28 +180,47 @@ export function TransactionsTable({
     }
   }
 
+  // A stopped transaction is never offered: the loaded detail (which drives Stop/Resume) can say Stopped before the
+  // reloaded list does, and while a stop of this row runs or its reloads are pending neither says it yet. The same
+  // holds for a refund: the list says so only after its reload, so the loaded detail and the refunds of this screen
+  // count as well. The open dialog follows the same rule, so a change that is no longer offered cannot be confirmed.
+  function isRouteChangeOffered(tx: TransactionInfo): tx is RouteChangeableTransaction {
+    const detail = txDetailCache.get(tx.uid);
+    return (
+      canPerformActions &&
+      detail != null &&
+      (detail.state as string) !== 'Stopped' &&
+      !stopsInFlight.has(tx.id) &&
+      !detail.chargebackAmount &&
+      !refundedTxIds.has(tx.id) &&
+      canChangeBuyCryptoRoute(tx)
+    );
+  }
+
   function openRouteChange(tx: RouteChangeableTransaction): void {
     setRouteChangeError(undefined);
-    setRouteChangeTx(tx);
+    setRouteChangeTxId(tx.id);
   }
 
   async function confirmRouteChange(tx: RouteChangeableTransaction, buyId: number): Promise<void> {
     setIsChangingRoute(true);
     setRouteChangeError(undefined);
-    let refused = false;
     try {
       await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
     } catch (e) {
+      // A refused change keeps the dialog, locked until the detail has reloaded (the list reloads as well): the API
+      // may know a newer status than this screen, for example a stop or a payout that started meanwhile. Only then
+      // the dialog shows the API's message and offers the change again, if the reloaded transaction still allows it.
+      onStatusChanged?.();
+      await refreshTxDetail(tx.uid);
       setRouteChangeError(getRouteChangeErrorMessage(e));
-      refused = true;
-    } finally {
-      // The change itself is over here; the reload below must not keep a reopened dialog locked.
       setIsChangingRoute(false);
+      return;
     }
 
-    // A refused change keeps the dialog with the API's message. The list and the detail reload either way:
-    // the API may know a newer status than this screen, for example a payout that started meanwhile.
-    if (!refused) setRouteChangeTx(undefined);
+    // The change is over; the reload below must not keep a reopened dialog locked.
+    setRouteChangeTxId(undefined);
+    setIsChangingRoute(false);
     onStatusChanged?.();
     await refreshTxDetail(tx.uid);
   }
@@ -278,6 +297,10 @@ export function TransactionsTable({
   );
   const bankDataById = new Map(bankDatas?.map((b) => [b.id, b]));
   const chargebackTx = transactions.find((t) => t.id === chargebackTxId);
+  // The dialog shows the transaction as the list has it now, not as it was when the dialog opened.
+  const routeChangeTx = transactions.find(
+    (t): t is RouteChangeableTransaction => t.id === routeChangeTxId && t.buyCryptoId != null,
+  );
 
   return (
     <div>
@@ -625,20 +648,7 @@ export function TransactionsTable({
                                   const showResume = canResume && canPerformActions;
                                   const showChargeback = canChargeback && canPerformActions;
                                   const showRecall = canRecall && canPerformActions;
-                                  // A stopped transaction is never offered: the loaded detail (which drives
-                                  // Stop/Resume) can say Stopped before the reloaded list does, and while a stop
-                                  // of this row runs or its reloads are pending neither says it yet. The same holds
-                                  // for a refund: the list says so only after its reload, so the loaded detail and
-                                  // the refunds of this screen count as well.
-                                  const routeChangeableTx =
-                                    canPerformActions &&
-                                    !isStopped &&
-                                    !stopsInFlight.has(tx.id) &&
-                                    !detail.chargebackAmount &&
-                                    !refundedTxIds.has(tx.id) &&
-                                    canChangeBuyCryptoRoute(tx)
-                                      ? tx
-                                      : undefined;
+                                  const routeChangeableTx = isRouteChangeOffered(tx) ? tx : undefined;
                                   const ramp: 'onramp' | 'offramp' | undefined =
                                     tx.type === 'BuyCrypto' ? 'onramp' : tx.type === 'BuyFiat' ? 'offramp' : undefined;
                                   const showRampPdf = ramp != null;
@@ -795,9 +805,10 @@ export function TransactionsTable({
           resetsMailSendDate={routeChangeResetsMailSendDate(routeChangeTx)}
           routes={getRouteChangeTargets(buyRoutes)}
           isLoading={isChangingRoute}
+          isOffered={isRouteChangeOffered(routeChangeTx)}
           error={routeChangeError}
           onConfirm={(buyId) => confirmRouteChange(routeChangeTx, buyId)}
-          onCancel={() => setRouteChangeTx(undefined)}
+          onCancel={() => setRouteChangeTxId(undefined)}
         />
       )}
       <ChargebackModal

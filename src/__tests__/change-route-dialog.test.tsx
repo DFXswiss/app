@@ -58,6 +58,7 @@ function renderDialog(props: Partial<Parameters<typeof ChangeRouteDialog>[0]> = 
       resetsMailSendDate={false}
       routes={routes}
       isLoading={false}
+      isOffered
       onConfirm={onConfirm}
       onCancel={onCancel}
       {...props}
@@ -144,5 +145,21 @@ describe('ChangeRouteDialog', () => {
     renderDialog({ error: 'Cannot update route: UserData mismatch' });
 
     expect(screen.getByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+  });
+
+  it('says so and locks the selection and the confirm, but not Cancel, once the change is no longer offered', () => {
+    renderDialog({ isOffered: false, error: 'Cannot update route: payout already in progress or completed' });
+
+    expect(screen.getByText(/Die Route kann nicht mehr geändert werden/)).toBeInTheDocument();
+    expect(screen.getByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
+    expect(screen.getByLabelText('Neue Kaufroute')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('says nothing about a change that is no longer offered while it is offered', () => {
+    renderDialog();
+
+    expect(screen.queryByText(/Die Route kann nicht mehr geändert werden/)).not.toBeInTheDocument();
   });
 });

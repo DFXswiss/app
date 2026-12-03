@@ -182,6 +182,22 @@ async function openRouteChangeDialog(uid = pendingTx.uid): Promise<void> {
   });
 }
 
+interface Deferred {
+  promise: Promise<Transaction>;
+  resolve: (value: Transaction) => void;
+  reject: (reason: unknown) => void;
+}
+
+function deferred(): Deferred {
+  let resolve: (value: Transaction) => void = () => undefined;
+  let reject: (reason: unknown) => void = () => undefined;
+  const promise = new Promise<Transaction>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
 function dialogConfirmButton(): HTMLElement {
   const buttons = screen.getAllByRole('button', { name: 'Change route' });
   return buttons[buttons.length - 1];
@@ -560,10 +576,153 @@ describe('TransactionsTable route change', () => {
 
     expect(await screen.findByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
     expect(screen.getByText('Route ändern')).toBeInTheDocument();
-    expect(dialogConfirmButton()).toBeEnabled();
     expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+    // The reloaded transaction still allows the change, so the dialog offers it again.
+    expect(screen.queryByText(/Die Route kann nicht mehr geändert werden/)).not.toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeEnabled();
+  });
+
+  it('keeps the dialog locked after a refusal until the details have reloaded', async () => {
+    let resolveRefresh: (value: Transaction) => void = () => undefined;
+    mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Cannot update route: UserData mismatch'));
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockReturnValueOnce(
+        new Promise<Transaction>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+      );
+    renderTable({ onStatusChanged: jest.fn() });
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
     await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
-    expect(screen.getByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
+
+    expect(dialogConfirmButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.queryByText('Cannot update route: UserData mismatch')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction);
+    });
+    expect(await screen.findByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeEnabled();
+  });
+
+  it('no longer offers the change in the open dialog when the reload after a refusal says stopped', async () => {
+    const onStatusChanged = jest.fn();
+    mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Version conflict'));
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction);
+    renderTable({ onStatusChanged });
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+
+    expect(await screen.findByText('Version conflict')).toBeInTheDocument();
+    expect(screen.getByText(/Die Route kann nicht mehr geändert werden/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Neue Kaufroute')).toBeDisabled();
+    expect(dialogConfirmButton()).toBeDisabled();
+    expect(mockChangeBuyCryptoRoute).toHaveBeenCalledTimes(1);
+
+    await click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it('no longer offers the change in the open dialog when the details fail to reload after a refusal', async () => {
+    mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Cannot update route: UserData mismatch'));
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockRejectedValueOnce(new Error('Details failed'));
+    renderTable({ onStatusChanged: jest.fn() });
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+
+    expect(await screen.findByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+    expect(screen.getByText(/Die Route kann nicht mehr geändert werden/)).toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeDisabled();
+  });
+
+  it('takes the mail note of the open dialog from the reloaded list', async () => {
+    mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Cannot update route: UserData mismatch'));
+    function Reloading() {
+      const [rows, setRows] = useState<TransactionInfo[]>([{ ...pendingTx, amlCheck: 'Pending' }]);
+      const [expandedTxUid, setExpandedTxUid] = useState<string | undefined>();
+      return (
+        <TransactionsTable
+          transactions={rows}
+          bankTxs={[]}
+          cryptoInputs={[]}
+          bankDatas={[]}
+          buyRoutes={routes}
+          userData={{ id: 1 } as any}
+          userDataId={1}
+          onExpandBankTx={jest.fn()}
+          onExpandCryptoInput={jest.fn()}
+          onExpandBankData={jest.fn()}
+          onExpandFiatOutput={jest.fn()}
+          onExpandTxUid={setExpandedTxUid}
+          expandedTxUid={expandedTxUid}
+          onStatusChanged={() => setRows([{ ...pendingTx, amlCheck: 'Pass' }])}
+        />
+      );
+    }
+    render(<Reloading />);
+
+    await openRouteChangeDialog();
+    expect(screen.getByText(/die Änderung setzt das Mail-Versanddatum zurück/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+
+    expect(await screen.findByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+    expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeEnabled();
+  });
+
+  it.each([
+    {
+      name: 'answer',
+      settle: (d: Deferred) => d.resolve({ uid: pendingTx.uid, state: 'Stopped' } as unknown as Transaction),
+    },
+    { name: 'failure', settle: (d: Deferred) => d.reject(new Error('Older reload failed')) },
+  ])('drops the $name of an older detail reload that arrives after a newer one', async ({ settle }) => {
+    const older = deferred();
+    mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+    mockGetTransactionByUid
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction)
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ uid: pendingTx.uid, state: 'Processing' } as unknown as Transaction);
+    renderTable({ onStatusChanged: jest.fn() });
+
+    // First change: its detail reload stays pending.
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    await waitFor(() => expect(screen.queryByText('Route ändern')).not.toBeInTheDocument());
+
+    // Second change: its detail reload answers at once.
+    await click(screen.getByRole('button', { name: 'Change route' }));
+    fireEvent.change(await screen.findByLabelText('Neue Kaufroute'), { target: { value: '701' } });
+    await click(dialogConfirmButton());
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(3));
+
+    await act(async () => {
+      settle(older);
+    });
+
+    expect(screen.queryByText('Older reload failed')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeInTheDocument();
   });
 
   it('clears an earlier error when the dialog is opened again', async () => {

@@ -8,6 +8,8 @@ interface ChangeRouteDialogProps {
   resetsMailSendDate: boolean;
   routes: BuyRouteInfo[];
   isLoading: boolean;
+  /** False once the reloaded transaction no longer allows the change, for example because it was stopped meanwhile. */
+  isOffered: boolean;
   error?: string;
   onConfirm: (buyId: number) => void;
   onCancel: () => void;
@@ -18,6 +20,7 @@ export function ChangeRouteDialog({
   resetsMailSendDate,
   routes,
   isLoading,
+  isOffered,
   error,
   onConfirm,
   onCancel,
@@ -31,10 +34,16 @@ export function ChangeRouteDialog({
       message={`Neue Kaufroute für BuyCrypto ${buyCryptoId} wählen. Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen. Jede Änderung, auch auf die aktuelle Route, setzt die Gebühren und die Referral-Daten zurück und den Status auf Created: die Transaktion geht zurück in die automatische Verarbeitung.`}
       confirmLabel="Change route"
       isLoading={isLoading}
-      confirmDisabled={selectedRouteId === ''}
+      confirmDisabled={!isOffered || selectedRouteId === ''}
       onConfirm={() => onConfirm(Number(selectedRouteId))}
       onCancel={onCancel}
     >
+      {!isOffered && (
+        <p className="mb-2 text-sm text-primary-red">
+          Die Route kann nicht mehr geändert werden: die Transaktion ist gestoppt, zurückerstattet, in Auszahlung oder
+          abgeschlossen, oder ihre Details konnten nicht geladen werden.
+        </p>
+      )}
       {resetsMailSendDate && (
         <p className="mb-2 text-sm text-dfxBlue-800">
           Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück; je nach
@@ -46,7 +55,7 @@ export function ChangeRouteDialog({
           aria-label="Neue Kaufroute"
           className="w-full rounded border border-dfxGray-400 px-2 py-1 text-sm text-dfxBlue-800"
           value={selectedRouteId}
-          disabled={isLoading}
+          disabled={isLoading || !isOffered}
           onChange={(e) => setSelectedRouteId(e.target.value)}
         >
           <option value="" disabled>
