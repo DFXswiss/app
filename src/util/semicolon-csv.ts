@@ -15,8 +15,11 @@ const FORMULA_START = /^[=+\-@\t\r]/;
 // A plain number never evaluates to anything but itself, so a negative amount stays numeric.
 const PLAIN_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
+// The exports write a lone dash for a missing value; on its own it is text, never a formula.
+const EMPTY_PLACEHOLDER = '-';
+
 export function neutralizeCsvFormula(value: string): string {
-  if (!FORMULA_START.test(value) || PLAIN_NUMBER.test(value)) return value;
+  if (!FORMULA_START.test(value) || PLAIN_NUMBER.test(value) || value === EMPTY_PLACEHOLDER) return value;
   return `'${value}`;
 }
 
