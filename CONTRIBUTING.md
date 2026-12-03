@@ -519,9 +519,15 @@ The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling
 back to a title derived from the file name — only an orphaned entry, one with no
 matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
-Completeness is therefore checked in review, and `handbook-check.yaml` does not
-even run on a pull request that touches application code under `src/` and nothing
-else: its path filter covers `src/static/assets/**` and no other path below `src/`.
+
+The registration is enforced by `node scripts/handbook/metadata-check.js`, which
+the lint job runs on every pull request. It fails when a screenshot group the
+build renders has no `metadata.json` entry, when a spec under `e2e/` that takes
+screenshots has none, when an entry lacks a title or a description, and when an
+entry has no committed baselines. The specs listed in its `KNOWN_ORPHANS` had no
+committed baseline when the check was introduced; that list may only shrink.
+Whether every changed screen and every visual variant has a baseline is still
+checked in review: the check sees files, not screens.
 
 ## Colours come from the Tailwind theme
 

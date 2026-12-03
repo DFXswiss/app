@@ -88,6 +88,14 @@ jobs:
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
 
+      # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
+      # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
+      # pull request that only adds a spec under e2e/.
+      - name: Check handbook metadata
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs
+          node scripts/handbook/metadata-check.js
+
       - name: Check Markdown formatting
         run: npm run format:md:check
 
