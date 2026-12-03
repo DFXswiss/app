@@ -757,10 +757,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `credentials.create` and `credentials.get`, and adds fixed PRF output only when that
   authenticator omits it. The page opens at `http://localhost:3001` through a forwarder to the
   frontend, because the relying party is `localhost` and the stack hostname is not that host.
-  When that route does not answer 404, a green run proves the device
+  The legacy DFX API test body asserts the device
   card, the rejected first login without an existing credential, then `Open a new account`, the
-  email and Continue, then the unlocked desk and the later login, the credential row is `Active`,
-  and credential status plus the wallet list come from the API. It also proves that
+  email and Continue, then the unlocked desk and the later login, and that the credential row
+  is `Active` in the database. Its Settings interactions look for the visible passkey count
+  (`Passkeys on this account: 1.`) and the completion message (`Data reloaded.`) after reload.
+  The body also asserts that
   `passkey_address` together with `"user".address` stores one mainnet `bc1q` address
   for the registered mail at path `m/84'/0'/0'/0/0`, that the titled Bitcoin row on the
   expanded list is a testnet receive
@@ -770,7 +772,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   Bitcoin row is still that receive address. A green run does not prove that visible page text
   omits the stored login address or that the stored `bc1q` address equals an independently
   derived login address; the test only reads that address from the database and checks title
-  attributes. It also proves that the EVM address on the Receive page
+  attributes. The body also asserts that the EVM address on the Receive page
   matches the derived list row. It does not prove that the list row is the server login
   address, or that a hardware authenticator derived the receive address.
   It does not prove a production sign-in, a real hardware-authenticator PRF, or a transaction
