@@ -31,6 +31,16 @@ function invalidCompanion() {
   throw new PairingError('invalid e2e-companion.json');
 }
 
+// The app file may also name its own pull request (`app_pull_request`). The
+// backend file never does: the backend parses its own file with exactly two
+// keys.
+const COMPANION_KEYS = ['pull_request', 'repository'];
+const APP_COMPANION_KEYS = ['app_pull_request', 'pull_request', 'repository'];
+
+function sameKeys(actual, expected) {
+  return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
+}
+
 export function parseCompanion(text, expectedRepository) {
   let value;
   try {
@@ -42,13 +52,28 @@ export function parseCompanion(text, expectedRepository) {
     invalidCompanion();
   }
   const keys = Object.keys(value).sort();
-  if (keys.length !== 2 || keys[0] !== 'pull_request' || keys[1] !== 'repository') {
+  const namesItself = expectedRepository === BACKEND_REPO && sameKeys(keys, APP_COMPANION_KEYS);
+  if (!namesItself && !sameKeys(keys, COMPANION_KEYS)) {
     invalidCompanion();
   }
   if (value.repository !== expectedRepository || !positiveInteger(value.pull_request)) {
     invalidCompanion();
   }
-  return { repository: value.repository, pull_request: value.pull_request };
+  if (!namesItself) {
+    return { repository: value.repository, pull_request: value.pull_request };
+  }
+  if (!positiveInteger(value.app_pull_request)) {
+    invalidCompanion();
+  }
+  return { repository: value.repository, pull_request: value.pull_request, app_pull_request: value.app_pull_request };
+}
+
+// An open app pull request's file must name that pull request itself. A file
+// merged into develop then names a merged pull request, so no open pull
+// request can inherit a byte-identical pointer, and a rebase cannot drop a
+// live pointer from the pull request's diff.
+export function appCompanionNamesItself(companion, appPr) {
+  return isObject(companion) && companion.app_pull_request === Number(appPr);
 }
 
 export function isCompanionActive(files, path = COMPANION_PATH) {

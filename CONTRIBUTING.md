@@ -242,12 +242,14 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
   and the change as two browser requests: a browser that switches customers, reloads or closes
   between them leaves a change without its log entry (#1682).
-- **Late answers.** A request whose answer updates a form (save, load, delete) carries an attempt
-  number that the screen raises on every account switch, while a lock keeps a second save from
-  overlapping the first. An answer whose number is no longer current closes no form, releases no
-  lock and shows no message; checking the account id is not enough, because A → B → A makes an old
-  answer match again (#1684). When a late save succeeded and its account is shown again, the reload
-  of that account still runs (#1686).
+- **Late answers.** An answer to a request that updates a form (save, load, delete) can arrive
+  after the screen has moved on to another account, or back to the same one (A → B → A). Such an
+  answer must not close a form, release a lock or show a message. Comparing the account id is not
+  enough, because after A → B → A an old answer matches again (#1684). The existing staff screens
+  use an attempt number that the screen raises on every account switch, with a lock that keeps a
+  second save from overlapping the first; an equivalent means, for example cancelling the request
+  on the switch, is fine as well. When a late save succeeded and its account is shown again, the
+  reload of that account still runs (#1686).
 
 ## Testing
 
@@ -626,24 +628,25 @@ declared as a pair in code. Add `e2e-companion.json` at the root of each pull
 request's repository:
 
 ```json
-{ "repository": "DFXswiss/backend", "pull_request": 6140 }
+{ "repository": "DFXswiss/backend", "pull_request": 6140, "app_pull_request": 1685 }
 ```
 
-The app file names `DFXswiss/backend`; the backend file names `DFXswiss/app`.
-The object must contain exactly `repository` and `pull_request`, and the number
-must be a positive integer. The file is active when the pull request's own diff
-changes it, including `added`, `modified`, `renamed`, `copied`, and `changed`
-rows. A row with status `removed` or `unchanged` is inactive. An unchanged copy
-inherited from `develop` does not pair anything, and deleting it removes the
-pairing.
+The app file names `DFXswiss/backend` and, as `app_pull_request`, its own app
+pull request. The backend file names `DFXswiss/app` and contains exactly
+`repository` and `pull_request`. Every number must be a positive integer. The
+file is active when the pull request's own diff changes it, including `added`,
+`modified`, `renamed`, `copied`, and `changed` rows. A row with status
+`removed` or `unchanged` is inactive. An unchanged copy inherited from
+`develop` does not pair anything, and deleting it removes the pairing.
 
-Check the pull request's file list after every rebase or merge of the base:
-`gh pr diff <n> --name-only` must still list `e2e-companion.json`. When
-`develop` already carries the same pointer, a rebase drops the file from the
-diff without a conflict and the pair goes inactive silently; change the file's
-layout (for example one key per line) so that it is in the diff again (#1685).
-On a conflict with another pointer on `develop`, keep this pull request's
-companion.
+The coordinator marks the pair invalid while the open app pull request's file
+does not name that pull request as `app_pull_request`. A file merged into
+`develop` therefore always names a pull request that is already merged, so an
+open app pull request never carries the same pointer as `develop`, and a
+rebase or a merge of the base keeps its file in the diff (#1685). A merged app
+side is read at its merge commit; a file merged there without
+`app_pull_request` stays valid. On a conflict with another pointer on
+`develop`, keep this pull request's companion.
 
 Both companion files must be active and name each other's pull request. Both
 pull requests must target `develop`. Every **open** side's exact head must

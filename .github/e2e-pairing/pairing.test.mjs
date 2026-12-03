@@ -6,6 +6,7 @@ import {
   BACKEND_REPO,
   COMPANION_PATH,
   PairingError,
+  appCompanionNamesItself,
   attestationStateForRun,
   buildPairDescription,
   buildRunningDescription,
@@ -78,6 +79,33 @@ test('parseCompanion rejects every malformed shape', () => {
   for (const value of cases) {
     assert.throws(() => parseCompanion(value, BACKEND_REPO), PairingError, value);
   }
+});
+
+test('parseCompanion accepts the own app pull request only in the app file', () => {
+  assert.deepEqual(
+    parseCompanion('{ "repository": "DFXswiss/backend", "pull_request": 6140, "app_pull_request": 1685 }', BACKEND_REPO),
+    { repository: BACKEND_REPO, pull_request: 6140, app_pull_request: 1685 },
+  );
+  const cases = [
+    '{"repository":"DFXswiss/app","pull_request":1,"app_pull_request":2}',
+    '{"repository":"DFXswiss/backend","pull_request":1,"app_pull_request":0}',
+    '{"repository":"DFXswiss/backend","pull_request":1,"app_pull_request":"2"}',
+    '{"repository":"DFXswiss/backend","pull_request":1,"app_pull_request":null}',
+    '{"repository":"DFXswiss/backend","pull_request":0,"app_pull_request":2}',
+    '{"repository":"DFXswiss/backend","pull_request":1,"app_pull_request":2,"extra":true}',
+  ];
+  for (const value of cases) {
+    assert.throws(() => parseCompanion(value, value.includes('DFXswiss/app') ? APP_REPO : BACKEND_REPO), PairingError, value);
+  }
+});
+
+test('appCompanionNamesItself compares the own app pull request number', () => {
+  const named = parseCompanion('{"repository":"DFXswiss/backend","pull_request":34,"app_pull_request":12}', BACKEND_REPO);
+  assert.equal(appCompanionNamesItself(named, 12), true);
+  assert.equal(appCompanionNamesItself(named, '12'), true);
+  assert.equal(appCompanionNamesItself(named, 13), false);
+  assert.equal(appCompanionNamesItself({ repository: BACKEND_REPO, pull_request: 34 }, 12), false);
+  assert.equal(appCompanionNamesItself(null, 12), false);
 });
 
 test('isCompanionActive only accepts a changed companion path, custom paths included', () => {

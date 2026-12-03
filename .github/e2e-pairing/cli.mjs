@@ -11,6 +11,7 @@ import {
   COMPANION_PATH,
   PairingError,
   STATUS_CONTEXT,
+  appCompanionNamesItself,
   attestationStateForRun,
   buildPairDescription,
   buildRunningDescription,
@@ -34,6 +35,7 @@ const PULL_FILES_LIMIT = 3000;
 const RERUN_POLL_INTERVAL_MS = 30_000;
 const RERUN_POLL_TIMEOUT_MS = 60 * 60_000;
 const STALE_PENDING_MS = 140 * 60_000;
+const APP_SELF_REASON = `${COMPANION_PATH} of the open app pull request does not name it as app_pull_request`;
 
 function repositoryLabel(repo) {
   return repo === APP_REPO ? 'app' : 'backend';
@@ -606,6 +608,9 @@ export async function inspectPair({ client, startRepo, startPr }) {
   } catch (error) {
     return invalidateResult(result, error.message);
   }
+  if (startRepo === APP_REPO && startPull.state === 'open' && !appCompanionNamesItself(startCompanion, startNumber)) {
+    return invalidateResult(result, APP_SELF_REASON);
+  }
   const companionPr = startCompanion.pull_request;
   if (startRepo === APP_REPO) {
     result.backend_pr = companionPr;
@@ -649,6 +654,9 @@ export async function inspectPair({ client, startRepo, startPr }) {
     companion = parseCompanion(companionTextValue, startRepo);
   } catch (error) {
     return invalidateResult(result, error.message);
+  }
+  if (companionRepo === APP_REPO && companionPull.state === 'open' && !appCompanionNamesItself(companion, companionPr)) {
+    return invalidateResult(result, APP_SELF_REASON);
   }
   const appCompanion = startRepo === APP_REPO ? startCompanion : companion;
   const backendCompanion = startRepo === BACKEND_REPO ? startCompanion : companion;
