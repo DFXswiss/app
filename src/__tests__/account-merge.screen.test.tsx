@@ -171,10 +171,10 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({
-        pathname: '/error',
-        search: 'msg=Adding the address is taking longer than expected. Please try again later.',
-      }),
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/error' },
+        { state: { msg: 'Adding the address is taking longer than expected. Please try again later.' } },
+      ),
     );
   });
 
@@ -195,10 +195,10 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({
-        pathname: '/error',
-        search: 'msg=Job job-uid failed, contact support if this persists.',
-      }),
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/error' },
+        { state: { msg: 'Job job-uid failed, contact support if this persists.' } },
+      ),
     );
     expect(mergeCalls()).toBe(1);
   });
@@ -209,7 +209,10 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error', search: 'msg=The address could not be added' }),
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/error' },
+        { state: { msg: 'The address could not be added' } },
+      ),
     );
   });
 
@@ -218,7 +221,9 @@ describe('AccountMerge', () => {
 
     render(<AccountMerge />);
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error', search: 'msg=Invalid link' }));
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error' }, { state: { msg: 'Invalid link' } }),
+    );
   });
 
   it('maps a 409 to the already-completed message', async () => {
@@ -227,7 +232,10 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error', search: 'msg=This address has already been added' }),
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/error' },
+        { state: { msg: 'This address has already been added' } },
+      ),
     );
   });
 
@@ -237,7 +245,7 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error', search: 'msg=Network error: down' }),
+      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error' }, { state: { msg: 'Network error: down' } }),
     );
   });
 
@@ -255,7 +263,7 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(
-      () => expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error', search: 'msg=Job job-uid failed' }),
+      () => expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error' }, { state: { msg: 'Job job-uid failed' } }),
       { timeout: POLL_TIMEOUT },
     );
   });
@@ -303,7 +311,12 @@ describe('AccountMerge', () => {
   // cancellation flag has to be re-armed, or the second run would discard its own result and strand
   // the user on the spinner, which is the very failure this screen is meant to stop doing.
   it('still completes when the effect is invoked twice on the same instance', async () => {
-    respondWith({ merge: [{ kycHash: 'hash', accessToken: 'token' }, { kycHash: 'hash', accessToken: 'token' }] });
+    respondWith({
+      merge: [
+        { kycHash: 'hash', accessToken: 'token' },
+        { kycHash: 'hash', accessToken: 'token' },
+      ],
+    });
 
     render(
       <React.StrictMode>
