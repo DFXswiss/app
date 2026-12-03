@@ -8,13 +8,16 @@ jest.mock('src/dto/safe.dto', () => ({}));
 jest.mock('@dfx.swiss/react-components', () => ({
   IconVariant: { HELP: 'help' },
   StyledButtonColor: { GRAY_OUTLINE: 'gray' },
-  StyledButton: ({ label }: { label: string }) => <button>{label}</button>,
+  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button onClick={onClick}>{label}</button>
+  ),
   StyledVerticalStack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (ns: string, key: string) => `${ns}:${key}` }),
 }));
-jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
+const mockNavigate = jest.fn();
+jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: jest.fn() }));
 
 const mockReportClientError = jest.fn();
@@ -25,7 +28,7 @@ jest.mock('src/util/client-error', () => ({
   isEmbedded: () => false,
 }));
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Outlet, RouterProvider, createMemoryRouter } from 'react-router-dom';
 import ErrorScreen from '../screens/error.screen';
 
@@ -52,10 +55,12 @@ describe('ErrorScreen message', () => {
     expect(screen.queryByText(/account is locked/)).not.toBeInTheDocument();
   });
 
-  it('shows the generic text without a message', async () => {
+  it('shows the generic text without a message and offers the support', async () => {
     renderAt('/error');
 
     expect(await screen.findByText(GENERIC)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'navigation/links:Support' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/support');
   });
 
   it.each(['Login link expired', 'User data is merged', 'The country of IP address is not allowed'])(
@@ -88,6 +93,28 @@ describe('ErrorScreen message', () => {
     });
 
     expect(await screen.findByText('The address could not be added')).toBeInTheDocument();
+  });
+
+  it('reports nothing when it is opened as a route of its own without a message', async () => {
+    const router = createMemoryRouter([{ path: '/error', element: <ErrorScreen /> }], { initialEntries: ['/error'] });
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByText(GENERIC)).toBeInTheDocument();
+    expect(mockReportClientError).not.toHaveBeenCalled();
+  });
+
+  it('reports only the first message while it stays open', async () => {
+    const router = createMemoryRouter([{ path: '/error', element: <ErrorScreen /> }], {
+      initialEntries: [{ pathname: '/error', state: { msg: 'first' } }],
+    });
+    render(<RouterProvider router={router} />);
+    await screen.findByText('first');
+
+    await act(async () => router.navigate('/error', { state: { msg: 'second' } }));
+
+    expect(screen.getByText('second')).toBeInTheDocument();
+    expect(mockReportClientError).toHaveBeenCalledTimes(1);
+    expect(mockReportClientError.mock.calls[0][0]).toMatchObject({ message: 'first' });
   });
 
   it('reports the router-state message as a handled error', async () => {
