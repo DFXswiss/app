@@ -80,6 +80,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [expandedFiatOutputId, setExpandedFiatOutputId] = useState<number>();
   const [expandedTxUid, setExpandedTxUid] = useState<string>();
   const latestRequestRef = useRef<number>(0);
+  // The account this screen shows; every account switch changes it.
+  const currentUserDataIdRef = useRef(userDataId);
   const latestFileRequestRef = useRef<number>(0);
   const { containerRef, splitPercent, setSplitPercent, handleSplitDrag } = useSplitPane();
   const visiblePreview = preview && preview.userDataId === userDataId ? preview : undefined;
@@ -166,6 +168,9 @@ export default function ComplianceUserScreen(): JSX.Element {
   }
 
   const loadData = useCallback(() => {
+    // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
+    // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
+    if (userDataId !== currentUserDataIdRef.current) return;
     const request = ++latestRequestRef.current;
     setFailure(undefined);
     if (!userDataId) {
@@ -182,6 +187,11 @@ export default function ComplianceUserScreen(): JSX.Element {
         }
       });
   }, [userDataId, getUserData]);
+
+  // Runs before the load below, so the load of a new account is not taken for a previous account's reload.
+  useEffect(() => {
+    currentUserDataIdRef.current = userDataId;
+  }, [userDataId]);
 
   useEffect(() => {
     loadData();
