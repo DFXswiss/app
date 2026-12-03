@@ -355,12 +355,38 @@ jobs:
     outputs:
       result: ${{ steps.result.outputs.result }}
     steps:
+      # This job holds the backend deploy key (the fetch step below). No secret may reach code of
+      # a pull request from a fork, so an open app head must live in this repository; a fork head
+      # fails here, before anything of it is checked out, and publish records the failure.
+      - name: Refuse an app head from a fork
+        if: needs.resolve.outputs.app_merged != 'true'
+        env:
+          APP_PR: ${{ needs.resolve.outputs.app_pr }}
+          APP_SHA: ${{ needs.resolve.outputs.app_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$APP_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::app pull-request number is invalid.'
+            exit 1
+          fi
+          fields="$(gh api "repos/DFXswiss/app/pulls/${APP_PR}" --jq '[.head.repo.full_name // "", .head.sha] | @tsv')"
+          IFS=$'\t' read -r head_repo head_sha <<< "$fields"
+          if [ "$head_repo" != 'DFXswiss/app' ]; then
+            echo "::error::app#${APP_PR} comes from a fork (${head_repo:-deleted repository}); paired runs execute only heads of DFXswiss/app, because this job holds the backend deploy key."
+            exit 1
+          fi
+          if [ "$head_sha" != "$APP_SHA" ]; then
+            echo '::error::the app pull-request head moved after the pair was resolved.'
+            exit 1
+          fi
+
       - name: Check out app head
         uses: actions/checkout@v4
         with:
           repository: DFXswiss/app
-          # An open PR may come from a fork; its commit is reachable through
-          # the pull ref even when the base repository cannot fetch the SHA.
+          # An open PR is fetched through its pull ref; the step above has
+          # already refused a head from a fork.
           ref: ${{ needs.resolve.outputs.app_merged == 'true' && needs.resolve.outputs.app_sha || format('refs/pull/{0}/head', needs.resolve.outputs.app_pr) }}
           # Deliberate: the run job executes the reviewed exact head without a write token; it starts only after both review gates pass.
           allow-unsafe-pr-checkout: true

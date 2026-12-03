@@ -761,7 +761,10 @@ use a dedicated GitHub App token, while the job that executes the app and
 backend heads has only `contents: read` and no App credential. The backend
 read-only deploy key is used in exactly one fetch step, with an explicit
 per-command `GIT_SSH_COMMAND`, and is removed before any pull-request-controlled
-file runs. Before the shared run, the App posts `pending` on every open head
+file runs. Because that job holds the deploy key, an open app pull request of a
+pair must come from a branch of `DFXswiss/app`: the job refuses an app head from
+a fork before it checks anything of it out, and the pair then receives a
+`failure` status. Before the shared run, the App posts `pending` on every open head
 with a description naming both full heads and the run:
 `pair app#<A>@<app head> backend#<B>@<backend head> running <run id>`. Each
 `<app head>` and `<backend head>` must be exactly 40 lowercase hex characters;

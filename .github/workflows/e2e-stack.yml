@@ -55,6 +55,12 @@ on:
         required: false
         type: boolean
         default: false
+    # The only secret this workflow reads. pr.yml passes it explicitly (never `secrets: inherit`)
+    # and only for pull requests from this repository.
+    secrets:
+      E2E_API_CHECKOUT_KEY:
+        description: Read-only deploy key for DFXswiss/backend
+        required: false
   workflow_dispatch:
     inputs:
       api_ref:
@@ -86,7 +92,11 @@ jobs:
   e2e:
     name: Full-stack E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A standard pull request (called from pr.yml without a full run) only decides its scope or
+    # verifies a paired attestation, so it gets the 10-minute guard. Bringing the stack up (ci:full,
+    # a pull request into main, a manual run) builds the API and frontend images and runs the
+    # whole suite; that opt-in path keeps 45 minutes.
+    timeout-minutes: ${{ (inputs.called && !inputs.full) && 10 || 45 }}
     steps:
       # Event-only: no checkout. Develop PRs without ci:full stop here.
       # Modes are full, none and paired-attested; there is no selected/partial

@@ -15,6 +15,9 @@ jobs:
   build:
     name: Build and deploy to PRD
     runs-on: ubuntu-latest
+    # Guard, not a target: the whole run, smoke test included, takes about 7 minutes on a
+    # GitHub-hosted runner.
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
