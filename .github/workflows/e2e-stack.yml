@@ -14,10 +14,11 @@
 #
 # No run started by a pull request, a comment or a push may take 10 minutes or
 # more, so PR CI never brings up the stack (mode=none inside the job), whatever
-# the base branch or labels. The stack comes up only in a run started by hand
-# (workflow_dispatch without base_ref, or with a base other than develop), in
-# the nightly schedule on the default branch (develop), and in a manual run of
-# pr.yml that passes `full`. The workflow_call path only reads that input; PR
+# the base branch or labels. The stack comes up in every run started by hand
+# (workflow_dispatch, any base_ref) unless its pr_number names a paired develop
+# pull request, which only verifies that pair's attestation; in the nightly
+# schedule on the default branch (develop); and in a manual run of pr.yml that
+# passes `full`. The workflow_call path only reads that input; PR
 # CI passes `full: false` for every pull_request event. A PR whose own diff activates
 # e2e-companion.json takes mode=paired-attested instead: it waits for the
 # coordinator's commit status on its exact head and never starts a second stack.

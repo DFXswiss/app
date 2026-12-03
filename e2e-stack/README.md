@@ -191,9 +191,9 @@ Ready does not start CI. After a fresh A38 enforce pass, `dfx pr guard`
 approves those waiting initial runs. In PR CI a pull request without a pair
 records `mode=none` and does not bring the stack up, whatever its base or
 labels: no run started by a pull request, a comment or a push may take 10
-minutes or more. There is no selected/partial mode. The stack comes up in a
-`workflow_dispatch` run without `base_ref` (or with a base other than
-`develop`) and every night at 02:00 UTC on `develop`; a release pull request
+minutes or more. There is no selected/partial mode. The stack comes up in
+every `workflow_dispatch` run (any `base_ref`) unless its `pr_number` names a
+paired pull request, and every night at 02:00 UTC on `develop`; a release pull request
 into `main` is merged only after such a run on its head (see "Starting the
 long runs by hand" in CONTRIBUTING.md). A develop pull request that declares a
 pair instead records

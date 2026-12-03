@@ -175,7 +175,7 @@ any directory above it (wrangler would read it), signs in with `wrangler login` 
 `CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
 `wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
 `functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
-`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 12 times),
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 6 times),
 because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
 names the source commit. It signs out again when it signed in.
 
@@ -460,7 +460,13 @@ PR into `develop` (no `ci:full` and no active pair) must finish CI in under 10
 minutes wall-clock. In fact every run that a pull request, a pull-request
 comment or a push starts finishes in under 10 minutes: each of its jobs has
 `timeout-minutes` of 9 or less, and jobs that run one after another share those
-9 minutes (Build and test 7, Full-stack E2E 2). The full-stack E2E job in PR CI
+9 minutes (Build and test 7, Full-stack E2E 2; the STG and PRD deploys: builds 5,
+deploy 4). Waiting counts too. A run never queues behind another run unless it
+must: pull-request runs and the STG and handbook deploys cancel the older run of
+the same pull request or branch instead of waiting for it. Only `dfx pr guard`
+and the release pull-request job keep one run at a time and wait for the run in
+progress; they have a limit of 4, so waiting plus running stays at 8 minutes or
+less. The full-stack E2E job in PR CI
 therefore never brings the stack up, not with `ci:full` and not for a pull
 request into `main`; it only records `mode=none` or verifies a paired
 attestation. Full-stack E2E is called from PR CI after Build and test succeed,

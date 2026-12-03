@@ -44,7 +44,10 @@ permissions: {}
 jobs:
   resolve:
     name: Resolve pair
-    if: github.event_name != 'schedule'
+    # A pull_request_target event of a fork pull request never reaches this job, so no run of
+    # a fork pull request mints the App token from E2E_PAIR_APP_PRIVATE_KEY. A fork app head
+    # cannot be paired anyway (the run job refuses it), so it has no attestation to invalidate.
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     # A pull_request_target run only invalidates and must end within 9 minutes;
     # a dispatched resolution also installs and runs both review gates.

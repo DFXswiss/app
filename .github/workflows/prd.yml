@@ -11,13 +11,14 @@ permissions:
 env:
   NODE_VERSION: '24.x'
 
+# Two stages that share 9 minutes: lint and test, the app build and the widget build run in
+# parallel (limit 5 each, about 2-3 minutes), then the deploy job (limit 4) publishes both builds
+# and runs the smoke test (at most 2 minutes). No concurrency group: a run never waits for another.
 jobs:
-  build:
-    name: Build and deploy to PRD
+  verify:
+    name: Lint and test
     runs-on: ubuntu-latest
-    # Guard, not a target: the build takes about 5 minutes on a GitHub-hosted runner; the smoke
-    # test waits at most 4 minutes (2 x 12 attempts of at most 5 s each plus 5 s pause).
-    timeout-minutes: 9
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,24 +32,105 @@ jobs:
       - name: Install packages
         run: npm ci
 
-      - name: Read version
-        id: package_version
-        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
-
       - name: Run linter
         run: npm run lint
 
       - name: Run tests
         run: npm run test
 
+  build-app:
+    name: Build app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install packages
+        run: npm ci
+
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build
 
+      - name: Upload app build
+        uses: actions/upload-artifact@v4
+        with:
+          name: prd-app
+          path: build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  build-widget:
+    name: Build widget
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install packages
+        run: npm ci
+
       - name: Build widget
         run: |
           npm run widget
+
+      - name: Upload widget build
+        uses: actions/upload-artifact@v4
+        with:
+          name: prd-widget
+          path: widget
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to PRD
+    needs: [verify, build-app, build-widget]
+    runs-on: ubuntu-latest
+    # Download, wrangler and the upload take about 1.5 minutes; the smoke test waits at most
+    # 2 minutes (2 x 6 attempts of at most 5 s each plus a 5 s pause).
+    timeout-minutes: 4
+    steps:
+      # functions/ (the Pages Functions) is deployed from the checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download app build
+        uses: actions/download-artifact@v4
+        with:
+          name: prd-app
+          path: build
+
+      - name: Download widget build
+        uses: actions/download-artifact@v4
+        with:
+          name: prd-widget
+          path: widget
+
+      - name: Read version
+        id: package_version
+        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
 
       - name: Copy widget
         run: |
@@ -109,7 +191,7 @@ jobs:
 
           expected_deploy_id='${{ github.run_id }}-${{ github.run_attempt }}'
           marker_url='https://app.dfx.swiss/deploy-id.txt'
-          max_attempts=12
+          max_attempts=6
           sleep_seconds=5
           attempt=1
           marker_body=''

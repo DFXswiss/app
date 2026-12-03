@@ -501,6 +501,32 @@ test('no pull-request or comment event starts a shared paired run', () => {
   );
 });
 
+test('a pull_request_target event of a fork never reaches the job that mints the App token', () => {
+  const workflow = read('.github/workflows/e2e-paired.yml');
+  const resolve = job(workflow, 'resolve');
+  const condition = resolve.split('\n').find((line) => line.startsWith('    if: '));
+  assert.equal(
+    condition,
+    "    if: github.event_name != 'schedule' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)",
+  );
+  assert.equal((resolve.match(/private-key:/g) || []).length, 1, 'resolve mints exactly one App token');
+  assert.ok(
+    resolve.indexOf(condition) < resolve.indexOf('private-key:'),
+    'the job condition guards the step that reads the private key',
+  );
+  // No other job of the coordinator reads the key on a pull_request_target event.
+  for (const name of ['run', 'publish', 'reconcile']) {
+    const text = job(workflow, name);
+    if (/E2E_PAIR_APP_PRIVATE_KEY/.test(text)) {
+      assert.match(
+        text,
+        /github\.event_name != 'pull_request_target'|github\.event_name == 'schedule'/,
+        `${name} reads the key only outside pull_request_target`,
+      );
+    }
+  }
+});
+
 test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
   const pr = read('.github/workflows/pr.yml');
   const e2eCall = job(pr, 'e2e');

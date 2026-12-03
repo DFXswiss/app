@@ -27,9 +27,12 @@ on:
 permissions:
   contents: read
 
+# Newest push wins: a newer push cancels the run of an older one instead of queueing behind it,
+# so no run waits. The newer run then builds, pushes and deploys `latest` itself, so the newest
+# commit is what ends up deployed.
 concurrency:
   group: handbook-deploy
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   DOCKER_TAGS: dfxswiss/dfx-app-handbook:latest
@@ -41,8 +44,8 @@ jobs:
     name: Build, push, deploy, smoke
     # GitHub-hosted arm64 runner (free for public repositories), the platform of the image.
     runs-on: ubuntu-24.04-arm
-    # Build and push take about 1 minute, the deploy seconds; the smoke test below waits at most
-    # 3 minutes, so the whole run stays well under the guard.
+    # Build and push take about 1-2 minutes, the deploy seconds; the smoke test below waits at most
+    # 4 minutes (12 attempts of at most 10 s curl plus 10 s pause), so the run stays under the guard.
     timeout-minutes: 9
     steps:
       - name: Checkout
@@ -110,16 +113,16 @@ jobs:
       - name: Smoke test public endpoint
         run: |
           set -euo pipefail
-          # At most 18 attempts 10 s apart (about 3 minutes, plus curl's own 10 s limit per
-          # attempt) so the run stays within its 9-minute guard.
-          for i in $(seq 1 18); do
+          # At most 12 attempts of at most 20 s each (10 s curl limit plus 10 s pause), so at
+          # most 4 minutes; the run stays within its 9-minute guard.
+          for i in $(seq 1 12); do
             code=$(curl -sS -L --max-redirs 3 -o /dev/null -w '%{http_code}' --max-time 10 "$SMOKE_URL" || echo "000")
             if [ "$code" = "200" ]; then
               echo "handbook responded 200 after ${i} attempt(s)"
               exit 0
             fi
-            echo "[$i/18] $SMOKE_URL -> ${code} (waiting 10 s)"
+            echo "[$i/12] $SMOKE_URL -> ${code} (waiting 10 s)"
             sleep 10
           done
-          echo "::error::handbook never returned 200 within ~3 min after deploy"
+          echo "::error::handbook never returned 200 within ~4 min after deploy"
           exit 1
