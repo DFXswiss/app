@@ -94,6 +94,24 @@ export async function installVirtualPasskey(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Makes the browser report `extension:prf: false` from `PublicKeyCredential.getClientCapabilities()`, as Chrome
+ * does where it cannot pass the PRF extension on. Every other capability keeps the browser's own value; a
+ * browser without that method gets one. No authenticator is installed: the wallet must not start a ceremony.
+ */
+export async function reportNoPrfCapability(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const webAuthn = window.PublicKeyCredential as
+      { getClientCapabilities?: () => Promise<Record<string, boolean>> } | undefined;
+    if (!webAuthn) return;
+    const readCapabilities = webAuthn.getClientCapabilities?.bind(webAuthn);
+    webAuthn.getClientCapabilities = async () => {
+      const capabilities = readCapabilities ? await readCapabilities() : {};
+      return { ...capabilities, 'extension:prf': false };
+    };
+  });
+}
+
 function portOpen(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = net.connect({ host: '127.0.0.1', port }, () => {

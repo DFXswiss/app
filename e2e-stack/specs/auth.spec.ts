@@ -38,7 +38,12 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
-import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  installVirtualPasskey,
+  PASSKEY_PAGE_ORIGIN,
+  reportNoPrfCapability,
+} from './passkey-virtual-authenticator';
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
 function codeFromNotificationData(data: string): string {
@@ -763,6 +768,45 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+  });
+
+  test('/wallet names the passkey stores that work when the browser reports no PRF, and starts no ceremony', async ({
+    page,
+  }) => {
+    await ensurePasskeyPage();
+    await reportNoPrfCapability(page);
+    const ceremonies: string[] = [];
+    await page.exposeFunction('__countPasskeyCeremony', (kind: string) => ceremonies.push(kind));
+    await page.addInitScript(() => {
+      const credentials = navigator.credentials;
+      const count = (window as unknown as { __countPasskeyCeremony: (kind: string) => void }).__countPasskeyCeremony;
+      const create = credentials.create.bind(credentials);
+      const get = credentials.get.bind(credentials);
+      credentials.create = ((options?: CredentialCreationOptions) => {
+        count('create');
+        return create(options);
+      }) as CredentialsContainer['create'];
+      credentials.get = ((options?: CredentialRequestOptions) => {
+        count('get');
+        return get(options);
+      }) as CredentialsContainer['get'];
+    });
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+
+    expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
+    await expect(page.getByText('This browser cannot use a passkey for the wallet.', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(
+      page.getByText('Chrome: in the passkey dialog choose Google Password Manager, not the Chrome profile.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('iPhone, iPad and Mac: iCloud Keychain, from iOS 18 or macOS 15.')).toBeVisible();
+    await expect(page.getByText('This browser has no passkey support')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    expect(ceremonies).toEqual([]);
   });
 
   test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {

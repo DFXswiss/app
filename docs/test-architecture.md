@@ -920,7 +920,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`: settings language group without a DFX user.**
   The settings-display shot renders the language group from whatever languages the bootstrap fixtures return and never presses a language; a green run does not prove that a language change reaches the DFX API or that the real language list is shown.
 - **`e2e/passkey-login.spec.ts`: platform capabilities.**
-  The tile shots replace WebAuthn: an available report resolves `PublicKeyCredential.getClientCapabilities` with `extension:prf`, a missing report removes `PublicKeyCredential` or `credentials.create` and `credentials.get`, and the preparing shot leaves `getClientCapabilities` pending; a green run does not prove real passkey support, behaviour when the browser reports `extension:prf` as `false`, or that the platform check eventually finishes.
+  The tile shots replace WebAuthn: an available report resolves `PublicKeyCredential.getClientCapabilities` with `extension:prf` `true`, the no-PRF shot resolves it with `extension:prf` `false`, a missing report removes `PublicKeyCredential` or `credentials.create` and `credentials.get`, and the preparing shot leaves `getClientCapabilities` pending; a green run does not prove real passkey support, that a real browser reports `false` where it cannot pass PRF on, or that the platform check eventually finishes.
+- **`e2e/passkey-login.spec.ts`: PRF baselines are a declared follow-up.**
+  The PRF card and the failed sign-in now show the PRF hints, and the no-PRF card is new. `passkey-login-prf.png` and `passkey-login-failed.png` still show the cards without the hints and `passkey-login-no-prf.png` is not committed, because no macOS machine was available to regenerate them; until then a local visual run fails on these three shots.
 - **`e2e/passkey-login.spec.ts`: dismissed prompt.**
   The first `credentials.get` rejects with `NotAllowedError` and later calls succeed; a green run does not prove a real dismissal.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
@@ -984,7 +986,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/buy-completion-close.test.tsx`: close channel, mail form and component substitutes.**
   `@dfx.swiss/react` is an empty module, the component library is replaced by plain elements, `useSettingsContext` returns the key, `useAppHandlingContext().closeServices` is a `jest.fn` whose return value the test sets, `useNavigation().navigate` is a `jest.fn`, `SimulatePayment` is replaced, and `MailEdit` is a stub that shows its `infoText` and calls `onSubmit` from a «Save mail» button without any mail input. A green run proves which close request the completion sends, that it falls back to `/account` when no close channel fired, and which of the spinner, the Close button and the mail form it shows for a missing user, a user with mail and a user without mail; it does not prove a real translation, a real close channel (embedding, wallet app or redirect), the real router, the published components, nor that the real mail form saves an address before it calls `onSubmit`.
 - **`e2e/passkey-login.spec.ts`: failed login.**
-  The failed-login shot uses a fixed authenticator without PRF output, so login returns a result that does not open the wallet. The idle card shows the existing sentence and stores no session. A green run does not prove a real authenticator without PRF output or that the server rejected the ceremony.
+  The failed-login shot uses a fixed authenticator without PRF output, so login returns a locked result that does not open the wallet. The error card shows the PRF sentence with the hints and stores no session. A green run does not prove a real authenticator without PRF output.
 - **`e2e/passkey-login.spec.ts`: send-panel substitutes.**
   The paste shot replaces `navigator.clipboard.readText` with a function that rejects
   `Error('denied')`. The scan shot makes `getUserMedia` reject `Error('denied')`. The camera
@@ -1059,6 +1061,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   hardware authenticator, the production relying party, a real user activation, authenticator
   PRF output, or that the email field appears on the stack hostname or when the browser
   reports `extension:prf` as false.
+- **The no-PRF wallet full-stack case makes the browser report `extension:prf` as false.**
+  In `e2e-stack/specs/auth.spec.ts`, the `/wallet` no-PRF test opens `http://localhost:3001` through the
+  forwarder with an init script (`reportNoPrfCapability` in `e2e-stack/specs/passkey-virtual-authenticator.ts`)
+  that answers `PublicKeyCredential.getClientCapabilities()` with the browser's own capabilities and
+  `extension:prf` set to `false`, and a wrapper that counts `credentials.create` and `credentials.get` calls.
+  A green run proves the no-PRF card with its hints and Close, no Log in button, no WebAuthn request and the
+  kept `/wallet` address; it does not prove which real browsers, operating systems or passkey stores report
+  `false`, nor what a real authenticator without PRF output returns during a ceremony.
 - **`src/__tests__/connect-passkey.test.tsx`: wallet-package substitute.**
   `src/__tests__/connect-passkey.test.tsx` replaces `@dfx.swiss/wallet`. `passkeyDiagnostic` is a stub that returns `stage`, `outcome`, `prf`, `os` and `clientCapabilities` from its input. A green diagnostic test does not prove the wallet package sanitizes that record. A green diagnostic test does not prove a real platform report. `RP_IDS` is a hand-written table that already lists the new test hosts `dev-app.dfx.swiss` and `stg-app.dfx.swiss`; the host-mapping cases also rewrite it to the retired hosts and drop its `stg` entry. A green run does not prove which RP IDs the installed or published wallet package lists. A green run does not prove the rest of the real wallet package.
 - **`src/__tests__/connect-passkey.test.tsx`: SDK substitute.**

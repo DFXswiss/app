@@ -21,6 +21,7 @@ import {
   passkeyDismissed,
   passkeyOsTooOld,
   passkeyPlatformView,
+  passkeyPrfMissing,
   passkeyPrfUnsupported,
   passkeySeedMismatch,
   passkeyShowIosHint,
@@ -38,6 +39,9 @@ import {
   PASSKEY_OPEN_BROWSER,
   PASSKEY_PLATFORM_BLOCK,
   PASSKEY_PREPARING,
+  PASSKEY_PRF_BLOCK,
+  PASSKEY_PRF_HINTS,
+  PASSKEY_PRF_NOT_WORKING,
   PASSKEY_PRF_UNSUPPORTED,
   PASSKEY_RETRY,
   PASSKEY_SEED_MISMATCH,
@@ -52,9 +56,6 @@ import { createWalletClient } from './wallet-client';
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
 type WelcomeOrigin = 'choice' | 'unknown';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
-
-const PASSKEY_DID_NOT_UNLOCK =
-  'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
 
 declare global {
   interface Window {
@@ -151,16 +152,14 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }, 1200);
   }
 
-  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped.
+  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped. The wallet client
+  // returns one only when the login assertion carried no PRF output, so it shows the PRF sentence and hints.
   function remember(result: OpenPasskey, initialSession: OpenPasskey | undefined): void {
     if (abandonedRef.current || getOpenPasskey() !== initialSession) {
       result.keys?.wipe();
       return;
     }
-    if (!result.keys) {
-      setSheetError(PASSKEY_DID_NOT_UNLOCK);
-      return;
-    }
+    if (!result.keys) throw passkeyPrfMissing();
     setOpenPasskey(result);
   }
 
@@ -301,6 +300,21 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     );
   }
 
+  function prfHints(): JSX.Element {
+    const [intro, ...stores] = PASSKEY_PRF_HINTS;
+    return (
+      <div data-testid="passkey-prf-hints" className="text-left text-dfxGray-700">
+        <p>{translate('screens/home', intro)}</p>
+        <ul className="list-disc pl-5">
+          {stores.map((hint) => (
+            <li key={hint}>{translate('screens/home', hint)}</li>
+          ))}
+        </ul>
+        <p>{translate('screens/home', PASSKEY_PRF_NOT_WORKING)}</p>
+      </div>
+    );
+  }
+
   if (framed) return <PasskeyFrameNote />;
 
   // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
@@ -370,6 +384,18 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
             osHint.version === undefined ? undefined : { version: osHint.version },
           )}
         </p>
+        {closeButton()}
+      </StyledVerticalStack>
+    );
+  }
+
+  if (platform === 'no-prf') {
+    return (
+      <StyledVerticalStack gap={2} center>
+        <p role="status" className="text-center text-dfxBlue-800">
+          {translate('screens/home', PASSKEY_PRF_BLOCK)}
+        </p>
+        {prfHints()}
         {closeButton()}
       </StyledVerticalStack>
     );
@@ -450,6 +476,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         <p role="alert" className="text-center text-dfxRed-150">
           {translate('screens/home', message)}
         </p>
+        {message === PASSKEY_PRF_UNSUPPORTED ? prfHints() : null}
         <StyledButton
           width={StyledButtonWidth.FULL}
           label={translate('screens/home', PASSKEY_RETRY)}
@@ -461,11 +488,6 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   return (
     <StyledVerticalStack gap={2} center>
-      {sheetError ? (
-        <p role="alert" className="text-center text-dfxRed-150">
-          {translate('screens/home', sheetError)}
-        </p>
-      ) : null}
       <p className="text-center text-dfxBlue-800">{translate('screens/home', PASSKEY_LOGIN_HEADING)}</p>
       {notice ? <p className="text-dfxGray-700">{translate('screens/home', notice)}</p> : null}
       <StyledButton
