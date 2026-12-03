@@ -596,6 +596,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   inserts an `account_merge` row between two synthetic accounts with reason `Iban` and a 30-day
   expiry. A green run does **not** prove that the backend creates such a request from a real
   trigger.
+- **The expired account-merge case SQL-ages a real merge request.** `e2e-stack/specs/auth.spec.ts`
+  (`/account-merge?otp=… shows an expired request as final …`) creates the request through the product path
+  (the mail form on `/account/mail`) and then moves its `expiration` one minute into the past by SQL, the
+  visitor's starting state. The visitor then opens the link through the real frontend and API. A green run
+  does **not** prove that a request expires after its real validity period.
 - **The name-mismatch merge test writes both accounts' verified names itself.**
   `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id merges accounts with different verified names …`)
   sets `user_data.verifiedName` on both synthetic accounts by SQL, because no identification runs in the stack.
@@ -936,7 +941,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts`: wallet-api fixtures.**
-  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only, register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. The desk shows the last point's `fiat` as the total and marks it as a test value; the EUR test asserts 105 and the visible test-value note. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 0.10.0-beta.2 (a POST with `{ addresses, currency, period }`). The committed desk baselines predate the chart and the answered balance history, so until they are regenerated on macOS a local visual run fails on the desk shots. A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
+  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only, register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. The desk shows the last point's `fiat` as the total and marks it as a test value; the EUR test asserts 105 and the visible test-value note. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 0.10.0 (a POST with `{ addresses, currency, period }`). The committed desk baselines predate the chart and the answered balance history, so until they are regenerated on macOS a local visual run fails on the desk shots. A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
 - **`e2e/passkey-login.spec.ts`: prepare error fixture.**
   The send-error shot answers `bitcoin/BitcoinRegtest/prepare` with 422 `InsufficientFunds`. A green run does not prove a prepared, verified, signed or submitted payment; no shot reaches the review or result screen, because that needs a PSBT the SDK accepts for the fixed ring.
 - **`e2e/passkey-login.spec.ts`: revocation fixtures.**
@@ -1388,9 +1393,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the contact data, and the case checks that body and that the merge mail's `return-url` equals it (backend
   `develop` since DFXswiss/backend#6352). The case reads the merge mail from the `notification` table and opens its
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
-  `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. There
-  the case asserts the confirmation and that "My account" opens `/account` with the verified account's `code`, not
-  the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
+  `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
+  the link only shows the preview; the case clicks "Add wallet address", then asserts the confirmation and that
+  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
   `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
   `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
   `GET /v2/user` answers 401 "User is merged". The wait models a person who confirms the mail in another app and
@@ -1405,8 +1410,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   launch with `address`, `signature`, amount, asset and partner redirect URI, the mail form on `/link`, the
   `redirectUri` check and the merge mail from the `notification` table), but opens the mail's link in a new page of
   the WebView's own browser context (`page.context().newPage()`). That page shares the cookies and `localStorage`,
-  and with them the signed-in session, but starts with its own empty `sessionStorage`. The case asserts the
-  confirmation and the completed `account_merge` row, then clicks "My account" and expects `/sell` with the amount,
+  and with them the signed-in session, but starts with its own empty `sessionStorage`. The case clicks
+  "Add wallet address" on the preview, asserts the confirmation and the completed `account_merge` row, then clicks
+  "My account" and expects `/sell` with the amount,
   the partner redirect URI in `sessionStorage`, no `session` left in the address bar and a session whose `account` is
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
   where the partner WebView is signed in, that a mail reaches a mailbox, or what the WebView page itself shows after
@@ -1443,12 +1449,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,
-  `/v1/setting/infoBanner` with `null`), `GET /v1/auth/mail/confirm?code=synthetic-merge-otp` with a synthetic
-  `kycHash` and no `accessToken` (a confirmation from a mail app where nobody is signed in), and
-  `POST /v1/log/clientError`. Unmatched `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no
-  user, KYC or bank accounts. A green run proves how `/account-merge` renders "Wallet address added" and the
-  "My account" button for that answer. It does not prove production auth, that the API answers a real merge link that
-  way, or where "My account" leads; the full-stack merge cases in `e2e-stack/specs/sell-swap.spec.ts` cover that.
+  `/v1/setting/infoBanner` with `null`), `GET /v1/auth/merge?code=synthetic-merge-otp` with a synthetic open
+  preview (one masked address, a masked account mail, reason `Mail`), a `Completed`, `Rejected`, `Expired` or unknown status,
+  a `404`, a `500`, or no answer at all (the loading state), `POST /v1/auth/merge/confirm` with a synthetic `kycHash`
+  and no `accessToken` (a confirmation from a mail app where nobody is signed in) or with a `409` or one of two
+  `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
+  `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
+  proves how `/account-merge` renders each of those answers (one baseline per visual state), that opening the link
+  calls neither confirm nor reject, that "Add wallet address" sends one confirm and shows "Wallet address added" with the
+  "My account" button, that "Reject wallet address" sends one reject and shows that nothing was merged, and that the final
+  states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
+  where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
+  `e2e-stack/specs/sell-swap.spec.ts` cover that.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,
