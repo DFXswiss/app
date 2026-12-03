@@ -113,7 +113,9 @@ The trusted coordinator
 one app PR with one backend PR through `e2e-companion.json`. Both files must be
 active in their own pull request's diff, name each other, and both pull requests
 must target `develop`. A row is active for `added`, `modified`, `renamed`,
-`copied`, and `changed`; `removed` and `unchanged` are inactive. Every open side's exact head must carry its own
+`copied`, and `changed`; `removed` and `unchanged` are inactive. An open app
+PR's file also names that PR as `app_pull_request`, so it never equals a
+pointer left on `develop` and a rebase keeps it in the diff. Every open side's exact head must carry its own
 repository's complete A38 review state, including a first-review comment that
 names that exact head, before any paired code runs. Each side is checked with
 its repository's own pinned A38 checkout and its guard identity from
