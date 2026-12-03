@@ -1,24 +1,49 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
-const mockCall = jest.fn();
+const mockGetMergePreview = jest.fn();
+const mockConfirmMerge = jest.fn();
+const mockRejectMerge = jest.fn();
 const mockNavigate = jest.fn();
 const mockSetAuthToken = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
-  useApi: () => ({ call: mockCall }),
+  AccountMergeStatus: { OPEN: 'Open', COMPLETED: 'Completed', REJECTED: 'Rejected', EXPIRED: 'Expired' },
+  AccountMergeReason: { MAIL: 'Mail', IBAN: 'Iban', IDENT_DOCUMENT: 'IdentDocument' },
+  useAuth: () => ({
+    getMergePreview: mockGetMergePreview,
+    confirmMerge: mockConfirmMerge,
+    rejectMerge: mockRejectMerge,
+  }),
   useAuthContext: () => ({ setAuthToken: mockSetAuthToken }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
-  StyledButton: ({ label, onClick }: any) => <button onClick={onClick}>{label}</button>,
+  StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+  StyledButtonWidth: { FULL: 'full' },
+  StyledButton: ({ label, onClick, disabled }: any) => (
+    <button onClick={onClick} disabled={disabled}>
+      {label}
+    </button>
+  ),
   StyledLoadingSpinner: () => <div role="progressbar" />,
   StyledVerticalStack: ({ children }: any) => <div>{children}</div>,
 }));
 
+jest.mock('src/components/error-hint', () => ({
+  ErrorHint: ({ message }: { message: string }) => <p data-testid="error-hint">{message}</p>,
+}));
+
+// A plain function, not jest.fn: the test config resets mock implementations before each test.
+const mockTranslatedKeys: [string, string][] = [];
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_key: string, text: string) => text }),
+  useSettingsContext: () => ({
+    translate: (key: string, text: string, params?: Record<string, string>) => {
+      mockTranslatedKeys.push([key, text]);
+      return Object.entries(params ?? {}).reduce((t, [name, value]) => t.replace(`{{${name}}}`, value), text);
+    },
+  }),
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
@@ -34,282 +59,547 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [mockUrlParams, jest.fn()],
 }));
 
-import AccountMerge from '../screens/account-merge.screen';
-import { JobStatus } from '../util/job';
+import AccountMergeScreen from '../screens/account-merge.screen';
 import { launchCredentials } from '../util/session-renewal';
 
-const MERGE_URL = 'auth/mail/confirm';
-const JOB = { uid: 'job-uid', expectedSeconds: 65 };
-// The screen polls once a second, so anything waiting on a poll has to outlast one full interval —
-// the default 1000 ms of findBy/waitFor expires exactly as the first poll fires.
-const POLL_TIMEOUT = 3000;
+const OPEN_PREVIEW = {
+  status: 'Open',
+  reason: 'Mail',
+  addresses: ['0x12***1234'],
+  accountMail: 'mast***@example.com',
+};
 
-// The error screen gets the message in router state; the one-time code and return target are dropped from its URL.
-const toError = (msg: string) =>
-  [{ pathname: '/error' }, { state: { msg }, clearParams: ['otp', 'return-url'] }] as const;
+const ADD = 'Add wallet address';
+const REJECT = 'Reject wallet address';
+// A request that lists no address adds another account: its buttons name no address.
+const CONFIRM_NEUTRAL = 'Confirm';
+const REJECT_NEUTRAL = 'Reject';
 
-/** Answers the merge endpoint and the job endpoint from two independent queues, by URL. */
-function respondWith({ merge = [] as any[], jobs = [] as any[] } = {}) {
-  const mergeQueue = [...merge];
-  const jobQueue = [...jobs];
-
-  mockCall.mockImplementation(({ url }: { url: string }) => {
-    if (url.startsWith(MERGE_URL)) {
-      const next = mergeQueue.shift();
-      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
-    }
-    if (url.startsWith('job/')) {
-      const next = jobQueue.shift();
-      return next ? Promise.resolve(next) : new Promise(() => undefined);
-    }
-    throw new Error(`unexpected url: ${url}`);
-  });
+function apiError(statusCode: number, message = 'nope'): Error {
+  return Object.assign(new Error(message), { statusCode });
 }
 
-function mergeCalls(): number {
-  return mockCall.mock.calls.filter(([{ url }]) => url.startsWith(MERGE_URL)).length;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function renderOpen(preview: object = OPEN_PREVIEW) {
+  mockGetMergePreview.mockResolvedValue(preview);
+  const utils = render(<AccountMergeScreen />);
+  await screen.findByRole('heading', { name: 'Add wallet address' });
+  return utils;
+}
+
+function expectNoButtons() {
+  [ADD, REJECT, CONFIRM_NEUTRAL, REJECT_NEUTRAL].forEach((name) =>
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument(),
+  );
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockTranslatedKeys.length = 0;
   sessionStorage.clear();
   mockUrlParams = new URLSearchParams('otp=the-otp');
 });
 
-describe('AccountMerge', () => {
-  it('shows the result directly when the merge finishes inside the wait window', async () => {
-    respondWith({ merge: [{ kycHash: 'hash', accessToken: 'token' }] });
+describe('AccountMerge load', () => {
+  // Opening the link must only read the request: no merge, no rejection, no change of the session.
+  it('only loads the preview when the page opens', async () => {
+    await renderOpen();
 
-    render(<AccountMerge />);
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(1);
+    expect(mockGetMergePreview).toHaveBeenCalledWith('the-otp');
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+    expect(mockSetAuthToken).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('shows a spinner while the preview loads', () => {
+    mockGetMergePreview.mockReturnValue(new Promise(() => undefined));
+
+    render(<AccountMergeScreen />);
+
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('redirects to KYC without an otp and calls nothing', () => {
+    mockUrlParams = new URLSearchParams();
+
+    render(<AccountMergeScreen />);
+
+    expect(mockNavigate).toHaveBeenCalledWith('/kyc');
+    expect(mockGetMergePreview).not.toHaveBeenCalled();
+  });
+
+  it('keeps the otp in the address bar, so a reload shows the current state again', async () => {
+    await renderOpen();
+
+    expect(mockUrlParams.get('otp')).toBe('the-otp');
+  });
+
+  // StrictMode runs the effect, its cleanup, then the effect again on the same instance — the cancellation
+  // flag has to be re-armed, or the second run would discard its own preview and leave the spinner.
+  it('shows the preview when the effect is invoked twice on the same instance', async () => {
+    mockGetMergePreview.mockResolvedValue(OPEN_PREVIEW);
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+
+    expect(await screen.findByRole('button', { name: ADD })).toBeInTheDocument();
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+  });
+
+  // The re-armed flag serves the button calls; the preview answer of the first invocation must still be dropped.
+  it('keeps the newer preview when the first invocation answers last', async () => {
+    const first = deferred<object>();
+    const second = deferred<object>();
+    mockGetMergePreview.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+    expect(mockGetMergePreview).toHaveBeenCalledTimes(2);
+
+    await act(async () => second.resolve({ status: 'Completed' }));
+    await act(async () => first.resolve(OPEN_PREVIEW));
+
+    expect(screen.getByText('Request already confirmed')).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('keeps the newer preview when the first invocation fails last', async () => {
+    const first = deferred<object>();
+    const second = deferred<object>();
+    mockGetMergePreview.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+
+    await act(async () => second.resolve(OPEN_PREVIEW));
+    await act(async () => first.reject(apiError(404)));
+
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.queryByText('Invalid link')).not.toBeInTheDocument();
+  });
+
+  it('still merges on the click after the effect was invoked twice', async () => {
+    mockGetMergePreview.mockResolvedValue(OPEN_PREVIEW);
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
+
+    render(
+      <React.StrictMode>
+        <AccountMergeScreen />
+      </React.StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: ADD }));
 
     expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
     expect(mockSetAuthToken).toHaveBeenCalledWith('token');
-    expect(mergeCalls()).toBe(1);
+  });
+
+  it('ignores a preview that lands after the screen unmounted', async () => {
+    const preview = deferred<object>();
+    mockGetMergePreview.mockReturnValue(preview.promise);
+
+    const { unmount } = render(<AccountMergeScreen />);
+    unmount();
+
+    await act(async () => preview.resolve(OPEN_PREVIEW));
+
+    expect(screen.queryByRole('button', { name: ADD })).not.toBeInTheDocument();
+  });
+
+  it('ignores a failed preview that lands after the screen unmounted', async () => {
+    const preview = deferred<object>();
+    mockGetMergePreview.mockReturnValue(preview.promise);
+
+    const { unmount } = render(<AccountMergeScreen />);
+    unmount();
+
+    await act(async () => preview.reject(apiError(500)));
+
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('AccountMerge preview', () => {
+  it('names the masked address, the masked account and that both end up in one account', async () => {
+    await renderOpen();
+
+    expect(screen.getByRole('heading', { name: 'Add wallet address' })).toBeInTheDocument();
+    expect(
+      screen.getByText('This wallet address will be added to the account mast***@example.com:'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('0x12***1234')).toBeInTheDocument();
+    expect(screen.getByText('Afterwards, everything belongs to one single account.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
+  });
+
+  it('lists every address when several are added', async () => {
+    await renderOpen({ ...OPEN_PREVIEW, addresses: ['0x12***1234', 'bc1q***abcd'] });
+
+    expect(
+      screen.getByText('These wallet addresses will be added to the account mast***@example.com:'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('0x12***1234')).toBeInTheDocument();
+    expect(screen.getByText('bc1q***abcd')).toBeInTheDocument();
+  });
+
+  it.each([
+    [['0x12***1234'], 'This wallet address will be added to an existing account:'],
+    [['0x12***1234', 'bc1q***abcd'], 'These wallet addresses will be added to an existing account:'],
+    [[], 'Another account will be added to an existing account.'],
+    [undefined, 'Another account will be added to an existing account.'],
+  ])('describes addresses %p without an account mail', async (addresses, text) => {
+    await renderOpen({ status: 'Open', reason: 'Mail', addresses });
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('describes a request without addresses for an account with a mail', async () => {
+    await renderOpen({ ...OPEN_PREVIEW, addresses: [] });
+
+    expect(screen.getByText('Another account will be added to the account mast***@example.com.')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it.each([[[]], [undefined]])(
+    'offers neutral Confirm and Reject buttons for a request with addresses %p',
+    async (addresses) => {
+      await renderOpen({ ...OPEN_PREVIEW, addresses });
+
+      expect(screen.getByRole('button', { name: CONFIRM_NEUTRAL })).toBeEnabled();
+      expect(screen.getByRole('button', { name: REJECT_NEUTRAL })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: ADD })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: REJECT })).not.toBeInTheDocument();
+      // the app's shared action labels, so every language reuses its existing "Confirm" and "Reject"
+      expect(mockTranslatedKeys).toContainEqual(['general/actions', CONFIRM_NEUTRAL]);
+      expect(mockTranslatedKeys).toContainEqual(['general/actions', REJECT_NEUTRAL]);
+    },
+  );
+
+  it('confirms through the neutral Confirm button', async () => {
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
+    await renderOpen({ ...OPEN_PREVIEW, addresses: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: CONFIRM_NEUTRAL }));
+
+    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    expect(mockConfirmMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+  });
+
+  it('rejects through the neutral Reject button', async () => {
+    mockRejectMerge.mockResolvedValue(undefined);
+    await renderOpen({ ...OPEN_PREVIEW, addresses: [] });
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT_NEUTRAL }));
+
+    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+    expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+  });
+
+  it('names the wallet address on both buttons when the request lists one', async () => {
+    await renderOpen();
+
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: CONFIRM_NEUTRAL })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: REJECT_NEUTRAL })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Mail', 'Both accounts use the same email address.'],
+    ['Iban', 'Both accounts use the same IBAN.'],
+    ['IdentDocument', 'Both accounts were verified with the same identity document.'],
+  ])('explains the reason %s', async (reason, text) => {
+    await renderOpen({ ...OPEN_PREVIEW, reason });
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it.each([['Staff'], [undefined]])('shows no reason line for the reason %p', async (reason) => {
+    await renderOpen({ ...OPEN_PREVIEW, reason });
+
+    expect(screen.queryByText(/^Both accounts/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Completed', 'Request already confirmed', 'This address has already been added'],
+    ['Rejected', 'Request rejected', 'Nothing was merged.'],
+    ['Expired', 'Link expired', 'Nothing was merged. Please request the merge again.'],
+    ['SomethingNew', 'Link no longer available', 'This request can no longer be confirmed or rejected.'],
+  ])('shows the final state for a %s request without buttons', async (status, title, text) => {
+    mockGetMergePreview.mockResolvedValue({ status });
+
+    render(<AccountMergeScreen />);
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('shows an invalid link for an unknown code', async () => {
+    mockGetMergePreview.mockRejectedValue(apiError(404, 'Account merge information not found'));
+
+    render(<AccountMergeScreen />);
+
+    expect(await screen.findByText('Invalid link')).toBeInTheDocument();
+    expect(screen.getByText('Please check the link in your email.')).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('shows the error when the preview cannot be loaded', async () => {
+    mockGetMergePreview.mockRejectedValue(apiError(500, 'Network error'));
+
+    render(<AccountMergeScreen />);
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Network error');
+    expectNoButtons();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('AccountMerge add', () => {
+  it('merges only on the click and shows the added address', async () => {
+    await renderOpen();
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    expect(screen.getByText('You can now access your account.')).toBeInTheDocument();
+    expect(mockConfirmMerge).toHaveBeenCalledTimes(1);
+    expect(mockConfirmMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockRejectMerge).not.toHaveBeenCalled();
+    expect(mockSetAuthToken).toHaveBeenCalledWith('token');
+    expectNoButtons();
   });
 
   // The access token signs in as the merged account; launch credentials of the tab's partner launch must not renew it.
-  it('drops the launch credentials when the confirmation issues an access token', async () => {
+  it('drops the launch credentials when the merge lands', async () => {
     launchCredentials.set({ address: 'launch-address', signature: 'launch-signature' });
-    respondWith({ merge: [{ kycHash: 'hash', accessToken: 'token' }] });
+    await renderOpen();
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
 
-    render(<AccountMerge />);
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
 
-    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
-    expect(mockSetAuthToken).toHaveBeenCalledWith('token');
+    await screen.findByText('Wallet address added');
     expect(launchCredentials.get()).toBeUndefined();
   });
 
-  // The regression from the issue: a 202 used to leave the screen on the spinner forever.
-  it('polls the job and asks the merge endpoint again once it completes', async () => {
-    respondWith({
-      merge: [
-        { ...JOB, status: JobStatus.PENDING },
-        { kycHash: 'hash', accessToken: 'token' },
-      ],
-      jobs: [{ ...JOB, status: JobStatus.COMPLETE }],
-    });
-
-    render(<AccountMerge />);
-
-    expect(await screen.findByText('Wallet address added', {}, { timeout: POLL_TIMEOUT })).toBeInTheDocument();
-    expect(mockCall).toHaveBeenCalledWith({ url: 'job/job-uid', method: 'GET', token: false });
-    // The access token is only issued in the HTTP context, so the result has to be fetched again.
-    expect(mergeCalls()).toBe(2);
-    expect(mockSetAuthToken).toHaveBeenCalledWith('token');
-  });
-
-  // The job belongs to the merge's master while the caller is still signed in as the slave, so
-  // sending the session token makes the API reject its own caller with a 404. The merge call itself
-  // must keep its token — that is what the fresh access token is issued from.
-  it('polls the job unauthenticated but keeps the session token on the merge call', async () => {
-    respondWith({
-      merge: [
-        { ...JOB, status: JobStatus.PENDING },
-        { kycHash: 'hash', accessToken: 'token' },
-      ],
-      jobs: [{ ...JOB, status: JobStatus.COMPLETE }],
-    });
-
-    render(<AccountMerge />);
-    await screen.findByText('Wallet address added', {}, { timeout: POLL_TIMEOUT });
-
-    const [jobCall] = mockCall.mock.calls.map(([c]) => c).filter((c) => c.url.startsWith('job/'));
-    const mergeCallConfigs = mockCall.mock.calls.map(([c]) => c).filter((c) => c.url.startsWith(MERGE_URL));
-
-    expect(jobCall.token).toBe(false);
-    expect(mergeCallConfigs).toHaveLength(2);
-    mergeCallConfigs.forEach((c) => expect(c.token).toBeUndefined());
-  });
-
-  it('skips polling when the 202 ticket is already complete', async () => {
-    respondWith({
-      merge: [{ ...JOB, status: JobStatus.COMPLETE }, { kycHash: 'hash' }],
-    });
-
-    render(<AccountMerge />);
-
-    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
-    expect(mockCall).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'job/job-uid' }));
-    expect(mergeCalls()).toBe(2);
-  });
-
-  it('keeps showing the waiting state while the job is still running', async () => {
-    respondWith({ merge: [{ ...JOB, status: JobStatus.PENDING }] });
-
-    render(<AccountMerge />);
-
-    await waitFor(() => expect(mockCall).toHaveBeenCalledWith({ url: 'job/job-uid', method: 'GET', token: false }), {
-      timeout: POLL_TIMEOUT,
-    });
-    expect(screen.getByText('Adding the wallet address...')).toBeInTheDocument();
-    expect(screen.queryByText('Wallet address added')).not.toBeInTheDocument();
-    expect(mockNavigate).not.toHaveBeenCalled();
-  });
-
-  // Budget spent while the job is still running: it may yet succeed, so the user is told to come
-  // back rather than that the merge failed. expectedSeconds 0 exhausts the budget immediately.
-  it('tells the user to come back later when the job outlasts its budget', async () => {
-    respondWith({ merge: [{ ...JOB, expectedSeconds: 0, status: JobStatus.PENDING }] });
-
-    render(<AccountMerge />);
-
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith(
-        ...toError('Adding the address is taking longer than expected. Please try again later.'),
-      ),
-    );
-  });
-
   it('sends the user to their account with the kycHash', async () => {
-    respondWith({ merge: [{ kycHash: 'hash', accessToken: 'token' }] });
+    await renderOpen();
+    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
 
-    render(<AccountMerge />);
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
     fireEvent.click(await screen.findByRole('button', { name: 'My account' }));
 
     expect(mockNavigate).toHaveBeenCalledWith('/account?code=hash');
   });
 
-  it('reports a failed job with the message the API supplied', async () => {
-    respondWith({
-      merge: [{ ...JOB, status: JobStatus.FAILED, error: 'Job job-uid failed, contact support if this persists.' }],
+  it('disables both buttons while the merge runs and sends one call per click', async () => {
+    await renderOpen();
+    const merge = deferred<object>();
+    mockConfirmMerge.mockReturnValue(merge.promise);
+
+    // Both clicks land before React re-renders the disabled button.
+    const add = screen.getByRole('button', { name: ADD });
+    act(() => {
+      add.click();
+      add.click();
     });
 
-    render(<AccountMerge />);
+    await waitFor(() => expect(screen.getByRole('button', { name: ADD })).toBeDisabled());
+    expect(screen.getByRole('button', { name: REJECT })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+    expect(mockConfirmMerge).toHaveBeenCalledTimes(1);
+    expect(mockRejectMerge).not.toHaveBeenCalled();
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith(...toError('Job job-uid failed, contact support if this persists.')),
+    await act(async () => merge.resolve({ kycHash: 'hash' }));
+    expect(screen.getByText('Wallet address added')).toBeInTheDocument();
+  });
+
+  it.each([
+    [404, 'Account merge information not found', 'Invalid link'],
+    [409, 'Merge request already used', 'Link already used'],
+    [400, 'Merge request is expired', 'Link expired'],
+    [400, 'Accounts changed since the merge request, please request the merge again', 'Accounts changed'],
+  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, title) => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValue(apiError(statusCode, message));
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expectNoButtons();
+    expect(mockSetAuthToken).not.toHaveBeenCalled();
+  });
+
+  it('explains that the accounts changed and nothing was merged', async () => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValue(
+      apiError(400, 'Accounts changed since the merge request, please request the merge again'),
     );
-    expect(mergeCalls()).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(
+      await screen.findByText(
+        'The accounts have changed since the request. Nothing was merged. Please request the merge again.',
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('falls back to a translated message when a dead-lettered job carries none', async () => {
-    respondWith({ merge: [{ ...JOB, status: JobStatus.DEAD_LETTER }] });
+  // Any other failure of the merge leaves the code usable: the person sees why and can try again.
+  it.each([
+    [400, 'The merge failed for another reason'],
+    [500, 'Network error'],
+  ])('keeps the preview and shows the %s error so the person can try again', async (statusCode, message) => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValueOnce(apiError(statusCode, message));
 
-    render(<AccountMerge />);
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
 
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('The address could not be added')));
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
+    expect(mockSetAuthToken).not.toHaveBeenCalled();
+
+    mockConfirmMerge.mockResolvedValueOnce({ kycHash: 'hash' });
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(mockConfirmMerge).toHaveBeenCalledTimes(2);
   });
 
-  it('still maps the synchronous error codes', async () => {
-    respondWith({ merge: [Object.assign(new Error('nope'), { statusCode: 400 })] });
+  // setAuthToken writes global auth context, so a merge that lands after the user left is dropped
+  // rather than silently signing them in.
+  it('discards the merge when the screen unmounts before it lands', async () => {
+    const { unmount } = await renderOpen();
+    const merge = deferred<object>();
+    mockConfirmMerge.mockReturnValue(merge.promise);
 
-    render(<AccountMerge />);
-
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('Invalid link')));
-  });
-
-  it('maps a 409 to the already-completed message', async () => {
-    respondWith({ merge: [Object.assign(new Error('nope'), { statusCode: 409 })] });
-
-    render(<AccountMerge />);
-
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('This address has already been added')));
-  });
-
-  it('passes through an error it has no mapping for', async () => {
-    respondWith({ merge: [Object.assign(new Error('Network error: down'), { statusCode: 500 })] });
-
-    render(<AccountMerge />);
-
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('Network error: down')));
-  });
-
-  // The result call answering with another ticket would mean the merge un-completed itself; report
-  // it rather than handing the render an object with no kycHash.
-  it('reports a failure when the result call returns another ticket', async () => {
-    respondWith({
-      merge: [
-        { ...JOB, status: JobStatus.PENDING },
-        { ...JOB, status: JobStatus.FAILED, error: 'Job job-uid failed' },
-      ],
-      jobs: [{ ...JOB, status: JobStatus.COMPLETE }],
-    });
-
-    render(<AccountMerge />);
-
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('Job job-uid failed')), {
-      timeout: POLL_TIMEOUT,
-    });
-  });
-
-  it('stays silent when the screen unmounts before the merge fails', async () => {
-    let rejectMerge!: (error: unknown) => void;
-    mockCall.mockImplementation(() => new Promise((_, reject) => (rejectMerge = reject)));
-
-    const { unmount } = render(<AccountMerge />);
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
     unmount();
 
-    await act(async () => {
-      rejectMerge(Object.assign(new Error('nope'), { statusCode: 400 }));
-    });
-
-    expect(mockNavigate).not.toHaveBeenCalled();
-  });
-
-  // setAuthToken writes global auth context, not component state, so a merge that lands after the
-  // user has navigated away has to be dropped rather than silently signing them in.
-  it('discards the result when the screen unmounts before the merge lands', async () => {
-    let resolveMerge!: (result: unknown) => void;
-    mockCall.mockImplementation(() => new Promise((resolve) => (resolveMerge = resolve)));
-
-    const { unmount } = render(<AccountMerge />);
-    unmount();
-
-    await act(async () => {
-      resolveMerge({ kycHash: 'hash', accessToken: 'token' });
-    });
+    await act(async () => merge.resolve({ kycHash: 'hash', accessToken: 'token' }));
 
     expect(mockSetAuthToken).not.toHaveBeenCalled();
   });
 
-  it('redirects to KYC without an otp', () => {
-    mockUrlParams = new URLSearchParams();
+  it('stays silent when the screen unmounts before the merge fails', async () => {
+    const { unmount } = await renderOpen();
+    const merge = deferred<object>();
+    mockConfirmMerge.mockReturnValue(merge.promise);
 
-    render(<AccountMerge />);
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+    unmount();
 
-    expect(mockNavigate).toHaveBeenCalledWith('/kyc');
-    expect(mockCall).not.toHaveBeenCalled();
+    await act(async () => merge.reject(apiError(404)));
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('AccountMerge reject', () => {
+  it('rejects only on the click and confirms that nothing was merged', async () => {
+    await renderOpen();
+    mockRejectMerge.mockResolvedValue(undefined);
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+
+    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+    expect(screen.getByText('Nothing was merged. The accounts stay separate.')).toBeInTheDocument();
+    expect(mockRejectMerge).toHaveBeenCalledTimes(1);
+    expect(mockRejectMerge).toHaveBeenCalledWith('the-otp');
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
+    expect(mockSetAuthToken).not.toHaveBeenCalled();
+    expectNoButtons();
   });
 
-  // StrictMode runs the effect, its cleanup, then the effect again on the same instance — so the
-  // cancellation flag has to be re-armed, or the second run would discard its own result and strand
-  // the user on the spinner, which is the very failure this screen is meant to stop doing.
-  it('still completes when the effect is invoked twice on the same instance', async () => {
-    respondWith({
-      merge: [
-        { kycHash: 'hash', accessToken: 'token' },
-        { kycHash: 'hash', accessToken: 'token' },
-      ],
+  it('disables both buttons while the rejection runs and sends one call per click', async () => {
+    await renderOpen();
+    const rejection = deferred<void>();
+    mockRejectMerge.mockReturnValue(rejection.promise);
+
+    // Both clicks land before React re-renders the disabled button.
+    const reject = screen.getByRole('button', { name: REJECT });
+    act(() => {
+      reject.click();
+      reject.click();
     });
 
-    render(
-      <React.StrictMode>
-        <AccountMerge />
-      </React.StrictMode>,
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: REJECT })).toBeDisabled());
+    expect(screen.getByRole('button', { name: ADD })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+    expect(mockRejectMerge).toHaveBeenCalledTimes(1);
+    expect(mockConfirmMerge).not.toHaveBeenCalled();
 
-    expect(await screen.findByText('Wallet address added')).toBeInTheDocument();
+    await act(async () => rejection.resolve());
+    expect(screen.getByText('Wallet address rejected')).toBeInTheDocument();
+  });
+
+  it.each([
+    [404, 'Account merge information not found', 'Invalid link'],
+    [409, 'Merge request already used', 'Link already used'],
+    [400, 'Merge request is expired', 'Link expired'],
+  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, title) => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValue(apiError(statusCode, message));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expectNoButtons();
+  });
+
+  it('keeps the preview and shows any other error so the person can try again', async () => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValueOnce(apiError(500, 'Network error'));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Network error');
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
+
+    mockRejectMerge.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+
+    expect(await screen.findByText('Wallet address rejected')).toBeInTheDocument();
+  });
+
+  it('stays silent when the screen unmounts before the rejection lands', async () => {
+    const { unmount } = await renderOpen();
+    const rejection = deferred<void>();
+    mockRejectMerge.mockReturnValue(rejection.promise);
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+    unmount();
+
+    await act(async () => rejection.resolve());
+
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
 
@@ -335,8 +625,9 @@ describe('AccountMerge return-url', () => {
   }
 
   async function confirmMerge(result: object = { kycHash: 'hash', accessToken: 'token' }) {
-    respondWith({ merge: [result] });
-    render(<AccountMerge />);
+    mockConfirmMerge.mockResolvedValue(result);
+    await renderOpen();
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
     fireEvent.click(await screen.findByRole('button', { name: 'My account' }));
   }
 
@@ -359,7 +650,7 @@ describe('AccountMerge return-url', () => {
   });
 
   // Confirmed where nobody is signed in: the API answers without an access token, and the return page would
-  // only ask for a login, so the account is opened by its code as before the return-url existed.
+  // only ask for a login, so the account is opened by its code.
   it('opens the account by its code instead of the return-url when the merge returns no access token', async () => {
     withReturnUrl(`http://localhost/sell?${SELL_QUERY}`);
 

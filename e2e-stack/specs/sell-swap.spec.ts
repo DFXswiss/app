@@ -477,6 +477,13 @@ function accountMergeLink(data: string): URL | undefined {
   return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
 }
 
+/** Confirms the merge on the opened `/account-merge` page, which only previews the request until "Add wallet address". */
+async function addAddressOnPreview(page: Page): Promise<void> {
+  const add = page.getByRole('button', { name: 'Add wallet address', exact: true });
+  await expect(add).toBeEnabled({ timeout: 30000 });
+  await add.click();
+}
+
 /** The `account` claim of the session the page holds. */
 async function sessionAccount(page: Page): Promise<number | undefined> {
   const token = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
@@ -1609,6 +1616,8 @@ test.describe('Sell + Swap e2e', () => {
         if (frame === mailPage.mainFrame() && frame.url().startsWith('http')) mailPaths.push(new URL(frame.url()));
       });
       await mailPage.goto(mergeLink.href);
+      // Opening the link only previews the request; the merge runs on the click.
+      await addAddressOnPreview(mailPage);
       await expect(mailPage.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
       expect(await sessionAccount(mailPage)).toBeUndefined();
 
@@ -1677,6 +1686,7 @@ test.describe('Sell + Swap e2e', () => {
     try {
       await isolateFromExternalHosts(mailPage);
       await mailPage.goto(mergeLink.href);
+      await addAddressOnPreview(mailPage);
       await expect(mailPage.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
 
       const merge = await waitForRow<{ isCompleted: boolean }>(

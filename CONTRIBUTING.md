@@ -227,11 +227,75 @@ request that moves the seed or the private key off the device is incomplete.
 
 Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
 
+## Contracts with wallet-api and the DFX packages
+
+Code that talks to wallet-api or uses `@dfx.swiss/core`, `@dfx.swiss/react` or
+`@dfx.swiss/wallet` follows what the service and the package actually do, not
+what a call looks like it should return. Three corrections after the passkey
+wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
+`staging`, brought to `develop` with #1723):
+
+- **Optional fields and error codes.** Type a response field as optional when
+  the service may leave it out, and handle every documented error code by its
+  `code`, for example `register/finish` and `authenticate/finish` without a
+  credential ID, and HTTP 404 with `PasskeyCredentialNotFound` for a passkey the
+  service never registered. Test each of these shapes.
+- **Use the package's protocol.** When the package offers the flow (for example
+  `LoginAutoSigner` for the DFX login signature), use it and handle its errors
+  instead of rebuilding the flow from lower-level calls.
+- **Data the previous code wrote.** Before code reads a storage key, find out
+  what earlier versions — of this app or of a package that uses the same key —
+  stored there, and handle that shape: a legacy entry under the same key as the
+  SDK's `CredentialCache` broke registration until it was migrated.
+
+## Launch state
+
+A launch is a standalone page load whose URL brings login credentials:
+`?session=`, or `?address=` together with `&signature=`. Before React starts,
+such a load clears what an earlier visit stored — the session token, the active
+wallet, the stored parameters and the redirect target — and only then stores
+what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
+`redirect-uri` is not a launch: it replaces the stored redirect target and keeps
+the session.
+
+- A redirect target never outlives the launch it came with. A target that
+  survives into a later launch hands that launch's order to the wrong wallet
+  (#1689).
+- Launch credentials are dropped when another login or a session start replaces
+  the session, and a session that the API rejects after an account merge is
+  renewed once for the current launch instead of logging the partner out
+  (#1700).
+- Test both: a launch after one with a target, and the return after the change
+  that invalidates the session.
+
 ## Compliance AML UI
 
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
+
+## Staff screens
+
+- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
+  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
+  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
+  operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
+  and the change as two browser requests: a browser that switches customers, reloads or closes
+  between them leaves a change without its log entry (#1682).
+- **Late answers.** An answer to a request that updates a form (save, load, delete) can arrive
+  after the screen has moved on to another account, or back to the same one (A → B → A). Such an
+  answer must not close a form, release a lock or show a message. Comparing the account id is not
+  enough, because after A → B → A an old answer matches again (#1684). The existing staff screens
+  use an attempt number that the screen raises on every account switch, with a lock that keeps a
+  second save from overlapping the first; an equivalent means, for example cancelling the request
+  on the switch, is fine as well. When a late save succeeded and its account is shown again, the
+  reload of that account still runs (#1686).
+- **Amounts in the shown notation.** An amount field accepts the notation the screens show,
+  including the Swiss thousands separator (`1’000`), and keeps rejecting wrong grouping, fractions
+  where none are allowed, signs and exponents. Test the round trip: what the screen formats, the
+  field parses back to the same value. A field shared by several screens is tested on each (#1692,
+  #1697).
 
 ## Testing
 
@@ -368,6 +432,13 @@ have tested the function is a fake test and is forbidden.
 npm run test
 ```
 
+A test that acts after a load waits for what the screen shows once that load
+has started or finished, not for the first paint. A mock that answers at once
+hides the order: the screen can paint before the effect that starts the request
+has run, and a test that settles or rejects "the" request then hits a
+placeholder (#1702). Hold the answer in a deferred promise, wait until the
+request was made, then settle it and assert the result.
+
 Draft pull requests run the PR CI jobs. GitHub holds fork runs from external
 contributors as `action_required`. Ready does not start CI. After a fresh A38
 enforce pass on
@@ -404,9 +475,9 @@ guard clauses and the state combinations a screen only reaches in production. If
 a line genuinely cannot be exercised, delete it rather than excluding it from the
 measurement.
 
-CI runs the Jest suite without a coverage gate; the pairing Node suite is
-enforced at 100 % lines, branches and functions, and the review-gate Python
-suite at 100 % lines and branches.
+CI runs the Jest suite without a coverage gate; the Node suites of the pairing
+coordinator and of the lint-job checks are enforced at 100 % lines, branches
+and functions, and the review-gate Python suite at 100 % lines and branches.
 The rule is still mandatory for every file (see
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory)) and
 reviewers reject a pull request that leaves a touched file below 100 %: state
@@ -485,13 +556,51 @@ at all, add one next to the existing specs in `e2e/` — a spec that navigates t
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.
 
+A visual variant is every state a visitor can see after the change: the resting
+view of a loaded form or panel with its new lines, each error message a save
+can show, and the confirmation. An existing full-page baseline that shows the
+changed area is affected by the change too; regenerate it. Name every variant
+you leave out, one by one, in the declared deviation of the pull request (#1682
+added the save's not-enabled error as `compliance-user-20`; #1731 had to name
+the loaded form's new line in its deviation, not only the confirmation).
+
+A handbook spec that answers the API itself (`page.route(…)`) only brings the
+screen into the state it photographs and takes the screenshot; clicking Save to
+show a save error answered by a fixture is fine. It does not assert the outcome
+of a change against the intercepted answer: checking what a save, reset or other
+change did is the real test's job in `e2e-stack/` (#1724).
+
 The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling
 back to a title derived from the file name — only an orphaned entry, one with no
 matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
-Completeness is therefore checked in review, and `handbook-check.yaml` does not
-even run on a pull request that touches application code under `src/` and nothing
-else: its path filter covers `src/static/assets/**` and no other path below `src/`.
+
+The registration is enforced by `node scripts/handbook/metadata-check.js`, which
+the lint job runs on every pull request. It fails when a screenshot group the
+build renders has no `metadata.json` entry, when a spec under `e2e/` whose own
+source calls `toHaveScreenshot` or `toMatchSnapshot` has none, when an entry
+lacks a title or a description, and when an entry has no committed baselines.
+The specs listed in its `KNOWN_ORPHANS` had no committed baseline when the check
+was introduced. A spec that leaves the list never returns to it. Adding a new
+spec to the list (for example because its baselines can only be taken on macOS
+and you have none) is a declared deviation that needs the reviewer's written
+grant; a test pins the list, so the addition shows in the diff. Whether every
+changed screen and every visual variant has a baseline is still checked in
+review: the check sees files, not screens.
+
+## Translations
+
+The catalogs in `src/translations/languages/` (German, French and Italian) carry
+the same texts. A pull request that adds, renames or removes a text does so in
+every catalog, with a real translation in each, and keeps the `{{placeholders}}`
+of the text in every language (#1720, #1722, #1740).
+
+The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
+it fails when a catalog lacks a text another one has, when a translation is
+empty or not a string, or when the placeholders of one text differ between the
+languages or drop a placeholder of an English key. Run it locally before you
+push a catalog change. Whether each text is really translated, and not copied
+from another language, is still checked in review.
 
 ## Colours come from the Tailwind theme
 
@@ -526,6 +635,15 @@ it at the call site moves endpoint knowledge — verb, query shape, response typ
 into this repository, where it goes stale silently: the SDK gets updated, the call
 site does not, and `call<T>()` type-checks against the generic you asserted
 yourself, so nothing fails at build time.
+
+The rule covers the route families the SDK encapsulates. Staff routes for which
+the SDK has no hook family — the compliance and support lists, the `userData`
+operator routes, the onboarding-fee and risk-status routes — go through
+`useGuardedApi().call` in a hook under `src/hooks/`, like the existing staff
+hooks (`risk-status.hook.ts`, `user-data-operator-mutation.hook.ts`). Check
+`packages/react/src/hooks/` in DFXswiss/packages, or the installed
+`@dfx.swiss/react`, before you ask for an SDK change: demanding a new
+SDK family for one staff route is not a finding (#1696, #1699).
 
 ## Full-stack E2E tests
 
@@ -564,9 +682,13 @@ was never actually opened by any test. The browser records every navigation it
 makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
-navigates there. That gate runs only when the stack comes up (`ci:full`, a PR
-into `main`, a bare `workflow_dispatch`, or a verified paired run); a standard
-develop PR without `ci:full` and without a pair does not enforce it. Opening a
+navigates there. The ownership half — one claim per route, and every claim
+naming an existing suite — needs no stack, so the lint job runs it on every pull
+request (step `Check route ownership`); a route added without its claim fails
+there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
+comes up (`ci:full`, a PR into `main`, a bare `workflow_dispatch`, or a verified
+paired run); a standard develop PR without `ci:full` and without a pair does not
+enforce it. Opening a
 route satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests). A green check on a run that records `mode=none` does
 not satisfy that rule either; a paired run enforces the same full-run route
@@ -580,6 +702,18 @@ npm run e2e:stack
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
 
+A paused answer is not a run of the function. When the harness switches a
+product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
+and proves only the paused state; switch the product on in
+`e2e-stack/env/api.env` and let its cases fail when the answer is paused, and
+keep one separate case that pauses it on purpose (#1677, #1698). Assert the
+paused state on the status and the `code`, not on the wording of the message:
+the API sends one shared message for every product (#1687). A product the
+harness cannot switch on — swap today, which the API's `loc` environment keeps
+off through a feature flag — is the exception: its cases accept the unavailable
+answer only with an entry in the reality declaration of
+`docs/test-architecture.md` that says what a green run of them does not prove.
+
 ### Paired backend and app pull requests
 
 A feature that needs one backend pull request and one app pull request is
@@ -587,16 +721,26 @@ declared as a pair in code. Add `e2e-companion.json` at the root of each pull
 request's repository:
 
 ```json
-{ "repository": "DFXswiss/backend", "pull_request": 6140 }
+{ "repository": "DFXswiss/backend", "pull_request": 6140, "app_pull_request": 1685 }
 ```
 
-The app file names `DFXswiss/backend`; the backend file names `DFXswiss/app`.
-The object must contain exactly `repository` and `pull_request`, and the number
-must be a positive integer. The file is active when the pull request's own diff
-changes it, including `added`, `modified`, `renamed`, `copied`, and `changed`
-rows. A row with status `removed` or `unchanged` is inactive. An unchanged copy
-inherited from `develop` does not pair anything, and deleting it removes the
-pairing.
+The app file names `DFXswiss/backend` and, as `app_pull_request`, its own app
+pull request. The backend file names `DFXswiss/app` and contains exactly
+`repository` and `pull_request`. Every number must be a positive integer. The
+file is active when the pull request's own diff changes it, including `added`,
+`modified`, `renamed`, `copied`, and `changed` rows. A row with status
+`removed` or `unchanged` is inactive. An unchanged copy inherited from
+`develop` does not pair anything, and deleting it removes the pairing.
+
+The coordinator marks the pair invalid while the open app pull request's file
+does not name that pull request as `app_pull_request`. A file on `develop`
+therefore names a pull request that is already merged, or, if it was merged
+before this rule, has no `app_pull_request`. Neither equals a file that names
+its own open app pull request, so a rebase or a merge of the base keeps that
+file in the diff (#1685). A merged app
+side is read at its merge commit; a file merged there without
+`app_pull_request` stays valid. On a conflict with another pointer on
+`develop`, keep this pull request's companion.
 
 Both companion files must be active and name each other's pull request. Both
 pull requests must target `develop`. Every **open** side's exact head must

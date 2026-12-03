@@ -85,4 +85,13 @@ on the DFX API. This rule does not move that work.
 The other duties in CONTRIBUTING.md stay in force: the pull request is
 self-contained, files it touches meet the coverage bar, screens it changes
 have handbook baselines, and an API call the SDK already covers goes through
-the SDK. None of those duties replaces the real test of a website function.
+the SDK. A staff route for which the SDK has no hook family goes through
+`useGuardedApi`; do not raise that as an SDK finding. None of those duties
+replaces the real test of a website function.
+
+Check the rules that came from earlier corrections: a wallet-api or package
+contract with its optional fields, error codes and stored data, state that a
+launch brings and a later launch clears, an amount field that accepts the
+notation the screen shows, a test that settles a request only after it started,
+and a full-stack case that does not end at a paused answer (see
+[CONTRIBUTING.md](CONTRIBUTING.md)).

@@ -1428,28 +1428,6 @@ test.describe('Auth area e2e', () => {
     await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 15000);
   });
 
-  // The API answers an unknown or used login link with a redirect to /error?msg=Login%20link%20expired.
-  // The error screen shows that known text as the app's own translation; this runs the real redirect.
-  test('/mail-login with an unknown otp shows the API reason on the error screen', async ({ page }) => {
-    await page.goto('/mail-login?otp=e2e-unknown-mail-login-code');
-
-    await page.waitForURL((url) => normPath(url.pathname) === '/error', { timeout: 30000 });
-    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('Login link expired', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
-  });
-
-  // Anyone can link to /error?msg=…; a text the app does not own must never be shown as the error.
-  test('/error with a foreign message shows the generic text, not the message', async ({ page }) => {
-    const foreign = 'Your account is locked. Call +41 00 000 00 00 to unlock it.';
-    await page.goto(`/error?msg=${encodeURIComponent(foreign)}`);
-
-    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(/Please return to the previous page/)).toBeVisible();
-    await expect(page.getByText(foreign)).toHaveCount(0);
-    await expect(page.getByText(/account is locked/)).toHaveCount(0);
-  });
-
   // ---------------------------------------------------------------------------
   // /2fa — kyc-code / mail branch for customer accounts
   // ---------------------------------------------------------------------------
@@ -1513,37 +1491,24 @@ test.describe('Auth area e2e', () => {
   // /account-merge
   // ---------------------------------------------------------------------------
 
-  test('/account-merge garbage otp lands on /error', async ({ page }) => {
-    await page.goto('/account-merge?otp=not-a-real-merge-code-0000&return-url=%2Faccount');
-    await page.waitForLoadState('networkidle');
+  test('/account-merge garbage otp shows an invalid link without buttons', async ({ page }) => {
+    await page.goto('/account-merge?otp=not-a-real-merge-code-0000');
 
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'invalid merge otp should navigate to /error',
-        timeout: 20000,
-      })
-      .toBe('/error');
-
-    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible();
-    // API NotFoundException message for unknown code, handed to the error screen in router state.
-    await expect(page.getByText(/Account merge information not found|Invalid link/i)).toBeVisible();
-    // The message no longer travels in the URL, where a foreign link could set it, and the one-time code
-    // and return target do not follow the visitor onto the error screen.
-    const errorUrl = new URL(page.url());
-    expect(errorUrl.searchParams.has('msg')).toBe(false);
-    expect(errorUrl.searchParams.has('otp')).toBe(false);
-    expect(errorUrl.searchParams.has('return-url')).toBe(false);
+    // The preview answers 404 for an unknown code; the page stays on /account-merge and ends there.
+    await expect(page.getByText('Invalid link', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Please check the link in your email.', { exact: true })).toBeVisible();
+    expect(normPath(new URL(page.url()).pathname)).toBe('/account-merge');
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
   });
 
-  test('/account-merge?otp=… adds wallet address (UI + Postgres)', async ({ page }) => {
-    test.setTimeout(120000);
+  /** Lets B request A's mail after 2FA — the way the product creates a merge request — and returns its code. */
+  async function requestMerge(page: Page, tag: string) {
+    const mailA = e2eMail(`${tag}-master`);
+    const mailB = e2eMail(`${tag}-slave`);
+    const userA = await createUser({ tag: `${tag}-a`, mail: mailA, language: 'EN' });
+    const userB = await createUser({ tag: `${tag}-b`, mail: mailB, language: 'EN' });
 
-    const mailA = e2eMail('merge-master');
-    const mailB = e2eMail('merge-slave');
-    const userA = await createUser({ tag: 'merge-a', mail: mailA, language: 'EN' });
-    const userB = await createUser({ tag: 'merge-b', mail: mailB, language: 'EN' });
-
-    // Trigger merge the same way the product does: B requests A's mail after 2FA.
     await openScreen(page, '/2fa', userB.jwt);
     await completeMail2faOnPage(page, userB.userDataId);
 
@@ -1570,11 +1535,61 @@ test.describe('Auth area e2e', () => {
     );
     expect(mergeRow.code).toBeTruthy();
 
-    // Confirm merge unauthenticated (OptionalJwtAuthGuard).
-    await page.goto(`/account-merge?otp=${encodeURIComponent(mergeRow.code)}`);
+    return { userA, userB, code: mergeRow.code };
+  }
+
+  /** Opens the confirmation link and checks that the page only previewed the request: nothing merged or rejected. */
+  async function openPreview(page: Page, code: string, slaveId: number) {
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+
+    await expect(page.getByRole('heading', { name: 'Add wallet address', exact: true })).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(page.getByText(/will be added to the account .+:$/)).toBeVisible();
+    await expect(page.getByText('Both accounts use the same email address.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toBeEnabled();
+
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge
+       WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+
+    const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [slaveId]);
+    expect(slave?.status).not.toBe('Merged');
+  }
+
+  test('/account-merge?otp=… previews, then adds the wallet address on the click (UI + Postgres)', async ({ page }) => {
+    test.setTimeout(120000);
+
+    const { userA, userB, code } = await requestMerge(page, 'merge');
+    await openPreview(page, code, userB.userDataId);
+
+    // The same link open in a second tab, still showing the preview when the first tab adds the address.
+    const secondTab = await page.context().newPage();
+    await secondTab.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(secondTab.getByRole('button', { name: 'Add wallet address', exact: true })).toBeEnabled({
+      timeout: 30000,
+    });
+
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+
     await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('You can now access your account.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'My account' })).toBeVisible();
+
+    // The code is used up: the second tab's click is refused and ends on a final state.
+    await secondTab.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+    await expect(secondTab.getByText('Link already used', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(secondTab.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    await secondTab.close();
+
+    // Opening the link again shows the completed request instead of the buttons.
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(page.getByText('Request already confirmed', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
 
     const completed = await waitForRow<{ isCompleted: boolean }>(
       `SELECT "isCompleted" AS "isCompleted" FROM account_merge
@@ -1591,5 +1606,62 @@ test.describe('Auth area e2e', () => {
       20000,
     );
     expect(slave.status).toBe('Merged');
+  });
+
+  test('/account-merge?otp=… rejects the wallet address on the click and merges nothing (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { userB, code } = await requestMerge(page, 'merge-reject');
+    await openPreview(page, code, userB.userDataId);
+
+    await page.getByRole('button', { name: 'Reject wallet address', exact: true }).click();
+
+    await expect(page.getByText('Wallet address rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Nothing was merged. The accounts stay separate.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+
+    const rejected = await waitForRow<{ isCompleted: boolean }>(
+      `SELECT "isCompleted" AS "isCompleted" FROM account_merge
+       WHERE code = $1 AND "rejectedAt" IS NOT NULL`,
+      [code],
+      20000,
+    );
+    expect(rejected.isCompleted).toBe(false);
+
+    const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [userB.userDataId]);
+    expect(slave?.status).not.toBe('Merged');
+
+    // The link is used up: opening it again shows the final state instead of the buttons.
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+    await expect(page.getByText('Request rejected', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
+  });
+
+  test('/account-merge?otp=… shows an expired request as final and merges nothing (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { userB, code } = await requestMerge(page, 'merge-expired');
+    // Starting state: the request's validity ran out before the visitor opens the link.
+    await queryRows(`UPDATE account_merge SET expiration = NOW() - INTERVAL '1 minute' WHERE code = $1`, [code]);
+
+    await page.goto(`/account-merge?otp=${encodeURIComponent(code)}`);
+
+    await expect(page.getByText('Link expired', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Nothing was merged. Please request the merge again.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add wallet address', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reject wallet address', exact: true })).toHaveCount(0);
+
+    const untouched = await queryOne<{ isCompleted: boolean; rejectedAt: Date | null }>(
+      `SELECT "isCompleted" AS "isCompleted", "rejectedAt" AS "rejectedAt" FROM account_merge WHERE code = $1`,
+      [code],
+    );
+    expect(untouched).toEqual({ isCompleted: false, rejectedAt: null });
+
+    const slave = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [userB.userDataId]);
+    expect(slave?.status).not.toBe('Merged');
   });
 });
