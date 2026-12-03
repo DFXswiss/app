@@ -782,15 +782,6 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   a shop control, the load error, nor the empty sentence. It does not prove that the place API
   returns that shop, that the API answers the merchant info for a SPAR route, that OpenFreeMap
   serves tiles, or that a real map draws the pin.
-- **The payment-link stack spec answers the EVM pay request itself and injects the wallet.**
-  The in-app browser case in `e2e-stack/specs/payment-links.spec.ts` answers `/v1/lnurlp/<id>`
-  with a quoted OpenCryptoPay pay request for Ethereum and Polygon and every other `/v1/lnurlp/`
-  call (the wait poll) with an empty object, because this harness has no live prices and cannot
-  quote an EVM payment. It sets a MetaMask in-app user agent and injects the EIP-1193 stand-in
-  from `e2e-stack/specs/fixtures/injected-wallet.ts`; the rest of the page talks to the local API.
-  A green run proves that the page then shows the scan hint, no `Pay` button, sends no
-  `/lnurlp/tx/` request and asks the wallet for no account or transaction. It does not prove that
-  the API quotes these methods or how a real wallet browser renders the page.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
   `maplibre-gl` with a fake map that records markers. A green run proves the component asks only
