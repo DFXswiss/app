@@ -530,7 +530,7 @@
     "Email code": "Code e-mail",
     "Invalid or expired code": "Code invalide ou expiré",
     "Delete 2FA method": "Supprimer la méthode 2FA",
-    "Are you sure you want to delete your 2FA method?": "Êtes-vous sûr de vouloir supprimer la méthode 2FA ?"
+    "Are you sure you want to delete the 2FA method?": "Êtes-vous sûr de vouloir supprimer la méthode 2FA ?"
   },
   "screens/limit": {
     "Limit increase": "Augmenter la limite",

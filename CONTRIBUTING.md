@@ -422,9 +422,9 @@ guard clauses and the state combinations a screen only reaches in production. If
 a line genuinely cannot be exercised, delete it rather than excluding it from the
 measurement.
 
-CI runs the Jest suite without a coverage gate; the pairing Node suite is
-enforced at 100 % lines, branches and functions, and the review-gate Python
-suite at 100 % lines and branches.
+CI runs the Jest suite without a coverage gate; the Node suites of the pairing
+coordinator and of the lint-job checks are enforced at 100 % lines, branches
+and functions, and the review-gate Python suite at 100 % lines and branches.
 The rule is still mandatory for every file (see
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory)) and
 reviewers reject a pull request that leaves a touched file below 100 %: state
@@ -524,6 +524,20 @@ matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
 Completeness is therefore checked in review, and `handbook-check.yaml` does not
 even run on a pull request that touches application code under `src/` and nothing
 else: its path filter covers `src/static/assets/**` and no other path below `src/`.
+
+## Translations
+
+The catalogs in `src/translations/languages/` (German, French and Italian) carry
+the same texts. A pull request that adds, renames or removes a text does so in
+every catalog, with a real translation in each, and keeps the `{{placeholders}}`
+of the text in every language (#1720, #1722, #1740).
+
+The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
+it fails when a catalog lacks a text another one has, when a translation is
+empty or not a string, or when the placeholders of one text differ between the
+languages or drop a placeholder of an English key. Run it locally before you
+push a catalog change. Whether each text is really translated, and not copied
+from another language, is still checked in review.
 
 ## Colours come from the Tailwind theme
 
