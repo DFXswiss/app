@@ -658,7 +658,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
   The spec runs against the local API for the buy and sell routes but fulfils every `**/simulatePayment**` and `**/simulatePayout**` request itself (200 `{}` or a 400 error). A green run shows the buttons, the request body (currency and the per-payment idempotency key) and the three states. It does not prove that the API books a simulated bank payment or payout, the real route path or verb, or that the API rejects the call on PRD.
 - **`src/__tests__/passkey-desk.test.tsx`: wallet-api, SDK send, panel and spinner substitutes.**
-  `useWalletApi`, `createWalletClient`, `passkeySend`, `usePasskeyDfxAccount`, `checkPasskeyPlatform` and `passkeyDiagnostic` are stubs, and the send and receive panels are replaced by components that record their props. The delayed-send cases answer or reject the stubbed `passkeySend` promise only after router navigation. `StyledLoadingSpinner`, `SpinnerSize` and `SpinnerVariant` remain in the module mock; the desk does not render the spinner. The `getBitcoinBalanceHistory` stub answers two points whose `fiat` is a fixed value per currency (CHF 12, EUR 10.50, USD 13.50 for 15 000 sats) and marks every network but mainnet as a test value; the `getBtcPriceHistory` stub answers fixed prices as a plain array `[{ time, price }]`, and one test lets it reject for an empty wallet to show that the total (`0.00 CHF`) and the test-value note stay on the collapsed card. After Show wallet, the chart says «Chart not available». Both are placeholder values that look real. The settings-context stub has no languages. The QR and camera pages and the page shell are real; the panels inside the desk test are not. The desk mock renders a `Bank purchase` or `Bank account` button from the callback props. The real tiles, including the bank mark and the camera background that stays behind a live video, are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`. The desk runs inside a `MemoryRouter`; the stubbed `useNavigation` hands every call to that router's `navigate` unchanged, so it does not keep the query string the real hook keeps (`src/__tests__/navigation-link.test.tsx` covers the real hook). A bank tile is checked as a `navigate('/buy')` or `navigate('/sell')` call after the stubbed sign-in, and an old `/wallet/buy` or `/wallet/sell` URL as `navigate` with `{ replace: true }`. A delayed sign-in stays on the receive or send page (the mocked panel stays mounted), the URL does not become `/buy` or `/sell`, and there is no hand-off spinner. When a confirmed wallet send is in flight, the Receive and Send actions and the Buy and Sell handoffs stay disabled. The desk tests keep the same open passkey across an unmount and remount and verify the send is still pending. They also hold a bank sign-in open while confirming a send and verify that the late completion cannot navigate away. Both bank routes can be used again after the send settles. The failed amount screen is restored via its existing route, and starting Send from the wallet home opens a fresh recipient selection. A direct `/wallet/receive/address` or `/wallet/send/address` visit shows that screen, and Back replaces it with `/wallet/receive` or `/wallet/send`. That does not prove the `tx-helper` signing interlock or a real signature. A history entry is checked only as a `navigate('/wallet/tx/<txid>')` call. A green run does not prove a real wallet-api balance or price history or its shape, a real language list, a real wallet-api answer, a real `BitcoinSend`, a real DFX sign-in, the real buy or sell page, the real transaction page, the real query string on a wallet page, or the real panels inside the desk (those are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`). It does not prove the timing of a real broadcast, browser history while a real payment is in flight, or that a real panel restores the recorded progress prop. There is no hand-off baseline.
+  `useWalletApi`, `createWalletClient`, `passkeySend`, `usePasskeyDfxAccount`, `checkPasskeyPlatform` and `passkeyDiagnostic` are stubs, and the send and receive panels are replaced by components that record their props. The delayed-send cases answer or reject the stubbed `passkeySend` promise only after router navigation. `StyledLoadingSpinner`, `SpinnerSize` and `SpinnerVariant` remain in the module mock; the desk does not render the spinner. The `getBitcoinBalanceHistory` stub answers two points whose `fiat` is a fixed value per currency (CHF 12, EUR 10.50, USD 13.50 for 15 000 sats) and marks every network but mainnet as a test value; the `getBtcPriceHistory` stub answers fixed prices as a plain array `[{ time, price }]`, and one test lets it reject for an empty wallet to show that the total (`0.00 CHF`) and the test-value note stay on the collapsed card. After Show wallet, the chart says «Chart not available». Both are placeholder values that look real. The settings-context stub has no languages. The QR and camera pages and the page shell are real; the panels inside the desk test are not. The desk mock renders a `Bank purchase` or `Bank account` button from the callback props. The real tiles, including the bank mark and the camera background that stays behind a live video, are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`. The desk runs inside a `MemoryRouter`; the stubbed `useNavigation` hands every call to that router's `navigate` unchanged, so it does not keep the query string the real hook keeps (`src/__tests__/navigation-link.test.tsx` covers the real hook). A bank tile is checked as a `navigate('/buy')` or `navigate('/sell')` call after the stubbed sign-in, and an old `/wallet/buy` or `/wallet/sell` URL as `navigate` with `{ replace: true }`. A delayed sign-in stays on the receive or send page (the mocked panel stays mounted), the URL does not become `/buy` or `/sell`, and there is no hand-off spinner. When a confirmed wallet send is in flight, the Receive, Send, and Settings actions and the Buy and Sell handoffs stay disabled. The desk tests keep the same open passkey across an unmount and remount and verify the send is still pending. They also check that queued Settings actions cannot wipe the signing keys or revoke the passkey, and that the desk declines a send during an in-flight revoke. They also hold a bank sign-in open while confirming a send and verify that the late completion cannot navigate away. Both bank routes can be used again after the send settles. The failed amount screen is restored via its existing route, and starting Send from the wallet home opens a fresh recipient selection. A direct `/wallet/receive/address` or `/wallet/send/address` visit shows that screen, and Back replaces it with `/wallet/receive` or `/wallet/send`. That does not prove the `tx-helper` signing interlock or a real signature. A history entry is checked only as a `navigate('/wallet/tx/<txid>')` call. A green run does not prove a real wallet-api balance or price history or its shape, a real language list, a real wallet-api answer, a real `BitcoinSend`, a real DFX sign-in, the real buy or sell page, the real transaction page, the real query string on a wallet page, or the real panels inside the desk (those are tested in `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`). It does not prove the timing of a real broadcast, browser history while a real payment is in flight, or that a real panel restores the recorded progress prop. There is no hand-off baseline.
 - **`src/__tests__/passkey-desk.test.tsx`: held answers, clicks before a render and a click behind a sheet.**
   Some of the stubs above return a promise the test answers or rejects later (`getConfig`, `getBitcoinAccount`, `getBitcoinBalanceHistory`, `syncAddresses`, `credentials`, `diagnostics`), `disconnect` rejects once, and `dfx.wallet.currency` is preset in jsdom's `localStorage`. One test clicks three settings rows inside one `act()`, so the later clicks land before React renders the busy state, and one clicks the card's Settings button behind the open words sheet, which jsdom does not make inert. A green run proves the desk's guards against a second run, a closed sheet, a replaced session and a changed ring in these orders, that «Reload data» and the reload after a send show no total or fiat row from before them from the moment they start (also while `getConfig` and discovery are still open) until the fresh balance history arrives, that such a reload which fails shows «Chart not available» and still no older total, and that the in-memory chart cache is empty after «Use another passkey» and takes no late answer of an older source or an ended session; it does not prove that a real browser can deliver such clicks, the real timing of wallet-api answers, or real browser storage.
 - **`src/__tests__/passkey-address-book.test.tsx`, `src/__tests__/passkey-choice-list.test.tsx` and `src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitutes.**
@@ -744,47 +744,35 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The passkey wallet now runs against DFXswiss/wallet-api, which the stack does not start, so
   `e2e-stack/specs/auth.spec.ts` skips this case unconditionally. A green full-stack run does not
   prove passkey registration, login, the desk, the wallet-api routes or the DFX sign-in of the
-  passkey address. The description below is the case as it stood against the DFX API passkey
-  routes; it runs again only once the stack starts wallet-api and the case is rewritten for it.
+  passkey address. The skipped body still targets the legacy DFX API passkey routes.
+  Re-enabling the case requires wallet-api in the stack and a test written for that API.
   In `e2e-stack/specs/auth.spec.ts`, `passkeyRegistrationRoute` posts
   `POST /v1/auth/passkey/register/begin` to `E2E_API_URL` (default `http://api:3000`).
   HTTP 404 returns `absent`; any other status returns `present`. Unless
   `E2E_REQUIRE_PASSKEY` is `1`, the test skips when the route is `absent`.
   When that variable is `1`, a 404 fails `expect(route).toBe('present')`.
-  Any other status runs the ceremony. The test copies the default wallet row to the passkey
+  A present route lets the legacy body continue. The test copies the default wallet row to the passkey
   wallet name because synchronize does not run the wallet migration. It installs a Chromium
   virtual authenticator, removes the PRF extension from the options passed to native
   `credentials.create` and `credentials.get`, and adds fixed PRF output only when that
   authenticator omits it. The page opens at `http://localhost:3001` through a forwarder to the
   frontend, because the relying party is `localhost` and the stack hostname is not that host.
-  The legacy DFX API test body asserts the device
-  card, the rejected first login without an existing credential, then `Open a new account`, the
-  email and Continue, then the unlocked desk and the later login, and that the credential row
-  is `Active` in the database. Its Settings interactions look for the visible passkey count
-  (`Passkeys on this account: 1.`) and the completion message (`Data reloaded.`) after reload.
-  The body also asserts that
-  `passkey_address` together with `"user".address` stores one mainnet `bc1q` address
-  for the registered mail at path `m/84'/0'/0'/0/0`, that the titled Bitcoin row on the
-  expanded list is a testnet receive
-  address (`tb1q`) and is not that login address, that no element has the stored login address
-  as its `title` attribute, that Receive opens the QR page and shows the same receive address, and that after
-  Reload data in Settings and after `Use another passkey` plus a second login, the titled
-  Bitcoin row is still that receive address. A green run does not prove that visible page text
-  omits the stored login address or that the stored `bc1q` address equals an independently
-  derived login address; the test only reads that address from the database and checks title
-  attributes. The body also asserts that the EVM address on the Receive page
-  matches the derived list row. It does not prove that the list row is the server login
-  address, or that a hardware authenticator derived the receive address.
-  It does not prove a production sign-in, a real hardware-authenticator PRF, or a transaction
-  or purchase.
-  It does not prove the ceremony
-  when the test skips, the wallet
-  migration (the row is copied with SQL, forces `autoTradeApproval`, and clears `ownerId` and
-  `address`), authenticator PRF handling (the wrapper removes the PRF request before native
-  `credentials.create` and `credentials.get`, inserts fixed bytes when output is missing, and
-  forces `extension:prf` when the browser reports false), a real user activation (the harness
-  reports it active), a hardware authenticator, the production relying party, or that
-  background jobs run.
+  The body checks that `Log in` leads to `Do you already have an account?` and that
+  `Open a new account` shows the email field. It enters the email, clicks Continue, checks
+  the credential row is `Active` in the database, and opens `Show wallet`. Settings checks
+  the visible passkey count (`Passkeys on this account: 1.`) and the reload message
+  (`Data reloaded.`). After `Use another passkey`, it checks a successful response from
+  `/v1/auth/passkey/authenticate/finish` and an access token before opening the wallet again.
+  The address checks compare the mainnet `bc1q` login address stored for the mail at
+  `m/84'/0'/0'/0/0` with the distinct `tb1q` receive address shown in the Bitcoin row and
+  on the QR page. The Bitcoin row keeps the same receive address after reload and the
+  later login. The EVM receive address also matches its wallet row. The login address check
+  reads the database and checks only `title` attributes in the page.
+  A completed run of this legacy body would not prove the wallet migration (the SQL fixture
+  sets `autoTradeApproval` and clears `ownerId` and `address`), authenticator PRF handling
+  (the wrapper substitutes PRF output and support), real user activation, a hardware
+  authenticator, the production relying party, an independently derived login address,
+  the absence of the login address from visible text, a transaction, or background jobs.
 - **The wallet route full-stack case opens the passkey form on the loc relying party.**
   In `e2e-stack/specs/auth.spec.ts`, the `/wallet` test installs the same Chromium virtual
   authenticator as the ceremony, including fixed PRF bytes when that output is missing, and
