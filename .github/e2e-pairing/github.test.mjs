@@ -145,6 +145,9 @@ test('postStatus, postRerun and cancelRun send the expected POST requests', asyn
   await client.postStatus('o/r', 'sha', { state: 'success', context: 'ctx', description: 'd', targetUrl: 'u' });
   await client.postRerun('o/r', 7);
   await client.cancelRun('o/r', 8);
+  await client.rerunFailedJobs('o/r', 9);
+  assert.equal(calls[3].url, `${ORIGIN}/repos/o/r/actions/runs/9/rerun-failed-jobs`);
+  assert.equal(calls[3].init.method, 'POST');
   assert.equal(calls[0].url, `${ORIGIN}/repos/o/r/statuses/sha`);
   assert.equal(calls[0].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[0].init.body), { state: 'success', context: 'ctx', description: 'd', target_url: 'u' });

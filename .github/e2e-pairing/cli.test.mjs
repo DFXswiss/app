@@ -84,8 +84,8 @@ function status({ state = 'success', description, createdAt = '2026-01-01T00:00:
   };
 }
 
-function run(status) {
-  return { data: { status } };
+function run(status, conclusion = status === 'completed' ? 'success' : null) {
+  return { data: { status, conclusion } };
 }
 
 function pairDescription(runId = 77) {
@@ -176,11 +176,32 @@ function validPairRoutes({ app = appPull(), backend = backendPull(), appFiles, b
   };
 }
 
-function localRunRoutes({ repo, sha, runId, path, jobId = 100, runStatus = 'completed', runName = 'Full-stack E2E', jobs = null }) {
+function localRunRoutes({
+  repo,
+  sha,
+  runId,
+  path,
+  jobId = 100,
+  runStatus = 'completed',
+  runConclusion = runStatus === 'completed' ? 'success' : null,
+  runName = 'Full-stack E2E',
+  jobs = null,
+}) {
   return {
     [`GET /repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`]: {
-      workflow_runs: [{ id: runId, status: runStatus, event: 'pull_request', head_sha: sha, path, created_at: '2026-01-01T00:00:00Z' }],
+      workflow_runs: [
+        {
+          id: runId,
+          status: runStatus,
+          conclusion: runConclusion,
+          event: 'pull_request',
+          head_sha: sha,
+          path,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ],
     },
+    [`POST /repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`]: { status: 201, data: {} },
     [`GET /repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`]: {
       jobs: jobs || [{ id: jobId, name: runName }],
     },
@@ -4065,7 +4086,7 @@ test('rerunLocalWorkflow covers selection, missing jobs and non-completed runs',
   const noCandidateName = {
     async paginateList(url) {
       if (url.includes('&event=')) {
-        return [{ id: 10, status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml' }];
+        return [{ id: 10, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml' }];
       }
       return [null, { name: undefined }];
     },
@@ -4108,6 +4129,10 @@ test('rerunLocalWorkflow waits for an active run, then reruns its Full-stack E2E
     async getOptional(url) {
       calls.push(url);
       return { status: 200, data: { status: statuses.shift() } };
+    },
+    async getJson(url) {
+      calls.push(url);
+      return { status: 'completed', conclusion: 'success' };
     },
     async postRerun(repo, jobId) {
       calls.push(`${repo}:${jobId}`);
@@ -4165,6 +4190,9 @@ test('rerunLocalWorkflow reruns immediately when the first poll is completed', a
     async getOptional() {
       return { status: 200, data: { status: 'completed' } };
     },
+    async getJson() {
+      return { status: 'completed', conclusion: 'success' };
+    },
     async postRerun(repo, jobId) {
       calls.push(`${repo}:${jobId}`);
     },
@@ -4178,6 +4206,51 @@ test('rerunLocalWorkflow reruns immediately when the first poll is completed', a
     true,
   );
   assert.equal(calls.at(-1), `${APP_REPO}:206`);
+});
+
+test('rerunLocalWorkflow reruns failed and cancelled jobs of a run that did not succeed', async () => {
+  const { GitHubClient } = await import('./github.mjs');
+  // A run an invalidation cancelled: rerunning Full-stack E2E alone would be skipped
+  // (needs: [build]) and count as passing, so Build and test runs again with it.
+  const cancelled = new FakeGitHub(
+    localRunRoutes({ repo: BACKEND_REPO, sha: BACKEND_SHA, runId: 20, jobId: 201, path: '.github/workflows/api-pr.yaml', runConclusion: 'cancelled' }),
+  );
+  assert.equal(
+    await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: cancelled.fetch.bind(cancelled) }), BACKEND_REPO, BACKEND_SHA),
+    true,
+  );
+  assert.deepEqual(
+    cancelled.calls.filter((call) => call.key.startsWith('POST ')).map((call) => call.key),
+    ['POST /repos/DFXswiss/backend/actions/runs/20/rerun-failed-jobs'],
+  );
+  assert.equal(cancelled.calls.some((call) => call.key.includes('/jobs?filter=latest')), false);
+
+  // A run that was still going is read again once it completed; a failed run takes the same path.
+  const failed = new FakeGitHub({
+    ...localRunRoutes({ repo: APP_REPO, sha: APP_SHA, runId: 10, jobId: 101, path: '.github/workflows/pr.yml', runStatus: 'in_progress' }),
+    'GET /repos/DFXswiss/app/actions/runs/10': run('completed', 'failure'),
+  });
+  assert.equal(
+    await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: failed.fetch.bind(failed) }), APP_REPO, APP_SHA, {
+      sleep: () => assert.fail('must not sleep after a completed poll'),
+      now: () => 0,
+      warn: () => assert.fail('unexpected warning'),
+    }),
+    true,
+  );
+  assert.deepEqual(failed.reruns().map((call) => call.key), []);
+  assert.equal(failed.calls.some((call) => call.key === 'POST /repos/DFXswiss/app/actions/runs/10/rerun-failed-jobs'), true);
+
+  // A successful run keeps the single-job rerun.
+  const succeeded = new FakeGitHub(
+    localRunRoutes({ repo: APP_REPO, sha: APP_SHA, runId: 10, jobId: 101, path: '.github/workflows/pr.yml' }),
+  );
+  assert.equal(
+    await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: succeeded.fetch.bind(succeeded) }), APP_REPO, APP_SHA),
+    true,
+  );
+  assert.deepEqual(succeeded.reruns().map((call) => call.key), ['POST /repos/DFXswiss/app/actions/jobs/101/rerun']);
+  assert.equal(succeeded.calls.some((call) => call.key.endsWith('/rerun-failed-jobs')), false);
 });
 
 test('rerunLocalWorkflow warns and stops after the wait deadline', async () => {
@@ -4327,8 +4400,8 @@ test('rerunLocalWorkflow picks the newest matching run and accepts a path withou
         return [
           null,
           { id: 9, status: 'completed', event: 'push', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-03T00:00:00Z' },
-          { id: 1, status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-01T00:00:00Z' },
-          { id: 2, status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-02T00:00:00Z' },
+          { id: 1, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-01T00:00:00Z' },
+          { id: 2, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-02T00:00:00Z' },
         ];
       }
       calls.push(url);
@@ -4346,8 +4419,8 @@ test('rerunLocalWorkflow picks the newest matching run and accepts a path withou
     async paginateList(url) {
       if (url.includes('&event=')) {
         return [
-          { id: 1, status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-01T00:00:00Z' },
-          { id: 2, status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-01T00:00:00Z' },
+          { id: 1, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-01T00:00:00Z' },
+          { id: 2, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml', created_at: '2026-01-01T00:00:00Z' },
         ];
       }
       tiedCalls.push(url);
@@ -4363,8 +4436,8 @@ test('rerunLocalWorkflow picks the newest matching run and accepts a path withou
     async paginateList(url) {
       if (url.includes('&event=')) {
         return [
-          { status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml' },
-          { status: 'completed', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml' },
+          { status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml' },
+          { status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: APP_SHA, path: '.github/workflows/pr.yml' },
         ];
       }
       fallbackCalls.push(url);

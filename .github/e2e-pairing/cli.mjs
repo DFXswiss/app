@@ -1148,6 +1148,18 @@ export async function rerunLocalWorkflow(
       await sleep(Math.min(pollIntervalMs, remaining));
     }
   }
+  // Only a successful run gets its single Full-stack E2E job rerun. In any
+  // other run (above all one cancelled by an invalidation) Build and test did
+  // not succeed, and a rerun of Full-stack E2E alone would be skipped because
+  // of `needs: [build]`, which counts as passing. Such a run reruns all its
+  // failed and cancelled jobs, so Build and test runs again and Full-stack E2E
+  // reads the current status. A run seen in progress above is read again for
+  // its conclusion.
+  const completed = run.status === 'completed' ? run : await client.getJson(`/repos/${repo}/actions/runs/${run.id}`);
+  if (completed.conclusion !== 'success') {
+    await client.rerunFailedJobs(repo, run.id);
+    return true;
+  }
   const jobs = await client.paginateList(
     `/repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
     'jobs',
