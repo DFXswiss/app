@@ -27,6 +27,7 @@ import {
   test,
   waitForRow,
 } from './fixtures';
+import { injectWallet } from './fixtures/injected-wallet';
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -460,6 +461,77 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
     expect(seen.some((url) => url.includes('/map/places?shopName=SPAR&country=CH'))).toBe(true);
+  });
+
+  // The API accepts an EVM payment-link payment only as a signed transaction it broadcasts itself
+  // (DFXswiss/backend#6454), so the page offers no in-app wallet payment, also inside a wallet's browser.
+  // This harness has no live prices and cannot quote an EVM payment, so the lnurlp answer and its wait
+  // poll are stubbed with a quoted EVM pay request; the wallet is the injected stand-in. A green run
+  // does not prove that the API quotes these methods or that a real wallet browser renders the page so.
+  test.describe('/pl in a wallet in-app browser', () => {
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 MetaMaskMobile',
+    });
+
+    test('/pl: an EVM quote shows the scan hint, no Pay button, and sends no /lnurlp/tx/ request', async ({
+      page,
+    }) => {
+      const walletCalls = await injectWallet(page, (method) => {
+        if (method === 'eth_accounts') return { result: [] };
+        if (method === 'eth_chainId') return { result: '0x1' };
+        return { error: { code: 4200, message: `Unsupported method ${method}` } };
+      });
+
+      const linkId = 'pl_e2eevminapp';
+      const payRequest = {
+        tag: 'payRequest',
+        id: linkId,
+        externalId: 'e2e-evm-in-app',
+        standard: 'OpenCryptoPay',
+        possibleStandards: ['OpenCryptoPay'],
+        displayName: 'e2e EVM merchant',
+        transferAmounts: [
+          { method: 'Ethereum', minFee: 7, assets: [{ asset: 'USDC', amount: 5 }] },
+          { method: 'Polygon', minFee: 0, assets: [{ asset: 'USDT', amount: 5 }] },
+        ],
+        quote: { id: 'e2e-quote', expiration: new Date(Date.now() + 10 * 60 * 1000).toISOString(), payment: 'e2e-pay' },
+        callback: `http://api:3000/v1/lnurlp/cb/${linkId}`,
+        minSendable: 1000,
+        maxSendable: 2000,
+        metadata: '[["text/plain","e2e"]]',
+        requestedAmount: { asset: 'CHF', amount: 5 },
+      };
+
+      const lnurlpRequests: string[] = [];
+      await page.route(
+        (url) => url.pathname.startsWith('/v1/lnurlp/'),
+        (route) => {
+          const { pathname } = new URL(route.request().url());
+          lnurlpRequests.push(`${route.request().method()} ${pathname}`);
+          if (pathname === `/v1/lnurlp/${linkId}`) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payRequest) });
+          }
+          // the wait poll: the payment stays pending
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+        },
+      );
+
+      await page.goto(
+        `/pl?lightning=${encodeURIComponent(lnurlEncode(`http://api:3000/v1/lnurlp/${linkId}`))}&lang=en`,
+      );
+      await waitForPublicPath(page, '/pl');
+
+      await expect(page.getByText('Scan the QR-Code with a compatible app to complete the payment.')).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toHaveCount(0);
+
+      expect(lnurlpRequests).toContain(`GET /v1/lnurlp/${linkId}`);
+      expect(lnurlpRequests.some((request) => request.includes('/lnurlp/tx/'))).toBe(false);
+      expect(walletCalls).not.toContain('eth_requestAccounts');
+      expect(walletCalls).not.toContain('eth_sendTransaction');
+    });
   });
 
   // =========================================================================

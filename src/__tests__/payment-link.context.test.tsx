@@ -10,18 +10,11 @@ const mockCloseServices = jest.fn();
 const mockStartTimer = jest.fn();
 const mockPaymentPolling = { init: jest.fn(), stop: jest.fn() };
 const mockWaitPolling = { init: jest.fn(), stop: jest.fn() };
-const mockMetaMask = {
-  isInstalled: jest.fn(),
-  getWalletType: jest.fn(),
-  requestAccount: jest.fn(),
-  createTransaction: jest.fn(),
-};
 const mockLnurlDecode = jest.fn();
 let mockSearchParams = new URLSearchParams();
 let mockRedirectUri: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
-  AssetType: { COIN: 'Coin', TOKEN: 'Token' },
   Blockchain: { ETHEREUM: 'Ethereum', POLYGON: 'Polygon', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: {
     PENDING: 'Pending',
@@ -69,11 +62,6 @@ jest.mock('src/hooks/countdown.hook', () => ({
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
-
-jest.mock('src/hooks/wallets/metamask.hook', () => ({
-  WalletType: { IN_APP_BROWSER: 'InAppBrowser', META_MASK: 'MetaMask' },
-  useMetaMask: () => mockMetaMask,
-}));
 
 jest.mock('src/util/lnurl', () => ({
   Lnurl: {
@@ -203,8 +191,6 @@ describe('PaymentLinkProvider', () => {
     mockSearchParams = new URLSearchParams();
     mockRedirectUri = undefined;
     mockStoreGet.mockReturnValue(undefined);
-    mockMetaMask.isInstalled.mockReturnValue(false);
-    mockMetaMask.getWalletType.mockReturnValue(undefined);
     mockStandards([]);
   });
 
@@ -703,18 +689,13 @@ describe('PaymentLinkProvider', () => {
   });
 
   // The backend accepts an EVM payment only as a signed transaction it broadcasts itself (DFXswiss/backend#6454).
-  // An in-app wallet browser cannot hand one over, so the page starts no wallet payment there.
-  describe('wallet in-app browser', () => {
-    it('starts no wallet payment for a quote with EVM methods', async () => {
-      mockMetaMask.isInstalled.mockReturnValue(true);
-      mockMetaMask.getWalletType.mockReturnValue('InAppBrowser');
-
+  // The provider has no in-app wallet payment any more, so it never posts to /lnurlp/tx/.
+  describe('EVM quote', () => {
+    it('offers no in-app payment and sends no /lnurlp/tx/ request', async () => {
       const context = await renderWithPayRequest(
         quoted({ transferAmounts: [{ method: 'Ethereum', minFee: 7, assets: [{ asset: 'USDT', amount: 5 }] }] }),
       );
 
-      expect(mockMetaMask.requestAccount).not.toHaveBeenCalled();
-      expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
       expect(context.current()).not.toHaveProperty('payWithMetaMask');
       expect(fetchJsonUrls().some((value) => value.includes('/lnurlp/tx/'))).toBe(false);
     });

@@ -782,6 +782,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   a shop control, the load error, nor the empty sentence. It does not prove that the place API
   returns that shop, that the API answers the merchant info for a SPAR route, that OpenFreeMap
   serves tiles, or that a real map draws the pin.
+- **The payment-link stack spec answers the EVM pay request itself and injects the wallet.**
+  The in-app browser case in `e2e-stack/specs/payment-links.spec.ts` answers `/v1/lnurlp/<id>`
+  with a quoted OpenCryptoPay pay request for Ethereum and Polygon and every other `/v1/lnurlp/`
+  call (the wait poll) with an empty object, because this harness has no live prices and cannot
+  quote an EVM payment. It sets a MetaMask in-app user agent and injects the EIP-1193 stand-in
+  from `e2e-stack/specs/fixtures/injected-wallet.ts`; the rest of the page talks to the local API.
+  A green run proves that the page then shows the scan hint, no `Pay` button, sends no
+  `/lnurlp/tx/` request and asks the wallet for no account or transaction. It does not prove that
+  the API quotes these methods or how a real wallet browser renders the page.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
   `maplibre-gl` with a fake map that records markers. A green run proves the component asks only
@@ -798,15 +807,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   block and the merchant page from merchant info. It does not prove that the DFX payment-link API
   returns those payloads, that a wallet deeplink opens, that the asset catalog matches production,
   or that the SPAR map draws the place list.
-- **The payment-link context unit test replaces the SDK, the network and the wallet.**
+- **The payment-link context unit test replaces the SDK and the network.**
   `src/__tests__/payment-link.context.test.tsx` replaces `getPaymentMerchantInfo` and
   `assignPaymentLink` with mocks, answers `fetchJson` and `fetch` from in-memory routes, and fakes
-  the session store, polling, the countdown, navigation, the LNURL and EVM helpers and MetaMask. A
-  green run proves how the provider reacts to those answers: the merchant page reads merchant info
-  and creates no payment, invoice and lightning links load and poll, identifiers and MetaMask
-  payments are requested as built. It does not prove that the API returns merchant info for a
-  route or answers `404` and `400` as assumed, that the payment endpoints return those payloads, or
-  that a real MetaMask signs and sends the transaction.
+  the session store, polling, the countdown, navigation and the LNURL helper. A green run proves
+  how the provider reacts to those answers: the merchant page reads merchant info and creates no
+  payment, invoice and lightning links load and poll, identifiers are requested as built, and an
+  EVM quote offers no in-app payment. It does not prove that the API returns merchant info for a
+  route or answers `404` and `400` as assumed, or that the payment endpoints return those payloads;
+  that no `/lnurlp/tx/` request is sent is shown only against the mocked network.
 - **The rejected address switch visual spec answers the user and the switch itself.**
   `e2e/connect-address-switch.spec.ts` authenticates with a synthetic unsigned JWT without an address, fulfils
   `GET /v2/user` with one synthetic address (and with none in the custody case) and the bootstrap GETs,
