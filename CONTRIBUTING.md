@@ -250,14 +250,17 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
 
 ## Launch state
 
-A launch is a page load that brings its own credentials or targets
-(`?session=`, `?address=&signature=`, `redirect-uri`). What it brings belongs to
-that launch only:
+A launch is a standalone page load whose URL brings login credentials:
+`?session=`, or `?address=` together with `&signature=`. Before React starts,
+such a load clears what an earlier visit stored — the session token, the active
+wallet, the stored parameters and the redirect target — and only then stores
+what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
+`redirect-uri` is not a launch: it replaces the stored redirect target and keeps
+the session.
 
-- A new launch clears what an earlier launch stored — the session, the active
-  wallet, the stored parameters and the redirect target — before it stores its
-  own. A target that survives into a later launch hands that launch's order to
-  the wrong wallet (#1689).
+- A redirect target never outlives the launch it came with. A target that
+  survives into a later launch hands that launch's order to the wrong wallet
+  (#1689).
 - Launch credentials are dropped when another login or a session start replaces
   the session, and a session that the API rejects after an account merge is
   renewed once for the current launch instead of logging the partner out
