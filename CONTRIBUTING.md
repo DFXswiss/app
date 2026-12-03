@@ -227,6 +227,44 @@ request that moves the seed or the private key off the device is incomplete.
 
 Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
 
+## Contracts with wallet-api and the DFX packages
+
+Code that talks to wallet-api or uses `@dfx.swiss/core`, `@dfx.swiss/react` or
+`@dfx.swiss/wallet` follows what the service and the package actually do, not
+what a call looks like it should return. Three corrections after the passkey
+wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
+`staging`, brought to `develop` with #1723):
+
+- **Optional fields and error codes.** Type a response field as optional when
+  the service may leave it out, and handle every documented error code by its
+  `code`, for example `register/finish` and `authenticate/finish` without a
+  credential ID, and HTTP 404 with `PasskeyCredentialNotFound` for a passkey the
+  service never registered. Test each of these shapes.
+- **Use the package's protocol.** When the package offers the flow (for example
+  `LoginAutoSigner` for the DFX login signature), use it and handle its errors
+  instead of rebuilding the flow from lower-level calls.
+- **Data the previous code wrote.** Before code reads a storage key, find out
+  what earlier versions — of this app or of a package that uses the same key —
+  stored there, and handle that shape: a legacy entry under the same key as the
+  SDK's `CredentialCache` broke registration until it was migrated.
+
+## Launch state
+
+A launch is a page load that brings its own credentials or targets
+(`?session=`, `?address=&signature=`, `redirect-uri`). What it brings belongs to
+that launch only:
+
+- A new launch clears what an earlier launch stored — the session, the active
+  wallet, the stored parameters and the redirect target — before it stores its
+  own. A target that survives into a later launch hands that launch's order to
+  the wrong wallet (#1689).
+- Launch credentials are dropped when another login or a session start replaces
+  the session, and a session that the API rejects after an account merge is
+  renewed once for the current launch instead of logging the partner out
+  (#1700).
+- Test both: a launch after one with a target, and the return after the change
+  that invalidates the session.
+
 ## Compliance AML UI
 
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
@@ -248,6 +286,11 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   lock and shows no message; checking the account id is not enough, because A → B → A makes an old
   answer match again (#1684). When a late save succeeded and its account is shown again, the reload
   of that account still runs (#1686).
+- **Amounts in the shown notation.** An amount field accepts the notation the screens show,
+  including the Swiss thousands separator (`1’000`), and keeps rejecting wrong grouping, fractions
+  where none are allowed, signs and exponents. Test the round trip: what the screen formats, the
+  field parses back to the same value. A field shared by several screens is tested on each (#1692,
+  #1697).
 
 ## Testing
 
@@ -383,6 +426,13 @@ have tested the function is a fake test and is forbidden.
 ```
 npm run test
 ```
+
+A test that acts after a load waits for what the screen shows once that load
+has started or finished, not for the first paint. A mock that answers at once
+hides the order: the screen can paint before the effect that starts the request
+has run, and a test that settles or rejects "the" request then hits a
+placeholder (#1702). Hold the answer in a deferred promise, wait until the
+request was made, then settle it and assert the result.
 
 Draft pull requests run the PR CI jobs. GitHub holds fork runs from external
 contributors as `action_required`. Ready does not start CI. After a fresh A38
@@ -618,6 +668,14 @@ npm run e2e:stack
 ```
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
+
+A paused answer is not a run of the function. When the harness switches a
+product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
+and proves only the paused state; switch the product on in
+`e2e-stack/env/api.env` and let its cases fail when the answer is paused, and
+keep one separate case that pauses it on purpose (#1677, #1698). Assert the
+paused state on the status and the `code`, not on the wording of the message:
+the API sends one shared message for every product (#1687).
 
 ### Paired backend and app pull requests
 
