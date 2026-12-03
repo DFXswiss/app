@@ -106,6 +106,19 @@ jobs:
       - name: Check Markdown formatting
         run: npm run format:md:check
 
+      # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
+      # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
+      # and every claim names an existing suite. It needs no stack and no browser, so it runs on
+      # every pull request; a full-stack run adds the check that each claimed route was opened.
+      - name: Check route ownership
+        working-directory: e2e-stack
+        env:
+          # Ownership only: with E2E_FULL_RUN=1 the gate would also require a navigation log.
+          E2E_FULL_RUN: ''
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright test --project=coverage-gate --no-deps --reporter=list
+
   build:
     name: Build and test
     runs-on: ubuntu-latest
