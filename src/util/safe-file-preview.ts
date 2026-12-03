@@ -1,0 +1,76 @@
+// Customer files (KYC uploads, support attachments) are shown through blob: URLs, and a blob: URL
+// belongs to the app origin. The browser renders it with the blob's type, so an image/svg+xml or
+// text/html blob that staff open in a new tab ("Open image in new tab") runs its script as the app.
+// The declared content type comes from the customer's upload and never decides: the bytes do. Only
+// types that cannot carry script get a blob: URL; every other file is offered as a download only.
+
+export const PDF_TYPE = 'application/pdf';
+export const NO_PREVIEW_TYPE = 'application/octet-stream';
+
+const HEIC_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'];
+const HEIF_BRANDS = ['mif1', 'msf1'];
+
+export const INLINE_PREVIEW_TYPES: readonly string[] = [
+  PDF_TYPE,
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+];
+
+export interface FilePreviewSource {
+  // Absent when the bytes are no inline type: the file is then only offered for download.
+  url?: string;
+  contentType: string;
+}
+
+function hasBytes(bytes: ArrayLike<number>, offset: number, signature: number[]): boolean {
+  return signature.every((byte, i) => bytes[offset + i] === byte);
+}
+
+function hasText(bytes: ArrayLike<number>, offset: number, text: string): boolean {
+  return hasBytes(
+    bytes,
+    offset,
+    Array.from(text, (char) => char.charCodeAt(0)),
+  );
+}
+
+function readText(bytes: ArrayLike<number>, offset: number, length: number): string {
+  return Array.from({ length }, (_, i) => String.fromCharCode(bytes[offset + i] ?? 0)).join('');
+}
+
+// The inline type the file content really is, or undefined when it is none of them
+export function sniffInlineType(bytes: ArrayLike<number>): string | undefined {
+  if (hasText(bytes, 0, '%PDF-')) return PDF_TYPE;
+  if (hasBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (hasBytes(bytes, 0, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (hasText(bytes, 0, 'GIF87a') || hasText(bytes, 0, 'GIF89a')) return 'image/gif';
+  if (hasText(bytes, 0, 'RIFF') && hasText(bytes, 8, 'WEBP')) return 'image/webp';
+  if (hasText(bytes, 4, 'ftyp')) {
+    const brand = readText(bytes, 8, 4);
+    if (HEIC_BRANDS.includes(brand)) return 'image/heic';
+    if (HEIF_BRANDS.includes(brand)) return 'image/heif';
+  }
+  return undefined;
+}
+
+export function normalizeContentType(contentType: string): string {
+  return contentType.split(';')[0].trim().toLowerCase();
+}
+
+export function isInlinePreviewType(contentType: string): boolean {
+  return INLINE_PREVIEW_TYPES.includes(normalizeContentType(contentType));
+}
+
+// The one way to turn customer file bytes into something a compliance screen can show. The blob
+// carries the sniffed type, never the declared one.
+export function createFilePreview(data: ArrayLike<number>): FilePreviewSource {
+  const contentType = sniffInlineType(data);
+  if (!contentType) return { contentType: NO_PREVIEW_TYPE };
+
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(data)], { type: contentType }));
+  return { url, contentType };
+}

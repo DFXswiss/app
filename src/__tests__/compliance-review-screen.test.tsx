@@ -59,8 +59,14 @@ interface AmlProps {
   onScorechainCleared?: () => Promise<void>;
 }
 
+const PDF = Array.from(Buffer.from('%PDF-1.7\n'));
+const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
+const SVG_WITH_SCRIPT = Array.from(
+  Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>'),
+);
+
 interface PreviewProps {
-  preview?: { url: string; contentType: string; name: string; uid?: string };
+  preview?: { url?: string; contentType: string; name: string; uid?: string };
   onClose: () => void;
   onDownload: () => Promise<void>;
 }
@@ -468,9 +474,9 @@ beforeEach(() => {
   mockUpdateBuyFiat.mockResolvedValue(undefined);
   mockResetBuyCryptoReviewAml.mockResolvedValue(undefined);
   mockResetBuyFiatAml.mockResolvedValue(undefined);
-  mockGenerateOnboardingPdf.mockResolvedValue({ pdfData: 'AQI=', fileName: 'onboarding.pdf' });
+  mockGenerateOnboardingPdf.mockResolvedValue({ pdfData: btoa('%PDF-1.7'), fileName: 'onboarding.pdf' });
   mockCreateKycLog.mockResolvedValue(undefined);
-  mockGetKycFile.mockResolvedValue({ content: { type: 'Buffer', data: [1, 2] }, contentType: 'application/pdf' });
+  mockGetKycFile.mockResolvedValue({ content: { type: 'Buffer', data: PDF }, contentType: 'application/pdf' });
 });
 
 describe('loading and routing', () => {
@@ -554,13 +560,83 @@ describe('file preview', () => {
 
     await invoke(() => mockPreviewProps?.onDownload() ?? Promise.resolve());
     expect(mockGetKycFile).toHaveBeenLastCalledWith('file-1', 'Download');
-    expect(mockSaveBufferedFile).toHaveBeenCalledWith(
-      { type: 'Buffer', data: [1, 2] },
-      'application/pdf',
-      'document.pdf',
-    );
+    expect(mockSaveBufferedFile).toHaveBeenCalledWith({ type: 'Buffer', data: PDF }, 'application/pdf', 'document.pdf');
     view.unmount();
     expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:preview');
+  });
+
+  describe('SEC-073: customer file content decides the preview, not the declared type', () => {
+    // Compared by type: a failing diff of jsdom Blob objects crashes Jest's matcher output
+    function createdBlobTypes(): string[] {
+      return (mockCreateObjectURL.mock.calls as unknown as [Blob][]).map(([blob]) => blob.type);
+    }
+
+    it.each(['image/svg+xml', 'image/png', 'application/pdf', 'text/html', ''])(
+      'creates no blob URL for an SVG with script declared as "%s"',
+      async (contentType) => {
+        const view = await renderLoaded();
+        fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+        mockGetKycFile.mockResolvedValueOnce({ content: { type: 'Buffer', data: SVG_WITH_SCRIPT }, contentType });
+
+        await invoke(() => mockReviewProps?.onOpenFile(mockFile({ name: 'ausweis.svg' })) ?? Promise.resolve());
+
+        expect(createdBlobTypes()).toEqual([]);
+        expect(mockPreviewProps?.preview).toEqual({
+          url: undefined,
+          contentType: 'application/octet-stream',
+          name: 'ausweis.svg',
+          uid: 'file-1',
+        });
+        view.unmount();
+        expect(mockRevokeObjectURL).not.toHaveBeenCalled();
+      },
+    );
+
+    it('downloads an SVG through a second API fetch instead of showing it', async () => {
+      await renderLoaded();
+      fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+      const svg = { content: { type: 'Buffer', data: SVG_WITH_SCRIPT }, contentType: 'image/svg+xml' };
+      mockGetKycFile.mockResolvedValueOnce(svg).mockResolvedValueOnce(svg);
+
+      await invoke(() => mockReviewProps?.onOpenFile(mockFile({ name: 'ausweis.svg' })) ?? Promise.resolve());
+      await invoke(() => mockPreviewProps?.onDownload() ?? Promise.resolve());
+
+      expect(mockGetKycFile).toHaveBeenLastCalledWith('file-1', 'Download');
+      expect(mockSaveBufferedFile).toHaveBeenCalledWith(svg.content, 'image/svg+xml', 'ausweis.svg');
+    });
+
+    it('shows a real JPEG with its sniffed type even when the declared type is SVG', async () => {
+      await renderLoaded();
+      fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+      mockGetKycFile.mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG }, contentType: 'image/svg+xml' });
+
+      await invoke(() => mockReviewProps?.onOpenFile(mockFile({ name: 'ausweis.jpg' })) ?? Promise.resolve());
+
+      expect(createdBlobTypes()).toEqual(['image/jpeg']);
+      expect(mockPreviewProps?.preview).toMatchObject({ url: 'blob:preview', contentType: 'image/jpeg' });
+    });
+
+    it('does not show a generated onboarding document that is not a PDF', async () => {
+      mockTabParam = 'freigabe';
+      mockGenerateOnboardingPdf.mockResolvedValueOnce({ pdfData: btoa('<svg><script/></svg>'), fileName: 'x.pdf' });
+      await renderLoaded();
+
+      await invoke(
+        () =>
+          mockFreigabeProps?.onSave({
+            stepId: 8,
+            status: 'Completed',
+            pdfData: { finalDecision: 'Pass', processedBy: 'Clerk' },
+          }) ?? Promise.resolve(),
+      );
+
+      expect(createdBlobTypes()).toEqual([]);
+      expect(mockPreviewProps?.preview).toEqual({
+        url: undefined,
+        contentType: 'application/octet-stream',
+        name: 'x.pdf',
+      });
+    });
   });
 
   it.each([

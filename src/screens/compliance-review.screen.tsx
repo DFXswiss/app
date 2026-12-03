@@ -20,6 +20,7 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
 function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
@@ -73,7 +74,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
   const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
   const [isSaving, setIsSaving] = useState(false);
-  const [preview, setPreview] = useState<{ url: string; contentType: string; name: string; uid?: string }>();
+  const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
   const loadData = useCallback(
@@ -110,7 +111,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   useEffect(() => {
     return () => {
-      if (preview) URL.revokeObjectURL(preview.url);
+      if (preview?.url) URL.revokeObjectURL(preview.url);
     };
   }, [preview]);
 
@@ -122,14 +123,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   async function openFile(file: KycFile): Promise<void> {
     try {
-      const { content, contentType } = await getKycFile(file.uid, 'View');
+      const { content } = await getKycFile(file.uid, 'View');
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
         setError('Invalid file type');
         return;
       }
-      const blob = new Blob([new Uint8Array(content.data)], { type: contentType });
-      const url = URL.createObjectURL(blob);
-      setPreview({ url, contentType, name: file.name, uid: file.uid });
+      setPreview({ ...createFilePreview(content.data), name: file.name, uid: file.uid });
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error loading file');
     }
@@ -194,15 +193,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
           const { pdfData, fileName } = await generateOnboardingPdf(+userDataId, params.pdfData);
 
           // Show PDF in preview
-          const byteCharacters = atob(pdfData);
-          const byteNumbers = new Array(byteCharacters.length);
-          for (let i = 0; i < byteCharacters.length; i++) {
-            byteNumbers[i] = byteCharacters.charCodeAt(i);
-          }
-          const byteArray = new Uint8Array(byteNumbers);
-          const blob = new Blob([byteArray], { type: 'application/pdf' });
-          const url = URL.createObjectURL(blob);
-          setPreview({ url, contentType: 'application/pdf', name: fileName });
+          const bytes = Array.from(atob(pdfData), (char) => char.charCodeAt(0));
+          setPreview({ ...createFilePreview(bytes), name: fileName });
         } catch (e) {
           console.error('Failed to generate PDF:', e);
         }

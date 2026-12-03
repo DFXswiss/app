@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { isInlinePreviewType, normalizeContentType, PDF_TYPE } from 'src/util/safe-file-preview';
 
 interface FilePreviewPanelProps {
-  preview?: { url: string; contentType: string; name: string };
+  // url is absent when the file is no inline type (see createFilePreview): only Download is offered
+  preview?: { url?: string; contentType: string; name: string };
   label: string;
   onClose: () => void;
   // Must hit the API again — viewing and downloading are two audit events and must not share the
@@ -9,21 +11,14 @@ interface FilePreviewPanelProps {
   onDownload?: () => void | Promise<void>;
 }
 
-// A file is shown inline when the browser can render it (images, PDF). Non-PDF files get a Download
-// button that the parent must implement as a second API fetch (logged as download). PDFs have no
-// Download button — save stays on the browser PDF toolbar. An image the browser cannot decode
-// (e.g. HEIC outside Safari) falls back to the hint instead of a broken image.
-function normalizeContentType(contentType: string): string {
-  return contentType.split(';')[0].trim().toLowerCase();
-}
-
+// A file is shown inline only when it has a preview URL and its type is on the inline allowlist (PDF
+// and raster images, never SVG or markup): a blob: URL in the page can be opened in a new tab, where
+// a scriptable type runs as the app. Non-PDF files get a Download button that the parent must
+// implement as a second API fetch (logged as download). PDFs have no Download button — save stays on
+// the browser PDF toolbar. An image the browser cannot decode (e.g. HEIC outside Safari) falls back
+// to the hint instead of a broken image.
 function isPdf(contentType: string): boolean {
-  return normalizeContentType(contentType) === 'application/pdf';
-}
-
-function canPreview(contentType: string): boolean {
-  const normalized = normalizeContentType(contentType);
-  return normalized.startsWith('image/') || isPdf(contentType);
+  return normalizeContentType(contentType) === PDF_TYPE;
 }
 
 export function FilePreviewPanel({ preview, label, onClose, onDownload }: FilePreviewPanelProps): JSX.Element {
@@ -31,7 +26,7 @@ export function FilePreviewPanel({ preview, label, onClose, onDownload }: FilePr
   const [isDownloading, setIsDownloading] = useState(false);
   const downloadBusyRef = useRef(false);
   const downloadGenRef = useRef(0);
-  const showHint = preview && (!canPreview(preview.contentType) || undecodableUrl === preview.url);
+  const inlineUrl = preview?.url && isInlinePreviewType(preview.contentType) ? preview.url : undefined;
 
   useEffect(() => {
     downloadGenRef.current += 1;
@@ -45,7 +40,7 @@ export function FilePreviewPanel({ preview, label, onClose, onDownload }: FilePr
         <h2 className="text-dfxGray-700 truncate min-w-0">{preview ? preview.name : label}</h2>
         {preview && (
           <div className="flex items-center gap-2 shrink-0">
-            {onDownload && !isPdf(preview.contentType) && (
+            {onDownload && !(inlineUrl && isPdf(preview.contentType)) && (
               <button
                 type="button"
                 disabled={isDownloading}
@@ -71,27 +66,31 @@ export function FilePreviewPanel({ preview, label, onClose, onDownload }: FilePr
           </div>
         )}
       </div>
-      <div className="bg-white rounded-lg shadow-sm h-[70vh] flex items-center justify-center">
-        {!preview ? (
-          <div className="text-dfxGray-700 text-sm">Click a file to preview</div>
-        ) : showHint ? (
-          <div className="text-dfxGray-700 text-sm">No preview for this format, download it instead.</div>
-        ) : isPdf(preview.contentType) ? (
-          <embed src={`${preview.url}#navpanes=0`} type="application/pdf" className="w-full h-full" />
-        ) : (
-          <img
-            key={preview.url}
-            src={preview.url}
-            alt={preview.name}
-            className="max-w-full max-h-full object-contain"
-            onError={(event) => {
-              if (event.currentTarget.src === preview.url) {
-                setUndecodableUrl(preview.url);
-              }
-            }}
-          />
-        )}
-      </div>
+      <div className="bg-white rounded-lg shadow-sm h-[70vh] flex items-center justify-center">{renderBody()}</div>
     </div>
   );
+
+  function renderBody(): JSX.Element {
+    if (!preview) return <div className="text-dfxGray-700 text-sm">Click a file to preview</div>;
+    if (!inlineUrl || undecodableUrl === inlineUrl) {
+      return <div className="text-dfxGray-700 text-sm">No preview for this format, download it instead.</div>;
+    }
+    if (isPdf(preview.contentType)) {
+      return <embed src={`${inlineUrl}#navpanes=0`} type={PDF_TYPE} className="w-full h-full" />;
+    }
+    const url = inlineUrl;
+    return (
+      <img
+        key={url}
+        src={url}
+        alt={preview.name}
+        className="max-w-full max-h-full object-contain"
+        onError={(event) => {
+          if (event.currentTarget.src === url) {
+            setUndecodableUrl(url);
+          }
+        }}
+      />
+    );
+  }
 }
