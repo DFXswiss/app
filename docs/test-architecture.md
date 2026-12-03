@@ -264,6 +264,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `user_data.verifiedName` by SQL before the search, because no identification runs in the stack. A green
   run proves that the search lists the stored name next to the transaction, not that an identification
   sets it.
+- **The CSV export test writes the KYC file, the verified name and the AML list dates itself.**
+  `e2e-stack/specs/compliance.spec.ts` (`compliance CSV exports write a formula-like customer name as text`)
+  sets `user_data.kycFileId`, `verifiedName`, `amlListAddedDate` and `amlListExpiredDate` by SQL, because no
+  identification or AML listing runs in the stack. A green run proves that the three exports write that stored
+  name as a text cell, not that an identification or an AML listing produces such a row.
+- **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
+  `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
+  that the three lists render those rows, not that the API returns them or that the export is escaped (that is
+  the full-stack test above).
+- **The failed-mail-login visual fails the redirect call itself.** `e2e/error-screen.spec.ts` (variant 3)
+  answers `GET /v1/auth/mail/redirect` with HTTP 503 and a fixed message. A green run proves how the error
+  screen shows a message handed over in router state, not that the API ever fails that call or returns that
+  message.
 - **The non-Frick buy screens inject a currency list.** `e2e/buy-process.spec.ts` and
   `e2e/buy-info.spec.ts` fulfil `**/v1/fiat` with CHF, EUR, and one buyable row outside the
   Bank Frick set, and they fulfil the quote in that currency. The product does not offer that
