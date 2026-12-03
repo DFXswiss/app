@@ -8,12 +8,24 @@ describe('semicolon-csv', () => {
     });
 
     // A spreadsheet evaluates a cell that starts with = + - @ (or a tab/CR in front of one).
-    it.each(['=1+1', '+1+1', '-1+cmd', '@SUM(A1:A2)', '\t=1+1', '\r=1+1', '=HYPERLINK("http://x","y")'])(
-      'keeps %j from being evaluated as a formula',
-      (value) => {
-        expect(escapeSemicolonCsvCell(value).replace(/^"/, '').startsWith("'")).toBe(true);
-      },
-    );
+    it.each([
+      ['=1+1', "'=1+1"],
+      ['+1+1', "'+1+1"],
+      ['-1+cmd', "'-1+cmd"],
+      ['@SUM(A1:A2)', "'@SUM(A1:A2)"],
+      ['\t=1+1', "'\t=1+1"],
+      ['\r=1+1', '"\'\r=1+1"'],
+      ['=HYPERLINK("http://x","y")', '"\'=HYPERLINK(""http://x"",""y"")"'],
+      ['=1;"x', '"\'=1;""x"'],
+    ])('keeps %j from being evaluated as a formula', (value, escaped) => {
+      expect(escapeSemicolonCsvCell(value)).toBe(escaped);
+    });
+
+    it('keeps the lone dash of a missing value as it is', () => {
+      expect(escapeSemicolonCsvCell('-')).toBe('-');
+      expect(escapeCsvCell('-', { delimiter: ',', alwaysQuote: true })).toBe('"-"');
+      expect(escapeSemicolonCsvCell('--1')).toBe("'--1");
+    });
 
     it('keeps plain numbers, also negative ones, numeric', () => {
       expect(escapeSemicolonCsvCell('-12.50')).toBe('-12.50');
