@@ -425,6 +425,18 @@ test.describe('SEPA + misc e2e', () => {
     await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
   });
 
+  // A shared /stickers?route=… link puts the route into the hint. Tags in it must stay text.
+  test('/stickers unknown route with markup from the link is shown as text', async ({ page }) => {
+    const route = '<link>Pay here</link> <strong>now</strong>';
+    await page.goto(`/stickers?route=${encodeURIComponent(route)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(route, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
+  });
+
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {
     // createPaymentLink inserts a Lightning deposit_route + payment_link (SQL factory).
     const user = await createUser({

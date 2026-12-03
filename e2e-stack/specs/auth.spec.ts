@@ -1428,6 +1428,28 @@ test.describe('Auth area e2e', () => {
     await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 15000);
   });
 
+  // The API answers an unknown or used login link with a redirect to /error?msg=Login%20link%20expired.
+  // The error screen shows that known text as the app's own translation; this runs the real redirect.
+  test('/mail-login with an unknown otp shows the API reason on the error screen', async ({ page }) => {
+    await page.goto('/mail-login?otp=e2e-unknown-mail-login-code');
+
+    await page.waitForURL((url) => normPath(url.pathname) === '/error', { timeout: 30000 });
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Login link expired', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
+  });
+
+  // Anyone can link to /error?msg=…; a text the app does not own must never be shown as the error.
+  test('/error with a foreign message shows the generic text, not the message', async ({ page }) => {
+    const foreign = 'Your account is locked. Call +41 00 000 00 00 to unlock it.';
+    await page.goto(`/error?msg=${encodeURIComponent(foreign)}`);
+
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Please return to the previous page/)).toBeVisible();
+    await expect(page.getByText(foreign)).toHaveCount(0);
+    await expect(page.getByText(/account is locked/)).toHaveCount(0);
+  });
+
   // ---------------------------------------------------------------------------
   // /2fa — kyc-code / mail branch for customer accounts
   // ---------------------------------------------------------------------------
@@ -1503,8 +1525,10 @@ test.describe('Auth area e2e', () => {
       .toBe('/error');
 
     await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible();
-    // API NotFoundException message for unknown code.
+    // API NotFoundException message for unknown code, handed to the error screen in router state.
     await expect(page.getByText(/Account merge information not found|Invalid link/i)).toBeVisible();
+    // The message no longer travels in the URL, where a foreign link could set it.
+    expect(new URL(page.url()).searchParams.has('msg')).toBe(false);
   });
 
   test('/account-merge?otp=… adds wallet address (UI + Postgres)', async ({ page }) => {

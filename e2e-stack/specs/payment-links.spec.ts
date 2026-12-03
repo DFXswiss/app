@@ -815,4 +815,17 @@ test.describe('Payment links / routes / invoice', () => {
     // Fields re-disabled after failed validation.
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
   });
+
+  // A shared /invoice?recipient=… link puts the name into the hint. Tags in it must stay text: no
+  // link, no bold text of the attacker's choosing.
+  test('/invoice: an unknown recipient with markup from the link is shown as text', async ({ page }) => {
+    const recipient = '<link>Pay here</link> <strong>now</strong>';
+    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(recipient, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
+  });
 });
