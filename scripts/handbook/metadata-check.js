@@ -10,14 +10,15 @@
  *
  * - Every screenshot group the build renders has an entry in metadata.json
  *   with a non-empty title and description.
- * - Every handbook spec (a Playwright spec under e2e/ that takes screenshots)
- *   has an entry named after the spec.
+ * - Every handbook spec (a Playwright spec under e2e/ whose own source calls
+ *   toHaveScreenshot or toMatchSnapshot) has an entry named after the spec.
  * - Every entry (except the reserved "docs" key) names a screenshot group, so
  *   a spec registered in metadata.json has committed baselines.
  *
- * KNOWN_ORPHANS lists the entries whose spec has no committed baseline yet on
- * the base branch. It may only shrink: an entry that gets its baselines, or
- * leaves metadata.json, must leave the list too.
+ * KNOWN_ORPHANS lists the entries whose spec had no committed baseline when
+ * this check was introduced. An entry that gets its baselines, or leaves
+ * metadata.json, must leave the list. A test pins the list, so adding a name
+ * shows up in the diff and needs the reviewer's written grant.
  *
  * Usage (lint job of the PR workflow): node scripts/handbook/metadata-check.js
  */

@@ -420,9 +420,9 @@ guard clauses and the state combinations a screen only reaches in production. If
 a line genuinely cannot be exercised, delete it rather than excluding it from the
 measurement.
 
-CI runs the Jest suite without a coverage gate; the pairing Node suite is
-enforced at 100 % lines, branches and functions, and the review-gate Python
-suite at 100 % lines and branches.
+CI runs the Jest suite without a coverage gate; the Node suites of the pairing
+coordinator and of the lint-job checks are enforced at 100 % lines, branches
+and functions, and the review-gate Python suite at 100 % lines and branches.
 The rule is still mandatory for every file (see
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory)) and
 reviewers reject a pull request that leaves a touched file below 100 %: state
@@ -522,12 +522,16 @@ matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
 
 The registration is enforced by `node scripts/handbook/metadata-check.js`, which
 the lint job runs on every pull request. It fails when a screenshot group the
-build renders has no `metadata.json` entry, when a spec under `e2e/` that takes
-screenshots has none, when an entry lacks a title or a description, and when an
-entry has no committed baselines. The specs listed in its `KNOWN_ORPHANS` had no
-committed baseline when the check was introduced; that list may only shrink.
-Whether every changed screen and every visual variant has a baseline is still
-checked in review: the check sees files, not screens.
+build renders has no `metadata.json` entry, when a spec under `e2e/` whose own
+source calls `toHaveScreenshot` or `toMatchSnapshot` has none, when an entry
+lacks a title or a description, and when an entry has no committed baselines.
+The specs listed in its `KNOWN_ORPHANS` had no committed baseline when the check
+was introduced. A spec that leaves the list never returns to it. Adding a new
+spec to the list (for example because its baselines can only be taken on macOS
+and you have none) is a declared deviation that needs the reviewer's written
+grant; a test pins the list, so the addition shows in the diff. Whether every
+changed screen and every visual variant has a baseline is still checked in
+review: the check sees files, not screens.
 
 ## Colours come from the Tailwind theme
 

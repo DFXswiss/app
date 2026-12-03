@@ -101,7 +101,17 @@ test('a known orphan that got its baselines or left the metadata must leave the 
   );
 });
 
-test('the default known orphans are the ones on the base branch', () => {
+test('the default known orphans are the six of the base branch, and nothing else', () => {
+  // Pinned on purpose: a name added to KNOWN_ORPHANS must change this test too, so the addition is
+  // visible in the diff and needs the reviewer's written grant (CONTRIBUTING.md, "Handbook").
+  assert.deepEqual(KNOWN_ORPHANS, [
+    'compliance-bank-tx-return',
+    'compliance-pending-merges',
+    'home-wallet-tile',
+    'login-wallets',
+    'support-kyc-file-transfer',
+    'test-simulation',
+  ]);
   const metadata = Object.fromEntries(KNOWN_ORPHANS.map((key) => [key, entry()]));
   assert.deepEqual(checkMetadata({ metadata, groups: new Set(), specs: new Set(KNOWN_ORPHANS) }), []);
 });
