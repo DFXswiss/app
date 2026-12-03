@@ -121,6 +121,83 @@ app or handbook code may live under `app.dfx.swiss` other than PRD itself; the h
 they only answer with a 301 redirect to the new host, keeping path and query. Passkeys created on the retired
 hosts do not work on the new ones; test users create new passkeys on DEV and STG.
 
+### When the PRD workflow cannot run
+
+`PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
+`dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
+`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps:
+
+```bash
+# Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
+# ~/dfx-app-prd-out, must neither lie inside the checkout nor contain it, and is replaced only when it is
+# empty or the output of an earlier build
+bash scripts/deploy-prd-by-hand.sh build              # origin/main; deploys nothing; prints the fingerprint
+EXPECTED_FINGERPRINT=<fingerprint> bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh publish
+```
+
+`build` clones the repository into a fresh temporary directory, so no `.env.local` or other ignored file of
+the checkout reaches the build, and runs npm with a fixed environment (`env -i` with `PATH`, `HOME`,
+`TMPDIR`, `LANG`, proxies, `NODE_OPTIONS` and `CI=true` as on GitHub Actions), so no `REACT_APP_*`,
+`PUBLIC_URL`, `CUSTOM_CHUNK_PATH` or other build variable of the shell reaches it. It runs what `prd.yml`
+runs on `origin/main`: `npm ci`, lint, the Jest suite, `npm run build` with the build id
+`manual-<random>-<commit>` and `npm run widget`, and copies the widget the same way. It writes the build id
+to `deploy-id.txt`, copies `build/`, `functions/` and the script of the built commit (`tools/`; the running
+script must be identical to it) to `$OUT` and writes `SHA256SUMS`. A commit older than the script (as `main`
+is until the first release with it) has no copy; then `build` takes the script of the checkout, only when it
+is committed and unchanged, and says so. `build <ref>` builds another ref (for example the head of a
+release pull request) for checks only: `publish` refuses every build whose source commit is not the head of
+`main` on GitHub, so what goes to PRD is the reviewed release, never a `develop` or feature head.
+
+`check` (also run by `build`, `pack` and `publish`) refuses the output when `SHA256SUMS` does not match or
+does not list every file of `build/`, `functions/` and `tools/`, when `$OUT` holds anything else (a
+`wrangler.toml`, for example) or a symlink, when `version.json` does not name the source commit, when the
+build id is not in the bundle, when the bundle names any API address other than `https://api.dfx.swiss`,
+when `index.html` is not built for `https://app.dfx.swiss`, or when `_headers`, `_routes.json`, the widget
+or `functions/[[path]].js` is missing. It prints the fingerprint, the SHA-256 of `SHA256SUMS`.
+
+The machine that builds need not be the one that publishes. `pack` writes the checked build as
+`dfx-app-prd-<build id>.tar.gz` next to `$OUT`, with a `.sha256` file. The person who publishes needs no
+checkout and no build, only `curl`, `tar`, `shasum` (or `sha256sum`) and Node 20 or later for `wrangler`.
+The builder reports the fingerprint on another channel than the archive. The person who publishes checks the
+archive with their own tools first, so that not even a changed script can hide a difference:
+
+```bash
+shasum -a 256 -c dfx-app-prd-<build id>.tar.gz.sha256 && tar -xzf dfx-app-prd-<build id>.tar.gz
+(cd dfx-app-prd-<build id> && shasum -a 256 -c SHA256SUMS >/dev/null && shasum -a 256 SHA256SUMS)
+EXPECTED_FINGERPRINT=<reported fingerprint> bash dfx-app-prd-<build id>/tools/deploy-prd-by-hand.sh publish
+```
+
+`publish` runs `check`, refuses without `EXPECTED_FINGERPRINT` or with another one, refuses a source commit
+that is not the head of `main`, refuses a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc` in `$OUT` or
+any directory above it (wrangler would read it), signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN` together with
+`CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
+`wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
+`functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 12 times),
+because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
+names the source commit. It signs out again when it signed in.
+
+`bash scripts/deploy-prd-by-hand.test.sh` tests `build` (with `npm` and `node` replaced by stubs), `check`,
+`pack`, `publish`, the smoke test and `rollback` against a local git repository in place of GitHub, a fake
+`wrangler` and a local HTTP server in place of app.dfx.swiss, the GitHub API and the Cloudflare API; nothing
+leaves the machine. Its `DEPLOY_TEST_*` variables work only all together: with one of them missing the script
+refuses to run. The PR workflow runs the test file in its lint job.
+
+Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
+`$OUT/deployments-before.txt`.
+
+```bash
+bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh rollback <deployment-id>
+```
+
+With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, this calls the Pages rollback API; without them it
+prints the way in the dashboard (Workers & Pages > `dfx-app-prd` > Deployments > Rollback). A rollback takes
+effect at once and needs no build.
+
+The person who publishes needs a Cloudflare account membership with Pages edit rights on the account of
+`dfx-app-prd` (or an API token with `Account > Cloudflare Pages > Edit`). Building needs only read access to this
+repository. What goes to `main` still goes through the release pull request and its review.
+
 ### Report every bug you find, including pre-existing ones
 
 A defect in code a pull request touches is reported as a bug — with the same
@@ -155,6 +232,22 @@ Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move t
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
+
+## Staff screens
+
+- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
+  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
+  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
+  operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
+  and the change as two browser requests: a browser that switches customers, reloads or closes
+  between them leaves a change without its log entry (#1682).
+- **Late answers.** A request whose answer updates a form (save, load, delete) carries an attempt
+  number that the screen raises on every account switch, while a lock keeps a second save from
+  overlapping the first. An answer whose number is no longer current closes no form, releases no
+  lock and shows no message; checking the account id is not enough, because A → B → A makes an old
+  answer match again (#1684). When a late save succeeded and its account is shown again, the reload
+  of that account still runs (#1686).
 
 ## Testing
 
@@ -408,6 +501,20 @@ at all, add one next to the existing specs in `e2e/` — a spec that navigates t
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.
 
+A visual variant is every state a visitor can see after the change: the resting
+view of a loaded form or panel with its new lines, each error message a save
+can show, and the confirmation. An existing full-page baseline that shows the
+changed area is affected by the change too; regenerate it. Name every variant
+you leave out, one by one, in the declared deviation of the pull request (#1682
+added the save's not-enabled error as `compliance-user-20`; #1731 had to name
+the loaded form's new line in its deviation, not only the confirmation).
+
+A handbook spec that answers the API itself (`page.route(…)`) only brings the
+screen into the state it photographs and takes the screenshot; clicking Save to
+show a save error answered by a fixture is fine. It does not assert the outcome
+of a change against the intercepted answer: checking what a save, reset or other
+change did is the real test's job in `e2e-stack/` (#1724).
+
 The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling
 back to a title derived from the file name — only an orphaned entry, one with no
@@ -449,6 +556,15 @@ it at the call site moves endpoint knowledge — verb, query shape, response typ
 into this repository, where it goes stale silently: the SDK gets updated, the call
 site does not, and `call<T>()` type-checks against the generic you asserted
 yourself, so nothing fails at build time.
+
+The rule covers the route families the SDK encapsulates. Staff routes for which
+the SDK has no hook family — the compliance and support lists, the `userData`
+operator routes, the onboarding-fee and risk-status routes — go through
+`useGuardedApi().call` in a hook under `src/hooks/`, like the existing staff
+hooks (`risk-status.hook.ts`, `user-data-operator-mutation.hook.ts`). Check
+`packages/react/src/hooks/` in DFXswiss/packages, or the installed
+`@dfx.swiss/react`, before you ask for an SDK change: demanding a new
+SDK family for one staff route is not a finding (#1696, #1699).
 
 ## Full-stack E2E tests
 
@@ -520,6 +636,14 @@ changes it, including `added`, `modified`, `renamed`, `copied`, and `changed`
 rows. A row with status `removed` or `unchanged` is inactive. An unchanged copy
 inherited from `develop` does not pair anything, and deleting it removes the
 pairing.
+
+Check the pull request's file list after every rebase or merge of the base:
+`gh pr diff <n> --name-only` must still list `e2e-companion.json`. When
+`develop` already carries the same pointer, a rebase drops the file from the
+diff without a conflict and the pair goes inactive silently; change the file's
+layout (for example one key per line) so that it is in the diff again (#1685).
+On a conflict with another pointer on `develop`, keep this pull request's
+companion.
 
 Both companion files must be active and name each other's pull request. Both
 pull requests must target `develop`. Every **open** side's exact head must
