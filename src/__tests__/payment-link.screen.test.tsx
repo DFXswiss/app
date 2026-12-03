@@ -14,7 +14,6 @@ const mockSetSessionApiUrl = jest.fn();
 const mockSetPaymentIdentifier = jest.fn();
 const mockFetchPayRequest = jest.fn();
 const mockFetchPaymentIdentifier = jest.fn();
-const mockPayWithMetaMask = jest.fn();
 const mockCopy: jest.Mock<unknown, unknown[]> = jest.fn();
 const mockOpen = jest.fn();
 const mockScrollIntoView = jest.fn();
@@ -69,15 +68,6 @@ interface MockPaymentLinkContext {
   paymentIdentifier: string | undefined;
   isLoadingPaymentIdentifier: boolean;
   paymentStatus: string;
-  isLoadingMetaMask: boolean;
-  metaMaskInfo:
-    | {
-        transferAmount: number;
-        transferAsset: { name: string; blockchain: string };
-      }
-    | undefined;
-  metaMaskError: string | undefined;
-  isMetaMaskPaying: boolean;
   isMerchantMode: boolean;
   showAssets: boolean;
   showMap: boolean;
@@ -86,7 +76,6 @@ interface MockPaymentLinkContext {
   setPaymentIdentifier: jest.Mock;
   fetchPayRequest: jest.Mock;
   fetchPaymentIdentifier: jest.Mock;
-  payWithMetaMask: jest.Mock;
 }
 
 interface MockWalletsHook {
@@ -497,10 +486,6 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.paymentIdentifier = undefined;
   mockPaymentLinkContext.isLoadingPaymentIdentifier = false;
   mockPaymentLinkContext.paymentStatus = PaymentLinkPaymentStatus.PENDING;
-  mockPaymentLinkContext.isLoadingMetaMask = false;
-  mockPaymentLinkContext.metaMaskInfo = undefined;
-  mockPaymentLinkContext.metaMaskError = undefined;
-  mockPaymentLinkContext.isMetaMaskPaying = false;
   mockPaymentLinkContext.isMerchantMode = false;
   mockPaymentLinkContext.showAssets = false;
   mockPaymentLinkContext.showMap = false;
@@ -509,7 +494,6 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.setPaymentIdentifier = mockSetPaymentIdentifier;
   mockPaymentLinkContext.fetchPayRequest = mockFetchPayRequest;
   mockPaymentLinkContext.fetchPaymentIdentifier = mockFetchPaymentIdentifier;
-  mockPaymentLinkContext.payWithMetaMask = mockPayWithMetaMask;
 }
 
 function resetWalletsHook(): void {
@@ -587,15 +571,6 @@ describe('PaymentLinkScreen', () => {
 
     it('shows a loading spinner when payRequest is missing', () => {
       mockPaymentLinkContext.payRequest = undefined;
-
-      renderScreen();
-
-      expect(screen.getByRole('progressbar')).toBeInTheDocument();
-      expect(screen.queryByText('Cafe')).not.toBeInTheDocument();
-    });
-
-    it('shows a loading spinner when isLoadingMetaMask', () => {
-      mockPaymentLinkContext.isLoadingMetaMask = true;
 
       renderScreen();
 
@@ -1002,27 +977,6 @@ describe('PaymentLinkScreen', () => {
     it('hides the standards dropdown when paymentStandards is empty', () => {
       mockPaymentLinkContext.paymentStandards = [];
       mockPaymentLinkContext.payRequest = quotedPayRequest();
-
-      renderScreen();
-
-      expect(screen.queryByTestId('dropdown-paymentStandard')).not.toBeInTheDocument();
-    });
-
-    it('hides the standards dropdown when metaMaskInfo is set', () => {
-      mockPaymentLinkContext.paymentStandards = [openCryptoPayStandard];
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 1,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
-
-      renderScreen();
-
-      expect(screen.queryByTestId('dropdown-paymentStandard')).not.toBeInTheDocument();
-    });
-
-    it('hides the standards dropdown when metaMaskError is set', () => {
-      mockPaymentLinkContext.paymentStandards = [openCryptoPayStandard];
-      mockPaymentLinkContext.metaMaskError = 'MetaMask unavailable';
 
       renderScreen();
 
@@ -1564,43 +1518,16 @@ describe('PaymentLinkScreen', () => {
     });
   });
 
-  describe('MetaMask', () => {
-    it('shows MetaMask error text', () => {
-      mockPaymentLinkContext.metaMaskError = 'Please connect MetaMask';
+  describe('wallet in-app browser', () => {
+    // EVM is paid only as a signed transaction the backend broadcasts (DFXswiss/backend#6454); the page offers no
+    // direct wallet payment
+    it('offers no direct Pay button for an EVM quote, only the OpenCryptoPay path', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
 
       renderScreen();
 
-      expect(screen.getByText('Please connect MetaMask')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
-    });
-
-    it('calls payWithMetaMask from the info pay button', () => {
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 3,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
-
-      renderScreen();
-
-      const pay = screen.getByRole('button', { name: 'Pay' });
-      expect(pay).toHaveAttribute('data-loading', 'false');
-      fireEvent.click(pay);
-      expect(mockPayWithMetaMask).toHaveBeenCalled();
-    });
-
-    it('calls payWithMetaMask while isMetaMaskPaying', () => {
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 3,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
-      mockPaymentLinkContext.isMetaMaskPaying = true;
-
-      renderScreen();
-
-      const pay = screen.getByRole('button', { name: 'Pay' });
-      expect(pay).toHaveAttribute('data-loading', 'true');
-      fireEvent.click(pay);
-      expect(mockPayWithMetaMask).toHaveBeenCalled();
+      expect(screen.getByText('Scan the QR-Code with a compatible app to complete the payment.')).toBeInTheDocument();
     });
   });
 
