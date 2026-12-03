@@ -688,6 +688,111 @@ describe('file preview', () => {
   });
 });
 
+// One customer's KYC file must never be shown, downloaded or reported under another customer's account
+describe('file preview across an account change', () => {
+  type Deferred = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function openAccount43(view: RenderResult): Promise<void> {
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+  }
+
+  function errorShown(): boolean {
+    return screen.queryByText(/^error:/) !== null;
+  }
+
+  it('closes and revokes the open file when another account is opened', async () => {
+    const view = await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile()) ?? Promise.resolve());
+    expect(mockPreviewProps?.preview?.name).toBe('document.pdf');
+
+    await openAccount43(view);
+
+    expect(mockPreviewProps?.preview).toBeUndefined();
+    expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:preview');
+  });
+
+  it.each([
+    ['a late file', (file: Deferred) => file.resolve({ content: { type: 'Buffer', data: PDF } })],
+    ['a late file error', (file: Deferred) => file.reject(new Error('open failed'))],
+  ])('drops %s of the previous account', async (_name, settle) => {
+    const view = await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+    const file = deferred<unknown>();
+    mockGetKycFile.mockReturnValueOnce(file.promise);
+    const opening = mockReviewProps?.onOpenFile(mockFile());
+
+    await openAccount43(view);
+    await act(async () => {
+      settle(file);
+      await opening;
+    });
+
+    expect(mockPreviewProps?.preview).toBeUndefined();
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
+    expect(errorShown()).toBe(false);
+  });
+
+  it.each([
+    [
+      'a late download',
+      (file: Deferred) => file.resolve({ content: { type: 'Buffer', data: PDF }, contentType: 'application/pdf' }),
+    ],
+    ['a late download error', (file: Deferred) => file.reject(new Error('download failed'))],
+  ])('drops %s of the previous account', async (_name, settle) => {
+    const view = await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile()) ?? Promise.resolve());
+    const file = deferred<unknown>();
+    mockGetKycFile.mockReturnValueOnce(file.promise);
+    const downloading = mockPreviewProps?.onDownload();
+
+    await openAccount43(view);
+    await act(async () => {
+      settle(file);
+      await downloading;
+    });
+
+    expect(mockSaveBufferedFile).not.toHaveBeenCalled();
+    expect(errorShown()).toBe(false);
+  });
+
+  it('does not show the onboarding PDF of the previous account', async () => {
+    mockTabParam = 'freigabe';
+    const view = await renderLoaded();
+    const pdf = deferred<{ pdfData: string; fileName: string }>();
+    mockGenerateOnboardingPdf.mockReturnValueOnce(pdf.promise);
+    const saving = mockFreigabeProps?.onSave({
+      stepId: 8,
+      status: 'Completed',
+      pdfData: { finalDecision: 'Pass', processedBy: 'Clerk' },
+    });
+    await waitFor(() => expect(mockGenerateOnboardingPdf).toHaveBeenCalled());
+
+    await openAccount43(view);
+    await act(async () => {
+      pdf.resolve({ pdfData: btoa('%PDF-1.7'), fileName: 'onboarding.pdf' });
+      await saving;
+    });
+
+    expect(mockPreviewProps?.preview).toBeUndefined();
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
+  });
+});
+
 describe('save handlers', () => {
   it('saves a basic Freigabe step', async () => {
     mockTabParam = 'freigabe';

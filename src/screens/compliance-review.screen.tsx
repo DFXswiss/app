@@ -66,15 +66,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // The panels stay mounted until this render. Clear the previous account before paint, or its waiver
   // row still shows on the new route and can reload the old account over the new one.
   const [shownId, setShownId] = useState(userDataId);
+  const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
+  const [isSaving, setIsSaving] = useState(false);
+  const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
     setError(undefined);
     setIsLoading(true);
+    // A customer's file must never stay open next to another customer's account
+    setPreview(undefined);
   }
-  const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
-  const [isSaving, setIsSaving] = useState(false);
-  const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
   const loadData = useCallback(
@@ -121,29 +123,36 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   const account = data;
 
+  // A file answer that arrives after the clerk opened another account belongs to the previous one: drop it
   async function openFile(file: KycFile): Promise<void> {
+    const id = routeIdRef.current;
     try {
       const { content } = await getKycFile(file.uid, 'View');
+      if (routeIdRef.current !== id) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
         setError('Invalid file type');
         return;
       }
       setPreview({ ...createFilePreview(content.data), name: file.name, uid: file.uid });
     } catch (e: unknown) {
+      if (routeIdRef.current !== id) return;
       setError(e instanceof Error ? e.message : 'Error loading file');
     }
   }
 
   async function downloadPreview(): Promise<void> {
     if (!preview?.uid) return;
+    const id = routeIdRef.current;
     try {
       const { content, contentType } = await getKycFile(preview.uid, 'Download');
+      if (routeIdRef.current !== id) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
         setError('Invalid file type');
         return;
       }
       saveBufferedFile(content, contentType, preview.name);
     } catch (e: unknown) {
+      if (routeIdRef.current !== id) return;
       setError(e instanceof Error ? e.message : 'Error downloading file');
     }
   }
@@ -192,9 +201,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
         try {
           const { pdfData, fileName } = await generateOnboardingPdf(+userDataId, params.pdfData);
 
-          // Show PDF in preview
-          const bytes = Array.from(atob(pdfData), (char) => char.charCodeAt(0));
-          setPreview({ ...createFilePreview(bytes), name: fileName });
+          // Show PDF in preview, unless the clerk has opened another account meanwhile
+          if (routeIdRef.current === userDataId) {
+            const bytes = Array.from(atob(pdfData), (char) => char.charCodeAt(0));
+            setPreview({ ...createFilePreview(bytes), name: fileName });
+          }
         } catch (e) {
           console.error('Failed to generate PDF:', e);
         }
