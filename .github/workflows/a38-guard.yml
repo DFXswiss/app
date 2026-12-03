@@ -43,7 +43,8 @@ jobs:
   guard:
     name: dfx pr guard
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Pull-request and comment events start this job: it must end in under 10 minutes.
+    timeout-minutes: 9
     steps:
       # No actions/checkout of the PR. The composite action loads trusted code
       # from its own action_path (DFXswiss/agent) and reads the base manifest

@@ -32,7 +32,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     # Guard, not a target: both languages analyse without a build (build-mode: none).
-    timeout-minutes: 10
+    timeout-minutes: 9
     permissions:
       security-events: write
       packages: read

@@ -468,16 +468,58 @@ test('a schedule reconciles paired pull requests without running the paired stac
   }
 });
 
-test('review-comment deletion and marker removal re-evaluate the pair from event env', () => {
+test('no pull-request or comment event starts a shared paired run', () => {
   const workflow = read('.github/workflows/e2e-paired.yml');
-  assert.match(workflow, /issue_comment:\n    types: \[created, edited, deleted\]/);
+  const triggers = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /issue_comment:/, 'comments do not trigger the coordinator');
+  assert.doesNotMatch(triggers, /\n  pull_request:/, 'no pull_request trigger');
+  assert.doesNotMatch(triggers, /\n  push:/, 'no push trigger');
+  for (const trigger of ['pull_request_target:', 'schedule:', 'repository_dispatch:', 'workflow_dispatch:']) {
+    assert.ok(triggers.includes(`\n  ${trigger}`), `${trigger} stays`);
+  }
+
   const decide = step(workflow, 'Decide the starting side');
-  assert.match(decide, /COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
-  assert.match(decide, /PREVIOUS_COMMENT_BODY: \$\{\{ github\.event\.changes\.body\.from \}\}/);
-  assert.match(decide, /if \[ "\$EVENT_ACTION" = 'deleted' \]; then/);
-  assert.match(decide, /\[\[ "\$COMMENT_BODY" != \*'<!-- A38-REVIEW:v1 -->'\* \]\]/);
-  assert.match(decide, /\[\[ "\$\{PREVIOUS_COMMENT_BODY:-\}" != \*'<!-- A38-REVIEW:v1 -->'\* \]\]/);
-  assert.doesNotMatch(decide, /\$\{\{ github\.event\.comment\.body \}\}.*A38-REVIEW/);
+  assert.doesNotMatch(decide, /COMMENT_BODY|issue_comment/, 'no comment handling is left');
+  const prBranchStart = decide.indexOf(`if [ "$EVENT_NAME" = 'pull_request_target' ]; then`);
+  assert.notEqual(prBranchStart, -1, 'pull_request_target is decided explicitly');
+  const prBranch = decide.slice(prBranchStart, decide.indexOf('exit 0', prBranchStart));
+  assert.match(prBranch, /echo "run=false" >> "\$GITHUB_OUTPUT"/);
+  assert.doesNotMatch(prBranch, /run=true/, 'a pull-request event never resolves a run');
+
+  for (const name of ['run', 'publish']) {
+    assert.match(
+      job(workflow, name),
+      /github\.event_name != 'pull_request_target'/,
+      `${name} never runs on a pull-request event`,
+    );
+  }
+  assert.match(job(workflow, 'reconcile'), /if: github\.event_name == 'schedule'/);
+  assert.match(
+    job(workflow, 'resolve'),
+    /timeout-minutes: \$\{\{ github\.event_name == 'pull_request_target' && 9 \|\| 30 \}\}/,
+    'a pull-request resolve ends within 9 minutes',
+  );
+});
+
+test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
+  const pr = read('.github/workflows/pr.yml');
+  const e2eCall = job(pr, 'e2e');
+  assert.match(
+    e2eCall,
+    /full: \$\{\{ github\.event_name != 'pull_request' && \(inputs\.base_ref == '' \|\| inputs\.base_ref == 'main'\) \}\}/,
+  );
+  assert.doesNotMatch(e2eCall, /ci:full/);
+  const minutes = (name) => Number(job(pr, name).match(/\n    timeout-minutes: (\d+)\n/)?.[1]);
+  assert.ok(minutes('lint') <= 9, 'lint ends within 9 minutes');
+  const stack = read('.github/workflows/e2e-stack.yml');
+  const called = Number(
+    job(stack, 'e2e').match(/timeout-minutes: \$\{\{ \(inputs\.called && !inputs\.full\) && (\d+) \|\| 45 \}\}/)?.[1],
+  );
+  assert.ok(called > 0, 'the called path has its own limit');
+  assert.ok(minutes('build') + called <= 9, 'Build and test and Full-stack E2E together end within 9 minutes');
+  assert.match(stack, /\n  schedule:\n    - cron: '0 2 \* \* \*'\n/, 'the stack runs nightly');
+  const triggers = stack.slice(stack.indexOf('\non:\n'), stack.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /\n  (pull_request|pull_request_target|push|issue_comment):/);
 });
 
 test('paired docs describe reconcile reruns and stale running markers', () => {

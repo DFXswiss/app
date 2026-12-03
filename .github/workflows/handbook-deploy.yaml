@@ -41,7 +41,9 @@ jobs:
     name: Build, push, deploy, smoke
     # GitHub-hosted arm64 runner (free for public repositories), the platform of the image.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    # Build and push take about 1 minute, the deploy seconds; the smoke test below waits at most
+    # 3 minutes, so the whole run stays well under the guard.
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -108,14 +110,16 @@ jobs:
       - name: Smoke test public endpoint
         run: |
           set -euo pipefail
-          for i in $(seq 1 30); do
+          # At most 18 attempts 10 s apart (about 3 minutes, plus curl's own 10 s limit per
+          # attempt) so the run stays within its 9-minute guard.
+          for i in $(seq 1 18); do
             code=$(curl -sS -L --max-redirs 3 -o /dev/null -w '%{http_code}' --max-time 10 "$SMOKE_URL" || echo "000")
             if [ "$code" = "200" ]; then
               echo "handbook responded 200 after ${i} attempt(s)"
               exit 0
             fi
-            echo "[$i/30] $SMOKE_URL -> ${code} (waiting 10 s)"
+            echo "[$i/18] $SMOKE_URL -> ${code} (waiting 10 s)"
             sleep 10
           done
-          echo "::error::handbook never returned 200 within ~5 min after deploy"
+          echo "::error::handbook never returned 200 within ~3 min after deploy"
           exit 1

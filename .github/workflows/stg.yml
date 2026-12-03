@@ -19,9 +19,9 @@ jobs:
   build:
     name: Build and deploy to STG
     runs-on: ubuntu-latest
-    # Guard, not a target: the whole run, smoke test included, takes about 7 minutes on a
-    # GitHub-hosted runner.
-    timeout-minutes: 10
+    # Guard, not a target: the build takes about 5 minutes on a GitHub-hosted runner; the smoke
+    # test waits at most 4 minutes (2 x 12 attempts of at most 5 s each plus 5 s pause).
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -123,7 +123,7 @@ jobs:
 
           while [ "$attempt" -le "$max_attempts" ]; do
             cb="$(date +%s)-${attempt}"
-            if marker_body=$(curl -s --max-time 10 "${marker_url}?cb=${cb}"); then
+            if marker_body=$(curl -s --max-time 5 "${marker_url}?cb=${cb}"); then
               last_error=''
               marker_body=$(printf '%s' "$marker_body" | tr -d '\r\n')
               if [ "$marker_body" = "$expected_deploy_id" ]; then
@@ -172,7 +172,7 @@ jobs:
           any_response_received=false
 
           while [ "$attempt" -le "$max_attempts" ]; do
-            if raw=$(curl -s -D - -o /dev/null --max-time 10 -w 'HTTP_STATUS:%{http_code}\n' "$url"); then
+            if raw=$(curl -s -D - -o /dev/null --max-time 5 -w 'HTTP_STATUS:%{http_code}\n' "$url"); then
               last_error=''
               any_response_received=true
               status=$(printf '%s\n' "$raw" | sed -n 's/^HTTP_STATUS://p')

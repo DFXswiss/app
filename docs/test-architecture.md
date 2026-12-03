@@ -17,13 +17,13 @@ built yet; nothing here may describe a capability as existing when it does not.
 | Handbook metadata   | `scripts/handbook/metadata-check.js`, `groups.js`            | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines                                 | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                       |
 | Pairing coordinator | `.github/e2e-pairing/` (`*.test.mjs`, `test_review_gate.py`) | pair resolution, review-gate handling, status attestation and fail-closed invalidation of the paired E2E coordinator, against a fake GitHub API | real GitHub permissions, App installation, runner behaviour, or the shared stack run itself                                                                                                                                           | `pr.yml` on every pull request: `node --test` with 100 % lines/branches/functions for `.github/e2e-pairing/*.mjs`, and `coverage` with 100 % lines/branches for `review-gate.py` |
 | Translations        | `scripts/checks/translation-catalogs.mjs`                    | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders                                      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                       |
-| Full-stack E2E      | `e2e-stack/`                                                 | the seam between frontend, API and database: screens, contracts, persistence                                                                    | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | drafts run (mode=none without ci:full and without a pair); paired: local mode=paired-attested, stack once in the coordinator; else ci:full / main / bare dispatch                |
+| Full-stack E2E      | `e2e-stack/`                                                 | the seam between frontend, API and database: screens, contracts, persistence                                                                    | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | drafts run (mode=none unless paired; stack runs by hand); paired: local mode=paired-attested, stack once in the coordinator; else ci:full / main / bare dispatch                 |
 | Route ownership     | `e2e-stack/specs/route-coverage.spec.ts`                     | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                                                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job on every pull request: `npx playwright test --project=coverage-gate --no-deps`                                                                                 |
 | Visual regression   | `e2e/`                                                       | appearance against committed screenshot baselines                                                                                               | function                                                                                                                                                                                                                              | no                                                                                                                                                                               |
 
 A develop app/backend pull request that declares a pair runs the same stack once in the trusted
-coordinator instead of starting it in either repository's local job; a release pull request into
-`main` always runs the full stack. See
+coordinator instead of starting it in either repository's local job. PR CI never brings the stack up;
+a release pull request into `main` is merged only after a full run started by hand on its head. See
 [Paired app and backend pull requests](#paired-app-and-backend-pull-requests).
 
 The processing chain behind the API — incoming transfers, AML, purchase calculation, liquidity,
@@ -101,9 +101,10 @@ claimed route the browser never opened. That flag is declared by the run, not me
 only be set when the run really covers every spec: `e2e-stack/scripts/run.sh` sets it when it was given
 no arguments and clears it otherwise — clearing matters because `e2e-stack/compose.tests.yml` forwards
 whatever the caller's environment holds — and the CI workflow sets it when it brings the stack up (full run).
-A local develop PR without `ci:full` and without a pair never sets it; `ci:full`, PRs into `main`, and
-a bare `workflow_dispatch` (empty `base_ref`) force that full invocation. A paired run sets it in the
-trusted coordinator, which executes both exact pull-request heads once.
+PR CI never sets it: no run started by a pull request, a comment or a push may take 10 minutes or
+more, so PR CI never brings the stack up. A `workflow_dispatch` run without `base_ref` (or with a base
+other than `develop`) and the nightly run on `develop` force that full invocation. A paired run sets it
+in the trusted coordinator, which executes both exact pull-request heads once.
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
@@ -157,18 +158,22 @@ seconds for at most 60 minutes after posting the result, then reruns its
 `Full-stack E2E` job once the run has completed. After the deadline it warns
 without replacing the posted status. It never falls back to an older success
 and never matches by wildcard, so it verifies one shared run rather than
-starting a second stack. A develop pull request that declares a pair takes
-precedence over `ci:full`: the local stack scope checks the pair first and
-records `mode=paired-attested`.
+starting a second stack. The local stack scope checks the pair first and
+records `mode=paired-attested`. The execution job refuses an app head from a
+fork before it checks anything of it out, because it holds the backend deploy
+key.
 
-A push to either side posts `pending`, reruns the local required jobs, and
-invalidates the old result. Review comments do not cancel a running shared run.
+Only `workflow_dispatch`, `repository_dispatch` and the schedule start a shared
+run; a pull-request event or a comment never does. A push to the app side posts
+`pending`, reruns the local required jobs, and invalidates the old result; a
+maintainer then starts the new shared run by hand.
 A backend `repository_dispatch` takes the same invalidation path: its `before`
 head is a hint used to find the previous companion at that SHA. The coordinator
 cancels a run only after the re-resolved heads prove that a head of the pair
 moved. Merge order is free for merges into `develop`: a merged companion
 resolves through its immutable merge commit, and the remaining open side is
-then re-resolved, re-reviewed and re-attested. A companion closed without
+then re-resolved, re-reviewed and re-attested in a run a maintainer starts by
+hand. A companion closed without
 merge or merged into `main` or any other base posts `failure` on the open
 companion. If both sides are merged, nothing is run. A green paired run
 proves that the exact app and backend heads started together against a real

@@ -9,6 +9,12 @@
 # Matching uses only the exact-pair App status on the current heads. The run
 # name is informational. Equal pull-request numbers on the two repositories
 # cannot collide because every status names both sides and both heads.
+#
+# No run started by a pull request, a comment or a push may take 10 minutes or
+# more. A shared run (run, publish) therefore starts only by workflow_dispatch
+# or by the backend notifier's repository_dispatch, and reconcile only on the
+# schedule. The app's pull_request_target event only invalidates a previous
+# attestation (resolve job, at most 9 minutes); it never starts a run.
 
 name: Paired full-stack E2E
 run-name: Paired full-stack E2E
@@ -20,8 +26,6 @@ on:
     types: [opened, synchronize, reopened, closed]
   schedule:
     - cron: '*/30 * * * *'
-  issue_comment:
-    types: [created, edited, deleted]
   repository_dispatch:
     types: [e2e-pair-backend]
   workflow_dispatch:
@@ -42,15 +46,16 @@ jobs:
     name: Resolve pair
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    # A pull_request_target run only invalidates and must end within 9 minutes;
+    # a dispatched resolution also installs and runs both review gates.
+    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 9 || 30 }}
     environment: e2e-pairing
     permissions:
       contents: read
-    # Comment-triggered evaluations are keyed by <repo>-<pr> and never cancel
-    # each other. They skip a shared run when the pair is already attested or
-    # running. Every other event resolves in its own run and is superseded by
-    # the publish-time pair check.
+    # Every event resolves in its own run and is superseded by the publish-time
+    # pair check.
     concurrency:
-      group: ${{ github.event_name == 'issue_comment' && format('e2e-paired-eval-{0}-{1}', github.repository, github.event.issue.number) || format('e2e-paired-resolve-{0}', github.run_id) }}
+      group: ${{ format('e2e-paired-resolve-{0}', github.run_id) }}
       cancel-in-progress: false
     outputs:
       app_pr: ${{ steps.resolve.outputs.app_pr }}
@@ -95,10 +100,6 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_MERGED: ${{ github.event.pull_request.merged }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
-          COMMENT_BODY: ${{ github.event.comment.body }}
-          PREVIOUS_COMMENT_BODY: ${{ github.event.changes.body.from }}
           DISPATCH_BACKEND_PR: ${{ github.event.client_payload.backend_pr }}
           DISPATCH_SENDER: ${{ github.event.sender.login }}
           APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
@@ -111,47 +112,22 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           }
+          # A pull-request event never starts a shared run (no run started by a
+          # pull request may take 10 minutes or more); it only invalidates.
+          # A merge with an open companion needs a new shared run at the merge
+          # commit, which a maintainer starts by workflow_dispatch.
           if [ "$EVENT_NAME" = 'pull_request_target' ]; then
             echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
             echo "start_pr=$PR_NUMBER" >> "$GITHUB_OUTPUT"
             echo "action=$EVENT_ACTION" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT_ACTION" = 'closed' ]; then
-              if [ "$PR_MERGED" = 'true' ]; then
-                # A merge with an open companion still needs a shared run at
-                # the merge commit; the resolve step re-derives the pair.
-                echo "invalidate=false" >> "$GITHUB_OUTPUT"
-                echo "run=true" >> "$GITHUB_OUTPUT"
-              else
-                # Closed without merge: fail the open mutual companion.
-                echo "invalidate=true" >> "$GITHUB_OUTPUT"
-                echo "run=false" >> "$GITHUB_OUTPUT"
-              fi
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            if [ "$EVENT_ACTION" = 'closed' ] && [ "$PR_MERGED" = 'true' ]; then
+              echo "invalidate=false" >> "$GITHUB_OUTPUT"
             else
+              # A push or reopen invalidates the previous result; a close
+              # without merge fails the open mutual companion.
               echo "invalidate=true" >> "$GITHUB_OUTPUT"
-              echo "run=true" >> "$GITHUB_OUTPUT"
             fi
-            exit 0
-          fi
-          if [ "$EVENT_NAME" = 'issue_comment' ]; then
-            if [ "$ISSUE_IS_PR" != 'true' ]; then
-              close
-            fi
-            # A deletion has no new body to inspect; its comment body is the
-            # deleted record. An edit must also be recognised by its old body
-            # so removing the marker cannot silently leave a stale verdict.
-            if [ "$EVENT_ACTION" = 'deleted' ]; then
-              if [[ "$COMMENT_BODY" != *'<!-- A38-REVIEW:v1 -->'* ]]; then
-                close
-              fi
-            elif [[ "$COMMENT_BODY" != *'<!-- A38-REVIEW:v1 -->'* ]] &&
-              [[ "${PREVIOUS_COMMENT_BODY:-}" != *'<!-- A38-REVIEW:v1 -->'* ]]; then
-              close
-            fi
-            echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
-            echo "start_pr=$ISSUE_NUMBER" >> "$GITHUB_OUTPUT"
-            echo "action=$EVENT_ACTION" >> "$GITHUB_OUTPUT"
-            echo "invalidate=false" >> "$GITHUB_OUTPUT"
-            echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT_NAME" = 'repository_dispatch' ]; then
@@ -222,9 +198,9 @@ jobs:
             echo '::error::status target URL unavailable.'
             exit 1
           fi
-          # Only pushes invalidate a previous result. Review comments and
-          # pairing dispatches may complete a gate or retry, but do not erase
-          # an existing attestation first.
+          # Only app pull-request events invalidate a previous result. Pairing
+          # dispatches may complete a gate or retry, but do not erase an
+          # existing attestation first.
           node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs invalidate
 
       # Each repository's A38 review gate is pinned by that repository's own
@@ -325,7 +301,7 @@ jobs:
             echo '::error::the event did not identify a pull request to pair.'
             exit 1
           fi
-          echo 'Ignored: the event is not a pull-request review comment or pairing dispatch.'
+          echo 'Ignored: a pull-request event starts no shared run; a maintainer starts one with workflow_dispatch.'
 
       - name: Fail closed after an earlier step failed
         if: failure() && steps.app-token.outcome == 'success' && steps.side.outputs.start_pr != '' && steps.resolve.outcome != 'failure' && steps.invalidate.outcome != 'failure'
@@ -341,7 +317,8 @@ jobs:
   run:
     name: Run paired stack
     needs: resolve
-    if: github.event_name != 'schedule' && needs.resolve.outputs.valid == 'true'
+    # Never on a pull-request event: only workflow_dispatch and repository_dispatch start it.
+    if: github.event_name != 'schedule' && github.event_name != 'pull_request_target' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -574,7 +551,7 @@ jobs:
   publish:
     name: Publish pair attestation
     needs: [resolve, run]
-    if: always() && github.event_name != 'schedule' && needs.resolve.outputs.valid == 'true'
+    if: always() && github.event_name != 'schedule' && github.event_name != 'pull_request_target' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 130
     environment: e2e-pairing

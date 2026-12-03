@@ -100,9 +100,11 @@ rebasing with force-push to `staging` is allowed.
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
 `ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. Unlike a `develop` pull request, it
-always brings up the full-stack harness, built against `DFXswiss/backend` at
-`staging` unless a manual run names another `api_ref`.
+`build:dev` and `widget:dev` run in full. PR CI does not bring up the
+full-stack harness; a maintainer starts it by hand (see
+[Starting the long runs by hand](#starting-the-long-runs-by-hand)) with
+`base_ref=staging`, which builds against `DFXswiss/backend` at `staging` unless
+the run names another `api_ref`.
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
 `staging` deploy runs.
@@ -329,11 +331,14 @@ A pull request that adds or changes a website function is rejected unless the
 same pull request contains a real test of that function and that test has run.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. On a
-pull request into `develop`, apply `ci:full` so the full-stack harness runs
-the test, or pair the pull request with its backend companion as described
-under [Paired backend and app pull requests](#paired-backend-and-app-pull-requests);
-the paired coordinator runs the one shared stack. A job that records
+A green check that did not run the real test does not satisfy this rule. For a
+pull request into `develop`, a maintainer starts the full-stack harness on its
+branch by hand (see
+[Starting the long runs by hand](#starting-the-long-runs-by-hand)) and links
+the run in the pull request, or the pull request is paired with its backend
+companion as described under
+[Paired backend and app pull requests](#paired-backend-and-app-pull-requests)
+and the paired coordinator runs the one shared stack. A job that records
 `mode=none` is not a run. A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
@@ -452,11 +457,16 @@ characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
 `build:dev` and `widget:dev` always run in full when the job runs. A standard
 PR into `develop` (no `ci:full` and no active pair) must finish CI in under 10
-minutes wall-clock; the full-stack E2E job is an in-job no-op unless `ci:full`
-is set or the PR is paired. Full-stack E2E is called from PR CI after Build and
-test succeed, so it cannot start while unit tests are still queued. Full runs
-(`ci:full`, PRs into `main`, a bare `workflow_dispatch`, and paired runs) may
-take longer.
+minutes wall-clock. In fact every run that a pull request, a pull-request
+comment or a push starts finishes in under 10 minutes: each of its jobs has
+`timeout-minutes` of 9 or less, and jobs that run one after another share those
+9 minutes (Build and test 7, Full-stack E2E 2). The full-stack E2E job in PR CI
+therefore never brings the stack up, not with `ci:full` and not for a pull
+request into `main`; it only records `mode=none` or verifies a paired
+attestation. Full-stack E2E is called from PR CI after Build and test succeed,
+so it cannot start while unit tests are still queued. The long runs (the stack,
+paired runs) start only by hand, by `repository_dispatch` or on a schedule; see
+[Starting the long runs by hand](#starting-the-long-runs-by-hand).
 
 #### Coverage
 
@@ -656,18 +666,39 @@ also holds fork runs from external contributors as `action_required`. Ready
 does not start CI. After a
 fresh A38 enforce pass on
 the current head, `dfx pr guard` approves those waiting initial runs. Do not
-ask a maintainer to approve workflow runs. A develop PR without `ci:full`
-and without a pair records `mode=none` and does not bring the stack up (the job
-still runs). Apply
-`ci:full`, target `main`, or run a bare `workflow_dispatch` to force a full run.
-A develop pull request that declares a pair instead records
-`mode=paired-attested` after the trusted coordinator verified its exact pair; a
-release pull request into `main` always runs the full stack; see
+ask a maintainer to approve workflow runs. In PR CI the job never brings the
+stack up: a pull request without a pair records `mode=none` (the job still
+runs), whatever its base or labels. A develop pull request that declares a
+pair instead records `mode=paired-attested` after the trusted coordinator
+verified its exact pair; see
 [Paired backend and app pull requests](#paired-backend-and-app-pull-requests).
-An active pair takes precedence over `ci:full`: the pair records
-`mode=paired-attested` and runs once in the coordinator instead of starting a
-second stack in either local job. The local stack scope checks the pair before
-it checks `ci:full`.
+The pair runs once in the coordinator instead of starting a second stack in
+either local job. The stack itself runs only by hand and every night on
+`develop`; see [Starting the long runs by hand](#starting-the-long-runs-by-hand).
+
+### Starting the long runs by hand
+
+No run that a pull request, a pull-request comment or a push starts may take 10
+minutes or more, so the runs that bring the stack up are started by a
+maintainer (`workflow_dispatch`), by the backend's pairing notifier
+(`repository_dispatch`) or by a schedule:
+
+- **Full stack for a branch** (a feature branch, `develop`, or the head of a
+  release pull request, which is `develop`):
+  `gh workflow run e2e-stack.yml --repo DFXswiss/app --ref <branch>`. A run
+  without `base_ref` is a full run against `DFXswiss/backend` at `develop`. For
+  a change aimed at `staging`, add `-f base_ref=staging`; `-f api_ref=<ref>`
+  picks another backend revision. Link the run in the pull request. A release
+  pull request into `main` is merged only after a green full run on its head.
+- **Nightly:** `e2e-stack.yml` runs the full stack every night at 02:00 UTC on
+  the default branch (`develop`).
+- **Paired pull requests:** after both review gates pass, start the shared run
+  with `gh workflow run e2e-paired.yml --repo DFXswiss/app --ref develop -f app_pr=<app number>`
+  (or `-f backend_pr=<backend number>`). A push to the backend side starts it
+  through the pairing notifier (`repository_dispatch`).
+
+These runs cannot start on a fork: `--ref` names a branch of this repository,
+and the paired coordinator refuses an app head from a fork.
 
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness, and that test must have run. See
@@ -686,9 +717,8 @@ navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it on every pull
 request (step `Check route ownership`); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
-comes up (`ci:full`, a PR into `main`, a bare `workflow_dispatch`, or a verified
-paired run); a standard develop PR without `ci:full` and without a pair does not
-enforce it. Opening a
+comes up (a run started by hand, the nightly run, or a verified paired run); PR
+CI does not enforce it. Opening a
 route satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests). A green check on a run that records `mode=none` does
 not satisfy that rule either; a paired run enforces the same full-run route
@@ -788,15 +818,21 @@ warns and leaves the coordinator status posted. The local check never falls
 back to an older success and never matches by wildcard. The result is therefore
 one run of both exact heads, not two independent stacks.
 
-A push to either pull request invalidates the previous result and reruns the
-local jobs; a stale green status cannot be reused. Review comments do not
-cancel a running shared run. A backend `repository_dispatch` follows the same
-invalidation path as an app push, using the dispatch's `before` head as a hint
-to find the previous companion at that SHA. A run is cancelled only after the
-re-resolved heads prove that a head of the pair moved; a dispatch does not
-cancel unconditionally. If both pull requests are open, merge order is free for
-merges into `develop`: after one side merges into `develop`, the remaining side
-resolves against that side's merge commit and is re-run and re-attested. A side
+Only `workflow_dispatch`, `repository_dispatch` and the schedule start a shared
+run; a pull-request event or a comment never does, because no run started by a
+pull request may take 10 minutes or more. The app's `pull_request_target` event
+(opened, pushed, reopened, closed) only invalidates: a push to the app pull
+request invalidates the previous result and reruns the local jobs, and a stale
+green status cannot be reused; the new head needs a new run started by hand
+(see [Starting the long runs by hand](#starting-the-long-runs-by-hand)). A
+backend `repository_dispatch` follows the same invalidation path as an app
+push, using the dispatch's `before` head as a hint to find the previous
+companion at that SHA, and then starts the shared run. A run is cancelled only
+after the re-resolved heads prove that a head of the pair moved; a dispatch
+does not cancel unconditionally. If both pull requests are open, merge order is
+free for merges into `develop`: after one side merges into `develop`, a
+maintainer starts the remaining side's run by hand; it resolves against that
+side's merge commit and is re-run and re-attested. A side
 closed without merging, or merged into `main` or any other base, fails the pair
 closed. A pair whose both sides are already merged is not run.
 The coordinator also reconciles every open paired pull request in both

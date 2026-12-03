@@ -34,7 +34,7 @@ jobs:
     name: Build handbook image + container smoke
     # GitHub-hosted arm64 runner (free for public repositories), the platform the deploy builds for.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
