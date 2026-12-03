@@ -4,10 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
-import passkeyLoader from '../../../static/assets/passkey/loader-dark.svg';
-import passkeyLoaderStill from '../../../static/assets/passkey/loader-dark-still.svg';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import type { PasskeyAddressBookSource } from './passkey-address-book';
 import PasskeyDesk from './passkey-desk';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyTxDetail from './passkey-tx-detail';
@@ -65,8 +62,6 @@ declare global {
     __dfxHandbookPasskeyAssets?: { name: string; amount: string; chf: number; eur: number; network?: string }[];
     __dfxHandbookPasskeyReceiveError?: ReceiveFamily;
     __dfxHandbookPasskeySend?: SendPayment;
-    // This source will be connected once wallet-api and the SDK provide the address book.
-    __dfxHandbookPasskeyAddressBook?: PasskeyAddressBookSource;
   }
 }
 
@@ -108,7 +103,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
 // stays behind ?feature=Passkey.
 export default function ConnectPasskey(props: ConnectProps): JSX.Element {
-  const { onCancel }: ConnectProps = props;
+  const { onCancel, scrollRef }: ConnectProps = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -287,8 +282,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       <PasskeyFlowFrame variant="preparing" actions={closeButton()}>
         <div className="grid w-full justify-items-center gap-4 text-center">
           <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
-            <source media="(prefers-reduced-motion: reduce)" srcSet={passkeyLoaderStill} />
-            <img className="h-14 w-14" src={passkeyLoader} alt="" />
+            <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
+            <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
           </picture>
           <p role="status" className={FLOW_COPY}>
             {translate('screens/home', PASSKEY_PREPARING)}
@@ -317,7 +312,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           history={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyHistory}
           receiveError={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyReceiveError}
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
-          addressBook={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyAddressBook}
+          scrollRef={scrollRef}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />

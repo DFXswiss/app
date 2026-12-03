@@ -1,14 +1,15 @@
 import { bitcoinBlockchain, satsFromBtc, sendAddresses, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 import { checkPaymentFee } from './passkey-send-review';
-import { getOpenPasskey } from './passkey-session';
+import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
 import type { SendFees, SendInput } from './passkey-transfer';
 import { createWalletClient, type BitcoinSendConfirm, type BitcoinSendParams } from './wallet-client';
 
 export const PASSKEY_LOCKED = 'Open your passkey wallet first.';
+export const PASSKEY_PAYMENT_IN_FLIGHT = 'Another payment from this wallet is still being sent.';
 
 export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<SendFees>;
 
-// Sell and swap send the quoted amount to the DFX deposit address from the passkey wallet.
+// A sell sends the quoted amount to the DFX deposit address from the passkey wallet.
 // wallet-api prepares the payment; before confirm() runs, the SDK checks that the PSBT pays exactly
 // the requested amount to the deposit address and the rest to the own change address. That check
 // does not bound the fee (inputs minus outputs), and the sell screen shows none. So confirm()
@@ -26,13 +27,28 @@ export async function sendPasskeyPayment(
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
+  if (getDeskSend()?.operation) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
   const fees = await loadFees(bitcoinBlockchain(session.bitcoinNetwork));
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
-  const result = await passkeySend(input, async (prepared) => {
+  let held = false;
+  const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
+  const operation = passkeySend(input, async (prepared) => {
     checkPaymentFee(prepared, input, fees);
+    // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
+    // submission follows when another payment or a revoke took the slot in the meantime.
+    await Promise.resolve();
+    const reserved = slot.operation as Promise<{ txid: string; alreadySubmitted?: boolean }>;
+    if (!reserveSellPayment(session, reserved)) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+    held = true;
     return true;
   });
-  return result.txid;
+  slot.operation = operation;
+  try {
+    const result = await operation;
+    return result.txid;
+  } finally {
+    if (held) settleSellPayment(session, operation);
+  }
 }
 
 // The app carries amounts as a decimal string of sats (or 'max'); BitcoinSend takes sats as
@@ -44,7 +60,7 @@ export function sendAmount(amount: string): bigint | 'max' {
   return BigInt(amount);
 }
 
-// One send path for the desk and for sell/swap. The request names the own addresses wallet-api may
+// One send path for the desk and for a DFX sell. The request names the own addresses wallet-api may
 // spend and the change address; prepare, verification, signing and submit run in BitcoinSend.
 export async function passkeySend(
   input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' },

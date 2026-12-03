@@ -5,9 +5,24 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ bitcoinSend: mockBitcoinSend }),
 }));
 
-import { PASSKEY_LOCKED, passkeySend, sendAmount, sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
+import {
+  PASSKEY_LOCKED,
+  PASSKEY_PAYMENT_IN_FLIGHT,
+  passkeySend,
+  sendAmount,
+  sendPasskeyPayment,
+} from '../components/home/wallet/passkey-payment';
 import { FEE_RATE_TOO_HIGH, FEE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
-import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  getDeskSend,
+  reserveDeskSend,
+  setOpenPasskey,
+  settleDeskSend,
+  settleSellPayment,
+  subscribeDeskSend,
+  withDeskRevocation,
+  type OpenPasskey,
+} from '../components/home/wallet/passkey-session';
 
 // What BitcoinSend hands to confirm(): the prepare response (with the fee rate wallet-api reports) and
 // the verified PSBT summary, here with a destination and a change output.
@@ -37,6 +52,11 @@ describe('passkey payment', () => {
     // CRA's Jest config resets mock implementations before each test.
     mockSend.mockReset();
     mockBitcoinSend.mockImplementation(() => ({ send: mockSend }));
+    const pending = getDeskSend();
+    if (pending?.operation) {
+      if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
+      else settleSellPayment(pending.session, pending.operation);
+    }
     setOpenPasskey(undefined);
   });
 
@@ -56,11 +76,14 @@ describe('passkey payment', () => {
     setOpenPasskey(session);
     const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
     mockSend.mockImplementation(async (_params: unknown, confirm: (prepared: unknown) => Promise<boolean>) => {
+      expect(getDeskSend()).toBeUndefined();
       expect(await confirm(prepared([20000], 141, 3))).toBe(true);
+      expect(getDeskSend()).toMatchObject({ kind: 'sell', session });
       return { txid: 'txid-1', prepareId: 'p', alreadySubmitted: false };
     });
 
     await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).resolves.toBe('txid-1');
+    expect(getDeskSend()).toBeUndefined();
 
     expect(loadFees).toHaveBeenCalledWith('BitcoinRegtest');
     expect(mockBitcoinSend).toHaveBeenCalledWith(session, keys);
@@ -86,6 +109,7 @@ describe('passkey payment', () => {
     });
 
     await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    expect(getDeskSend()).toBeUndefined();
 
     // 705 sats, the fast rate over the 72-byte vsize, is the most it signs.
     sample = prepared([20000], 706, 3);
@@ -96,6 +120,86 @@ describe('passkey payment', () => {
     // 141 sats is inside the fast rate, but above MAX_FEE_SHARE of a 1000-sat payment.
     sample = prepared([20000], 141, 3);
     await expect(sendPasskeyPayment('bcrt1qdeposit', '0.00001', loadFees)).rejects.toThrow(FEE_TOO_HIGH);
+    expect(getDeskSend()).toBeUndefined();
+  });
+
+  it('never reserves the sell slot when the prepared payment fails the fee check', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    const signAndSubmit = jest.fn(async () => ({ txid: 'unexpected' }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: (value: unknown) => Promise<boolean>) => {
+      await confirm(prepared([20000], 1000, 3));
+      return signAndSubmit();
+    });
+    const published: ReturnType<typeof getDeskSend>[] = [];
+    const unsubscribe = subscribeDeskSend(() => published.push(getDeskSend()));
+
+    try {
+      await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+      expect(published).not.toContainEqual(expect.objectContaining({ kind: 'sell' }));
+      expect(signAndSubmit).not.toHaveBeenCalled();
+      expect(getDeskSend()).toBeUndefined();
+    } finally {
+      unsubscribe();
+      const pending = getDeskSend();
+      if (pending?.operation) {
+        if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
+        else settleSellPayment(pending.session, pending.operation);
+      }
+      setOpenPasskey(undefined);
+    }
+  });
+
+  it('releases the sell slot after submission fails', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: (value: unknown) => Promise<boolean>) => {
+      expect(await confirm(prepared([20000], 141, 3))).toBe(true);
+      expect(getDeskSend()).toMatchObject({ kind: 'sell', session });
+      throw new Error('Submit failed');
+    });
+
+    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow('Submit failed');
+    expect(getDeskSend()).toBeUndefined();
+  });
+
+  it('refuses a sell before preparation while another payment holds the slot', async () => {
+    setOpenPasskey(session);
+    const operation = new Promise(() => undefined);
+    expect(reserveDeskSend(session, operation, 'submitting')).toBe(true);
+    const loadFees = jest.fn();
+
+    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(
+      PASSKEY_PAYMENT_IN_FLIGHT,
+    );
+    expect(loadFees).not.toHaveBeenCalled();
+    expect(mockBitcoinSend).not.toHaveBeenCalled();
+
+    settleDeskSend(session, operation, undefined);
+  });
+
+  it('refuses after the fee check when a revoke holds the slot', async () => {
+    setOpenPasskey(session);
+    let releaseRevoke = (): void => undefined;
+    const revocation = withDeskRevocation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseRevoke = resolve;
+        }),
+    );
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: (value: unknown) => Promise<boolean>) =>
+      confirm(prepared([20000], 141, 3)).then(() => ({ txid: 'unexpected' })),
+    );
+
+    await expect(sendPasskeyPayment('bcrt1qdeposit', 0.00012345, loadFees)).rejects.toThrow(
+      PASSKEY_PAYMENT_IN_FLIGHT,
+    );
+    expect(loadFees).toHaveBeenCalledTimes(1);
+    expect(getDeskSend()).toBeUndefined();
+
+    releaseRevoke();
+    await expect(revocation).resolves.toBe(true);
   });
 
   it('signs a sell prepared at the normal rate when the normal rate equals the fast rate', async () => {

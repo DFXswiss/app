@@ -33,8 +33,16 @@ describe('passkey wallet routes', () => {
       'send-address': 'send',
       sell: 'send',
     });
-    // Distinct titles, so every page names itself differently in the document title.
-    expect(new Set(Object.values(WALLET_TITLES)).size).toBe(Object.keys(WALLET_TITLES).length);
+    expect(
+      new Set([
+        WALLET_TITLES.receive,
+        WALLET_TITLES['receive-address'],
+        WALLET_TITLES.send,
+        WALLET_TITLES['send-address'],
+      ]).size,
+    ).toBe(4);
+    expect(WALLET_TITLES.buy).toBe(WALLET_TITLES.receive);
+    expect(WALLET_TITLES.sell).toBe(WALLET_TITLES.send);
   });
 
   it('reads the page from the path, with or without a trailing slash', () => {

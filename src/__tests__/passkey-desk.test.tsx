@@ -114,8 +114,10 @@ import {
   getDeskSend,
   getOpenPasskey,
   reserveDeskSend,
+  reserveSellPayment,
   setOpenPasskey,
   settleDeskSend,
+  settleSellPayment,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
@@ -285,7 +287,10 @@ describe('PasskeyDesk', () => {
     jest.useRealTimers();
     setOpenPasskey(undefined);
     const pendingSend = getDeskSend();
-    if (pendingSend?.operation) settleDeskSend(pendingSend.session, pendingSend.operation, undefined);
+    if (pendingSend?.operation) {
+      if (pendingSend.kind === 'desk') settleDeskSend(pendingSend.session, pendingSend.operation, undefined);
+      else settleSellPayment(pendingSend.session, pendingSend.operation);
+    }
     localStorage.removeItem('dfx.wallet.currency');
     sessionStorage.clear();
     clearChartCache();
@@ -578,7 +583,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
     expect(within(receive).getByRole('button', { name: 'Bank purchase' })).toBeEnabled();
     expect(within(receive).queryByRole('button', { name: /Receive Bitcoin to my address/ })).not.toBeInTheDocument();
-    expect(within(receive).queryByRole('button', { name: /Buy with a bank transfer/ })).not.toBeInTheDocument();
+    expect(within(receive).getAllByRole('button')).toHaveLength(2);
     // Opened from /wallet, so Back walks history back to it and the Receive action has the focus again.
     await click('Back', receive);
     expect(mockNavigate).toHaveBeenLastCalledWith(-1);
@@ -591,7 +596,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('send-panel')).toBeInTheDocument();
     expect(within(send).getByRole('button', { name: 'Bank account' })).toBeEnabled();
     expect(within(send).queryByRole('button', { name: /Send Bitcoin to an address/ })).not.toBeInTheDocument();
-    expect(within(send).queryByRole('button', { name: /Sell to my bank account/ })).not.toBeInTheDocument();
+    expect(within(send).getAllByRole('button')).toHaveLength(2);
     // Browser back and forward move between the wallet home and the camera, not through an address page.
     await browse(-1);
     expect(pathname()).toBe('/wallet');
@@ -1017,7 +1022,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
     expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-handoff-spinner')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Buy with a bank transfer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Receive' })).toBeInTheDocument();
     expect(screen.queryByText('Connecting to your DFX account…')).not.toBeInTheDocument();
     expect(buy).toBeDisabled();
 
@@ -1034,7 +1039,7 @@ describe('PasskeyDesk', () => {
     await click('Bank account', page('Send'));
     expect(pathname()).toBe('/wallet/send');
     expect(screen.getByTestId('send-panel')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Sell to my bank account' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Send' })).toBeInTheDocument();
     expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
     await browse(-1);
     await act(async () => fail(new Error('Signature rejected')));
@@ -1065,7 +1070,7 @@ describe('PasskeyDesk', () => {
     expect(pathname()).toBe('/wallet/sell');
     const sell = page('Send');
     expect(sell).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Sell to my bank account' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Send' })).toBeInTheDocument();
     expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-handoff-spinner')).not.toBeInTheDocument();
     expect(screen.queryByText('Connecting to your DFX account…')).not.toBeInTheDocument();
@@ -1110,7 +1115,7 @@ describe('PasskeyDesk', () => {
     expect(pathname()).toBe('/wallet/receive');
     expect(page('Receive')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Buy with a bank transfer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Receive' })).toBeInTheDocument();
 
     // The same session unlocked again does not repeat a click that could not sign in.
     await act(async () => {
@@ -1996,17 +2001,18 @@ describe('PasskeyDesk', () => {
     expect(getDeskSend()).toBeUndefined();
   });
 
-  it('uses the non-production handbook send and address-book fixtures when supplied', async () => {
+  it('uses the non-production handbook send fixture when supplied', async () => {
     const send = jest.fn();
-    const addressBook = { entries: [{ name: 'Anna', address: 'bcrt1qanna' }], save: jest.fn() };
+    const scrollRef = { current: document.createElement('div') };
     open();
-    await renderDesk({ send, addressBook }, '/wallet/send/address');
-    expect(mockSendPanel.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ send, addressBook }));
+    await renderDesk({ send, scrollRef }, '/wallet/send/address');
+    expect(mockSendPanel.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ send, scrollRef }));
   });
 
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {
+    const scrollRef = { current: document.createElement('div') };
     open();
-    await renderDesk();
+    await renderDesk({ scrollRef });
     await click('Receive');
     expect(pathname()).toBe('/wallet/receive');
     expect(page('Receive')).toBeInTheDocument();
@@ -2021,12 +2027,14 @@ describe('PasskeyDesk', () => {
       families: string[];
       bitcoinLabel: string;
       receiveIndex?: number;
+      scrollRef?: { current: HTMLDivElement };
       readReceive: (family: string) => string;
       onReceiveError: (message?: string) => void;
     };
     expect(props.families).toEqual(['bitcoin']);
     expect(props.bitcoinLabel).toBe('Bitcoin Regtest');
     expect(props.receiveIndex).toBe(2);
+    expect(props.scrollRef).toBe(scrollRef);
     expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
     // Clearing a receive error leaves a note of another kind alone; here there is none to clear.
     await act(async () => props.onReceiveError(undefined));
@@ -2579,6 +2587,43 @@ describe('PasskeyDesk', () => {
       settleDeskSend(session, blocking, undefined);
     });
     expect(blockButton()).toBeEnabled();
+  });
+
+  it('uses a sell payment as the desk lock and never joins its operation as a desk send', async () => {
+    const keys = ring();
+    const session = open(keys);
+    await renderDesk();
+    await click('Settings');
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    const sellOperation = new Promise(() => undefined);
+
+    await act(async () => {
+      expect(reserveSellPayment(session, sellOperation)).toBe(true);
+    });
+    expect(getDeskSend()).toEqual({ kind: 'sell', session, operation: sellOperation });
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeDisabled();
+    expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeDisabled();
+    expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeDisabled();
+    fireEvent.click(within(settings).getByRole('button', { name: 'Use another passkey' }));
+    fireEvent.click(within(settings).getByRole('button', { name: 'Block passkey' }));
+    expect(keys.wipe).not.toHaveBeenCalled();
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+
+    await browse('/wallet');
+    expect(actionButton('Receive')).toBeDisabled();
+    expect(actionButton('Send')).toBeDisabled();
+    await browse('/wallet/receive');
+    expect(within(page('Receive')).getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+    await browse('/wallet/send/address');
+    expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Bank account' })).toBeDisabled();
+    const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    await expect(send({ destination: 'd', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+      'Sending…',
+    );
+    expect(mockPasskeySend).not.toHaveBeenCalled();
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+
+    await act(async () => settleSellPayment(session, sellOperation));
   });
 
   it('does not submit a payment while a revoke from an unmounted desk is still running', async () => {

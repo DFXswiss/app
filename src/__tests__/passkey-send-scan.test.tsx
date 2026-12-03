@@ -14,7 +14,6 @@ import {
   cameraSurfaceStyle,
   PasskeySendPanel,
 } from '../components/home/wallet/passkey-transfer';
-import { LayoutContextProvider } from '../contexts/layout.context';
 
 const loadFees = () => Promise.resolve({ rates: { fast: 3, normal: 2, slow: 1 } });
 const send = jest.fn();
@@ -48,7 +47,7 @@ describe('passkey send camera and paste', () => {
     Reflect.deleteProperty(globalThis, 'BarcodeDetector');
     Reflect.deleteProperty(navigator, 'mediaDevices');
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent(
         'Camera access is blocked. Allow it in your browser settings or choose another way below.',
@@ -78,7 +77,7 @@ describe('passkey send camera and paste', () => {
       value: { getUserMedia: jest.fn().mockRejectedValue(new Error('denied')) },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('Camera access is blocked.');
       expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
       expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
@@ -97,7 +96,7 @@ describe('passkey send camera and paste', () => {
     if (missing === 'media devices') Reflect.deleteProperty(navigator, 'mediaDevices');
     else Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {} });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('Camera access is blocked.');
       expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
     } finally {
@@ -128,7 +127,7 @@ describe('passkey send camera and paste', () => {
       });
       window.requestAnimationFrame = jest.fn(() => 7);
       try {
-        const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+        const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
         const video = await screen.findByTestId('passkey-send-scan');
         const radial = screen.getByTestId('passkey-send-radial');
         expect(video).toBeVisible();
@@ -175,7 +174,7 @@ describe('passkey send camera and paste', () => {
       value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       expect(await screen.findByText(/bcrt1qscann/)).toBeInTheDocument();
       expect(screen.getByLabelText('Amount (sats)')).toBeVisible();
       expect(stop).toHaveBeenCalledTimes(1);
@@ -206,7 +205,7 @@ describe('passkey send camera and paste', () => {
     });
     window.cancelAnimationFrame = jest.fn();
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       await waitFor(() => expect(nextFrame).toBeDefined());
       await act(async () => nextFrame?.(0));
       expect(await screen.findByText('bcrt1qretry')).toBeInTheDocument();
@@ -238,7 +237,7 @@ describe('passkey send camera and paste', () => {
     });
     window.cancelAnimationFrame = jest.fn();
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       await waitFor(() => expect(nextFrame).toBeDefined());
       expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
       await act(async () => nextFrame?.(0));
@@ -270,7 +269,7 @@ describe('passkey send camera and paste', () => {
     window.requestAnimationFrame = jest.fn(() => 8);
     window.cancelAnimationFrame = jest.fn();
     try {
-      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
       view.unmount();
       await act(async () => finish([{ rawValue: 'late' }]));
@@ -301,51 +300,10 @@ describe('passkey send camera and paste', () => {
     const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
       fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
       const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
-      await act(async () => finish([{ rawValue: 'bcrt1qlate-scan' }]));
-      expect(dialog).toBeInTheDocument();
-      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
-      expect(await screen.findByTestId('passkey-send-scan')).toBeVisible();
-    } finally {
-      restore(previous);
-    }
-  });
-
-  it('ignores a delayed scan while the address book is open and resumes scanning after it closes', async () => {
-    const previous = descriptors();
-    let finish: (codes: { rawValue: string }[]) => void = () => undefined;
-    const detect = jest
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<{ rawValue: string }[]>((resolve) => {
-            finish = resolve;
-          }),
-      )
-      .mockResolvedValue([]);
-    const stop = jest.fn();
-    class Detector {
-      detect = detect;
-    }
-    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
-    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-    try {
-      render(
-        <PasskeySendPanel
-          loadFees={loadFees}
-          send={send}
-          addressBook={{ entries: [], save: jest.fn() }}
-        />,
-      );
-      await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
-      fireEvent.click(screen.getByRole('button', { name: 'Address book' }));
-      const dialog = screen.getByRole('dialog', { name: 'Address book' });
       await act(async () => finish([{ rawValue: 'bcrt1qlate-scan' }]));
       expect(dialog).toBeInTheDocument();
       expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
@@ -375,7 +333,7 @@ describe('passkey send camera and paste', () => {
     });
     window.cancelAnimationFrame = jest.fn();
     try {
-      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       await waitFor(() => expect(nextFrame).toBeDefined());
       view.unmount();
       expect(window.cancelAnimationFrame).toHaveBeenCalledWith(8);
@@ -406,7 +364,7 @@ describe('passkey send camera and paste', () => {
       value: { readText: jest.fn().mockResolvedValue('bcrt1qpasted') },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       expect(await screen.findByText('bcrt1qpasted')).toBeInTheDocument();
       await act(async () => resolveMedia({ getTracks: () => [{ stop }] } as unknown as MediaStream));
@@ -436,7 +394,7 @@ describe('passkey send camera and paste', () => {
       value: { readText: jest.fn().mockResolvedValue('bcrt1qpasted') },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       expect(await screen.findByLabelText('Amount (sats)')).toBeVisible();
       await act(async () => rejectMedia(new Error('denied')));
@@ -462,7 +420,7 @@ describe('passkey send camera and paste', () => {
     Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
       Reflect.deleteProperty(globalThis, 'BarcodeDetector');
       await act(async () => resolveMedia({ getTracks: () => [{ stop }] } as unknown as MediaStream));
@@ -477,7 +435,7 @@ describe('passkey send camera and paste', () => {
     const previous = descriptors();
     Reflect.deleteProperty(navigator, 'clipboard');
     try {
-      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       expect(screen.getByText('Paste is not available in this browser.')).toBeInTheDocument();
 
@@ -490,7 +448,7 @@ describe('passkey send camera and paste', () => {
         configurable: true,
         value: { readText: jest.fn().mockRejectedValue(new Error('denied')) },
       });
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       expect(await screen.findByText('Paste is not available in this browser.')).toBeInTheDocument();
       expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
@@ -515,7 +473,7 @@ describe('passkey send camera and paste', () => {
       },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
       fireEvent.change(screen.getByLabelText('Address or payment request'), { target: { value: 'bcrt1qmanual' } });
@@ -543,7 +501,7 @@ describe('passkey send camera and paste', () => {
       },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
       await act(async () => rejectPaste(new Error('late denial')));
@@ -561,7 +519,7 @@ describe('passkey send camera and paste', () => {
       value: { readText: jest.fn().mockResolvedValue('   ') },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('The clipboard is empty.'));
       expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
@@ -589,7 +547,7 @@ describe('passkey send camera and paste', () => {
       },
     });
     try {
-      render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
       expect(await screen.findByText('bcrt1qassignment')).toBeInTheDocument();
     } finally {
       restore(previous);
@@ -768,7 +726,9 @@ describe('camera scrollport frame', () => {
 
   it('applies the frame once when ResizeObserver is missing', () => {
     const previous = global.ResizeObserver;
+    const previousMutationObserver = global.MutationObserver;
     Reflect.deleteProperty(global, 'ResizeObserver');
+    Reflect.deleteProperty(global, 'MutationObserver');
     const { scroll, panel } = framed({ left: '20px', right: '20px' });
     const host = document.createElement('main');
     host.appendChild(scroll);
@@ -791,6 +751,7 @@ describe('camera scrollport frame', () => {
       });
     } finally {
       global.ResizeObserver = previous as typeof ResizeObserver;
+      global.MutationObserver = previousMutationObserver as typeof MutationObserver;
     }
   });
 
@@ -820,16 +781,16 @@ describe('camera scrollport frame', () => {
     const seen: Array<{
       emit: ResizeObserverCallback;
       disconnected: boolean;
-      target: Element | null;
+      targets: Element[];
     }> = [];
     class RecordingResizeObserver {
       disconnected = false;
-      target: Element | null = null;
+      targets: Element[] = [];
       constructor(readonly emit: ResizeObserverCallback) {
         seen.push(this);
       }
       observe(target: Element): void {
-        this.target = target;
+        this.targets.push(target);
       }
       disconnect(): void {
         this.disconnected = true;
@@ -849,7 +810,7 @@ describe('camera scrollport frame', () => {
         expect(panel.style.marginLeft).toBe('-20px');
         expect(host.style.marginTop).toBe('-20px');
         expect(seen).toHaveLength(1);
-        expect(seen[0].target).toBe(scroll);
+        expect(seen[0].targets).toEqual([scroll]);
         place(scroll, 0, 0, 390, 700);
         seen[0].emit([], seen[0] as unknown as ResizeObserver);
         expect(panel.style.height).toBe('612px');
@@ -861,9 +822,64 @@ describe('camera scrollport frame', () => {
         stop();
         expect(seen[0].disconnected).toBe(true);
         expect(host.style.marginTop).toBe('');
+        const detached = document.createElement('div');
+        const stopDetached = bindCameraSurface(scroll, detached);
+        expect(seen[1].targets).toEqual([scroll]);
+        stopDetached();
+        expect(seen[1].disconnected).toBe(true);
       });
     } finally {
       global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('remeasures when content above the camera moves the panel down', () => {
+    const previousResizeObserver = global.ResizeObserver;
+    const previousMutationObserver = global.MutationObserver;
+    const observeResize = jest.fn();
+    const disconnectResize = jest.fn();
+    let emitMutation: MutationCallback | undefined;
+    let mutationTarget: Node | undefined;
+    let mutationOptions: MutationObserverInit | undefined;
+    const disconnectMutation = jest.fn();
+    class RecordingResizeObserver {
+      observe = observeResize;
+      disconnect = disconnectResize;
+    }
+    class RecordingMutationObserver {
+      constructor(callback: MutationCallback) {
+        emitMutation = callback;
+      }
+      observe(target: Node, options: MutationObserverInit): void {
+        mutationTarget = target;
+        mutationOptions = options;
+      }
+      disconnect = disconnectMutation;
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    global.MutationObserver = RecordingMutationObserver as unknown as typeof MutationObserver;
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.height).toBe('756px');
+        expect(observeResize).toHaveBeenCalledTimes(1);
+        expect(observeResize).toHaveBeenCalledWith(scroll);
+        expect(mutationTarget).toBe(panel.parentElement);
+        expect(mutationOptions).toEqual({ childList: true, subtree: true, characterData: true });
+        place(panel, 20, 136, 350, 100);
+        emitMutation?.([], {} as MutationObserver);
+        expect(panel.style.height).toBe('708px');
+        stop();
+        expect(disconnectResize).toHaveBeenCalledTimes(1);
+        expect(disconnectMutation).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      global.ResizeObserver = previousResizeObserver as typeof ResizeObserver;
+      global.MutationObserver = previousMutationObserver as typeof MutationObserver;
     }
   });
 
@@ -902,13 +918,12 @@ describe('camera scrollport frame', () => {
     let unmount: (() => void) | undefined;
     try {
       ({ unmount } = render(
-        <LayoutContextProvider
-          modalRootRef={{ current: null }}
+        <PasskeySendPanel
           scrollRef={{ current: scroll }}
-          rootRef={{ current: null }}
-        >
-          <PasskeySendPanel loadFees={loadFees} send={send} />
-        </LayoutContextProvider>,
+          loadFees={loadFees}
+          send={send}
+          onDone={jest.fn()}
+        />,
         { container: scroll },
       ));
       const panel = screen.getByTestId('passkey-send-camera');
@@ -946,9 +961,7 @@ describe('camera scrollport frame', () => {
 
   it('does nothing when the layout scrollport is absent', () => {
     render(
-      <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={{ current: null }}>
-        <PasskeySendPanel loadFees={loadFees} send={send} />
-      </LayoutContextProvider>,
+      <PasskeySendPanel scrollRef={{ current: null }} loadFees={loadFees} send={send} onDone={jest.fn()} />,
     );
     expect(screen.getByTestId('passkey-send-camera').style.height).toBe('');
   });

@@ -1,13 +1,11 @@
 import { useWalletApi } from '@dfx.swiss/react';
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
-import type { PasskeyAddressBookSource } from './passkey-address-book';
 import {
   bitcoinBlockchain,
   bitcoinLabel,
@@ -52,8 +50,6 @@ import {
   PasskeyReceivePanel,
   PasskeySendPanel,
   RECEIVE_FAMILIES,
-  bindReceiveMain,
-  clearReceiveMainFrame,
   receiveAddress,
   type ReceiveFamily,
   type SendPayment,
@@ -93,13 +89,6 @@ const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/b
 
 type DfxPath = '/buy' | '/sell';
 type DfxMode = 'push' | 'replace';
-
-// An old bank URL shows the page it belongs to, so its heading is Receive or Send, not a hand-off title.
-function choiceTitle(current: WalletSubpage): WalletSubpage {
-  if (current === 'buy') return 'receive';
-  if (current === 'sell') return 'send';
-  return current;
-}
 
 const TOAST_DURATION_MS = 4000;
 const SEND_IN_FLIGHT = 'Sending…';
@@ -160,7 +149,7 @@ export interface PasskeyDeskProps {
   history?: PasskeyHistory;
   receiveError?: ReceiveFamily;
   send?: SendPayment;
-  addressBook?: PasskeyAddressBookSource;
+  scrollRef?: RefObject<HTMLDivElement>;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -208,7 +197,7 @@ export default function PasskeyDesk({
   balance,
   assets,
   history,
-  addressBook,
+  scrollRef,
   receiveError,
   send: handbookSend,
 }: PasskeyDeskProps): JSX.Element {
@@ -256,19 +245,7 @@ export default function PasskeyDesk({
   currentPage.current = page;
   // The page this render leaves, read before the page effect below records the new one.
   const leftPage = shownPage.current === page ? undefined : shownPage.current;
-  const scrollRef = useLayoutContext()?.scrollRef;
-  const receiveMainRef = useRef<HTMLElement>(null);
   const receiveStage = page === 'receive' || page === 'receive-address' || page === 'buy';
-  // The same main element is reused for Send. Clear the receive frame when this page closes.
-  useLayoutEffect(() => {
-    if (!receiveStage || !open) return undefined;
-    const main = receiveMainRef.current;
-    const stop = bindReceiveMain(scrollRef?.current, main);
-    return () => {
-      stop();
-      clearReceiveMainFrame(main);
-    };
-  }, [page, scrollRef, open]);
 
   function clearToastTimer(): void {
     if (toastTimer.current !== undefined) {
@@ -525,7 +502,7 @@ export default function PasskeyDesk({
 
   const submissionPending = deskSend?.operation !== undefined;
   const sendProgress =
-    open && deskSend && sameSession(deskSend.session, open)
+    open && deskSend?.kind === 'desk' && sameSession(deskSend.session, open)
       ? (deskSend.progress as SendProgress | undefined)
       : undefined;
 
@@ -591,7 +568,7 @@ export default function PasskeyDesk({
     const paymentSession = getOpenPasskey();
     const pending = getDeskSend();
     if (pending?.operation) {
-      if (paymentSession && sameSession(pending.session, paymentSession)) {
+      if (pending.kind === 'desk' && paymentSession && sameSession(pending.session, paymentSession)) {
         return pending.operation as Promise<SendResult>;
       }
       throw new Error(SEND_IN_FLIGHT);
@@ -749,6 +726,7 @@ export default function PasskeyDesk({
         <>
           {pageAlert()}
           <PasskeyReceivePanel
+            scrollRef={scrollRef}
             families={shownFamilies}
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
@@ -777,10 +755,10 @@ export default function PasskeyDesk({
       <>
         {pageAlert()}
         <PasskeySendPanel
+          scrollRef={scrollRef}
           loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
           send={handbookSend ?? sendPayment}
           progress={handbookSend ? undefined : sendProgress}
-          addressBook={addressBook}
           onSell={() => onBank('/sell')}
           sellDisabled={busy || submissionPending}
           onDone={() => {
@@ -799,14 +777,13 @@ export default function PasskeyDesk({
       sendProgress?.status === 'submitting';
     return (
       <main
-        ref={receiveStage ? receiveMainRef : null}
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-5 ${
           receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage
           key={current}
-          title={t(WALLET_TITLES[choiceTitle(current)])}
+          title={t(WALLET_TITLES[current])}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
           fit={receiveStage}

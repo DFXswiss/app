@@ -4,9 +4,11 @@ import {
   getOpenPasskey,
   installHandbookSessionHook,
   reserveDeskSend,
+  reserveSellPayment,
   sameSession,
   setOpenPasskey,
   settleDeskSend,
+  settleSellPayment,
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
@@ -15,6 +17,13 @@ import {
 } from '../components/home/wallet/passkey-session';
 
 const session: OpenPasskey = { token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' };
+
+function settlePendingPayment(): void {
+  const pending = getDeskSend();
+  if (!pending?.operation) return;
+  if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
+  else settleSellPayment(pending.session, pending.operation);
+}
 
 it('compares sessions by wallet token and credential', () => {
   expect(sameSession({ ...session }, session)).toBe(true);
@@ -61,8 +70,7 @@ describe('installHandbookSessionHook', () => {
 describe('open passkey store', () => {
   afterEach(() => {
     setOpenPasskey(undefined);
-    const pending = getDeskSend();
-    if (pending?.operation) settleDeskSend(pending.session, pending.operation, undefined);
+    settlePendingPayment();
   });
 
   it('notifies subscribers until they unsubscribe', () => {
@@ -93,8 +101,7 @@ describe('open passkey store', () => {
 describe('desk send lock', () => {
   afterEach(() => {
     setOpenPasskey(undefined);
-    const pending = getDeskSend();
-    if (pending?.operation) settleDeskSend(pending.session, pending.operation, undefined);
+    settlePendingPayment();
   });
 
   it('does nothing when no send is reserved', () => {
@@ -118,6 +125,7 @@ describe('desk send lock', () => {
     expect(getDeskSend()?.operation).toBe(operation);
     expect(getDeskSend()?.progress).toBe('first');
 
+    settleDeskSend({ ...session, token: 'other' }, operation, 'nope');
     settleDeskSend(session, Promise.resolve('two'), 'nope');
     clearDeskSendProgress(undefined);
     clearDeskSendProgress(session);
@@ -138,7 +146,7 @@ describe('desk send lock', () => {
       expect(events).toEqual(['desk']);
 
       settleDeskSend(session, operation, 'done');
-      expect(getDeskSend()).toEqual({ session, progress: 'done' });
+      expect(getDeskSend()).toEqual({ kind: 'desk', session, progress: 'done' });
       expect(getDeskSend()?.operation).toBeUndefined();
       settleDeskSend(session, operation, 'later');
       expect(getDeskSend()?.progress).toBe('done');
@@ -208,6 +216,41 @@ describe('desk send lock', () => {
     expect(getDeskSend()).toBeUndefined();
     expect(events).toHaveLength(2);
   });
+
+  it('shares one slot between desk and sell payments and ignores stale sell settlements', () => {
+    setOpenPasskey(session);
+    const deskOperation = Promise.resolve('desk');
+    const sellOperation = Promise.resolve('sell');
+
+    expect(reserveDeskSend(session, deskOperation, 'submitting')).toBe(true);
+    expect(getDeskSend()).toMatchObject({ kind: 'desk', session, operation: deskOperation });
+    expect(reserveSellPayment(session, sellOperation)).toBe(false);
+    settleSellPayment(session, deskOperation);
+    expect(getDeskSend()?.operation).toBe(deskOperation);
+
+    settleDeskSend(session, deskOperation, 'done');
+    expect(reserveSellPayment(session, sellOperation)).toBe(true);
+    expect(getDeskSend()).toEqual({ kind: 'sell', session, operation: sellOperation });
+    expect(reserveDeskSend(session, Promise.resolve('other'), 'submitting')).toBe(false);
+    settleDeskSend(session, sellOperation, 'not-desk-progress');
+    clearDeskSendProgress(session);
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+
+    settleSellPayment({ ...session, token: 'other' }, sellOperation);
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+    settleSellPayment(session, Promise.resolve('stale'));
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+    setOpenPasskey({ ...session, token: 'newer' });
+    expect(getDeskSend()?.operation).toBe(sellOperation);
+    settleSellPayment(session, sellOperation);
+    expect(getDeskSend()).toBeUndefined();
+
+    setOpenPasskey(session);
+    const newerDesk = Promise.resolve('newer');
+    expect(reserveDeskSend(session, newerDesk, 'submitting')).toBe(true);
+    settleSellPayment(session, sellOperation);
+    expect(getDeskSend()?.operation).toBe(newerDesk);
+  });
 });
 
 describe('desk revoke lock', () => {
@@ -219,8 +262,7 @@ describe('desk revoke lock', () => {
     releaseRevoke = () => undefined;
     await revokeSettled;
     revokeSettled = Promise.resolve();
-    const pending = getDeskSend();
-    if (pending?.operation) settleDeskSend(pending.session, pending.operation, undefined);
+    settlePendingPayment();
     setOpenPasskey(undefined);
   });
 
@@ -262,7 +304,29 @@ describe('desk revoke lock', () => {
     expect(called).not.toHaveBeenCalled();
 
     settleDeskSend(session, operation, 'done');
-    expect(getDeskSend()).toEqual({ session, progress: 'done' });
+    expect(getDeskSend()).toEqual({ kind: 'desk', session, progress: 'done' });
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(true);
+    expect(called).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a revoke while a sell payment is in flight', async () => {
+    setOpenPasskey(session);
+    const operation = Promise.resolve('sell');
+    expect(reserveSellPayment(session, operation)).toBe(true);
+    const called = jest.fn();
+
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(false);
+    expect(called).not.toHaveBeenCalled();
+
+    settleSellPayment(session, operation);
     await expect(
       withDeskRevocation(async () => {
         called();

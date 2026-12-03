@@ -1,15 +1,17 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import QRCode from 'react-qr-code';
-import { useLayoutContext } from '../../../contexts/layout.context';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
-import PasskeyAddressBook, { type PasskeyAddressBookSource } from './passkey-address-book';
-import './passkey-camera.css';
-import './passkey-receive.css';
-import './passkey-send-amount.css';
-import './passkey-send-done.css';
-import './passkey-send-review.css';
+import { QrBasic } from '../../payment/qr-code';
 import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
 import { passkeyMessage } from './passkey-host';
 import PasskeySheet from './passkey-sheet';
@@ -78,13 +80,13 @@ const CAMERA_BLOCKED = 'Camera access is blocked. Allow it in your browser setti
 
 // Four equal slots across a stage of at most 560px: 16px inset on each side and three 8px gaps.
 // The row already carries the 16px inset, so the query width is the content box (at most 528px).
-// Camera and send footers only. Receive tile widths live in passkey-receive.css.
+// Camera and send footers only. Receive tile widths live in wallet-transfer.css.
 export const PASSKEY_ACTION_TILE_WIDTH = 'clamp(72px, calc((min(100cqi, 528px) - 24px) / 4), 126px)';
 
 const PASSKEY_TILE_STYLE: CSSProperties = { width: PASSKEY_ACTION_TILE_WIDTH, maxWidth: '100%' };
 
 const ACTION_TILE =
-  'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 // Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
 const CAMERA_TILE = `${ACTION_TILE} border border-white/20 bg-[rgba(7,36,64,0.72)] text-white backdrop-blur-[8px] focus-visible:outline-white`;
@@ -435,13 +437,14 @@ function SendStageFrame({
   className,
   testId,
   children,
+  scrollRef,
 }: {
   className: string;
   testId?: string;
   children: ReactNode;
+  scrollRef?: RefObject<HTMLDivElement>;
 }): JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useLayoutContext()?.scrollRef;
   const barHidden = useSendPageStep()?.barHidden;
   useLayoutEffect(() => bindSendStageFrame(scrollRef?.current, stageRef.current), [className, scrollRef, barHidden]);
   return (
@@ -475,15 +478,26 @@ export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel:
     observer = new ResizeObserver(apply);
     observer.observe(scroll);
   }
+  let mutationObserver: MutationObserver | undefined;
+  if (typeof MutationObserver === 'function' && panel.parentElement) {
+    mutationObserver = new MutationObserver(apply);
+    mutationObserver.observe(panel.parentElement, { childList: true, subtree: true, characterData: true });
+  }
   return () => {
     observer?.disconnect();
+    mutationObserver?.disconnect();
     host?.style.removeProperty('margin-top');
   };
 }
 
-function CameraSurface({ children }: { children: ReactNode }): JSX.Element {
+function CameraSurface({
+  children,
+  scrollRef,
+}: {
+  children: ReactNode;
+  scrollRef?: RefObject<HTMLDivElement>;
+}): JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useLayoutContext()?.scrollRef;
   useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
   return (
     <div data-testid="passkey-send-camera" ref={panelRef} className={CAMERA_SURFACE}>
@@ -497,6 +511,7 @@ function addressGroups(address: string): string[] {
 }
 
 export function PasskeyReceivePanel({
+  scrollRef,
   families,
   bitcoinLabel,
   receiveIndex,
@@ -505,6 +520,7 @@ export function PasskeyReceivePanel({
   onBuy,
   buyDisabled = false,
 }: {
+  scrollRef?: RefObject<HTMLDivElement>;
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
   bitcoinLabel: string;
@@ -520,6 +536,7 @@ export function PasskeyReceivePanel({
   const [address, setAddress] = useState<string>();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
+  const stageRef = useRef<HTMLDivElement>(null);
   readReceiveRef.current = readReceive;
   onReceiveErrorRef.current = onReceiveError;
 
@@ -549,8 +566,18 @@ export function PasskeyReceivePanel({
 
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
 
+  useLayoutEffect(() => {
+    const main = stageRef.current?.closest('main');
+    if (!(main instanceof HTMLElement)) return undefined;
+    const stop = bindReceiveMain(scrollRef?.current, main);
+    return () => {
+      stop();
+      clearReceiveMainFrame(main);
+    };
+  }, [scrollRef]);
+
   return (
-    <div className="passkey-receive-stage" data-testid="passkey-receive-stage">
+    <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
       {families.length > 1 ? (
         <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3">
           {families.map((item) => (
@@ -579,12 +606,7 @@ export function PasskeyReceivePanel({
           <div className="passkey-receive-card" data-testid="passkey-receive-card">
             <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
               {address !== '' ? (
-                <QRCode
-                  value={address}
-                  fgColor="#072440"
-                  bgColor="#ffffff"
-                  style={{ width: '100%', height: '100%' }}
-                />
+                <QrBasic data={address} frame={false} />
               ) : null}
             </div>
             <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
@@ -698,19 +720,19 @@ function shortAddress(address: string): string {
 }
 
 export function PasskeySendPanel({
+  scrollRef,
   loadFees,
   send,
   progress,
-  addressBook,
-  onDone = () => undefined,
+  onDone,
   onSell,
   sellDisabled = false,
 }: {
+  scrollRef?: RefObject<HTMLDivElement>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
   progress?: SendProgress;
-  addressBook?: PasskeyAddressBookSource;
-  onDone?: () => void;
+  onDone: () => void;
   onSell?: () => void;
   sellDisabled?: boolean;
 }): JSX.Element {
@@ -720,7 +742,6 @@ export function PasskeySendPanel({
   const reportSendStep = sendPageStep?.report;
   const [destination, setDestination] = useState(progress?.review.destination ?? '');
   const [manualOpen, setManualOpen] = useState(false);
-  const [addressBookOpen, setAddressBookOpen] = useState(false);
   const [amount, setAmount] = useState(
     progress === undefined || progress.input.amount === 'max' ? '' : progress.input.amount,
   );
@@ -755,7 +776,6 @@ export function PasskeySendPanel({
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
-  const addressBookButtonRef = useRef<HTMLButtonElement>(null);
   const enterButtonRef = useRef<HTMLButtonElement>(null);
   const loadFeesRef = useRef(loadFees);
   const progressStatusRef = useRef(progress?.status);
@@ -884,7 +904,6 @@ export function PasskeySendPanel({
     setPanelMessage(undefined);
     stopScan();
     setManualOpen(false);
-    setAddressBookOpen(false);
     setStage('amount');
   }
 
@@ -1045,17 +1064,6 @@ export function PasskeySendPanel({
     void onScan();
   }
 
-  function openAddressBook(): void {
-    pasteGenRef.current += 1;
-    stopScan();
-    setAddressBookOpen(true);
-  }
-
-  function closeAddressBook(): void {
-    setAddressBookOpen(false);
-    void onScan();
-  }
-
   function startHold(): void {
     if (holding) return;
     holdCompletedRef.current = false;
@@ -1079,6 +1087,7 @@ export function PasskeySendPanel({
   if (stage === 'done' && result && review) {
     return (
       <SendStageFrame
+        scrollRef={scrollRef}
         className={`${flow} passkey-send-done data-[send-desk]:justify-center data-[send-desk]:gap-0`}
         testId="passkey-send-done"
       >
@@ -1117,11 +1126,6 @@ export function PasskeySendPanel({
           <button type="button" className={primary} onClick={onDone}>
             {t('Done')}
           </button>
-          {addressBook ? (
-            <button type="button" className={quiet} onClick={() => addressBook.save(review.destination)}>
-              {t('Save address to address book')}
-            </button>
-          ) : null}
         </div>
       </SendStageFrame>
     );
@@ -1135,6 +1139,7 @@ export function PasskeySendPanel({
     ];
     return (
       <SendStageFrame
+        scrollRef={scrollRef}
         className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0 data-[send-desk]:gap-0`}
         testId="passkey-send-review"
       >
@@ -1202,9 +1207,7 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'amount' || stage === 'preparing') {
-    const resting = stage === 'amount' && sendError === undefined;
     const useAmountStyle = stage === 'amount' && sendError !== INSUFFICIENT_FUNDS;
-    const recipientName = resting ? addressBook?.entries.find((entry) => entry.address === destination)?.name : undefined;
     const recipientAddress = (
       <span className="passkey-amount-address block min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-400">
         {shortAddress(destination)}
@@ -1212,6 +1215,7 @@ export function PasskeySendPanel({
     );
     return (
       <SendStageFrame
+        scrollRef={scrollRef}
         className={`${flow} gap-4 data-[send-desk]:min-h-0 data-[send-desk]:gap-0 ${useAmountStyle ? 'passkey-amount-view' : ''}`}
         testId="passkey-send-amount"
       >
@@ -1221,16 +1225,7 @@ export function PasskeySendPanel({
               <path d="M12 4a4 4 0 110 8 4 4 0 010-8zM4.5 20c1.2-3.3 4-5 7.5-5s6.3 1.7 7.5 5" />
             </svg>
           </span>
-          {recipientName ? (
-            <span className="min-w-0">
-              <span className="hidden truncate text-base font-medium leading-[1.5] group-data-[send-desk]:block">
-                {recipientName}
-              </span>
-              {recipientAddress}
-            </span>
-          ) : (
-            recipientAddress
-          )}
+          {recipientAddress}
         </div>
         {/* 218px and the 53px before the hold keep the desktop reference gaps. A prepare error is its own content-sized row directly under the number, inside that reserved block, so the hold and Continue stay put. The insufficient-funds notice is 80px and, with the 8px gap and the 66px amount, fills that block. On a phone the neutral number area stays 1fr / auto / 2fr so the hold meets the footer. A mounted error adds an auto row under the number and keeps those flexible spacers; the stage scrollport carries the whole message. The notice is at most 350px, the full width inside the 20px phone gutters. Fiat, the unit switch and the available balance are omitted. */}
         <div
@@ -1357,7 +1352,7 @@ export function PasskeySendPanel({
   const pinActions = cameraBlocked || !panelMessage;
 
   return (
-    <CameraSurface>
+    <CameraSurface scrollRef={scrollRef}>
       <div className={CAMERA_STAGE}>
         {!cameraBlocked ? (
           <div
@@ -1445,29 +1440,21 @@ export function PasskeySendPanel({
             </svg>
             {t('Enter')}
           </button>
-          {addressBook ? (
-            <button
-              ref={addressBookButtonRef}
-              type="button"
-              onClick={openAddressBook}
-              className={CAMERA_TILE}
-              style={PASSKEY_TILE_STYLE}
+          <button type="button" disabled className={CAMERA_TILE} style={PASSKEY_TILE_STYLE}>
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              <svg
-                viewBox="0 0 24 24"
-                className={TILE_ICON}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 8.5a2 2 0 110 4 2 2 0 010-4zM8.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M3 7h2M3 12h2M3 17h2" />
-              </svg>
-              {t('Address book')}
-            </button>
-          ) : null}
+              <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 8.5a2 2 0 110 4 2 2 0 010-4zM8.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M3 7h2M3 12h2M3 17h2" />
+            </svg>
+            {t('Address book')}
+          </button>
           <button
             type="button"
             onClick={() => onSell?.()}
@@ -1506,16 +1493,6 @@ export function PasskeySendPanel({
               </button>
             </div>
           </PasskeySheet>
-        </div>
-      ) : null}
-      {addressBookOpen && addressBook ? (
-        <div className="passkey-camera-sheet">
-          <PasskeyAddressBook
-            entries={addressBook.entries}
-            returnFocus={addressBookButtonRef.current}
-            onClose={closeAddressBook}
-            onSelect={selectDestination}
-          />
         </div>
       ) : null}
     </CameraSurface>

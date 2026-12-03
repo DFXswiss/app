@@ -31,6 +31,11 @@ jest.mock('../contexts/balance.context', () => ({
   useBalanceContext: () => ({ readBalances: () => undefined }),
 }));
 
+const mockScrollRef = { current: document.createElement('div') };
+jest.mock('../contexts/layout.context', () => ({
+  useLayoutContext: () => ({ scrollRef: mockScrollRef }),
+}));
+
 jest.mock('browser-lang', () => ({
   __esModule: true,
   default: () => 'en',
@@ -100,9 +105,13 @@ jest.mock('../components/home/wallet/connect-address', () => ({
   __esModule: true,
   default: (props: { wallet: string }) => <div data-testid="connect-address">{props.wallet}</div>,
 }));
+const mockPasskeyProps = jest.fn();
 jest.mock('../components/home/wallet/connect-passkey', () => ({
   __esModule: true,
-  default: (props: { wallet: string }) => <div data-testid="connect-passkey">{props.wallet}</div>,
+  default: (props: { wallet: string; scrollRef?: unknown }) => {
+    mockPasskeyProps(props);
+    return <div data-testid="connect-passkey">{props.wallet}</div>;
+  },
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';
@@ -170,6 +179,9 @@ describe('ConnectWrapper', () => {
         expect(screen.getByTestId(testId)).toBeInTheDocument();
       });
       expect(screen.getByTestId(testId)).toHaveTextContent(wallet);
+      if (wallet === WalletType.PASSKEY) {
+        expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ scrollRef: mockScrollRef }));
+      }
       unmount();
     }
   });

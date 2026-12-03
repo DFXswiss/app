@@ -31,10 +31,10 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
 export const WALLET_TITLES: Record<WalletSubpage, string> = {
   receive: 'Receive',
   'receive-address': 'Receive Bitcoin to my address',
-  buy: 'Buy with a bank transfer',
+  buy: 'Receive',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
-  sell: 'Sell to my bank account',
+  sell: 'Send',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.

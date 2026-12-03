@@ -10,6 +10,13 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/clipboard.hook', () => ({
   useClipboard: () => ({ copy: mockCopy, isCopying: mockIsCopying }),
 }));
+jest.mock('@dfx.swiss/react-components', () => ({
+  CopyButton: ({ onCopy }: { onCopy: () => void }) => (
+    <button type="button" onClick={onCopy}>
+      Copy
+    </button>
+  ),
+}));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
 }));
@@ -24,7 +31,6 @@ jest.mock('react-qr-code', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { LayoutContextProvider } from '../contexts/layout.context';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   PASSKEY_ACTION_TILE_WIDTH,
@@ -62,16 +68,14 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
 async function renderSend(
   send: SendPayment,
   loadFees: () => Promise<SendFees> = async () => FEES,
-  onDone: (() => void) | null = jest.fn(),
-  addressBook?: Parameters<typeof PasskeySendPanel>[0]['addressBook'],
+  onDone: () => void = jest.fn(),
   extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled'>,
 ) {
   const view = render(
     <PasskeySendPanel
       loadFees={loadFees}
       send={send}
-      onDone={onDone ?? undefined}
-      addressBook={addressBook}
+      onDone={onDone}
       {...extra}
     />,
   );
@@ -164,6 +168,27 @@ describe('PasskeyReceivePanel', () => {
     );
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+  });
+
+  it('binds and clears the receive page against the supplied scrollport', () => {
+    const scroll = document.createElement('div');
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    scroll.getBoundingClientRect = () => receiveBox(0, 0, 390, 844);
+    const view = render(
+      <main>
+        <PasskeyReceivePanel
+          scrollRef={{ current: scroll }}
+          families={['bitcoin']}
+          bitcoinLabel="Bitcoin"
+          readReceive={() => 'bcrt1qreceive'}
+          onReceiveError={jest.fn()}
+        />
+      </main>,
+    );
+    const main = view.container.querySelector('main');
+    expect(main?.style.height).toBe('820px');
+    view.unmount();
+    expect(main?.style.height).toBe('');
   });
 
   it('derives the open Bitcoin family again when its receive index changes', () => {
@@ -966,13 +991,12 @@ describe('send stage scrollport frame', () => {
     let unmount: (() => void) | undefined;
     try {
       ({ unmount } = render(
-        <LayoutContextProvider
-          modalRootRef={{ current: null }}
+        <PasskeySendPanel
           scrollRef={{ current: scroll }}
-          rootRef={{ current: null }}
-        >
-          <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} />
-        </LayoutContextProvider>,
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+        />,
       ));
       fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
       const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
@@ -1006,7 +1030,7 @@ describe('PasskeySendPanel', () => {
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(
       expect.arrayContaining(['Paste', 'Enter']),
     );
-    expect(screen.queryByText('Address book')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Address book' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     const dialog = screen.getByRole('dialog', { name: 'Enter recipient' });
     expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeDisabled();
@@ -1212,8 +1236,8 @@ describe('PasskeySendPanel', () => {
     }
   });
 
-  it('centers compact camera tiles and adds the address book only when a source is supplied', async () => {
-    const withoutAddressBook = await renderSend(jest.fn());
+  it('centers four compact camera tiles and keeps the address book disabled', async () => {
+    const view = await renderSend(jest.fn());
     const paste = screen.getByRole('button', { name: 'Paste' });
     const stage = screen.getByTestId('passkey-send-camera').firstElementChild;
     expect(stage).toHaveClass('overflow-y-auto', '[container-type:size]');
@@ -1234,10 +1258,15 @@ describe('PasskeySendPanel', () => {
       maxWidth: '100%',
     });
     expect(paste.querySelector('svg')).toHaveClass('h-6', 'w-6', 'block');
-    expect(screen.queryByRole('button', { name: 'Address book' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Address book' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Address book' })).toHaveClass(
+      'disabled:cursor-not-allowed',
+      'disabled:opacity-50',
+    );
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Paste',
       'Enter',
+      'Address book',
       'Bank account',
     ]);
     expect(screen.getByRole('button', { name: 'Bank account' }).querySelector('path')).toHaveAttribute(
@@ -1248,62 +1277,18 @@ describe('PasskeySendPanel', () => {
     const alert = screen.getByRole('alert');
     expect(alert.parentElement).toHaveClass('top-[22%]', '[@container(max-height:440px)]:!static');
     expect(screen.queryByTestId('passkey-send-finder')).not.toBeInTheDocument();
-    withoutAddressBook.unmount();
-
-    const booked = await renderSend(jest.fn(), undefined, null, { entries: [], save: jest.fn() });
-    const withBook = screen.getByRole('button', { name: 'Paste' });
-    expect(withBook.parentElement).toHaveClass('justify-center', 'px-4', 'gap-2', 'pb-4');
-    expect(withBook.parentElement).not.toHaveClass('grid-cols-3');
     expect(screen.getByRole('button', { name: 'Address book' })).toHaveStyle({
       width: PASSKEY_ACTION_TILE_WIDTH,
       maxWidth: '100%',
     });
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Paste',
-      'Enter',
-      'Address book',
-      'Bank account',
-    ]);
-    booked.unmount();
+    view.unmount();
     const onSell = jest.fn();
-    const selling = await renderSend(jest.fn(), undefined, null, undefined, { onSell, sellDisabled: true });
+    const selling = await renderSend(jest.fn(), undefined, jest.fn(), { onSell, sellDisabled: true });
     expect(screen.getByRole('button', { name: 'Bank account' })).toBeDisabled();
     selling.unmount();
-    await renderSend(jest.fn(), undefined, null, undefined, { onSell });
+    await renderSend(jest.fn(), undefined, jest.fn(), { onSell });
     fireEvent.click(screen.getByRole('button', { name: 'Bank account' }));
     expect(onSell).toHaveBeenCalledTimes(1);
-  });
-
-  it('selects an address-book entry and saves the sent recipient through the supplied source', async () => {
-    const save = jest.fn();
-    const address = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
-    await renderSend(
-      async (_input, confirm) => {
-        await confirm({ ...REVIEW, destination: address });
-        return { txid: 'book-tx' };
-      },
-      undefined,
-      null,
-      { entries: [{ name: 'Anna', address }], save },
-    );
-    const addressBookButton = screen.getByRole('button', { name: 'Address book' });
-    fireEvent.click(addressBookButton);
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Address book' })).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog', { name: 'Address book' })).not.toBeInTheDocument();
-    expect(addressBookButton).toHaveFocus();
-    fireEvent.click(addressBookButton);
-    const dialog = screen.getByRole('dialog', { name: 'Address book' });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Anna/ }));
-    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
-    expect(within(screen.getByTestId('passkey-send-amount')).getByText('Anna')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByTestId('passkey-send-review');
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await screen.findByRole('button', { name: 'Save address to address book' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save address to address book' }));
-    expect(save).toHaveBeenCalledWith(address);
-    expect(() => fireEvent.click(screen.getByRole('button', { name: 'Done' }))).not.toThrow();
   });
 
   it('reviews the verified summary, re-prepares on speed change and sends only after confirmation', async () => {
@@ -1364,6 +1349,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'submitting', input: fastInput, review: REVIEW }}
       />,
     );
@@ -1376,6 +1362,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'restored-tx' } }}
       />,
     );
@@ -1386,6 +1373,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'failed', input: INPUT, review: REVIEW, error: 'Broadcast failed' }}
       />,
     );
@@ -1401,6 +1389,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={send}
+        onDone={jest.fn()}
         progress={{
           status: 'failed',
           input: { ...INPUT, amount: 'max', feeRate: 'slow' },
@@ -1425,6 +1414,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
       />,
     );
@@ -1434,6 +1424,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'completed-tx' } }}
       />,
     );
@@ -1448,6 +1439,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
       />,
     );
@@ -1456,6 +1448,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'done', input: maxInput, review: REVIEW, result: { txid: 'completed-max-tx' } }}
       />,
     );
@@ -1474,6 +1467,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={send}
+        onDone={jest.fn()}
         progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
       />,
     );
@@ -1482,6 +1476,7 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={send}
+        onDone={jest.fn()}
         progress={{ status: 'failed', input: maxInput, review: REVIEW, error: 'Broadcast failed' }}
       />,
     );
@@ -1501,18 +1496,33 @@ describe('PasskeySendPanel', () => {
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={jest.fn()}
+        onDone={jest.fn()}
         progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
       />,
     );
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
 
-    view.rerender(<PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} progress={failedProgress} />);
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={failedProgress}
+      />,
+    );
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Broadcast failed');
     const amount = screen.getByLabelText('Amount (sats)');
     expect(amount).toHaveValue(INPUT.amount);
     fireEvent.change(amount, { target: { value: '42' } });
-    view.rerender(<PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} progress={{ ...failedProgress }} />);
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ ...failedProgress }}
+      />,
+    );
     expect(amount).toHaveValue('42');
   });
 
@@ -1725,7 +1735,7 @@ describe('PasskeySendPanel', () => {
         <PasskeySendPanel
           loadFees={async () => FEES}
           send={send}
-          addressBook={{ entries: [], save: jest.fn() }}
+          onDone={jest.fn()}
         />
       </PasskeyWalletPage>,
     );
@@ -1767,7 +1777,7 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByTestId('passkey-send-done').className).not.toContain('100dvh');
     expect(screen.getByRole('button', { name: 'Done' }).parentElement).toHaveClass('group-data-[send-desk]:mt-0');
     expect(screen.getByRole('button', { name: 'Done' }).parentElement).not.toHaveClass('sm:mt-0');
-    expect(screen.getByRole('button', { name: 'Save address to address book' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
     expect(document.title).toBe('Sent · DFX Wallet');
 
     view.unmount();
@@ -1780,6 +1790,7 @@ describe('PasskeySendPanel', () => {
         <PasskeySendPanel
           loadFees={async () => FEES}
           send={jest.fn()}
+          onDone={jest.fn()}
           progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
         />
       </PasskeyWalletPage>,

@@ -55,6 +55,7 @@ jest.mock('../hooks/wallets/wallet-connect.hook', () => ({
 import { renderHook } from '@testing-library/react';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { useTxHelper } from '../hooks/tx-helper.hook';
+import { TranslatedError } from '../util/translated-error';
 
 describe('useTxHelper with the passkey wallet', () => {
   beforeEach(() => {
@@ -83,6 +84,23 @@ describe('useTxHelper with the passkey wallet', () => {
     const loadFees = mockSendPasskeyPayment.mock.calls[0][2] as (blockchain: string) => Promise<unknown>;
     await expect(loadFees('BitcoinRegtest')).resolves.toEqual({ rates: { fast: 3, normal: 2, slow: 1 } });
     expect(mockGetBitcoinFees).toHaveBeenCalledWith('BitcoinRegtest');
+  });
+
+  it('rejects a swap before the passkey payment path is called', async () => {
+    setOpenPasskey({ token: 'wallet-token', credentialId: 'cred', bitcoinNetwork: 'regtest' } as OpenPasskey);
+    const { result } = renderHook(() => useTxHelper());
+
+    const payment = result.current.sendTransaction({
+      id: 1,
+      routeId: 2,
+      amount: 0.001,
+      depositAddress: 'bcrt1qdeposit',
+      sourceAsset: { blockchain: 'BitcoinRegtest' },
+    } as never);
+    await expect(payment).rejects.toThrow('Swap is not available with the passkey wallet.');
+    await expect(payment).rejects.toBeInstanceOf(TranslatedError);
+    expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
+    expect(mockGetBitcoinFees).not.toHaveBeenCalled();
   });
 
   it('has no balance source for the passkey wallet', async () => {
