@@ -603,9 +603,13 @@ was never actually opened by any test. The browser records every navigation it
 makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
-navigates there. That gate runs only when the stack comes up (`ci:full`, a PR
-into `main`, a bare `workflow_dispatch`, or a verified paired run); a standard
-develop PR without `ci:full` and without a pair does not enforce it. Opening a
+navigates there. The ownership half — one claim per route, and every claim
+naming an existing suite — needs no stack, so the lint job runs it on every pull
+request (step `Check route ownership`); a route added without its claim fails
+there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
+comes up (`ci:full`, a PR into `main`, a bare `workflow_dispatch`, or a verified
+paired run); a standard develop PR without `ci:full` and without a pair does not
+enforce it. Opening a
 route satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests). A green check on a run that records `mode=none` does
 not satisfy that rule either; a paired run enforces the same full-run route

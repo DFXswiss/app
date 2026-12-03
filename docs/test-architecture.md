@@ -103,6 +103,12 @@ trusted coordinator, which executes both exact pull-request heads once.
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
+The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
+runs it on every pull request (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
+without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
+fails even a develop pull request that never brings the stack up. Whether each claimed route was opened
+is still checked only on a full run.
+
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
 declaration.** Anything its parser cannot resolve is a hard failure rather than a silent omission.
 
