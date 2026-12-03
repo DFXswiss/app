@@ -165,6 +165,7 @@ export function useTxHelper(): TxHelperInterface {
         return createTransactionTronLinkTrx(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
       case WalletType.PASSKEY:
+        if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the passkey wallet.');
         // wallet-api prepares and submits; the device signs only after the fee check against
         // wallet-api's current rates (see passkey-payment.ts).
         return sendPasskeyPayment(tx.depositAddress, tx.amount, (blockchain) => walletApi.getBitcoinFees(blockchain));

@@ -47,12 +47,12 @@ export default function PasskeySheet({
     document.addEventListener('keydown', keydown);
     return () => {
       document.removeEventListener('keydown', keydown);
-      previous?.focus();
+      if (previous?.isConnected) previous.focus();
     };
   }, []);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(7,36,64,0.5)] sm:items-center sm:p-5"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -63,20 +63,30 @@ export default function PasskeySheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="passkey-sheet-title"
-        className="max-h-[92vh] w-full max-w-[560px] overflow-y-auto rounded-t-[20px] bg-white text-left text-dfxBlue-800 shadow-xl sm:mx-6 sm:max-h-[86vh] sm:rounded-[20px]"
+        className="max-h-[92vh] w-full overflow-y-auto rounded-t-[20px] bg-white text-left text-dfxBlue-800 sm:max-h-[86vh] sm:w-[520px] sm:max-w-[calc(100%-40px)] sm:rounded-[20px]"
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between bg-white px-5 py-3">
-          <h2 id="passkey-sheet-title" className="text-[20px] font-bold">
-            {title}
-          </h2>
+        <div className="sticky top-0 z-10 flex items-center gap-3 bg-white p-5">
           <button
-            className="min-h-[44px] min-w-[44px] rounded focus-visible:outline focus-visible:outline-2"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 bg-transparent p-0 text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
             aria-label={translate('screens/home', 'Close')}
             disabled={busy}
             onClick={onClose}
           >
-            ✕
+            <svg
+              viewBox="0 0 24 24"
+              className="block h-6 w-6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
+          <h2 id="passkey-sheet-title" className="min-w-0 flex-1 text-[20px] font-bold leading-[1.3]">
+            {title}
+          </h2>
         </div>
         <div className="px-5 pb-8">{children}</div>
       </div>

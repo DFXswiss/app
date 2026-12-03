@@ -1,6 +1,8 @@
 import { lazy } from 'react';
+import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { ConnectProps } from './connect-shared';
+import './wallet-transfer.css';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
@@ -19,6 +21,8 @@ const ConnectAddress = lazy(() => import('./wallet/connect-address'));
 const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
+  const { scrollRef } = useLayoutContext();
+
   switch (props.wallet) {
     case WalletType.META_MASK:
       return <ConnectMetaMask {...props} />;
@@ -79,6 +83,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectAddress {...props} />;
 
     case WalletType.PASSKEY:
-      return <ConnectPasskey {...props} />;
+      return <ConnectPasskey {...props} scrollRef={scrollRef} />;
   }
 }
