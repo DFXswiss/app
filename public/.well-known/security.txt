@@ -1,12 +1,12 @@
+# For vulnerability reports please contact the Compass Security Bug Bounty Team
+
+Contact: https://bugbounty.compass-security.com/service-details.html?id=14
+
 # In case of security incidents please contact the
 
 # DFX.swiss Support Team
 
 Contact: https://app.dfx.swiss/support
-
-# For vulnerability reports please contact the Compass Security Bug Bounty Team
-
-Contact: https://bugbounty.compass-security.com/bug-bounties/dfx-bug-bounty
 
 # Scope, rewards and rules of the DFX.swiss bug bounty program
 
