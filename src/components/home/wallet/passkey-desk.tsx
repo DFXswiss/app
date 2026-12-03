@@ -44,6 +44,7 @@ import {
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  withDeskRevocation,
   type OpenPasskey,
 } from './passkey-session';
 import PasskeySettingsSheet from './passkey-settings-sheet';
@@ -573,6 +574,8 @@ export default function PasskeyDesk({
     dfxAccount.disconnect().catch(() => undefined);
   };
   const startAnother = () => {
+    // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission.
+    if (getDeskSend()?.operation) return;
     wordsGeneration.current += 1;
     wordsKeys.current = undefined;
     setWords(undefined);
@@ -821,7 +824,7 @@ export default function PasskeyDesk({
       <PasskeyWalletCard
         onHome={onHome}
         total={total}
-        busy={busy}
+        busy={busy || submissionPending}
         currency={currentSymbol}
         testValue={shownChart?.data?.testValue}
         chart={
@@ -918,7 +921,7 @@ export default function PasskeyDesk({
       {toastView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
-          busy={busy}
+          busy={busy || submissionPending}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => {
             setCurrentSymbol(symbol);
@@ -958,7 +961,9 @@ export default function PasskeyDesk({
           }
           onAnotherPasskey={startAnother}
           onRevoke={() => {
-            if (!busyRef.current) openSheet('revoke');
+            // The confirmation itself can revoke the session. Do not open it over an outstanding send.
+            if (busyRef.current || getDeskSend()?.operation) return;
+            openSheet('revoke');
           }}
           onCancel={onCancel}
           onClose={requestCloseSheet}
@@ -979,19 +984,21 @@ export default function PasskeyDesk({
         <PasskeyRevokeSheet
           note={note}
           acknowledged={revokeAcknowledged}
-          busy={busy}
+          busy={busy || submissionPending}
           returnFocus={sheetOrigin.current}
           onAcknowledged={setRevokeAcknowledged}
           onClose={requestCloseSheet}
           onRevoke={() =>
             void run(async (client, session) => {
-              await client.revoke(session);
-              setWords(undefined);
-              setSheet(undefined);
-              if (sameSession(getOpenPasskey(), session)) {
-                endSession();
-                onRevoked();
-              }
+              await withDeskRevocation(async () => {
+                await client.revoke(session);
+                setWords(undefined);
+                setSheet(undefined);
+                if (sameSession(getOpenPasskey(), session)) {
+                  endSession();
+                  onRevoked();
+                }
+              });
             })
           }
         />

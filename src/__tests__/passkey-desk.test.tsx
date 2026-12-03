@@ -113,6 +113,7 @@ import PasskeyDesk, { ADDRESS_REUSE_HINT, enabledFamilies } from '../components/
 import {
   getDeskSend,
   getOpenPasskey,
+  reserveDeskSend,
   setOpenPasskey,
   settleDeskSend,
   type OpenPasskey,
@@ -1263,7 +1264,8 @@ describe('PasskeyDesk', () => {
       });
       return new Promise((resolve) => (finish = resolve));
     });
-    open();
+    const keys = ring();
+    open(keys);
     await renderDesk({}, '/wallet/send/address');
     const initial = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     const confirmedInput = { destination: 'd', amount: '1', feeRate: 'fast' };
@@ -1295,10 +1297,24 @@ describe('PasskeyDesk', () => {
     expect(mockConnect).not.toHaveBeenCalled();
 
     await browse('/wallet');
+    // Browser Back lands on the wallet while the confirmed send is still outstanding.
+    // A disabled Settings control does not open, so it cannot wipe the ring or revoke the session.
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeDisabled();
+    await click('Settings');
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(keys.wipe).not.toHaveBeenCalled();
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toMatchObject({ token: 'wallet-token' });
+
     await act(async () => finish({ txid: 'kept-tx' }));
     await expect(first).resolves.toEqual({ txid: 'kept-tx' });
     await expect(duplicate).resolves.toEqual({ txid: 'kept-tx' });
     expect(screen.getByRole('status')).toHaveTextContent('Sent: kept-tx');
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeEnabled();
+    await click('Settings');
+    const settingsAfterSend = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settingsAfterSend).getByRole('button', { name: 'Use another passkey' })).toBeEnabled();
+    expect(within(settingsAfterSend).getByRole('button', { name: 'Block passkey' })).toBeEnabled();
 
     await browse('/wallet/send/address');
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
@@ -2517,5 +2533,94 @@ describe('PasskeyDesk', () => {
     expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
     expect(screen.queryByText('0.00099 BTC')).not.toBeInTheDocument();
     expect(getOpenPasskey()?.token).toBe('last');
+  });
+
+  it('does not revoke a passkey when a confirmed send is already reserved', async () => {
+    const keys = ring();
+    open(keys);
+    await renderDesk();
+    await click('Settings');
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    const session = getOpenPasskey() as OpenPasskey;
+    const operation = new Promise(() => undefined);
+    // The clicks share this turn with the reservation, before the disabled state is painted.
+    await act(async () => {
+      expect(reserveDeskSend(session, operation, { status: 'submitting' })).toBe(true);
+      fireEvent.click(within(settings).getByRole('button', { name: 'Use another passkey' }));
+      fireEvent.click(within(settings).getByRole('button', { name: 'Block passkey' }));
+    });
+    expect(keys.wipe).not.toHaveBeenCalled();
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Block passkey' })).not.toBeInTheDocument();
+    expect(getOpenPasskey()).toMatchObject({ token: 'wallet-token' });
+    expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeDisabled();
+    expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeDisabled();
+
+    await act(async () => {
+      settleDeskSend(session, operation, undefined);
+    });
+    await click('Block passkey', settings);
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    const blockButton = () =>
+      within(screen.getByRole('dialog', { name: 'Block passkey' })).getByRole('button', { name: 'Block' });
+    expect(blockButton()).toBeEnabled();
+    const blocking = new Promise(() => undefined);
+    await act(async () => {
+      expect(reserveDeskSend(session, blocking, { status: 'submitting' })).toBe(true);
+      fireEvent.click(blockButton());
+    });
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+    expect(keys.wipe).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toMatchObject({ token: 'wallet-token' });
+    expect(screen.getByRole('dialog', { name: 'Block passkey' })).toBeInTheDocument();
+    expect(blockButton()).toBeDisabled();
+
+    await act(async () => {
+      settleDeskSend(session, blocking, undefined);
+    });
+    expect(blockButton()).toBeEnabled();
+  });
+
+  it('does not submit a payment while a revoke from an unmounted desk is still running', async () => {
+    let finishRevoke: () => void = () => undefined;
+    mockClient.revoke.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRevoke = resolve;
+        }),
+    );
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: (prepared: unknown) => Promise<boolean>) => {
+      await Promise.resolve();
+      const accepted = await check(preparedPayment());
+      if (!accepted) return { txid: 'declined' };
+      return { txid: 'submitted' };
+    });
+    const keys = ring();
+    open(keys);
+    const view = await renderDesk();
+    await click('Settings');
+    await click('Block passkey');
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    await click('Block');
+    expect(mockClient.revoke).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    await renderDesk({}, '/wallet/send/address');
+    const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    let sent: unknown;
+    await act(async () => {
+      sent = await send({ destination: 'd', amount: '1', feeRate: 'fast' }, async () => true);
+    });
+    expect(sent).toEqual({ txid: 'declined' });
+    expect(getDeskSend()).toBeUndefined();
+    expect(keys.wipe).not.toHaveBeenCalled();
+    expect(onRevoked).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishRevoke();
+    });
+    await waitFor(() => expect(keys.wipe).toHaveBeenCalledTimes(1));
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(onRevoked).toHaveBeenCalledTimes(1);
   });
 });

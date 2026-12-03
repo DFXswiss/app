@@ -734,7 +734,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
   `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
-  virtual authenticator installed and checks the unlock form, the kept route and `lang`. A green run does not
+  virtual authenticator installed and checks that the unlock form keeps the route and consumes the one-shot
+  `lang` parameter during initialization. A green run does not
   prove an unlocked subpage, a reload that unlocks and lands on that page, or a bank tile opening `/buy` or `/sell`, because this
   stack does not start wallet-api.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**

@@ -162,7 +162,7 @@ f체r die gew채hlte Geschwindigkeit und das Wechselgeld, das an deine Wallet zur�
 
 ### Zahlungsbest채tigung
 
-W채hrend die Wallet eine best채tigte Zahlung sendet, bleiben die Aktionen **Receive** und **Send** auf der Startseite sowie **Bank purchase** und **Bank account** gesperrt. Die Sperre gilt bis zum Ergebnis der Zahlung und bleibt auch beim Wechsel der Wallet-Seite aktiv.
+W채hrend die Wallet eine best채tigte Zahlung sendet, bleiben **Settings**, **Receive** und **Send** auf der Startseite sowie **Bank purchase** und **Bank account** gesperrt. Die Sperre gilt bis zum Ergebnis der Zahlung und bleibt auch beim Wechsel der Wallet-Seite aktiv.
 
 Nach einem fehlgeschlagenen Sendeversuch kannst du auf der Wallet-Startseite mit **Send** einen neuen Empf채nger w채hlen.
 

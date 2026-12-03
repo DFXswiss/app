@@ -70,6 +70,9 @@ export interface DeskSendRecord {
 }
 
 let deskSend: DeskSendRecord | undefined;
+// A revoke uses this instead of the desk busy ref: that ref also covers a bank sign-in, which may still
+// overlap a confirmation. This flag stays set across a desk unmount until the revoke finishes.
+let deskRevocation = false;
 const deskSendListeners = new Set<() => void>();
 
 function publishDeskSend(): void {
@@ -87,10 +90,10 @@ export function getDeskSend(): DeskSendRecord | undefined {
   return deskSend;
 }
 
-// Reserves only when `session` is still the open one and no send already holds the slot.
+// Reserves only when `session` is still the open one, no revoke holds the tab, and no send already holds the slot.
 // A second confirmation must not replace the first promise.
 export function reserveDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): boolean {
-  if (!sameSession(current, session) || deskSend?.operation) return false;
+  if (deskRevocation || !sameSession(current, session) || deskSend?.operation) return false;
   deskSend = { session, operation, progress };
   publishDeskSend();
   return true;
@@ -109,6 +112,19 @@ export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
   if (!session || !deskSend || deskSend.operation || !sameSession(deskSend.session, session)) return;
   deskSend = undefined;
   publishDeskSend();
+}
+
+// Holds the tab for one revoke. A second revoke, or an in-flight desk send, returns false and does not
+// call `action`. The flag drops in `finally`, including when `action` throws.
+export async function withDeskRevocation(action: () => Promise<void>): Promise<boolean> {
+  if (deskRevocation || deskSend?.operation) return false;
+  deskRevocation = true;
+  try {
+    await action();
+    return true;
+  } finally {
+    deskRevocation = false;
+  }
 }
 
 // The wallet-entry handbook shot sets an unlocked session through this hook.

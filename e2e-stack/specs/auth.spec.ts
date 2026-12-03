@@ -644,9 +644,9 @@ test.describe('Auth area e2e', () => {
 
       await page.getByRole('button', { name: 'Settings' }).click();
       await page.getByRole('button', { name: 'Check passkey status' }).click();
-      await expect(page.getByText(/: Active/)).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Passkeys on this account: 1.', { exact: true })).toBeVisible({ timeout: 20000 });
       await page.getByRole('button', { name: 'Reload data' }).click();
-      await expect(page.getByText('Wallets on this account: 1.', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Data reloaded.', { exact: true })).toBeVisible({ timeout: 20000 });
       await page.getByRole('button', { name: 'Close' }).first().click();
       await expect(bitcoinRow.locator('[title]')).toHaveAttribute('title', address);
       await page.getByRole('button', { name: 'Settings' }).click();

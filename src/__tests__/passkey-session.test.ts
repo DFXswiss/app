@@ -10,6 +10,7 @@ import {
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  withDeskRevocation,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
 
@@ -206,5 +207,81 @@ describe('desk send lock', () => {
     setOpenPasskey(undefined);
     expect(getDeskSend()).toBeUndefined();
     expect(events).toHaveLength(2);
+  });
+});
+
+describe('desk revoke lock', () => {
+  let releaseRevoke = (): void => undefined;
+  let revokeSettled: Promise<unknown> = Promise.resolve();
+
+  afterEach(async () => {
+    releaseRevoke();
+    releaseRevoke = () => undefined;
+    await revokeSettled;
+    revokeSettled = Promise.resolve();
+    const pending = getDeskSend();
+    if (pending?.operation) settleDeskSend(pending.session, pending.operation, undefined);
+    setOpenPasskey(undefined);
+  });
+
+  it('refuses another revoke and a send while a revoke is running, then releases the lock', async () => {
+    setOpenPasskey(session);
+    const called = jest.fn();
+    revokeSettled = withDeskRevocation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseRevoke = resolve;
+        }),
+    );
+    const overlap = withDeskRevocation(async () => {
+      called();
+    });
+    await expect(overlap).resolves.toBe(false);
+    expect(called).not.toHaveBeenCalled();
+    const operation = Promise.resolve('send');
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(false);
+    expect(getDeskSend()).toBeUndefined();
+
+    releaseRevoke();
+    await expect(revokeSettled).resolves.toBe(true);
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(true);
+    expect(getDeskSend()?.operation).toBe(operation);
+    expect(getDeskSend()).toMatchObject({ session, progress: 'progress' });
+  });
+
+  it('refuses a revoke while a desk send is in flight and allows one after it settles', async () => {
+    setOpenPasskey(session);
+    const operation = Promise.resolve('send');
+    expect(reserveDeskSend(session, operation, 'submitting')).toBe(true);
+    const called = jest.fn();
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(false);
+    expect(called).not.toHaveBeenCalled();
+
+    settleDeskSend(session, operation, 'done');
+    expect(getDeskSend()).toEqual({ session, progress: 'done' });
+    await expect(
+      withDeskRevocation(async () => {
+        called();
+      }),
+    ).resolves.toBe(true);
+    expect(called).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the revoke lock when the callback fails', async () => {
+    setOpenPasskey(session);
+    await expect(
+      withDeskRevocation(async () => {
+        throw new Error('PasskeyInvalid');
+      }),
+    ).rejects.toThrow('PasskeyInvalid');
+    const operation = Promise.resolve('after');
+    expect(reserveDeskSend(session, operation, 'progress')).toBe(true);
+    settleDeskSend(session, operation, 'done');
+    setOpenPasskey(undefined);
+    expect(getDeskSend()).toBeUndefined();
   });
 });
