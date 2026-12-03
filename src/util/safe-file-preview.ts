@@ -61,8 +61,13 @@ export function normalizeContentType(contentType: string): string {
   return contentType.split(';')[0].trim().toLowerCase();
 }
 
+// A Blob whose type has a code unit outside U+0020–U+007E gets the empty type, and a navigated
+// untyped blob is MIME-sniffed (an SVG would run). Such a type is never inline, even if trimming
+// would turn it into an allowed one.
+const BLOB_SAFE_TYPE = /^[\x20-\x7e]*$/;
+
 export function isInlinePreviewType(contentType: string): boolean {
-  return INLINE_PREVIEW_TYPES.includes(normalizeContentType(contentType));
+  return BLOB_SAFE_TYPE.test(contentType) && INLINE_PREVIEW_TYPES.includes(normalizeContentType(contentType));
 }
 
 // The one way to turn customer file bytes into something a compliance screen can show. The blob

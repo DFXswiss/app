@@ -222,6 +222,24 @@ describe('FilePreviewPanel', () => {
     },
   );
 
+  it.each(['image/png\n', 'image/jpeg\t', 'application/pdf\r', '\u00a0image/png'])(
+    'never puts a blob URL of the untyped-blob type %j into the page',
+    (contentType) => {
+      const { container } = render(
+        <FilePreviewPanel
+          preview={{ url: 'blob:untyped', contentType, name: 'anhang.png' }}
+          label="Dateien"
+          onClose={jest.fn()}
+          onDownload={jest.fn()}
+        />,
+      );
+
+      expect(container.innerHTML).not.toContain('blob:untyped');
+      expect(screen.getByText('No preview for this format, download it instead.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    },
+  );
+
   it('shows the hint and Download for a file that has no preview URL', () => {
     const onDownload = jest.fn();
     const { container } = render(

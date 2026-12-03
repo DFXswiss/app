@@ -47,6 +47,9 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
+// 1x1 transparent PNG, the same file kyc.spec.ts uploads through the real KYC upload path
+const E2E_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -354,6 +357,81 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText(issue.uid, { exact: true })).toBeVisible();
     await expect(page.getByText('E2E compliance support issue', { exact: true })).toBeVisible();
     await expect(page.getByText('GenericIssue', { exact: true }).first()).toBeVisible();
+  });
+
+  test('/compliance/user/:id previews a real PNG and offers uploaded SVG bytes only for download (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({ tag: 'cmp-file', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const kycHash = (
+      await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [customer.userDataId])
+    )?.kycHash;
+    expect(kycHash, 'customer must have a KYC code').toBeTruthy();
+
+    // Real customer upload path (PUT /v2/kyc/data/additional/:stepId, see kyc.spec.ts). It only takes
+    // PNG/JPEG/JPG/PDF as the declared type, so the SVG bytes are stored under image/png.
+    const svgWithScript = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__sec073 = document.domain</script></svg>',
+    ).toString('base64');
+    for (const [tag, base64] of [
+      ['cmp-file-png', E2E_PNG_BASE64],
+      ['cmp-file-svg', svgWithScript],
+    ]) {
+      const step = await createKycStep(customer.userDataId, { name: 'AdditionalDocuments' });
+      const res = await fetch(
+        `${process.env.E2E_API_URL ?? 'http://api:3000'}/v2/kyc/data/additional/${step.kycStepId}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'x-kyc-code': kycHash as string },
+          body: JSON.stringify({ file: `data:image/png;base64,${base64}`, fileName: `${tag}.png` }),
+        },
+      );
+      expect(res.ok, `upload ${tag}: ${res.status}`).toBe(true);
+    }
+    const [png, svg] = await queryRows<{ name: string }>(
+      `SELECT name FROM kyc_file WHERE "userDataId" = $1 ORDER BY id`,
+      [customer.userDataId],
+    );
+
+    // Record every blob the page turns into a URL: an app-origin blob URL of the SVG bytes is the hole,
+    // whatever element it is put into (staff can open any blob: URL in a new tab).
+    await page.addInitScript(() => {
+      const created: Blob[] = [];
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      (window as unknown as { __sec073Blobs: Blob[] }).__sec073Blobs = created;
+      URL.createObjectURL = (object: Blob | MediaSource) => {
+        if (object instanceof Blob) created.push(object);
+        return createObjectURL(object);
+      };
+    });
+    const blobHeads = () =>
+      page.evaluate(() =>
+        Promise.all(
+          (window as unknown as { __sec073Blobs: Blob[] }).__sec073Blobs.map((blob) => blob.slice(0, 4).text()),
+        ),
+      );
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await page.getByRole('cell', { name: png.name, exact: true }).click();
+    const image = page.getByRole('img', { name: png.name });
+    await expect(image).toBeVisible({ timeout: 15000 });
+    const src = (await image.getAttribute('src')) as string;
+    expect(src).toMatch(/^blob:/);
+    expect(await page.evaluate(async (url) => (await (await fetch(url)).blob()).type, src)).toBe('image/png');
+
+    await page.getByRole('cell', { name: svg.name, exact: true }).click();
+    await expect(page.getByText('No preview for this format, download it instead.')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src^="blob:"], embed[src^="blob:"], iframe, object')).toHaveCount(0);
+    expect(await blobHeads(), 'the SVG bytes must never get an app-origin blob URL for the preview').not.toContain(
+      '<svg',
+    );
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    expect((await download).suggestedFilename()).toBe(svg.name);
+    expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
   });
 
   test('/compliance/user/:id lets Support grant and revoke provisional approval and VIP access', async ({ page }) => {

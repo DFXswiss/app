@@ -63,6 +63,15 @@ describe('isInlinePreviewType', () => {
     },
   );
 
+  // A Blob drops such a type to '' and a navigated untyped blob is sniffed: never trim onto the allowlist
+  it.each(['image/png\n', 'image/jpeg\t', 'application/pdf\r', '\u00a0image/png', 'image/png\u0000', 'image/pngé'])(
+    'refuses %j, whose blob would be untyped',
+    (type) => {
+      expect(isInlinePreviewType(type)).toBe(false);
+      expect(new Blob([], { type }).type).toBe('');
+    },
+  );
+
   it('normalizes parameters and case', () => {
     expect(normalizeContentType(' Image/SVG+XML ; charset=utf-8')).toBe('image/svg+xml');
   });
