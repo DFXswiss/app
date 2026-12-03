@@ -462,8 +462,9 @@ comment or a push starts finishes in under 10 minutes: each of its jobs has
 `timeout-minutes` of 9 or less, and jobs that run one after another share those
 9 minutes (Build and test 7, Full-stack E2E 2; the STG and PRD deploys: builds 5,
 deploy 4). Waiting counts too. A run never queues behind another run unless it
-must: pull-request runs and the STG and handbook deploys cancel the older run of
-the same pull request or branch instead of waiting for it. Only `dfx pr guard`
+must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
+the older run of the same pull request or branch instead of waiting for it, so
+an older deploy never goes live after a newer one. Only `dfx pr guard`
 and the release pull-request job keep one run at a time and wait for the run in
 progress; they have a limit of 4, so waiting plus running stays at 8 minutes or
 less. The full-stack E2E job in PR CI

@@ -8,12 +8,20 @@ on:
 permissions:
   contents: read
 
+# Newest push wins: a push to main cancels the run of an older push instead of queueing behind
+# it, so no run waits and an older deploy can never go live after a newer one. A Pages deployment
+# only exists once its upload completed, so a cancelled run leaves the previous deployment live
+# until the newer run deploys.
+concurrency:
+  group: deploy-prd
+  cancel-in-progress: true
+
 env:
   NODE_VERSION: '24.x'
 
 # Two stages that share 9 minutes: lint and test, the app build and the widget build run in
 # parallel (limit 5 each, about 2-3 minutes), then the deploy job (limit 4) publishes both builds
-# and runs the smoke test (at most 2 minutes). No concurrency group: a run never waits for another.
+# and runs the smoke test (at most 2 minutes).
 jobs:
   verify:
     name: Lint and test

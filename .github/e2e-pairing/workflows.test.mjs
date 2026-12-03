@@ -527,6 +527,22 @@ test('a pull_request_target event of a fork never reaches the job that mints the
   }
 });
 
+test('every deploy cancels an older run of its branch instead of running beside it or queueing', () => {
+  const deploys = {
+    'dev.yml': 'deploy-dev',
+    'stg.yml': 'deploy-stg',
+    'prd.yml': 'deploy-prd',
+    'handbook-deploy.yaml': 'handbook-deploy',
+  };
+  for (const [file, group] of Object.entries(deploys)) {
+    const workflow = read(`.github/workflows/${file}`);
+    const blocks = workflow.match(/^concurrency:\n(?: {2}.*\n)+/gm) || [];
+    assert.equal(blocks.length, 1, `${file} has one workflow-level concurrency block`);
+    assert.match(blocks[0], new RegExp(`\\n  group: ${group}\\n`), `${file} uses group ${group}`);
+    assert.match(blocks[0], /\n  cancel-in-progress: true\n/, `${file} cancels the older run`);
+  }
+});
+
 test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
   const pr = read('.github/workflows/pr.yml');
   const e2eCall = job(pr, 'e2e');
