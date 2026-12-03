@@ -420,9 +420,9 @@ guard clauses and the state combinations a screen only reaches in production. If
 a line genuinely cannot be exercised, delete it rather than excluding it from the
 measurement.
 
-CI runs the Jest suite without a coverage gate; the pairing Node suite is
-enforced at 100 % lines, branches and functions, and the review-gate Python
-suite at 100 % lines and branches.
+CI runs the Jest suite without a coverage gate; the Node suites of the pairing
+coordinator and of the lint-job checks are enforced at 100 % lines, branches
+and functions, and the review-gate Python suite at 100 % lines and branches.
 The rule is still mandatory for every file (see
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory)) and
 reviewers reject a pull request that leaves a touched file below 100 %: state
