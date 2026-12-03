@@ -44,6 +44,10 @@ const JOB = { uid: 'job-uid', expectedSeconds: 65 };
 // the default 1000 ms of findBy/waitFor expires exactly as the first poll fires.
 const POLL_TIMEOUT = 3000;
 
+// The error screen gets the message in router state; the one-time code and return target are dropped from its URL.
+const toError = (msg: string) =>
+  [{ pathname: '/error' }, { state: { msg }, clearParams: ['otp', 'return-url'] }] as const;
+
 /** Answers the merge endpoint and the job endpoint from two independent queues, by URL. */
 function respondWith({ merge = [] as any[], jobs = [] as any[] } = {}) {
   const mergeQueue = [...merge];
@@ -172,8 +176,7 @@ describe('AccountMerge', () => {
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith(
-        { pathname: '/error' },
-        { state: { msg: 'Adding the address is taking longer than expected. Please try again later.' } },
+        ...toError('Adding the address is taking longer than expected. Please try again later.'),
       ),
     );
   });
@@ -195,10 +198,7 @@ describe('AccountMerge', () => {
     render(<AccountMerge />);
 
     await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith(
-        { pathname: '/error' },
-        { state: { msg: 'Job job-uid failed, contact support if this persists.' } },
-      ),
+      expect(mockNavigate).toHaveBeenCalledWith(...toError('Job job-uid failed, contact support if this persists.')),
     );
     expect(mergeCalls()).toBe(1);
   });
@@ -208,12 +208,7 @@ describe('AccountMerge', () => {
 
     render(<AccountMerge />);
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith(
-        { pathname: '/error' },
-        { state: { msg: 'The address could not be added' } },
-      ),
-    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('The address could not be added')));
   });
 
   it('still maps the synchronous error codes', async () => {
@@ -221,9 +216,7 @@ describe('AccountMerge', () => {
 
     render(<AccountMerge />);
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error' }, { state: { msg: 'Invalid link' } }),
-    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('Invalid link')));
   });
 
   it('maps a 409 to the already-completed message', async () => {
@@ -231,12 +224,7 @@ describe('AccountMerge', () => {
 
     render(<AccountMerge />);
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith(
-        { pathname: '/error' },
-        { state: { msg: 'This address has already been added' } },
-      ),
-    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('This address has already been added')));
   });
 
   it('passes through an error it has no mapping for', async () => {
@@ -244,9 +232,7 @@ describe('AccountMerge', () => {
 
     render(<AccountMerge />);
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error' }, { state: { msg: 'Network error: down' } }),
-    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('Network error: down')));
   });
 
   // The result call answering with another ticket would mean the merge un-completed itself; report
@@ -262,10 +248,9 @@ describe('AccountMerge', () => {
 
     render(<AccountMerge />);
 
-    await waitFor(
-      () => expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/error' }, { state: { msg: 'Job job-uid failed' } }),
-      { timeout: POLL_TIMEOUT },
-    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(...toError('Job job-uid failed')), {
+      timeout: POLL_TIMEOUT,
+    });
   });
 
   it('stays silent when the screen unmounts before the merge fails', async () => {
