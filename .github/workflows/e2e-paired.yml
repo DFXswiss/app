@@ -53,9 +53,12 @@ jobs:
     # it never polls, reruns completed local runs and cancels a companion's
     # local run still in progress. Reruns and cancels use the pairing App token
     # (Actions read/write is an App permission); the job's GITHUB_TOKEN keeps
-    # contents: read. A dispatched resolution also installs and runs both
-    # review gates.
-    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 9 || 30 }}
+    # contents: read. A dispatched resolution (workflow_dispatch,
+    # repository_dispatch; neither a pull-request nor a push run) also installs
+    # and runs both review gates and may wait up to the 60-minute poll deadline
+    # per side for local runs before rerunning them, so it gets more than twice
+    # that deadline, like publish.
+    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 9 || 130 }}
     environment: e2e-pairing
     permissions:
       contents: read

@@ -103,8 +103,15 @@ test('paired resolve receives the action and previous head, and privileged jobs 
   }
   assert.match(job(workflow, 'resolve'), /private-key: \$\{\{ secrets\.E2E_PAIR_APP_PRIVATE_KEY \}\}/);
   assert.match(job(workflow, 'publish'), /private-key: \$\{\{ secrets\.E2E_PAIR_APP_PRIVATE_KEY \}\}/);
-  for (const name of ['publish', 'reconcile']) {
-    const timeout = Number(job(workflow, name).match(/timeout-minutes: (\d+)/)?.[1]);
+  // resolve waits for local runs on its dispatched path; its pull_request_target
+  // path (never waiting) has its own 9-minute limit, checked in a separate test.
+  const resolveTimeout = job(workflow, 'resolve').match(
+    /timeout-minutes: \$\{\{ github\.event_name == 'pull_request_target' && 9 \|\| (\d+) \}\}/,
+  )?.[1];
+  assert.ok(resolveTimeout, 'resolve has a dispatched-path limit');
+  for (const name of ['resolve', 'publish', 'reconcile']) {
+    const timeout =
+      name === 'resolve' ? Number(resolveTimeout) : Number(job(workflow, name).match(/timeout-minutes: (\d+)/)?.[1]);
     assert.ok(
       timeout > 2 * RERUN_POLL_TIMEOUT_MINUTES,
       `${name} timeout (${timeout} minutes) must exceed twice the ${RERUN_POLL_TIMEOUT_MINUTES}-minute rerun poll timeout`,
@@ -496,8 +503,8 @@ test('no pull-request or comment event starts a shared paired run', () => {
   assert.match(job(workflow, 'reconcile'), /if: github\.event_name == 'schedule'/);
   assert.match(
     job(workflow, 'resolve'),
-    /timeout-minutes: \$\{\{ github\.event_name == 'pull_request_target' && 9 \|\| 30 \}\}/,
-    'a pull-request resolve ends within 9 minutes',
+    /timeout-minutes: \$\{\{ github\.event_name == 'pull_request_target' && 9 \|\| 130 \}\}/,
+    'a pull-request resolve ends within 9 minutes; a dispatched one may wait for local runs',
   );
 });
 
