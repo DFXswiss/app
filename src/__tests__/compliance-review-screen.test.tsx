@@ -713,6 +713,59 @@ describe('file preview across an account change', () => {
     return screen.queryByText(/^error:/) !== null;
   }
 
+  it('keeps the file opened last when an earlier file answer of the same account arrives later', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+    const older = deferred<unknown>();
+    mockGetKycFile.mockReturnValueOnce(older.promise).mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG } });
+    const olderOpening = mockReviewProps?.onOpenFile(mockFile({ uid: 'file-old', name: 'old.pdf' }));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile({ uid: 'file-new', name: 'new.jpg' })) ?? Promise.resolve());
+
+    await act(async () => {
+      older.resolve({ content: { type: 'Buffer', data: PDF } });
+      await olderOpening;
+    });
+
+    expect(mockPreviewProps?.preview).toMatchObject({ name: 'new.jpg', uid: 'file-new', contentType: 'image/jpeg' });
+    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops an earlier file error after a newer file of the same account opened', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+    const older = deferred<unknown>();
+    mockGetKycFile.mockReturnValueOnce(older.promise);
+    const olderOpening = mockReviewProps?.onOpenFile(mockFile({ uid: 'file-old', name: 'old.pdf' }));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile({ uid: 'file-new', name: 'new.pdf' })) ?? Promise.resolve());
+
+    await act(async () => {
+      older.reject(new Error('open failed'));
+      await olderOpening;
+    });
+
+    expect(mockPreviewProps?.preview?.name).toBe('new.pdf');
+    expect(errorShown()).toBe(false);
+  });
+
+  it('drops an earlier download answer after a newer file of the same account opened', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile({ uid: 'file-old', name: 'old.pdf' })) ?? Promise.resolve());
+    const download = deferred<unknown>();
+    mockGetKycFile.mockReturnValueOnce(download.promise);
+    const downloading = mockPreviewProps?.onDownload();
+    await invoke(() => mockReviewProps?.onOpenFile(mockFile({ uid: 'file-new', name: 'new.pdf' })) ?? Promise.resolve());
+
+    await act(async () => {
+      download.reject(new Error('download failed'));
+      await downloading;
+    });
+
+    expect(mockPreviewProps?.preview?.name).toBe('new.pdf');
+    expect(errorShown()).toBe(false);
+    expect(mockSaveBufferedFile).not.toHaveBeenCalled();
+  });
+
   it('closes and revokes the open file when another account is opened', async () => {
     const view = await renderLoaded();
     fireEvent.click(screen.getByRole('button', { name: 'Nationalität' }));

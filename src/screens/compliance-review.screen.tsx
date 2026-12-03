@@ -69,6 +69,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
   const [isSaving, setIsSaving] = useState(false);
   const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
+  // Only the clerk's latest file request (view or download) may apply its answer. An account change
+  // invalidates every request still in flight.
+  const fileRequestRef = useRef(0);
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
@@ -76,6 +79,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     setIsLoading(true);
     // A customer's file must never stay open next to another customer's account
     setPreview(undefined);
+    fileRequestRef.current += 1;
   }
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
@@ -123,36 +127,36 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   const account = data;
 
-  // A file answer that arrives after the clerk opened another account belongs to the previous one: drop it
+  // A file answer that a newer file request or another account has overtaken is dropped
   async function openFile(file: KycFile): Promise<void> {
-    const id = routeIdRef.current;
+    const request = ++fileRequestRef.current;
     try {
       const { content } = await getKycFile(file.uid, 'View');
-      if (routeIdRef.current !== id) return;
+      if (fileRequestRef.current !== request) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
         setError('Invalid file type');
         return;
       }
       setPreview({ ...createFilePreview(content.data), name: file.name, uid: file.uid });
     } catch (e: unknown) {
-      if (routeIdRef.current !== id) return;
+      if (fileRequestRef.current !== request) return;
       setError(e instanceof Error ? e.message : 'Error loading file');
     }
   }
 
   async function downloadPreview(): Promise<void> {
     if (!preview?.uid) return;
-    const id = routeIdRef.current;
+    const request = ++fileRequestRef.current;
     try {
       const { content, contentType } = await getKycFile(preview.uid, 'Download');
-      if (routeIdRef.current !== id) return;
+      if (fileRequestRef.current !== request) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
         setError('Invalid file type');
         return;
       }
       saveBufferedFile(content, contentType, preview.name);
     } catch (e: unknown) {
-      if (routeIdRef.current !== id) return;
+      if (fileRequestRef.current !== request) return;
       setError(e instanceof Error ? e.message : 'Error downloading file');
     }
   }
