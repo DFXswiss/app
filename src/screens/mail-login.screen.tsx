@@ -30,14 +30,14 @@ export default function MailLoginScreen() {
       })
         .then(({ redirectUrl }) => {
           window.location.href = redirectUrl;
-        })
-        .catch((error: ApiError) => {
-          const state: ErrorScreenState = { msg: error.message };
-          navigate({ pathname: '/error' }, { state });
-        })
-        .finally(() => {
           urlParams.delete('otp');
           setUrlParams(urlParams);
+        })
+        .catch((error: ApiError) => {
+          // One navigation only: a later one (e.g. clearing the otp) would carry no state and drop
+          // the message. The otp is cleared from the error screen's URL in the same step.
+          const state: ErrorScreenState = { msg: error.message };
+          navigate({ pathname: '/error' }, { state, clearParams: ['otp'] });
         });
     } else {
       navigate('/login');
