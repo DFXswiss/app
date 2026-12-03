@@ -28,11 +28,13 @@ export function FilePreviewPanel({ preview, label, onClose, onDownload }: FilePr
   const downloadGenRef = useRef(0);
   const inlineUrl = preview?.url && isInlinePreviewType(preview.contentType) ? preview.url : undefined;
 
+  // Keyed on the preview itself, not its URL: download-only files have no URL, so switching between
+  // two of them must still release the Download button of the previous one.
   useEffect(() => {
     downloadGenRef.current += 1;
     downloadBusyRef.current = false;
     setIsDownloading(false);
-  }, [preview?.url]);
+  }, [preview]);
 
   return (
     <div className="flex-1 min-w-[400px]">

@@ -479,6 +479,57 @@ test.describe('Compliance area (overview)', () => {
     await expectSvgDownloadOnly(page, svg.name);
   });
 
+  test('/compliance/user/:id/kyc saves the Freigabe and shows the generated onboarding PDF through the byte check (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({
+      tag: 'cmp-freigabe',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const step = await createKycStep(customer.userDataId, { name: 'DfxApproval', status: 'InternalReview' });
+    // Completing the step gives the customer's user the next numeric ref, which the API derives from
+    // the highest existing one; a fresh stack has none, so seed one on a separate user if needed.
+    const refHolder = await createUser({ tag: 'cmp-freigabe-ref', kycLevel: 0, language: 'EN' });
+    await queryRows(
+      `UPDATE "user" SET ref = '000-000' WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM "user" WHERE ref ~ '^[0-9]{3}-[0-9]{3}$')`,
+      [refHolder.userId],
+    );
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /^Freigabe/ }).click();
+    await expect(page.getByText('GwG Kunden Onboarding')).toBeVisible({ timeout: 15000 });
+
+    await page.locator('tr', { hasText: 'Finaler Entscheid:' }).locator('select').selectOption('Akzeptiert');
+    const pdfResponse = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' &&
+        new URL(res.url()).pathname.endsWith(`/support/${customer.userDataId}/onboarding-pdf`),
+    );
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+    const { fileName } = (await (await pdfResponse).json()) as { fileName: string };
+
+    // The generated PDF opens in the preview through createFilePreview: an <embed> of a blob the
+    // bytes identified as a PDF, never one typed by a declared content type.
+    await expect(page.getByRole('heading', { name: fileName })).toBeVisible({ timeout: 15000 });
+    const embed = page.locator('embed[type="application/pdf"]');
+    await expect(embed).toHaveCount(1);
+    const src = ((await embed.getAttribute('src')) as string).split('#')[0];
+    expect(src).toMatch(/^blob:/);
+    const blob = await page.evaluate(async (url) => {
+      const pdf = await (await fetch(url)).blob();
+      return { type: pdf.type, head: await pdf.slice(0, 5).text() };
+    }, src);
+    expect(blob).toEqual({ type: 'application/pdf', head: '%PDF-' });
+
+    await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [step.kycStepId], 15000);
+  });
+
   test('/compliance/user/:id lets Support grant and revoke provisional approval and VIP access', async ({ page }) => {
     const { jwt, userId } = await loginAs('Support');
     await ensureStaffKycComplete(userId);

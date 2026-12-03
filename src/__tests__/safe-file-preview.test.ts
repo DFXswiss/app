@@ -14,8 +14,20 @@ function ascii(text: string): number[] {
   return Array.from(Buffer.from(text, 'latin1'));
 }
 
-function isoBox(brand: string): number[] {
-  return [0x00, 0x00, 0x00, 0x18, ...ascii('ftyp'), ...ascii(brand), 0x00, 0x00, 0x00, 0x00];
+// A leading ftyp box: size, 'ftyp', major brand, minor version, compatible brands, then whatever follows
+function isoBox(major: string, compatible: string[] = [], trailing: string[] = []): number[] {
+  const size = 16 + 4 * compatible.length;
+  return [
+    ...[size >>> 24, (size >>> 16) & 0xff, (size >>> 8) & 0xff, size & 0xff],
+    ...ascii('ftyp'),
+    ...ascii(major),
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    ...compatible.flatMap(ascii),
+    ...trailing.flatMap(ascii),
+  ];
 }
 
 const SVG_WITH_SCRIPT = ascii('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>');
@@ -29,8 +41,12 @@ describe('sniffInlineType', () => {
     ['GIF89a', ascii('GIF89a...'), 'image/gif'],
     ['WebP', [...ascii('RIFF'), 0x24, 0x00, 0x00, 0x00, ...ascii('WEBPVP8 ')], 'image/webp'],
     ['HEIC', isoBox('heic'), 'image/heic'],
-    ['HEIC (hevc brand)', isoBox('hevc'), 'image/heic'],
+    ['HEIC (heix major brand)', isoBox('heix'), 'image/heic'],
     ['HEIF', isoBox('mif1'), 'image/heif'],
+    // Phones write a still HEIC with major brand mif1 and heic among the compatible brands
+    ['a still HEIC behind major brand mif1', isoBox('mif1', ['mif1', 'heic']), 'image/heic'],
+    ['a still image with a sequence major brand and a still compatible brand', isoBox('hevc', ['heic']), 'image/heic'],
+    ['a still HEIF with a sequence major brand', isoBox('msf1', ['mif1']), 'image/heif'],
   ])('recognises %s', (_name, bytes, type) => {
     expect(sniffInlineType(bytes)).toBe(type);
     expect(INLINE_PREVIEW_TYPES).toContain(type);
@@ -42,7 +58,13 @@ describe('sniffInlineType', () => {
     ['HTML', ascii('<!doctype html><script>alert(1)</script>')],
     ['a PDF signature that is not at the start', ascii(' %PDF-1.7')],
     ['RIFF that is not WebP', [...ascii('RIFF'), 0, 0, 0, 0, ...ascii('WAVE')]],
-    ['an ISO box of another brand (MP4)', isoBox('isom')],
+    ['an ISO box of another brand (MP4)', isoBox('isom', ['isom', 'mp41'])],
+    // Image sequences without a still brand are download only
+    ['a HEVC image sequence', isoBox('hevc', ['msf1', 'hevc'])],
+    ['a HEVX image sequence', isoBox('hevx')],
+    ['a HEIF image sequence', isoBox('msf1', ['msf1'])],
+    // A still brand after the end of the ftyp box is not a compatible brand
+    ['a still brand behind the box end', isoBox('hevc', ['msf1'], ['heic'])],
     ['an ISO box cut off before its brand', [0x00, 0x00, 0x00, 0x18, ...ascii('ftyp'), ...ascii('he')]],
     ['a truncated PNG signature', [0x89, 0x50, 0x4e]],
     ['empty content', []],
@@ -104,6 +126,18 @@ describe('createFilePreview', () => {
       url: 'blob:1',
       contentType: 'application/pdf',
     });
+  });
+
+  it('types a crafted file with a still-image ftyp box as HEIC, never as a scriptable type', () => {
+    const crafted = [...isoBox('mif1', ['heic']), ...ascii('<svg onload="alert(1)"/>')];
+
+    expect(createFilePreview(crafted)).toEqual({ url: 'blob:1', contentType: 'image/heic' });
+    expect(blobs.map((blob) => blob.type)).toEqual(['image/heic']);
+  });
+
+  it('creates no blob URL for a HEVC image sequence', () => {
+    expect(createFilePreview(isoBox('hevc', ['msf1']))).toEqual({ contentType: NO_PREVIEW_TYPE });
+    expect(blobs).toHaveLength(0);
   });
 
   it('creates no blob URL for an SVG with script', () => {

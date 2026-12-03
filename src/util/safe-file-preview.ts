@@ -7,8 +7,12 @@
 export const PDF_TYPE = 'application/pdf';
 export const NO_PREVIEW_TYPE = 'application/octet-stream';
 
-const HEIC_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'];
-const HEIF_BRANDS = ['mif1', 'msf1'];
+// HEIF still-image brands (ISO/IEC 23008-12). A file is a still image when one of them is the major
+// brand or a compatible brand of its ftyp box. Image-sequence brands alone (hevc, hevx, hevm, hevs,
+// msf1) mean a sequence the preview cannot show: download only.
+const HEIC_STILL_BRANDS = ['heic', 'heix', 'heim', 'heis'];
+const HEIF_STILL_BRANDS = ['mif1'];
+const FTYP_BRANDS_START = 16;
 
 export const INLINE_PREVIEW_TYPES: readonly string[] = [
   PDF_TYPE,
@@ -50,11 +54,20 @@ export function sniffInlineType(bytes: ArrayLike<number>): string | undefined {
   if (hasText(bytes, 0, 'GIF87a') || hasText(bytes, 0, 'GIF89a')) return 'image/gif';
   if (hasText(bytes, 0, 'RIFF') && hasText(bytes, 8, 'WEBP')) return 'image/webp';
   if (hasText(bytes, 4, 'ftyp')) {
-    const brand = readText(bytes, 8, 4);
-    if (HEIC_BRANDS.includes(brand)) return 'image/heic';
-    if (HEIF_BRANDS.includes(brand)) return 'image/heif';
+    const brands = ftypBrands(bytes);
+    if (brands.some((brand) => HEIC_STILL_BRANDS.includes(brand))) return 'image/heic';
+    if (brands.some((brand) => HEIF_STILL_BRANDS.includes(brand))) return 'image/heif';
   }
   return undefined;
+}
+
+// Major brand (offset 8) and the compatible brands (offset 16 up to the box size) of a leading ftyp box
+function ftypBrands(bytes: ArrayLike<number>): string[] {
+  const boxSize = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+  const end = Math.min(boxSize, bytes.length);
+  const brands = [readText(bytes, 8, 4)];
+  for (let offset = FTYP_BRANDS_START; offset + 4 <= end; offset += 4) brands.push(readText(bytes, offset, 4));
+  return brands;
 }
 
 export function normalizeContentType(contentType: string): string {

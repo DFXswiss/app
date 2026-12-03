@@ -240,6 +240,39 @@ describe('FilePreviewPanel', () => {
     },
   );
 
+  it('enables Download for the next download-only file while the previous download is still running', async () => {
+    let resolveFirst: () => void = () => undefined;
+    const onDownload = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValue(undefined);
+    const { rerender } = render(
+      <FilePreviewPanel
+        preview={{ contentType: 'application/octet-stream', name: 'a.svg' }}
+        label="Dateien"
+        onClose={jest.fn()}
+        onDownload={onDownload}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(screen.getByRole('button', { name: 'Downloading...' })).toBeDisabled();
+
+    rerender(
+      <FilePreviewPanel
+        preview={{ contentType: 'application/octet-stream', name: 'b.svg' }}
+        label="Dateien"
+        onClose={jest.fn()}
+        onDownload={onDownload}
+      />,
+    );
+
+    const download = screen.getByRole('button', { name: 'Download' });
+    expect(download).toBeEnabled();
+    fireEvent.click(download);
+    expect(onDownload).toHaveBeenCalledTimes(2);
+    await act(async () => resolveFirst());
+  });
+
   it('shows the hint and Download for a file that has no preview URL', () => {
     const onDownload = jest.fn();
     const { container } = render(
