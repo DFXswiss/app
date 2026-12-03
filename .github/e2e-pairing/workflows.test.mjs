@@ -543,6 +543,22 @@ test('every deploy cancels an older run of its branch instead of running beside 
   }
 });
 
+test('dfx pr guard separates event runs per head from the all-open sweep', () => {
+  const workflow = read('.github/workflows/a38-guard.yml');
+  assert.doesNotMatch(workflow, /^concurrency:/m, 'no workflow-level group shared by events and the sweep');
+  const guard = job(workflow, 'guard');
+  const sweep = "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))";
+  const group = guard.match(/\n      group: \$\{\{ (.*) \}\}\n/)?.[1];
+  assert.ok(group, 'the guard job has a job-level group');
+  assert.ok(group.startsWith(`${sweep} && format('a38-pr-guard-sweep-{0}', github.repository) || `), group);
+  assert.match(group, /format\('a38-pr-guard-event-\{0\}-\{1\}', github\.repository, github\.event\.workflow_run\.head_sha \|\| github\.event\.pull_request\.head\.sha/);
+  assert.match(guard, /\n      cancel-in-progress: false\n/);
+  assert.ok(
+    guard.includes(`\n    timeout-minutes: \${{ ${sweep} && 45 || 4 }}\n`),
+    'event runs: 4 minutes waiting plus 4 running; the sweep: 45',
+  );
+});
+
 test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
   const pr = read('.github/workflows/pr.yml');
   const e2eCall = job(pr, 'e2e');

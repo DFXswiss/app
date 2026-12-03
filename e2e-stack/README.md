@@ -250,10 +250,12 @@ first and records `mode=paired-attested`. The run job refuses an app head from
 a fork before it checks anything of it out, because it holds the backend deploy
 key.
 
-Only `workflow_dispatch`, `repository_dispatch` and the schedule start a shared
-run; a pull-request event or a comment never does. A push to the app side posts
-`pending`, reruns the local jobs, and invalidates the old result; a maintainer
-then starts the new run with
+Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
+schedule only reconciles. A pull-request event or a comment never starts one. A
+push to the app side posts `pending` and invalidates the old result without
+waiting: it reruns the local jobs whose runs have completed, and the next
+scheduled reconcile reruns those still in progress; a maintainer then starts the
+new run with
 `gh workflow run e2e-paired.yml --ref develop -f app_pr=<number>`. A backend
 `repository_dispatch` takes the same invalidation path, using its `before` head
 as a hint to find the previous companion at that SHA. The coordinator cancels

@@ -175,7 +175,7 @@ any directory above it (wrangler would read it), signs in with `wrangler login` 
 `CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
 `wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
 `functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
-`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 6 times),
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: up to 90 seconds),
 because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
 names the source commit. It signs out again when it signed in.
 
@@ -465,9 +465,11 @@ deploy 4). Waiting counts too. A run never queues behind another run unless it
 must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
 the older run of the same pull request or branch instead of waiting for it, so
 an older deploy never goes live after a newer one. Only `dfx pr guard`
-and the release pull-request job keep one run at a time and wait for the run in
-progress; they have a limit of 4, so waiting plus running stays at 8 minutes or
-less. The full-stack E2E job in PR CI
+(one group per head commit for its event runs) and the release pull-request job
+keep one run at a time and wait for the run in progress; they have a limit of 4,
+so waiting plus running stays at 8 minutes or less. The guard's all-open sweep
+(schedule, or a manual run without `pr_number`) has its own repository-wide
+group and 45 minutes; it is neither a pull-request nor a push run. The full-stack E2E job in PR CI
 therefore never brings the stack up, not with `ci:full` and not for a pull
 request into `main`; it only records `mode=none` or verifies a paired
 attestation. Full-stack E2E is called from PR CI after Build and test succeed,
@@ -825,12 +827,15 @@ warns and leaves the coordinator status posted. The local check never falls
 back to an older success and never matches by wildcard. The result is therefore
 one run of both exact heads, not two independent stacks.
 
-Only `workflow_dispatch`, `repository_dispatch` and the schedule start a shared
-run; a pull-request event or a comment never does, because no run started by a
-pull request may take 10 minutes or more. The app's `pull_request_target` event
-(opened, pushed, reopened, closed) only invalidates: a push to the app pull
-request invalidates the previous result and reruns the local jobs, and a stale
-green status cannot be reused; the new head needs a new run started by hand
+Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
+schedule only reconciles. A pull-request event or a comment never starts one,
+because no run started by a pull request may take 10 minutes or more. The app's
+`pull_request_target` event (opened, pushed, reopened, closed) of a pull request
+from this repository only invalidates, and it does not wait: it posts every
+status first (the previous companion's included), then reruns the local jobs
+whose runs have already completed; a local run still in progress is rerun by the
+next scheduled reconcile. A stale green status cannot be reused; the new head
+needs a new run started by hand
 (see [Starting the long runs by hand](#starting-the-long-runs-by-hand)). A
 backend `repository_dispatch` follows the same invalidation path as an app
 push, using the dispatch's `before` head as a hint to find the previous

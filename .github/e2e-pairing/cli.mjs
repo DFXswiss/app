@@ -832,7 +832,15 @@ async function invalidateOpenPair(client, result, env, { rerun = true } = {}) {
 // as the newest status. Best-effort cleanup reports what can still be proven
 // from fresh reads. Without the App slug the cleanup cannot match its own
 // statuses; otherwise the original error is rethrown so the job fails.
-export async function failClosedAfterError(client, env, deps, startRepo, startPr, error) {
+export async function failClosedAfterError(
+  client,
+  env,
+  deps,
+  startRepo,
+  startPr,
+  error,
+  { waitForRuns = true } = {},
+) {
   const slug = env.E2E_PAIR_APP_SLUG || '';
   if (!slug) {
     throw new PairingError('pairing app slug unavailable');
@@ -931,7 +939,7 @@ export async function failClosedAfterError(client, env, deps, startRepo, startPr
   }
   for (const head of failedHeads) {
     try {
-      await rerunLocalWorkflow(client, head.repo, head.sha);
+      await rerunLocalWorkflow(client, head.repo, head.sha, { wait: waitForRuns });
     } catch (lookupError) {
       deps.error(`::error::fail-closed cleanup failed: ${String(lookupError)}`);
     }
@@ -1048,6 +1056,13 @@ function newestRun(runs) {
   })[0];
 }
 
+// The invalidate command runs on pull_request_target and must end well within
+// its 9-minute job limit. While it posts statuses, reruns are only recorded
+// here; once every status is posted they run with `wait: false`: a local run
+// that has not completed yet is left to the scheduled reconcile, which
+// invalidates the pair again and reruns the local jobs.
+let deferredReruns = null;
+
 export async function rerunLocalWorkflow(
   client,
   repo,
@@ -1058,9 +1073,14 @@ export async function rerunLocalWorkflow(
     pollIntervalMs = RERUN_POLL_INTERVAL_MS,
     pollTimeoutMs = RERUN_POLL_TIMEOUT_MS,
     warn = console.warn,
+    wait = true,
   } = {},
 ) {
   if (!sha) {
+    return false;
+  }
+  if (deferredReruns !== null) {
+    deferredReruns.push({ repo, sha });
     return false;
   }
   const expectedPath = repo === APP_REPO ? '.github/workflows/pr.yml' : '.github/workflows/api-pr.yaml';
@@ -1081,6 +1101,12 @@ export async function rerunLocalWorkflow(
     return false;
   }
   if (run.status !== 'completed') {
+    if (!wait) {
+      warn(
+        `warning: ${repo} run ${run.id} is still ${run.status}; not waiting on the invalidation path, the scheduled reconcile reruns Full-stack E2E`,
+      );
+      return false;
+    }
     const deadline = now() + pollTimeoutMs;
     const maxPolls = Math.ceil(pollTimeoutMs / pollIntervalMs);
     for (let poll = 0; ; poll += 1) {
@@ -1268,6 +1294,9 @@ async function failClosedCommand(client, env, deps) {
   const startRepo = env.START_REPO;
   const startPr = requirePositiveInteger(env.START_PR, 'START_PR');
   otherRepository(startRepo);
+  // A cleanup step inside the resolve job, which has a 9-minute limit on
+  // pull_request_target: it reruns only completed local runs and leaves the
+  // rest to the scheduled reconcile.
   return failClosedAfterError(
     client,
     env,
@@ -1275,6 +1304,7 @@ async function failClosedCommand(client, env, deps) {
     startRepo,
     startPr,
     new PairingError('resolve job failed before the pair was evaluated'),
+    { waitForRuns: false },
   );
 }
 
@@ -1412,40 +1442,53 @@ async function publishCommand(client, env, deps, reviewGate) {
   return 0;
 }
 
+async function invalidateStatuses(client, env, deps, startRepo, startPr) {
+  if (boolValue(env.CLOSED)) {
+    if (boolValue(env.MERGED)) {
+      otherRepository(startRepo);
+      const mergedPull = await getPullOrNull(client, startRepo, startPr);
+      if (
+        mergedPull?.state === 'closed' &&
+        mergedPull.merged === true &&
+        mergedPull.base?.ref === 'develop'
+      ) {
+        deps.log('closed companion merged: no invalidation');
+        return;
+      }
+      await failOpenCompanion(client, env, deps, startRepo, startPr, {
+        allowMergedElsewhere: mergedPull?.merged === true,
+      });
+      return;
+    }
+    otherRepository(startRepo);
+    await failOpenCompanion(client, env, deps, startRepo, startPr);
+    return;
+  }
+
+  const current = await inspectPair({ client, startRepo, startPr });
+  await failInactiveStartCompanion(client, env, deps, current);
+  await failInactiveCompanionSide(client, env, deps, current);
+  await invalidateOpenPair(client, current, env);
+  await invalidatePreviousCompanion(client, env, deps, startRepo, startPr, current);
+}
+
+// Every status of this event (including a previous companion's) is posted
+// before any rerun, and no rerun waits for a local run that is still going.
 async function invalidateCommand(client, env, deps) {
   const startRepo = env.START_REPO;
   const startPr = requirePositiveInteger(env.START_PR, 'START_PR');
+  deferredReruns = [];
   try {
-    if (boolValue(env.CLOSED)) {
-      if (boolValue(env.MERGED)) {
-        otherRepository(startRepo);
-        const mergedPull = await getPullOrNull(client, startRepo, startPr);
-        if (
-          mergedPull?.state === 'closed' &&
-          mergedPull.merged === true &&
-          mergedPull.base?.ref === 'develop'
-        ) {
-          deps.log('closed companion merged: no invalidation');
-          return 0;
-        }
-        await failOpenCompanion(client, env, deps, startRepo, startPr, {
-          allowMergedElsewhere: mergedPull?.merged === true,
-        });
-        return 0;
-      }
-      otherRepository(startRepo);
-      await failOpenCompanion(client, env, deps, startRepo, startPr);
-      return 0;
+    await invalidateStatuses(client, env, deps, startRepo, startPr);
+    const heads = deferredReruns;
+    deferredReruns = null;
+    for (const head of heads) {
+      await rerunLocalWorkflow(client, head.repo, head.sha, { wait: false });
     }
-
-    const current = await inspectPair({ client, startRepo, startPr });
-    await failInactiveStartCompanion(client, env, deps, current);
-    await failInactiveCompanionSide(client, env, deps, current);
-    await invalidateOpenPair(client, current, env);
-    await invalidatePreviousCompanion(client, env, deps, startRepo, startPr, current);
     return 0;
   } catch (error) {
-    return failClosedAfterError(client, env, deps, startRepo, startPr, error);
+    deferredReruns = null;
+    return failClosedAfterError(client, env, deps, startRepo, startPr, error, { waitForRuns: false });
   }
 }
 
