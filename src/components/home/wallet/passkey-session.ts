@@ -2,7 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
-// Keys and the wallet session token disappear when the tab closes.
+// Keys, the wallet session token, and any in-flight desk send disappear when the tab closes.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;
@@ -36,7 +36,12 @@ export function getOpenPasskey(): OpenPasskey | undefined {
 
 export function setOpenPasskey(next: OpenPasskey | undefined): void {
   current = next;
+  // A finished outcome belongs to the session that produced it. An in-flight send keeps its lock
+  // until that send releases it, so a new login cannot paint or replace the payment.
+  const dropOutcome = Boolean(deskSend && !deskSend.operation && !sameSession(next, deskSend.session));
+  if (dropOutcome) deskSend = undefined;
   listeners.forEach((listener) => listener());
+  if (dropOutcome) publishDeskSend();
 }
 
 // Applies a change only while the same session is still open, so a late answer never lands on a newer login.
@@ -53,6 +58,57 @@ export function subscribeOpenPasskey(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+// One desk send for this tab, beside the open passkey. Not written to web storage.
+// `operation` is the lock, taken only after the user confirms and only while that session is still open.
+// `progress` is the accepted outcome the desk shows again after it remounts for the same session.
+export interface DeskSendRecord {
+  session: OpenPasskey;
+  operation?: Promise<unknown>;
+  progress?: unknown;
+}
+
+let deskSend: DeskSendRecord | undefined;
+const deskSendListeners = new Set<() => void>();
+
+function publishDeskSend(): void {
+  deskSendListeners.forEach((listener) => listener());
+}
+
+export function subscribeDeskSend(listener: () => void): () => void {
+  deskSendListeners.add(listener);
+  return () => {
+    deskSendListeners.delete(listener);
+  };
+}
+
+export function getDeskSend(): DeskSendRecord | undefined {
+  return deskSend;
+}
+
+// Reserves only when `session` is still the open one and no send already holds the slot.
+// A second confirmation must not replace the first promise.
+export function reserveDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): boolean {
+  if (!sameSession(current, session) || deskSend?.operation) return false;
+  deskSend = { session, operation, progress };
+  publishDeskSend();
+  return true;
+}
+
+// The reserved promise is the only caller that may release the slot.
+// A session that is no longer open does not receive this outcome.
+export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): void {
+  if (!deskSend || deskSend.operation !== operation) return;
+  deskSend = sameSession(current, session) ? { session, progress } : undefined;
+  publishDeskSend();
+}
+
+// Drops a finished outcome for this session. An in-flight send, or another session's record, stays.
+export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
+  if (!session || !deskSend || deskSend.operation || !sameSession(deskSend.session, session)) return;
+  deskSend = undefined;
+  publishDeskSend();
 }
 
 // The wallet-entry handbook shot sets an unlocked session through this hook.

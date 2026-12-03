@@ -162,6 +162,8 @@ für die gewählte Geschwindigkeit und das Wechselgeld, das an deine Wallet zur�
 
 ### Zahlungsbestätigung
 
+Während die Wallet eine bestätigte Zahlung sendet, bleiben die Aktionen **Receive** und **Send** auf der Startseite sowie **Bank purchase** und **Bank account** gesperrt. Die Sperre gilt bis zum Ergebnis der Zahlung und bleibt auch beim Wechsel der Wallet-Seite aktiv.
+
 Die Bestätigung zeigt Betrag, Zieladresse und Transaktions-ID. Mit **Done** schließt du die Bestätigung.
 Wenn das Adressbuch verfügbar ist, kannst du die Zieladresse mit **Save address to address book** speichern.
 

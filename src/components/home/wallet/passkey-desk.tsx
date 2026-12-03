@@ -29,14 +29,19 @@ import {
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
-import { passkeySend } from './passkey-payment';
+import { PASSKEY_LOCKED, passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
+  clearDeskSendProgress,
+  getDeskSend,
   getOpenPasskey,
+  reserveDeskSend,
   sameSession,
   setOpenPasskey,
+  settleDeskSend,
+  subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
   type OpenPasskey,
@@ -96,11 +101,20 @@ function choiceTitle(current: WalletSubpage): WalletSubpage {
 }
 
 const TOAST_DURATION_MS = 4000;
+const SEND_IN_FLIGHT = 'Sending…';
 export const ADDRESS_REUSE_HINT =
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.';
 
 // One address registration per key ring, shared by every desk in this tab. A new sign-in replaces the ring.
 const addressSyncStarted = new WeakSet<object>();
+// One toast per accepted outcome. A remount of the same outcome does not announce it again.
+const toastedSendProgress = new WeakSet<SendProgress>();
+
+function claimSendToast(progress: SendProgress): boolean {
+  if (toastedSendProgress.has(progress)) return false;
+  toastedSendProgress.add(progress);
+  return true;
+}
 
 type WalletApiHook = ReturnType<typeof useWalletApi>;
 type BitcoinAccount = Awaited<ReturnType<WalletApiHook['getBitcoinAccount']>>;
@@ -202,6 +216,7 @@ export default function PasskeyDesk({
   const location = useLocation();
   const page = walletPage(location.pathname);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount();
   const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
@@ -221,9 +236,7 @@ export default function PasskeyDesk({
   const [words, setWords] = useState<string[]>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   const [account, setAccount] = useState<BitcoinAccount>();
-  const [sendProgress, setSendProgress] = useState<SendProgress>();
   const busyRef = useRef(false);
-  const sendOperation = useRef<Promise<SendResult>>();
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet>();
   const sheetSession = useRef<OpenPasskey>();
@@ -419,14 +432,14 @@ export default function PasskeyDesk({
   // pushes /buy or /sell, so Back returns to the QR or camera page. An old /wallet/buy or /wallet/sell
   // address replaces itself. A sign-in that outlives its page or its passkey does not open another screen.
   // A wallet payment confirmed while sign-in is waiting, including one queued before busy paints, still
-  // holds the passkey: /sell stays closed. The session guard has already kept this passkey, so only a
-  // replace clears its attempt and a later /wallet/sell visit can retry once that payment settles.
+  // holds the passkey: neither bank destination opens. The session guard has already kept this passkey,
+  // so only a replace clears its attempt and a later visit can retry once that payment settles.
   async function openDfx(target: DfxPath, mode: DfxMode): Promise<void> {
     await run(async (_client, session, isCurrent) => {
       if (!canUseKeys(session)) return;
       await dfxAccount.connect(session.keys);
       if (!isCurrent()) return;
-      if (target === '/sell' && sendOperation.current) {
+      if (getDeskSend()?.operation) {
         if (mode === 'replace') aliasAttempt.current = undefined;
         return;
       }
@@ -438,8 +451,8 @@ export default function PasskeyDesk({
   function startDfx(target: DfxPath, mode: DfxMode): void {
     const session = getOpenPasskey();
     if (!session || busyRef.current) return;
-    // A confirmed wallet send still holds this passkey. Refusing here leaves the alias free to try again.
-    if (target === '/sell' && sendOperation.current) return;
+    // A confirmed wallet send still holds this passkey. Refusing here leaves either alias free to try again.
+    if (getDeskSend()?.operation) return;
     if (mode === 'replace') aliasAttempt.current = `${target}:${session.token}`;
     void openDfx(target, mode);
   }
@@ -449,7 +462,6 @@ export default function PasskeyDesk({
 
   useEffect(() => {
     const session = getOpenPasskey();
-    setSendProgress(undefined);
     if (!session) return;
     setFamilies(undefined);
     setAccount(undefined);
@@ -510,6 +522,24 @@ export default function PasskeyDesk({
     };
   }, [chartSource, currentSymbol, period]);
 
+  const submissionPending = deskSend?.operation !== undefined;
+  const sendProgress =
+    open && deskSend && sameSession(deskSend.session, open)
+      ? (deskSend.progress as SendProgress | undefined)
+      : undefined;
+
+  // The outcome lives outside this instance, so a desk that mounts after the send settles still announces it
+  // once. The send pages show the result themselves; every other page uses the toast.
+  useEffect(() => {
+    if (!sendProgress || sendProgress.status === 'submitting') return;
+    if (!claimSendToast(sendProgress)) return;
+    displayPaymentToast(
+      sendProgress.status === 'done'
+        ? `${translate('screens/home', 'Sent')}: ${sendProgress.result.txid}`
+        : translate('screens/home', sendProgress.error),
+    );
+  }, [sendProgress]);
+
   if (!open) return <StyledVerticalStack gap={2} center />;
 
   const t = (key: string) => translate('screens/home', key);
@@ -554,39 +584,50 @@ export default function PasskeyDesk({
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex ?? 0);
   };
-  const paymentSession = open;
   const sendPayment: SendPayment = async (input, confirm) => {
-    if (sendOperation.current) return sendOperation.current;
-    setSendProgress(undefined);
-    let confirmedReview: SendReview | undefined;
+    const paymentSession = getOpenPasskey();
+    const pending = getDeskSend();
+    if (pending?.operation) {
+      if (paymentSession && sameSession(pending.session, paymentSession)) {
+        return pending.operation as Promise<SendResult>;
+      }
+      throw new Error(SEND_IN_FLIGHT);
+    }
+    if (!paymentSession) throw new Error(PASSKEY_LOCKED);
+    clearDeskSendProgress(paymentSession);
+    let held: { review: SendReview } | undefined;
+    const slot: { operation?: Promise<SendResult> } = {};
     const operation = passkeySend(input, async (prepared) => {
       const review = sendReview(prepared, input);
       const accepted = await confirm(review);
-      if (accepted) {
-        confirmedReview = review;
-        sendOperation.current = operation;
-        if (isLive(paymentSession)) setSendProgress({ status: 'submitting', input, review });
-      }
-      return accepted;
+      if (!accepted) return false;
+      // Reserve synchronously once this session is still the open one. A second confirmation sees the
+      // promise and does not submit another payment. Review always yields, so the assignment below
+      // has stored this promise before the reservation reads it.
+      const reserved = slot.operation as Promise<SendResult>;
+      if (!reserveDeskSend(paymentSession, reserved, { status: 'submitting', input, review })) return false;
+      held = { review };
+      return true;
     });
+    slot.operation = operation;
     try {
       const sent = await operation;
-      if (confirmedReview !== undefined && isLive(paymentSession)) {
-        setSendProgress({ status: 'done', input, review: confirmedReview, result: sent });
-        displayPaymentToast(`${t('Sent')}: ${sent.txid}`);
+      if (held) {
+        settleDeskSend(paymentSession, operation, { status: 'done', input, review: held.review, result: sent });
       }
       const session = getOpenPasskey();
       if (session) reloadWallet(session).catch(() => undefined);
       return sent;
     } catch (caught) {
-      if (confirmedReview !== undefined && isLive(paymentSession)) {
-        const error = passkeyMessage(caught);
-        setSendProgress({ status: 'failed', input, review: confirmedReview, error });
-        displayPaymentToast(t(error));
+      if (held) {
+        settleDeskSend(paymentSession, operation, {
+          status: 'failed',
+          input,
+          review: held.review,
+          error: passkeyMessage(caught),
+        });
       }
       throw caught;
-    } finally {
-      if (sendOperation.current === operation) sendOperation.current = undefined;
     }
   };
 
@@ -617,6 +658,7 @@ export default function PasskeyDesk({
   };
 
   function onAction(action: WalletAction): void {
+    if (getDeskSend()?.operation) return;
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
     openPage(action === 'Send' ? 'send' : 'receive');
@@ -712,7 +754,7 @@ export default function PasskeyDesk({
               else if (noteKindRef.current === 'receive') setNote(undefined);
             }}
             onBuy={() => onBank('/buy')}
-            buyDisabled={busy}
+            buyDisabled={busy || submissionPending}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>
         </>
@@ -736,9 +778,9 @@ export default function PasskeyDesk({
           progress={handbookSend ? undefined : sendProgress}
           addressBook={addressBook}
           onSell={() => onBank('/sell')}
-          sellDisabled={busy || sendProgress?.status === 'submitting'}
+          sellDisabled={busy || submissionPending}
           onDone={() => {
-            setSendProgress(undefined);
+            clearDeskSendProgress(getOpenPasskey());
             navigate(WALLET_PATHS.home);
           }}
         />
@@ -797,7 +839,7 @@ export default function PasskeyDesk({
         onSettings={() => openSheet('settings')}
       />
       <PasskeyWalletActions
-        busy={busy}
+        busy={busy || submissionPending}
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
