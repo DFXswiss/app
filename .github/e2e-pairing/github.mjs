@@ -178,10 +178,9 @@ export class GitHubClient {
     });
   }
 
-  // Reruns every failed or cancelled job of a completed run, and the jobs that
-  // depend on them.
-  async rerunFailedJobs(repo, runId) {
-    return this.getJson(`/repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`, {
+  // Reruns every job of a completed run.
+  async rerunRun(repo, runId) {
+    return this.getJson(`/repos/${repo}/actions/runs/${runId}/rerun`, {
       method: 'POST',
     });
   }

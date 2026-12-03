@@ -201,7 +201,7 @@ function localRunRoutes({
         },
       ],
     },
-    [`POST /repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`]: { status: 201, data: {} },
+    [`POST /repos/${repo}/actions/runs/${runId}/rerun`]: { status: 201, data: {} },
     [`GET /repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`]: {
       jobs: jobs || [{ id: jobId, name: runName }],
     },
@@ -4208,10 +4208,11 @@ test('rerunLocalWorkflow reruns immediately when the first poll is completed', a
   assert.equal(calls.at(-1), `${APP_REPO}:206`);
 });
 
-test('rerunLocalWorkflow reruns failed and cancelled jobs of a run that did not succeed', async () => {
+test('rerunLocalWorkflow reruns a whole run that did not succeed', async () => {
   const { GitHubClient } = await import('./github.mjs');
+  const posts = (fake) => fake.calls.filter((call) => call.key.startsWith('POST ')).map((call) => call.key);
   // A run an invalidation cancelled: rerunning Full-stack E2E alone would be skipped
-  // (needs: [build]) and count as passing, so Build and test runs again with it.
+  // (needs: [build]) and count as passing, so the whole run runs again.
   const cancelled = new FakeGitHub(
     localRunRoutes({ repo: BACKEND_REPO, sha: BACKEND_SHA, runId: 20, jobId: 201, path: '.github/workflows/api-pr.yaml', runConclusion: 'cancelled' }),
   );
@@ -4219,11 +4220,31 @@ test('rerunLocalWorkflow reruns failed and cancelled jobs of a run that did not 
     await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: cancelled.fetch.bind(cancelled) }), BACKEND_REPO, BACKEND_SHA),
     true,
   );
-  assert.deepEqual(
-    cancelled.calls.filter((call) => call.key.startsWith('POST ')).map((call) => call.key),
-    ['POST /repos/DFXswiss/backend/actions/runs/20/rerun-failed-jobs'],
-  );
+  assert.deepEqual(posts(cancelled), ['POST /repos/DFXswiss/backend/actions/runs/20/rerun']);
   assert.equal(cancelled.calls.some((call) => call.key.includes('/jobs?filter=latest')), false);
+
+  // Only lint failed; Build and test and Full-stack E2E succeeded. Rerunning just the
+  // failed jobs would keep that stale Full-stack E2E success, so the whole run reruns.
+  const lintFailed = new FakeGitHub(
+    localRunRoutes({
+      repo: APP_REPO,
+      sha: APP_SHA,
+      runId: 10,
+      jobId: 101,
+      path: '.github/workflows/pr.yml',
+      runConclusion: 'failure',
+      jobs: [
+        { id: 100, name: 'Lint and Markdown format', conclusion: 'failure' },
+        { id: 102, name: 'Build and test', conclusion: 'success' },
+        { id: 101, name: 'Build / Full-stack E2E', conclusion: 'success' },
+      ],
+    }),
+  );
+  assert.equal(
+    await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: lintFailed.fetch.bind(lintFailed) }), APP_REPO, APP_SHA),
+    true,
+  );
+  assert.deepEqual(posts(lintFailed), ['POST /repos/DFXswiss/app/actions/runs/10/rerun']);
 
   // A run that was still going is read again once it completed; a failed run takes the same path.
   const failed = new FakeGitHub({
@@ -4238,8 +4259,7 @@ test('rerunLocalWorkflow reruns failed and cancelled jobs of a run that did not 
     }),
     true,
   );
-  assert.deepEqual(failed.reruns().map((call) => call.key), []);
-  assert.equal(failed.calls.some((call) => call.key === 'POST /repos/DFXswiss/app/actions/runs/10/rerun-failed-jobs'), true);
+  assert.deepEqual(posts(failed), ['POST /repos/DFXswiss/app/actions/runs/10/rerun']);
 
   // A successful run keeps the single-job rerun.
   const succeeded = new FakeGitHub(
@@ -4249,8 +4269,7 @@ test('rerunLocalWorkflow reruns failed and cancelled jobs of a run that did not 
     await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: succeeded.fetch.bind(succeeded) }), APP_REPO, APP_SHA),
     true,
   );
-  assert.deepEqual(succeeded.reruns().map((call) => call.key), ['POST /repos/DFXswiss/app/actions/jobs/101/rerun']);
-  assert.equal(succeeded.calls.some((call) => call.key.endsWith('/rerun-failed-jobs')), false);
+  assert.deepEqual(posts(succeeded), ['POST /repos/DFXswiss/app/actions/jobs/101/rerun']);
 });
 
 test('rerunLocalWorkflow warns and stops after the wait deadline', async () => {

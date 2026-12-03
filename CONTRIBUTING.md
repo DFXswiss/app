@@ -838,11 +838,13 @@ that is still in progress is cancelled (one API call with the pairing App's
 token, no waiting), so its unfinished `Full-stack E2E` job ends as cancelled
 instead of staying green. When the coordinator later reruns a local run (after
 the new shared run publishes, or in the reconcile), a run that did not succeed,
-such as one cancelled here, has all its failed and cancelled jobs rerun, so
-`Build and test` runs again and `Full-stack E2E` reads the current status; only
-a successful run gets its single `Full-stack E2E` job rerun, because that job
-alone would otherwise be skipped behind a cancelled `Build and test` and a
-skipped check counts as passing. The pull request's own new run is left alone: its `Full-stack E2E` job has
+such as one cancelled here or one where only the lint job failed, is rerun as a
+whole, so `Build and test` runs again and `Full-stack E2E` reads the current
+status. Rerunning only `Full-stack E2E` would be skipped behind a cancelled or
+failed `Build and test` (a skipped check counts as passing), and rerunning only
+the failed and cancelled jobs would keep a `Full-stack E2E` success from before
+the invalidation. Only a successful run gets its single `Full-stack E2E` job
+rerun. The pull request's own new run is left alone: its `Full-stack E2E` job has
 not run yet and reads the new `pending` status. The scheduled reconcile does
 not touch a fresh `pending` status. A stale green status cannot be reused; the new head
 needs a new run started by hand
