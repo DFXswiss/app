@@ -85,6 +85,13 @@ jobs:
       - name: Run linter
         run: npm run lint
 
+      # Every catalog carries the same texts with the same placeholders. Runs on every pull
+      # request: a text added in one language only is a mistake whichever file triggers it.
+      - name: Check translation catalogs
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
+          node scripts/checks/translation-catalogs.mjs
+
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
 

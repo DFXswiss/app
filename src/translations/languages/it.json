@@ -504,7 +504,7 @@
     "Email code": "Codice e-mail",
     "Invalid or expired code": "Codice non valido o scaduto",
     "Delete 2FA method": "Eliminare il metodo 2FA",
-    "Are you sure you want to delete your 2FA method?": "Siete sicuri di voler eliminare il metodo 2FA?"
+    "Are you sure you want to delete the 2FA method?": "Siete sicuri di voler eliminare il metodo 2FA?"
   },
   "screens/limit": {
     "Limit increase": "Aumenta il limite",

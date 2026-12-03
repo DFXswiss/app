@@ -523,6 +523,19 @@ Completeness is therefore checked in review, and `handbook-check.yaml` does not
 even run on a pull request that touches application code under `src/` and nothing
 else: its path filter covers `src/static/assets/**` and no other path below `src/`.
 
+## Translations
+
+The catalogs in `src/translations/languages/` (German, French and Italian) carry
+the same texts. A pull request that adds, renames or removes a text does so in
+every catalog, with a real translation in each, and keeps the `{{placeholders}}`
+of the text in every language (#1720, #1722, #1740).
+
+The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
+it fails when a catalog lacks a text another one has, when a translation is
+empty or not a string, or when the placeholders of one text differ between the
+languages or drop a placeholder of an English key. Run it locally before you
+push a catalog change.
+
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
