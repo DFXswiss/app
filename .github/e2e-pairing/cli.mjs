@@ -614,9 +614,6 @@ export async function inspectPair({ client, startRepo, startPr }) {
   } else {
     result.app_pr = companionPr;
   }
-  if (startRepo === APP_REPO && startPull.state === 'open' && !appCompanionNamesItself(startCompanion, startNumber)) {
-    return invalidateResult(result, APP_SELF_REASON);
-  }
   const companionPull = await getPullOrNull(client, companionRepo, companionPr);
   if (!companionPull) {
     return invalidateResult(result, `${companionRepo}#${companionPr} not found`);
@@ -655,9 +652,6 @@ export async function inspectPair({ client, startRepo, startPr }) {
   } catch (error) {
     return invalidateResult(result, error.message);
   }
-  if (companionRepo === APP_REPO && companionPull.state === 'open' && !appCompanionNamesItself(companion, companionPr)) {
-    return invalidateResult(result, APP_SELF_REASON);
-  }
   const appCompanion = startRepo === APP_REPO ? startCompanion : companion;
   const backendCompanion = startRepo === BACKEND_REPO ? startCompanion : companion;
   result.mutual = companionsPointAtEachOther({
@@ -668,6 +662,11 @@ export async function inspectPair({ client, startRepo, startPr }) {
   });
   if (!result.mutual) {
     return invalidateResult(result, 'companion files do not point at each other');
+  }
+  // Checked once the pair is mutual, so the invalid result covers both open
+  // heads and the backend side is re-pended and rerun as well.
+  if (result.app_pull.state === 'open' && !appCompanionNamesItself(appCompanion, result.app_pr)) {
+    return invalidateResult(result, APP_SELF_REASON);
   }
   if (result.app_pull.base?.ref !== 'develop') {
     return invalidateResult(result, `${APP_REPO}#${result.app_pr} base is ${result.app_pull.base?.ref || 'unknown'}`);

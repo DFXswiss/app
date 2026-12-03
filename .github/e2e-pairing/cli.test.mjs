@@ -323,6 +323,7 @@ test('inspectPair requires an open app file to name its own pull request', async
     assert.equal(fromApp.valid, false);
     assert.equal(fromApp.paired, true);
     assert.equal(fromApp.backend_pr, 34);
+    assert.equal(fromApp.mutual, true);
     assert.match(fromApp.reason, /does not name it as app_pull_request/);
 
     const fromBackend = await inspect({ [appFile]: content(text) }, BACKEND_REPO, 34);
@@ -491,6 +492,27 @@ test('truncation propagates from companion checks and previous-companion invalid
     true,
   );
   assert.match(previousErrors[0], /truncated/);
+});
+
+test('an app push that drops app_pull_request re-pends and reruns the backend head too', async () => {
+  const fake = new FakeGitHub({
+    ...openPairWithLocalRuns(),
+    ...appStatuses(APP_SHA, [status({ description: pairDescription() })]),
+    ...backendStatuses(BACKEND_SHA, [status({ description: pairDescription() })]),
+    [`GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${APP_SHA}`]: content(twoKeyCompanion(BACKEND_REPO, 34)),
+    [`GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${PREVIOUS_SHA}`]: content(companion(BACKEND_REPO, 34)),
+    [`POST /repos/DFXswiss/app/statuses/${APP_SHA}`]: { id: 1 },
+    [`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`]: { id: 2 },
+  });
+  const { deps: injected } = deps(fake);
+  assert.equal(
+    await main(['invalidate'], { ...injected, env: { ...injected.env, START_REPO: APP_REPO, START_PR: '12', PREVIOUS_SHA, RUN_URL } }),
+    0,
+  );
+  const posted = fake.statusPosts().map((post) => post.key);
+  assert.ok(posted.includes(`POST /repos/DFXswiss/app/statuses/${APP_SHA}`), posted.join('\n'));
+  assert.ok(posted.includes(`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`), posted.join('\n'));
+  assert.ok(fake.reruns().some((call) => call.key === 'POST /repos/DFXswiss/backend/actions/jobs/201/rerun'));
 });
 
 test('a truncated companion file list is an invalid pair', async () => {
