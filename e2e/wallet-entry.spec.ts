@@ -213,13 +213,21 @@ test.describe('/wallet passkey entry', () => {
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Log in with your device');
+    const heading = page.getByText('Log in with your passkey');
     const login = page.getByRole('button', { name: 'Log in' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Create passkey' })).toHaveCount(0);
     await expectWalletAddress(page);
+    await page.locator('img[alt="logo"]').evaluate((image: HTMLImageElement) => image.decode());
+    await page.getByTestId('passkey-login-card').evaluate(async (card) => {
+      const match = getComputedStyle(card).backgroundImage.match(/url\("([^"]+)"\)/);
+      if (!match) throw new Error('Missing Passkey login card background image');
+      const background = new Image();
+      background.src = match[1];
+      await background.decode();
+    });
     await shoot(page, 'wallet-entry-signed-out.png', [heading, login]);
   });
 
@@ -229,7 +237,7 @@ test.describe('/wallet passkey entry', () => {
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
     // A DFX session that existed when /wallet opened shows the unlock form, with the header.
-    await expect(page.getByText('Log in with your device')).toBeVisible();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.locator('img[alt="logo"]')).toBeVisible();
     await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
     await page.evaluate(() => {
@@ -243,7 +251,7 @@ test.describe('/wallet passkey entry', () => {
     const settings = page.getByRole('button', { name: 'Settings' });
     await expect(settings).toBeVisible();
     await expect(page.locator('img[alt="logo"]')).toHaveCount(0);
-    await expect(page.getByText('Log in with your device')).toHaveCount(0);
+    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
     await expectWalletAddress(page);
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
@@ -254,7 +262,7 @@ test.describe('/wallet passkey entry', () => {
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Log in with your device');
+    const heading = page.getByText('Log in with your passkey');
     const login = page.getByRole('button', { name: 'Log in' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();

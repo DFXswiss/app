@@ -64,8 +64,28 @@ jest.mock('jwt-decode', () => ({
   jwtDecode: () => ({}),
 }));
 
+let mockIsEmbedded = false;
 jest.mock('../contexts/app-handling.context', () => ({
-  useAppHandlingContext: () => ({ isInitialized: true, params: {}, setRedirectPath: () => undefined }),
+  useAppHandlingContext: () => ({
+    isInitialized: true,
+    params: {},
+    setRedirectPath: () => undefined,
+    isEmbedded: mockIsEmbedded,
+  }),
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string) => text,
+  }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  StyledVerticalStack: ({ children }: { children?: unknown }) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    return React.createElement('div', null, children);
+  },
 }));
 
 jest.mock('../components/home/wallet/connect-metamask', () => mockMarker('metamask'));
@@ -88,6 +108,7 @@ import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { WalletType } from '../contexts/wallet.context';
+import { appOrigin } from '../util/app-origin';
 
 // Typed as a full Record so a new WalletType without a connector fails to compile.
 const CONNECTOR: Record<WalletType, string> = {
@@ -146,6 +167,7 @@ function renderConnect(wallet: WalletType) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIsEmbedded = false;
 });
 
 describe('ConnectWrapper', () => {
@@ -158,6 +180,23 @@ describe('ConnectWrapper', () => {
       expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
     },
   );
+
+  it('renders the frame note instead of the passkey connector when the app is embedded', async () => {
+    mockIsEmbedded = true;
+    renderConnect(WalletType.PASSKEY);
+
+    const link = await screen.findByRole('link', { name: 'Open in its own tab' });
+    expect(link).toHaveAttribute('href', `${appOrigin()}/wallet`);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener');
+    expect(
+      screen.getByText(
+        'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('connect-passkey')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
 
   it('passes the handlers through to the connector', async () => {
     renderConnect(WalletType.META_MASK);

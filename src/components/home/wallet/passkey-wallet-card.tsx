@@ -5,8 +5,7 @@ import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passk
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
 export const PASSKEY_CARD_BACKGROUND = {
-  backgroundImage:
-    'linear-gradient(180deg, rgba(17,57,98,.92), rgba(7,36,64,.96)), url(https://dfx.swiss/images/app/berge.jpg)',
+  backgroundImage: 'linear-gradient(180deg, rgba(17,57,98,.92), rgba(7,36,64,.96)), url(/images/berge.jpg)',
   backgroundPosition: 'center',
   backgroundSize: 'cover',
 };
