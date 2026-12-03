@@ -49,8 +49,12 @@ jobs:
     # cannot be paired anyway (the run job refuses it), so it has no attestation to invalidate.
     if: github.event_name != 'schedule' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    # A pull_request_target run only invalidates and must end within 9 minutes;
-    # a dispatched resolution also installs and runs both review gates.
+    # A pull_request_target run only invalidates and must end within 9 minutes:
+    # it never polls, reruns completed local runs and cancels a companion's
+    # local run still in progress. Reruns and cancels use the pairing App token
+    # (Actions read/write is an App permission); the job's GITHUB_TOKEN keeps
+    # contents: read. A dispatched resolution also installs and runs both
+    # review gates.
     timeout-minutes: ${{ github.event_name == 'pull_request_target' && 9 || 30 }}
     environment: e2e-pairing
     permissions:

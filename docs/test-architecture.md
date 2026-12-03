@@ -167,9 +167,10 @@ key.
 Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
 schedule only reconciles. A pull-request event or a comment never starts one. A
 push to the app side posts `pending` and invalidates the old result without
-waiting: it reruns the local required jobs whose runs have completed, and the
-next scheduled reconcile reruns those still in progress; a maintainer then
-starts the new shared run by hand.
+waiting: it reruns the local required jobs whose runs have completed and
+cancels a companion's local run that is still in progress, so that check ends
+as cancelled instead of staying green (the pushed head's own run reads the new
+`pending` status); a maintainer then starts the new shared run by hand.
 A backend `repository_dispatch` takes the same invalidation path: its `before`
 head is a hint used to find the previous companion at that SHA. The coordinator
 cancels a run only after the re-resolved heads prove that a head of the pair

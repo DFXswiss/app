@@ -832,9 +832,14 @@ schedule only reconciles. A pull-request event or a comment never starts one,
 because no run started by a pull request may take 10 minutes or more. The app's
 `pull_request_target` event (opened, pushed, reopened, closed) of a pull request
 from this repository only invalidates, and it does not wait: it posts every
-status first (the previous companion's included), then reruns the local jobs
-whose runs have already completed; a local run still in progress is rerun by the
-next scheduled reconcile. A stale green status cannot be reused; the new head
+status first (the previous companion's included), then reruns the local
+`Full-stack E2E` jobs whose runs have already completed. A companion's local run
+that is still in progress is cancelled (one API call with the pairing App's
+token, no waiting), so its unfinished `Full-stack E2E` job ends as cancelled
+instead of staying green; re-run that pull request's CI after the new shared
+run. The pull request's own new run is left alone: its `Full-stack E2E` job has
+not run yet and reads the new `pending` status. The scheduled reconcile does
+not touch a fresh `pending` status. A stale green status cannot be reused; the new head
 needs a new run started by hand
 (see [Starting the long runs by hand](#starting-the-long-runs-by-hand)). A
 backend `repository_dispatch` follows the same invalidation path as an app

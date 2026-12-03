@@ -939,7 +939,10 @@ export async function failClosedAfterError(
   }
   for (const head of failedHeads) {
     try {
-      await rerunLocalWorkflow(client, head.repo, head.sha, { wait: waitForRuns });
+      await rerunLocalWorkflow(client, head.repo, head.sha, {
+        wait: waitForRuns,
+        cancelInProgress: !waitForRuns && head.repo !== startRepo,
+      });
     } catch (lookupError) {
       deps.error(`::error::fail-closed cleanup failed: ${String(lookupError)}`);
     }
@@ -1058,9 +1061,15 @@ function newestRun(runs) {
 
 // The invalidate command runs on pull_request_target and must end well within
 // its 9-minute job limit. While it posts statuses, reruns are only recorded
-// here; once every status is posted they run with `wait: false`: a local run
-// that has not completed yet is left to the scheduled reconcile, which
-// invalidates the pair again and reruns the local jobs.
+// here; once every status is posted they run with `wait: false`, which never
+// polls. A completed local run gets its Full-stack E2E job rerun at once. A
+// local run that has not completed is cancelled when `cancelInProgress` is set
+// (heads in the companion's repository), so its unfinished Full-stack E2E job
+// ends as cancelled instead of staying green on an invalidated pair; the
+// scheduled reconcile does not touch a fresh pending status, so nothing else
+// would. The start pull request's own run is not cancelled: it belongs to the
+// push that triggered this event, and its Full-stack E2E job has not run yet
+// and will read the new pending status.
 let deferredReruns = null;
 
 export async function rerunLocalWorkflow(
@@ -1074,6 +1083,7 @@ export async function rerunLocalWorkflow(
     pollTimeoutMs = RERUN_POLL_TIMEOUT_MS,
     warn = console.warn,
     wait = true,
+    cancelInProgress = false,
   } = {},
 ) {
   if (!sha) {
@@ -1100,13 +1110,23 @@ export async function rerunLocalWorkflow(
   if (!run) {
     return false;
   }
-  if (run.status !== 'completed') {
-    if (!wait) {
-      warn(
-        `warning: ${repo} run ${run.id} is still ${run.status}; not waiting on the invalidation path, the scheduled reconcile reruns Full-stack E2E`,
-      );
+  if (run.status !== 'completed' && !wait) {
+    if (!cancelInProgress) {
+      warn(`warning: ${repo} run ${run.id} is still ${run.status}; not waiting, its Full-stack E2E job reads the new status`);
       return false;
     }
+    try {
+      await client.cancelRun(repo, run.id);
+      warn(`warning: cancelled ${repo} run ${run.id} (${run.status}) so its Full-stack E2E check cannot stay green`);
+      return false;
+    } catch (error) {
+      // The run may have completed between the lookup and the cancel; then its
+      // Full-stack E2E job can be rerun at once below. Anything else fails.
+      if ((await workflowRunStatus(client, repo, run.id)) !== 'completed') {
+        throw error;
+      }
+    }
+  } else if (run.status !== 'completed') {
     const deadline = now() + pollTimeoutMs;
     const maxPolls = Math.ceil(pollTimeoutMs / pollIntervalMs);
     for (let poll = 0; ; poll += 1) {
@@ -1295,8 +1315,8 @@ async function failClosedCommand(client, env, deps) {
   const startPr = requirePositiveInteger(env.START_PR, 'START_PR');
   otherRepository(startRepo);
   // A cleanup step inside the resolve job, which has a 9-minute limit on
-  // pull_request_target: it reruns only completed local runs and leaves the
-  // rest to the scheduled reconcile.
+  // pull_request_target: it never polls. It reruns completed local runs and
+  // cancels a companion's local run that is still in progress.
   return failClosedAfterError(
     client,
     env,
@@ -1483,7 +1503,7 @@ async function invalidateCommand(client, env, deps) {
     const heads = deferredReruns;
     deferredReruns = null;
     for (const head of heads) {
-      await rerunLocalWorkflow(client, head.repo, head.sha, { wait: false });
+      await rerunLocalWorkflow(client, head.repo, head.sha, { wait: false, cancelInProgress: head.repo !== startRepo });
     }
     return 0;
   } catch (error) {

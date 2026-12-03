@@ -534,7 +534,15 @@ test('invalidate posts every status, the previous companion included, before any
     'GET /repos/DFXswiss/backend/pulls/35': backendPull(35, { sha: PREVIOUS_BACKEND_SHA }),
     'GET /repos/DFXswiss/backend/pulls/35/files?per_page=100': [{ filename: 'e2e-companion.json', status: 'added' }],
     [`GET /repos/DFXswiss/backend/contents/e2e-companion.json?ref=${PREVIOUS_BACKEND_SHA}`]: content(companion(APP_REPO, 12)),
-    ...localRunRoutes({ repo: BACKEND_REPO, sha: PREVIOUS_BACKEND_SHA, runId: 40, jobId: 401, path: '.github/workflows/api-pr.yaml' }),
+    ...localRunRoutes({
+      repo: BACKEND_REPO,
+      sha: PREVIOUS_BACKEND_SHA,
+      runId: 40,
+      jobId: 401,
+      path: '.github/workflows/api-pr.yaml',
+      runStatus: 'in_progress',
+    }),
+    'POST /repos/DFXswiss/backend/actions/runs/40/cancel': { status: 202, data: {} },
     [`POST /repos/DFXswiss/app/statuses/${APP_SHA}`]: { id: 1 },
     [`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`]: { id: 2 },
     [`POST /repos/DFXswiss/backend/statuses/${PREVIOUS_BACKEND_SHA}`]: { id: 3 },
@@ -556,15 +564,59 @@ test('invalidate posts every status, the previous companion included, before any
   );
   const firstRunLookup = fake.calls.findIndex((call) => call.key.includes('/actions/runs'));
   assert.ok(lastStatus < firstRunLookup, 'every status is posted before the first rerun lookup');
+  // The completed companion run is rerun; the previous companion's run in progress is
+  // cancelled so its Full-stack E2E check cannot stay green; the start pull request's own
+  // run (the push that triggered this event) is neither cancelled nor polled.
   assert.deepEqual(
-    fake.reruns().map((call) => call.key).sort(),
-    ['POST /repos/DFXswiss/backend/actions/jobs/201/rerun', 'POST /repos/DFXswiss/backend/actions/jobs/401/rerun'],
+    fake.reruns().map((call) => call.key),
+    ['POST /repos/DFXswiss/backend/actions/jobs/201/rerun'],
+  );
+  assert.deepEqual(
+    fake.cancels().map((call) => call.key),
+    ['POST /repos/DFXswiss/backend/actions/runs/40/cancel'],
   );
   assert.equal(
     fake.calls.some((call) => call.key === 'GET /repos/DFXswiss/app/actions/runs/10'),
     false,
     'the app run in progress is not polled',
   );
+  assert.equal(
+    fake.calls.some((call) => call.key === 'GET /repos/DFXswiss/backend/actions/runs/40'),
+    false,
+    'the cancelled run is not polled',
+  );
+});
+
+test('a cancel that loses the race against completion reruns the job, any other cancel error fails', async () => {
+  const { GitHubClient } = await import('./github.mjs');
+  const routes = (afterCancel) => ({
+    ...localRunRoutes({ repo: BACKEND_REPO, sha: BACKEND_SHA, runId: 20, jobId: 201, path: '.github/workflows/api-pr.yaml', runStatus: 'in_progress' }),
+    'POST /repos/DFXswiss/backend/actions/runs/20/cancel': { status: 409, data: { message: 'Cannot cancel a workflow run that is completed.' } },
+    'GET /repos/DFXswiss/backend/actions/runs/20': run(afterCancel),
+  });
+  const warnings = [];
+  const completed = new FakeGitHub(routes('completed'));
+  assert.equal(
+    await rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: completed.fetch.bind(completed) }), BACKEND_REPO, BACKEND_SHA, {
+      wait: false,
+      cancelInProgress: true,
+      warn: (message) => warnings.push(message),
+    }),
+    true,
+  );
+  assert.deepEqual(completed.reruns().map((call) => call.key), ['POST /repos/DFXswiss/backend/actions/jobs/201/rerun']);
+  assert.deepEqual(warnings, []);
+
+  const running = new FakeGitHub(routes('in_progress'));
+  await assert.rejects(
+    rerunLocalWorkflow(new GitHubClient({ token: 't', fetchImpl: running.fetch.bind(running) }), BACKEND_REPO, BACKEND_SHA, {
+      wait: false,
+      cancelInProgress: true,
+      warn: (message) => warnings.push(message),
+    }),
+    /Cannot cancel/,
+  );
+  assert.equal(running.reruns().length, 0);
 });
 
 test('invalidate fails closed without waiting for a local run in progress', async () => {
@@ -588,7 +640,7 @@ test('invalidate fails closed without waiting for a local run in progress', asyn
   assert.equal(fake.calls.some((call) => call.key === 'GET /repos/DFXswiss/app/actions/runs/10'), false);
 });
 
-test('the fail-closed command reruns only completed local runs and never polls', async () => {
+test('the fail-closed command never polls and cancels only a companion run in progress', async () => {
   const fake = new FakeGitHub({
     'GET /repos/DFXswiss/app/pulls/12': appPull(),
     'GET /repos/DFXswiss/backend/pulls/34': backendPull(),
@@ -597,7 +649,8 @@ test('the fail-closed command reruns only completed local runs and never polls',
     [`POST /repos/DFXswiss/app/statuses/${APP_SHA}`]: { id: 1 },
     [`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`]: { id: 2 },
     ...localRunRoutes({ repo: APP_REPO, sha: APP_SHA, runId: 10, jobId: 101, path: '.github/workflows/pr.yml', runStatus: 'in_progress' }),
-    ...localRunRoutes({ repo: BACKEND_REPO, sha: BACKEND_SHA, runId: 20, jobId: 201, path: '.github/workflows/api-pr.yaml' }),
+    ...localRunRoutes({ repo: BACKEND_REPO, sha: BACKEND_SHA, runId: 20, jobId: 201, path: '.github/workflows/api-pr.yaml', runStatus: 'queued' }),
+    'POST /repos/DFXswiss/backend/actions/runs/20/cancel': { status: 202, data: {} },
   });
   const { deps: injected } = deps(fake);
   assert.equal(
@@ -605,10 +658,8 @@ test('the fail-closed command reruns only completed local runs and never polls',
     1,
   );
   assert.equal(fake.statusPosts().length, 2);
-  assert.deepEqual(
-    fake.reruns().map((call) => call.key),
-    ['POST /repos/DFXswiss/backend/actions/jobs/201/rerun'],
-  );
+  assert.equal(fake.reruns().length, 0);
+  assert.deepEqual(fake.cancels().map((call) => call.key), ['POST /repos/DFXswiss/backend/actions/runs/20/cancel']);
   assert.equal(fake.calls.some((call) => call.key === 'GET /repos/DFXswiss/app/actions/runs/10'), false);
 });
 
