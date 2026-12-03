@@ -661,6 +661,7 @@ export default function PasskeyDesk({
     if (getDeskSend()?.operation) return;
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
+    if (action === 'Send') clearDeskSendProgress(openNow);
     openPage(action === 'Send' ? 'send' : 'receive');
   }
 

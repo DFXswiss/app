@@ -1802,6 +1802,10 @@ describe('PasskeyDesk', () => {
     const restored = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     expect(restored.progress).toMatchObject({ status: 'failed', input, error: 'Broadcast failed' });
     await browse('/wallet');
+    await click('Send');
+    expect(pathname()).toBe('/wallet/send');
+    expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toBeUndefined();
+    await browse('/wallet');
     await click('Receive');
     await click('Bank purchase', page('Receive'));
     expect(pathname()).toBe('/buy');
