@@ -8,6 +8,11 @@
  *   docker compose -p dfx-e2e-stack -f e2e-stack/compose.yml -f e2e-stack/compose.tests.yml \
  *     run --rm tests --grep @coverage-gate
  *
+ * The lint job of the PR workflow also runs this file on every pull request, without the stack and
+ * without a browser: `npx playwright test --project=coverage-gate --no-deps` in e2e-stack/, with
+ * E2E_FULL_RUN empty, so only route ownership is checked there. Keep both tests runnable that way:
+ * no page fixture, no database, no API.
+ *
  * Current state: GREEN — all 116 routes in App.tsx are claimed by exactly one suite's registry
  * entry. Do not weaken or remove a claim just to keep this green; add real coverage instead.
  */
