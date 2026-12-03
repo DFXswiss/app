@@ -1514,7 +1514,7 @@ test.describe('Auth area e2e', () => {
   // ---------------------------------------------------------------------------
 
   test('/account-merge garbage otp lands on /error', async ({ page }) => {
-    await page.goto('/account-merge?otp=not-a-real-merge-code-0000');
+    await page.goto('/account-merge?otp=not-a-real-merge-code-0000&return-url=%2Faccount');
     await page.waitForLoadState('networkidle');
 
     await expect
@@ -1527,8 +1527,12 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible();
     // API NotFoundException message for unknown code, handed to the error screen in router state.
     await expect(page.getByText(/Account merge information not found|Invalid link/i)).toBeVisible();
-    // The message no longer travels in the URL, where a foreign link could set it.
-    expect(new URL(page.url()).searchParams.has('msg')).toBe(false);
+    // The message no longer travels in the URL, where a foreign link could set it, and the one-time code
+    // and return target do not follow the visitor onto the error screen.
+    const errorUrl = new URL(page.url());
+    expect(errorUrl.searchParams.has('msg')).toBe(false);
+    expect(errorUrl.searchParams.has('otp')).toBe(false);
+    expect(errorUrl.searchParams.has('return-url')).toBe(false);
   });
 
   test('/account-merge?otp=… adds wallet address (UI + Postgres)', async ({ page }) => {

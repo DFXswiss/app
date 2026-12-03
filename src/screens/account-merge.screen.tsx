@@ -79,7 +79,9 @@ export default function AccountMerge() {
                 : error.message;
 
         const state: ErrorScreenState = { msg: errorMessage };
-        navigate({ pathname: '/error' }, { state });
+        // The one-time code and the return target must not travel on to the error screen's URL (and from there
+        // into the support link, which copies the query).
+        navigate({ pathname: '/error' }, { state, clearParams: ['otp', 'return-url'] });
       });
 
     return () => {
