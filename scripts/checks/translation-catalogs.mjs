@@ -89,7 +89,11 @@ export function readCatalogs(directory) {
   const catalogs = {};
   for (const file of fs.readdirSync(directory).sort()) {
     if (!file.endsWith('.json')) continue;
-    catalogs[file.slice(0, -'.json'.length)] = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8'));
+    try {
+      catalogs[file.slice(0, -'.json'.length)] = JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8'));
+    } catch (cause) {
+      throw new Error(`${path.join(directory, file)} is not valid JSON: ${cause.message}`, { cause });
+    }
   }
   return catalogs;
 }

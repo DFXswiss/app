@@ -534,7 +534,8 @@ The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
 it fails when a catalog lacks a text another one has, when a translation is
 empty or not a string, or when the placeholders of one text differ between the
 languages or drop a placeholder of an English key. Run it locally before you
-push a catalog change.
+push a catalog change. Whether each text is really translated, and not copied
+from another language, is still checked in review.
 
 ## Colours come from the Tailwind theme
 

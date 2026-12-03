@@ -122,6 +122,18 @@ test('readCatalogs reads every JSON file of the directory and nothing else', () 
   });
 });
 
+test('readCatalogs names the catalog that is not valid JSON', () => {
+  withRepo(agreeing(), (root) => {
+    const directory = path.join(root, CATALOG_DIR);
+    fs.writeFileSync(path.join(directory, 'fr.json'), '{"screens/home": {');
+    assert.throws(() => readCatalogs(directory), {
+      message: new RegExp(
+        `^${path.join(directory, 'fr.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not valid JSON: `,
+      ),
+    });
+  });
+});
+
 test('main fails with one line per problem and passes agreeing catalogs', () => {
   const broken = agreeing();
   delete broken.it['screens/home'].Send;
