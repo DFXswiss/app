@@ -530,6 +530,9 @@
   "screens/error": {
     "Oh, sorry, something went wrong": "Oh, scusate, qualcosa è andato storto",
     "Invalid link": "Link non valido",
+    "Login link expired": "Il link di accesso è scaduto",
+    "User data is merged": "I dati utente sono stati uniti",
+    "The country of IP address is not allowed": "Il paese dell'indirizzo IP non è consentito",
     "This address has already been added": "Questo indirizzo è già stato aggiunto",
     "Adding the address is taking longer than expected. Please try again later.": "L'aggiunta dell'indirizzo sta richiedendo più tempo del previsto. Riprova più tardi.",
     "The address could not be added": "L'indirizzo non ha potuto essere aggiunto",

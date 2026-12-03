@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import type { ErrorScreenState } from 'src/screens/error.screen';
 import { JobResponse, JobStatus, isJobResponse, isJobTerminal, pollJobUntilTerminal } from 'src/util/job';
 import { LOGIN_PARAMS } from 'src/util/login-params';
 import { launchCredentials } from 'src/util/session-renewal';
@@ -72,12 +73,13 @@ export default function AccountMerge() {
           error instanceof MergeJobError
             ? error.message
             : error.statusCode === 400
-            ? translate('screens/error', 'Invalid link')
-            : error.statusCode === 409
-            ? translate('screens/error', 'This address has already been added')
-            : error.message;
+              ? translate('screens/error', 'Invalid link')
+              : error.statusCode === 409
+                ? translate('screens/error', 'This address has already been added')
+                : error.message;
 
-        navigate({ pathname: '/error', search: `msg=${errorMessage}` });
+        const state: ErrorScreenState = { msg: errorMessage };
+        navigate({ pathname: '/error' }, { state });
       });
 
     return () => {

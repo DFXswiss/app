@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import type { ErrorScreenState } from 'src/screens/error.screen';
 
 interface RedirectResponse {
   redirectUrl: string;
@@ -31,7 +32,8 @@ export default function MailLoginScreen() {
           window.location.href = redirectUrl;
         })
         .catch((error: ApiError) => {
-          navigate({ pathname: `/error`, search: `?msg=${error.message}` });
+          const state: ErrorScreenState = { msg: error.message };
+          navigate({ pathname: '/error' }, { state });
         })
         .finally(() => {
           urlParams.delete('otp');
