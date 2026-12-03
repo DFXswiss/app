@@ -1,7 +1,10 @@
 // A failed mail login hands its message to the error screen in router state: a message in the URL
 // would be indistinguishable from one a foreign link put there. The screen must navigate only once
 // on failure, because a later navigation carries no state and the message would be lost.
-// Unit test of the screen's wiring; the real test of the function is in e2e-stack/specs/auth.spec.ts.
+// Unit test of the screen's wiring. The full-stack test in e2e-stack/specs/auth.spec.ts covers the redirect
+// the API answers with; the API never answers GET auth/mail/redirect with an error (completeSignInByMail
+// turns every failure into a redirect to /error), so the failure path here is only reachable on a transport
+// error and is covered by this test.
 
 const mockCall = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
