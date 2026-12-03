@@ -233,6 +233,22 @@ Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
 
+## Staff screens
+
+- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
+  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
+  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
+  operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
+  and the change as two browser requests: a browser that switches customers, reloads or closes
+  between them leaves a change without its log entry (#1682).
+- **Late answers.** A request whose answer updates a form (save, load, delete) carries an attempt
+  number that the screen raises on every account switch, while a lock keeps a second save from
+  overlapping the first. An answer whose number is no longer current closes no form, releases no
+  lock and shows no message; checking the account id is not enough, because A → B → A makes an old
+  answer match again (#1684). When a late save succeeded and its account is shown again, the reload
+  of that account still runs (#1686).
+
 ## Testing
 
 ### Real tests
@@ -485,6 +501,20 @@ at all, add one next to the existing specs in `e2e/` — a spec that navigates t
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.
 
+A visual variant is every state a visitor can see after the change: the resting
+view of a loaded form or panel with its new lines, each error message a save
+can show, and the confirmation. An existing full-page baseline that shows the
+changed area is affected by the change too; regenerate it. Name every variant
+you leave out, one by one, in the declared deviation of the pull request (#1682
+added the save's not-enabled error as `compliance-user-20`; #1731 had to name
+the loaded form's new line in its deviation, not only the confirmation).
+
+A handbook spec that answers the API itself (`page.route(…)`) only brings the
+screen into the state it photographs and takes the screenshot; clicking Save to
+show a save error answered by a fixture is fine. It does not assert the outcome
+of a change against the intercepted answer: checking what a save, reset or other
+change did is the real test's job in `e2e-stack/` (#1724).
+
 The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling
 back to a title derived from the file name — only an orphaned entry, one with no
@@ -526,6 +556,15 @@ it at the call site moves endpoint knowledge — verb, query shape, response typ
 into this repository, where it goes stale silently: the SDK gets updated, the call
 site does not, and `call<T>()` type-checks against the generic you asserted
 yourself, so nothing fails at build time.
+
+The rule covers the route families the SDK encapsulates. Staff routes for which
+the SDK has no hook family — the compliance and support lists, the `userData`
+operator routes, the onboarding-fee and risk-status routes — go through
+`useGuardedApi().call` in a hook under `src/hooks/`, like the existing staff
+hooks (`risk-status.hook.ts`, `user-data-operator-mutation.hook.ts`). Check
+`packages/react/src/hooks/` in DFXswiss/packages, or the installed
+`@dfx.swiss/react`, before you ask for an SDK change: demanding a new
+SDK family for one staff route is not a finding (#1696, #1699).
 
 ## Full-stack E2E tests
 
@@ -597,6 +636,14 @@ changes it, including `added`, `modified`, `renamed`, `copied`, and `changed`
 rows. A row with status `removed` or `unchanged` is inactive. An unchanged copy
 inherited from `develop` does not pair anything, and deleting it removes the
 pairing.
+
+Check the pull request's file list after every rebase or merge of the base:
+`gh pr diff <n> --name-only` must still list `e2e-companion.json`. When
+`develop` already carries the same pointer, a rebase drops the file from the
+diff without a conflict and the pair goes inactive silently; change the file's
+layout (for example one key per line) so that it is in the diff again (#1685).
+On a conflict with another pointer on `develop`, keep this pull request's
+companion.
 
 Both companion files must be active and name each other's pull request. Both
 pull requests must target `develop`. Every **open** side's exact head must
