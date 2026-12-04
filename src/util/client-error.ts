@@ -40,9 +40,11 @@ const CLIENT_NAME = 'dfx-services';
 // - `tx/:id/:secret`, `tx/:id/:secret/refund`, `tx/:id/:secret/assign`: the guest action secret of a
 //   transaction. It does not expire and lets anyone read the refund data and set the refund target.
 //   `tx/:id/refund` and `tx/:id/assign` carry no secret, so those two words stay.
+// - `support/chat/:id`: the uid of a support issue, which opens the ticket without a session. The
+//   lookup by uid needs no session by design and the uid itself authorises the read (see the
+//   ticket-scoping case in e2e-stack/specs/support.spec.ts).
 //
 // Identifiers, kept out of the log as defence in depth:
-// - `support/chat/:id`: the uid of a support issue, which a support chat link carries.
 // - `file/:id`: the uid of a KYC file. Reading the file needs a session with the rights to it; the
 //   uid is still no business of a log. `file/download` is a route of its own, so that word stays.
 //
