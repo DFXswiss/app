@@ -13,12 +13,15 @@ ein Konto hast. Für eine neue Wallet wählst du dort **Open a new account**, gi
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
 
 Gib einen Namen mit höchstens 64 Zeichen und 64 UTF-8-Bytes ein. Sonderzeichen und Emojis können mehr als ein
-Byte belegen. Bei ungültigem Namen erscheint der Hinweis direkt unter dem Feld.
+Byte belegen. Bei ungültigem Namen erscheint die Fehlermeldung rot unter dem Hinweis zum Namen.
 
 ![Markiertes Namensfeld mit Fehlermeldung im Dialog zum Erstellen einer Wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-invalid-chromium-darwin.png)
 
-Wenn beim Erstellen ein Fehler auftritt, wähle **Try again**. Ein eigener Hinweis erscheint, wenn der gewählte
-Passkey keine Wallet speichern kann.
+Lehnt die Wallet den Namen ab, steht der Fehler im Willkommensschritt rot unter dem Hinweis zum Namen. Brichst du die
+Passkey-Abfrage ab, kommst du mit demselben Namen in den Willkommensschritt zurück. Zeigt das Erstellen eine
+Fehlerkarte, wähle **Try again**. Ein eigener Hinweis erscheint, wenn der gewählte
+Passkey keine Wallet speichern kann. Passt der Passkey nicht zu den Adressen dieses Kontos, öffnet sich die Wallet
+nicht; auch das nennt ein eigener Hinweis, und **Try again** versucht es erneut.
 
 ![Registrierungsfehler mit einem Hinweis und der Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-login-error-chromium-darwin.png)
 

@@ -983,7 +983,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts` and `e2e/wallet-entry.spec.ts`: DFX account sign-in is not exercised.**
   The desk offers two actions, Receive and Send. Each opens its choice page (`/wallet/receive`, `/wallet/send`). Receive offers the own address and `Buy with a bank transfer`. Send offers an address, `Pay` and `Sell to my bank account`. The choice tests open the two pages, check Back from the Receive page and walk browser back and forward between `/wallet/send` and `/wallet/pay`. No spec presses `Buy with a bank transfer` or `Sell to my bank account`, so the hand-off pages `/wallet/buy` and `/wallet/sell` never run in a browser with an unlocked wallet. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens from the hand-off page, or a reload on an unlocked subpage followed by a real unlock. The Pay test checks only that the send form is on the page; no baseline shows it under the `Pay` title.
 - **`e2e/passkey-login.spec.ts`: wallet subpage baselines are a declared follow-up.**
-  The Receive and Send choices and flows moved from sheets to pages, but the committed baselines (`passkey-desk-receive-choice.png`, `passkey-desk-send-choice.png`, `passkey-desk-receive-bitcoin.png` and the `passkey-desk-send*.png` shots) still show the sheets until they are regenerated on macOS. Until then a local visual run fails on those shots, and the handbook shows the old sheets. No baseline exists yet for `/wallet/buy`, `/wallet/sell` or `/wallet/pay`.
+  The Receive and Send choices and flows moved from sheets to pages, but the committed baselines (`passkey-desk-receive.png`, `passkey-desk-receive-bitcoin.png` and the `passkey-desk-send*.png` shots) still show the sheets until they are regenerated on macOS. Until then a local visual run fails on those shots, and the handbook shows the old sheets. No baseline exists yet for `/wallet/buy`, `/wallet/sell` or `/wallet/pay`.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
   The spec runs against the local API for the buy and sell routes but fulfils every `**/simulatePayment**` and `**/simulatePayout**` request itself (200 `{}` or a 400 error). A green run shows the buttons, the request body (currency and the per-payment idempotency key) and the three states. It does not prove that the API books a simulated bank payment or payout, the real route path or verb, or that the API rejects the call on PRD.
 - **`src/__tests__/passkey-desk.test.tsx`: wallet-api, SDK send and panel substitutes.**
@@ -1110,27 +1110,21 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   or Firefox, the screen the launched app finally shows, or production Cloudflare routing, since the
   harness serves `wallet.html` through `e2e-stack/images/frontend/nginx.conf`.
 - **`src/__tests__/connect-passkey.test.tsx`: wallet-package substitute.**
-  `src/__tests__/connect-passkey.test.tsx` replaces `@dfx.swiss/wallet`. `passkeyDiagnostic` is a stub that returns `stage`, `outcome`, `prf`, `os` and `clientCapabilities` from its input. A green diagnostic test does not prove the wallet package sanitizes that record. A green diagnostic test does not prove a real platform report. `RP_IDS` is a hand-written table that already lists the new test hosts `dev-app.dfx.swiss` and `stg-app.dfx.swiss`; the host-mapping cases also rewrite it to the retired hosts and drop its `stg` entry. A green run does not prove which RP IDs the installed or published wallet package lists. A green run does not prove the rest of the real wallet package.
-- **`src/__tests__/connect-passkey.test.tsx`: SDK substitute.**
-  The test replaces `@dfx.swiss/react`, its auth definitions and `useSessionContext`; a green run does not prove the real SDK or those hooks.
+  `src/__tests__/connect-passkey.test.tsx` replaces `@dfx.swiss/wallet` with `RP_IDS`, `checkPasskeyPlatform` and `openInSystemBrowser`; the platform check is a stub the test answers. A green run does not prove a real platform report. `RP_IDS` is a hand-written table that already lists the new test hosts `dev-app.dfx.swiss` and `stg-app.dfx.swiss`; the host-mapping cases also rewrite it to the retired hosts and drop its `stg` entry. A green run does not prove which RP IDs the installed or published wallet package lists. A green run does not prove the rest of the real wallet package.
 - **`src/__tests__/connect-passkey.test.tsx`: component-library substitute.**
   The component library is replaced; a green run does not prove the published components.
-- **`src/__tests__/connect-passkey.test.tsx`: application-hook substitutes.**
-  Store, MetaMask and settings hooks are replaced; a green run does not prove those hooks.
-- **`src/__tests__/connect-passkey.test.tsx`: application-context substitutes.**
-  The settings context is replaced. The test does not replace the app-handling context; a green run does not prove those contexts.
-- **`src/__tests__/connect-passkey.test.tsx`: browser-language substitute.**
-  `browser-lang` is replaced; a green run does not prove browser-language detection.
-- **`src/__tests__/connect-passkey.test.tsx`: wallet client, desk and login substitutes.**
-  The wallet client (`login`, `register`) and the desk are replaced; a green run does not prove a real ceremony, calls to the real `createWalletClient` or `WalletApiAuth`, or the real desk (tested in `src/__tests__/passkey-desk.test.tsx`).
-- **`src/__tests__/connect-passkey.test.tsx`: storage failure spies.**
-  Spies make `Storage.prototype.getItem` and `setItem` throw; a green run does not prove a browser's storage failure behaviour.
-- **`src/__tests__/connect-passkey.test.tsx`: fake toast timers.**
-  Toast tests use Jest fake timers; a green run does not prove when a real browser timer fires.
+- **`src/__tests__/connect-passkey.test.tsx`: router-hook substitutes.**
+  `useParams` of `react-router-dom` is replaced; the rest of the router is real. A green run does not prove the real route parameters.
+- **`src/__tests__/connect-passkey.test.tsx`: application-context substitute.**
+  The settings context is replaced (its `translate` fills `{{…}}` values into the English key). The test does not replace the app-handling context; a green run does not prove the settings context or a real translation.
+- **`src/__tests__/connect-passkey.test.tsx`: wallet client, desk and transaction-detail substitutes.**
+  The wallet client (`login`, `register`), the desk and the transaction detail page are replaced; a green run does not prove a real ceremony, calls to the real `createWalletClient` or `WalletApiAuth`, the real desk (tested in `src/__tests__/passkey-desk.test.tsx`) or the real transaction detail page.
+- **`src/__tests__/connect-passkey.test.tsx`: fake copied-label timers.**
+  The in-app card's Copy link tests use Jest fake timers for the moment «Copied» turns back into «Copy link»; a green run does not prove when a real browser timer fires.
 - **`src/__tests__/connect-passkey.test.tsx`: production environment substitute.**
   `src/__tests__/connect-passkey.test.tsx` and `src/__tests__/passkey-session.test.ts` switch `process.env.NODE_ENV` to `production`; a green run does not prove the behaviour of a production build.
-- **`src/__tests__/connect-passkey.test.tsx`: injected history, balance, assets and receive error.**
-  Unit tests set `window.__dfxHandbookPasskeyHistory`, `window.__dfxHandbookPasskeyBalance`, `window.__dfxHandbookPasskeyAssets` and `window.__dfxHandbookPasskeyReceiveError`; a green run does not prove real transaction history, a real balance or real asset values exist. A green run does not prove that a real address derivation ever fails, or which message it then shows.
+- **`src/__tests__/connect-passkey.test.tsx`: injected balance.**
+  One test sets `window.__dfxHandbookPasskeyBalance` and checks that the replaced desk receives it outside production and not in production; a green run does not prove a real balance. The other handbook hooks (`__dfxHandbookPasskeyHistory`, `__dfxHandbookPasskeyAssets`, `__dfxHandbookPasskeyReceiveError`) take the same path and are not set by this test.
 - **`src/__tests__/passkey-send-scan.test.tsx`: late-result state spies.**
   Two cases spy on `useState` to see a destination or scan message written after the panel closed. A green run does not prove suppression without that instrumentation.
 - **`src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`: QR substitutes.**
@@ -1148,7 +1142,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: in-app URL substitute.**
   The in-app test uses `history.pushState` because jsdom drops the fragment when assigning `location.href`; a green run does not prove that assignment preserves the fragment in a browser.
 - **`src/__tests__/connect-passkey.test.tsx`: stubbed ceremony and desk.**
-  WebAuthn remains stubbed while tests exercise the idle, choice, unknown, welcome and error cards, a late or replaced login result and the revoked notice; a green run does not prove a real ceremony against wallet-api. The guard against a second ceremony is exercised by a click and an Enter key on the welcome step inside one `act` scope while the stubbed `register` promise stays open, so React has not yet rendered the preparing card in between; a green run does not prove that a real browser delivers two activations before it re-renders, nor how the device's passkey prompt reacts to a second request.
+  WebAuthn remains stubbed while tests exercise the idle, choice, unknown, welcome and error cards, a late or replaced login result and the revoked notice; a green run does not prove a real ceremony against wallet-api. The guard against a second ceremony is exercised by a click and an Enter key on the welcome step inside one `act` scope while the stubbed `register` promise stays open, so React has not yet rendered the create screen in between; a green run does not prove that a real browser delivers two activations before it re-renders, nor how the device's passkey prompt reacts to a second request.
 - **`src/__tests__/connect-passkey.test.tsx`: wallet name reaches only the stubbed client.**
   The stubbed `createWalletClient().register` records the name the welcome step hands over. A green run proves the trimmed name, the default name and the same name on Try again reach that stub, and that a stub rejection whose `code` names the wallet name (`invalid-wallet-name`) brings back the welcome step with the name kept, the rejection sentence on the focused field and no ceremony until the name changes. It does not prove the code the real `@dfx.swiss/wallet` WalletError carries for an invalid name, nor that the passkey the device saves carries the name (see the wallet-client entry below).
 - **`src/__tests__/passkey-welcome.test.tsx` and `src/__tests__/passkey-wallet-name.test.ts`: welcome step without a ceremony.**
