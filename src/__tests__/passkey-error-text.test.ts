@@ -32,6 +32,7 @@ import {
   passkeyErrorCode,
   passkeyErrorMessage,
   passkeyErrorText,
+  passkeyLoginErrorText,
   resetUnshownErrorCode,
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
@@ -167,6 +168,19 @@ describe('errors without a code', () => {
   it.each([401, 404, 500])('keeps status %s out of the screen and in the diagnostic', (status) => {
     expect(passkeyMessage(new ApiException(status, 'Signature rejected'))).toBe(PASSKEY_ERROR_FALLBACK);
     expect(lastUnshownErrorCode()).toBe(`HTTP ${status}`);
+  });
+
+  it('takes a 404 without a code at the login for a missing wallet-api', () => {
+    const missing = new ApiException(404, 'Cannot POST /v1/wallet/passkey/authenticate/begin');
+    expect(passkeyLoginErrorText(missing)).toBe(PASSKEY_ERROR_UNREACHABLE);
+    expect(passkeyLoginErrorText({ cause: { statusCode: 404 } })).toBe(PASSKEY_ERROR_UNREACHABLE);
+    expect(passkeyErrorText(missing)).toBeUndefined();
+    // wallet-api's own 404s carry a code.
+    expect(passkeyLoginErrorText(apiError('PasskeyCredentialNotFound', 404))).toBe(PASSKEY_ERROR_UNKNOWN_PASSKEY);
+    expect(passkeyLoginErrorText(apiError('HttpError', 404))).toBeUndefined();
+    expect(passkeyLoginErrorText(new ApiException(502, 'Bad Gateway'))).toBe(PASSKEY_ERROR_UNREACHABLE);
+    expect(passkeyLoginErrorText(new ApiException(500, 'Internal Server Error'))).toBeUndefined();
+    expect(passkeyLoginErrorText('nope')).toBeUndefined();
   });
 
   it('says the session ended only for wallet-api codes', () => {

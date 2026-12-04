@@ -46,7 +46,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
-import { passkeyErrorText } from './passkey-error-text';
+import { passkeyLoginErrorText } from './passkey-error-text';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -206,7 +206,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else keeps the
     // generic sentence, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
     // and field above, so they do not stand here for another ceremony.
-    const text = passkeyErrorText(caught);
+    const text = passkeyLoginErrorText(caught);
     setSheetError(text === undefined || OWN_PLACE_TEXTS.includes(text) ? PASSKEY_GENERIC_ERROR : text);
     setView('error');
   }

@@ -765,19 +765,24 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
   });
 
-  // M-14: this stack starts no wallet-api, so the API answers the wallet's /v1/wallet/* requests itself, without a
-  // wallet-api error code. The login shows the general sentence with Try again, never the raw answer.
-  test('/wallet login without wallet-api shows the general sentence, not the raw answer', async ({ page }) => {
+  // M-14 (gap analysis 9.2): this stack starts no wallet-api, so the API answers the wallet's /v1/wallet/* requests
+  // itself with a 404 that carries no wallet-api code (wallet-api answers every request with one). The login names
+  // the missing wallet service instead of the general sentence, and never shows the raw answer.
+  test('/wallet login without wallet-api says the wallet service cannot be reached', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
-    const walletAnswer = page.waitForResponse((response) => new URL(response.url()).pathname.startsWith('/v1/wallet/'));
+    const walletPath = (response: { url(): string }) => new URL(response.url()).pathname.startsWith('/v1/wallet/');
+    const walletAnswer = page.waitForResponse(walletPath);
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
     await page.getByRole('button', { name: 'Log in' }).click({ timeout: 20000 });
 
-    expect((await walletAnswer).ok()).toBe(false);
-    await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 20000 });
+    expect((await walletAnswer).status()).toBe(404);
+    await expect(page.getByRole('alert')).toHaveText(
+      'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+      { timeout: 20000 },
+    );
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await expect(page.getByText(/Cannot (GET|POST)|Not Found|Unauthorized|statusCode/)).toHaveCount(0);
+    await expect(page.getByText(/Cannot (GET|POST)|Not Found|statusCode/)).toHaveCount(0);
   });
 
   test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {

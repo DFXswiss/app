@@ -675,6 +675,7 @@ describe('ConnectPasskey', () => {
   it.each([
     [{ statusCode: 0, message: 'Network error: Failed to fetch' }, UNREACHABLE],
     [{ statusCode: 502, message: 'Bad Gateway' }, UNREACHABLE],
+    [{ statusCode: 404, message: 'Cannot POST /v1/wallet/passkey/authenticate/begin' }, UNREACHABLE],
     [{ statusCode: 429, code: 'ChallengeRateLimited', message: 'ChallengeRateLimited' }, RATE_LIMITED],
   ])('names the cause of a refused login (%j) instead of the raw message', async (error, sentence) => {
     mockLogin.mockRejectedValueOnce(error);

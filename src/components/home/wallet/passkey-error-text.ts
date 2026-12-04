@@ -115,7 +115,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PeriodInvalid: null,
   PrepareExpired: PASSKEY_ERROR_EXPIRED,
   // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
-  PrepareNotFound: PASSKEY_ERROR_REQUEST_EXPIRED,
+  PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
@@ -328,7 +328,8 @@ function chosenCode(codes: string[]): string | undefined {
 }
 
 // The code an error carries, for a caller that branches on it (CONTRIBUTING: handle each error by its `code`, never
-// by its message): the code the text below is chosen by, else the outermost code, else undefined.
+// by its message): the code the text below is chosen by, else the outermost code, else undefined. A deferring
+// wrapper whose inner code has no text (submit-refused around TransactionNotSigned) answers the wrapper's code.
 export function passkeyErrorCode(error: unknown): string | undefined {
   const codes = codesOf(error);
   return chosenCode(codes) ?? codes[0];
@@ -357,6 +358,14 @@ export function passkeyErrorText(error: unknown): string | undefined {
   if (error instanceof TypeError && /fetch|network/i.test(error.message)) return PASSKEY_ERROR_UNREACHABLE;
   if (status !== undefined) lastUnshown = `HTTP ${status}`;
   return undefined;
+}
+
+// For the login, whose every request goes to wallet-api: wallet-api answers every request with a code, an unknown
+// route too (`HttpError`), so a 404 without a code came from the host in front of it, and wallet-api is not there.
+export function passkeyLoginErrorText(error: unknown): string | undefined {
+  const status = chain(error).find((item) => item.status !== undefined)?.status;
+  if (status === 404 && codesOf(error).length === 0) return PASSKEY_ERROR_UNREACHABLE;
+  return passkeyErrorText(error);
 }
 
 export function passkeyErrorMessage(error: unknown): string {
