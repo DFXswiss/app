@@ -5,7 +5,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   BASELINE_DIR,
+  PROTECTED_BRANCHES,
   batches,
+  checkTarget,
   commitBatches,
   main,
   planChanges,
@@ -23,7 +25,22 @@ function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'visual-commit-'));
 }
 
-function shards(files = [[A], [B], [], []], { sha = 'abc', branch = 'feature', bytes = {} } = {}) {
+const SHA = 'a'.repeat(40);
+const TARGET = { EXPECTED_SHA: SHA, EXPECTED_BRANCH: 'feature' };
+
+test('checkTarget accepts only the resolved commit and an unprotected branch', () => {
+  const ok = { expectedSha: SHA, expectedBranch: 'feature', sha: SHA, branch: 'feature' };
+  assert.doesNotThrow(() => checkTarget(ok));
+  assert.throws(() => checkTarget({ ...ok, expectedSha: 'abc' }), /invalid expected commit: abc/);
+  assert.throws(() => checkTarget({ ...ok, expectedSha: undefined }), /invalid expected commit/);
+  assert.throws(() => checkTarget({ ...ok, expectedBranch: 'develop', branch: 'develop' }), /develop change only/);
+  assert.throws(() => checkTarget({ ...ok, expectedBranch: '' }), /change only through a pull request/);
+  assert.throws(() => checkTarget({ ...ok, branch: 'develop' }), /rendered develop@/);
+  assert.throws(() => checkTarget({ ...ok, sha: 'b'.repeat(40) }), /not feature@a{40}/);
+  assert.deepEqual(PROTECTED_BRANCHES, ['main', 'develop', 'staging']);
+});
+
+function shards(files = [[A], [B], [], []], { sha = SHA, branch = 'feature', bytes = {} } = {}) {
   const root = tmp();
   files.forEach((names, index) => {
     const dir = path.join(root, `visual-baselines-${index + 1}`);
@@ -44,7 +61,7 @@ test('specOf names the spec of a baseline', () => {
 
 test('readShards returns the commit, the branch and the rendered files', () => {
   const { sha, branch, rendered } = readShards(shards());
-  assert.equal(sha, 'abc');
+  assert.equal(sha, SHA);
   assert.equal(branch, 'feature');
   assert.deepEqual([...rendered.keys()], [A, B]);
 });
@@ -152,7 +169,7 @@ test('readCommitted reads linux and darwin baselines only', () => {
 
 test('main commits the changes, or nothing when they match', async () => {
   const lines = [];
-  const env = { REPOSITORY: 'o/r', RUN_URL: 'run', GH_TOKEN: 't' };
+  const env = { REPOSITORY: 'o/r', RUN_URL: 'run', GH_TOKEN: 't', ...TARGET };
   const { impl } = fakeFetch([committed('c1')]);
   const urls = await main({ env, artifactsDir: shards(), checkoutDir: tmp(), fetchImpl: impl, log: (line) => lines.push(line) });
   assert.deepEqual(urls, ['u/c1']);
@@ -175,11 +192,14 @@ test('main defaults read the working directory', async () => {
   const original = { log: console.log, fetch: globalThis.fetch };
   console.log = () => undefined;
   globalThis.fetch = fakeFetch([committed('c')]).impl;
+  Object.assign(process.env, TARGET);
   try {
     assert.deepEqual(await main(), ['u/c']);
   } finally {
     console.log = original.log;
     globalThis.fetch = original.fetch;
+    delete process.env.EXPECTED_SHA;
+    delete process.env.EXPECTED_BRANCH;
     process.chdir(cwd);
   }
 });

@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { gateSpecs } from './e2e/visual/suites';
+import { gateSpecs } from './scripts/visual/gate.cjs';
 
 const GATE = gateSpecs().map((file) => `**/e2e/${file}`);
 
@@ -15,7 +15,7 @@ const GATE = gateSpecs().map((file) => `**/e2e/${file}`);
 //
 // Project `local` holds every other spec: the screenshot specs listed in e2e/visual/live-backend-specs.json,
 // which need a running DFX API (`REACT_APP_API_URL=http://localhost:3000`), and the specs that take no
-// screenshot. It is not part of the gate and runs only by hand (e2e/visual/suites.ts decides the split).
+// screenshot. It is not part of the gate and runs only by hand (scripts/visual/gate.cjs decides the split).
 
 const BLOCK_EXTERNAL_NETWORK = {
   // A proxy that refuses every connection. Localhost is never proxied, and requests a spec answers

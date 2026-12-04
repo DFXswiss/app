@@ -21,6 +21,24 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export const MAX_FILE = 8 * 1024 * 1024;
 export const MAX_BATCH = 24 * 1024 * 1024;
 
+export const PROTECTED_BRANCHES = ['main', 'develop', 'staging'];
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The commit and branch to write to come from the run itself (the workflow's `resolve` job), never from
+ * the shards' uploads: code of the branch runs in the shards and could change those files. The uploads
+ * must name the same commit and branch.
+ */
+export function checkTarget({ expectedSha, expectedBranch, sha, branch }) {
+  if (!SHA.test(expectedSha ?? '')) throw new Error(`invalid expected commit: ${String(expectedSha)}`);
+  if (!expectedBranch || PROTECTED_BRANCHES.includes(expectedBranch)) {
+    throw new Error(`baselines of ${String(expectedBranch)} change only through a pull request`);
+  }
+  if (sha !== expectedSha || branch !== expectedBranch) {
+    throw new Error(`the shards rendered ${branch}@${sha}, not ${expectedBranch}@${expectedSha}`);
+  }
+}
+
 /** `buy.spec.ts-buy-01-chromium-linux.png` → `buy.spec.ts`. */
 export function specOf(name) {
   return /^(.+?\.spec\.ts)-/.exec(name)?.[1];
@@ -132,6 +150,7 @@ export async function main({
   log = console.log,
 } = {}) {
   const { sha, branch, rendered } = readShards(artifactsDir);
+  checkTarget({ expectedSha: env.EXPECTED_SHA, expectedBranch: env.EXPECTED_BRANCH, sha, branch });
   const changes = planChanges(rendered, readCommitted(checkoutDir));
   log(`rendered ${rendered.size}, changed or new ${changes.additions.length}, removed ${changes.deletions.length}`);
   if (changes.additions.length === 0 && changes.deletions.length === 0) {

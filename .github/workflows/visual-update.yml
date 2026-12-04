@@ -5,13 +5,16 @@
 # - add the label `visual:update` to a pull request whose branch lives in this repository, or
 # - `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (or `-f branch=<branch>`).
 #
-# Trust: the `render` shards run the branch's code with a read-only token and no secrets. Only the
-# `commit` job holds a write token. It runs no code of the branch: it runs
-# scripts/visual/commit-baselines.mjs of this workflow's own commit (github.workflow_sha) with plain
-# Node, reads the PNG files the shards uploaded, checks every name and file, and writes them with the
-# GraphQL API (createCommitOnBranch), so GitHub signs the commit and shows it as verified. A pull
-# request from a fork never gets here: its label run is skipped, and a fork branch is no branch of this
-# repository. The fork's author runs this same workflow in their fork
+# Trust: `resolve` takes the branch and its exact commit from the event (never from anything the branch
+# produces) and refuses main, develop and staging. The `render` shards run the branch's code, its npm
+# packages and the app with a read-only token and no secrets. Only the `commit` job holds a write token,
+# and no npm package or app code runs there: it runs scripts/visual/commit-baselines.mjs of the run's
+# own commit with plain Node (for a label run that is the pull request's merge commit, so like the
+# workflow file itself it is written by someone with write access to this repository). The script
+# accepts the uploads only for the resolved branch and commit, checks every name and file, and writes
+# them with the GraphQL API (createCommitOnBranch), so GitHub signs the commit and shows it as verified.
+# A pull request from a fork never gets here: its label run is skipped, and a fork branch is no branch
+# of this repository. The fork's author runs this same workflow in their fork
 # (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which renders in the same pinned
 # image and commits to the fork's branch.
 #
@@ -25,7 +28,7 @@
 # `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
 #
 # The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever
-# this run's outcome. Jobs that run one after another stay under 9 minutes: render 7, commit 2.
+# this run's outcome. Jobs that run one after another share 9 minutes: resolve 1, render 6, commit 2.
 
 name: Visual baselines update
 
@@ -43,11 +46,12 @@ on:
 permissions:
   contents: read
 
-# One update per branch at a time; a newer one replaces it. A label event for another label gets a
-# group of its own, so it can never cancel a running update.
+# One update per branch at a time; a newer one replaces it. A label event for another label, or any
+# label event of a fork pull request, gets a group of its own, so it can never cancel a running update.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request' && github.event.label.name != 'visual:update')
+    ${{ (github.event_name == 'pull_request' &&
+         (github.event.label.name != 'visual:update' || github.event.pull_request.head.repo.full_name != github.repository))
       && format('visual-update-skip-{0}', github.run_id)
       || format('visual-update-{0}', github.event.pull_request.head.ref || inputs.branch || github.ref_name) }}
   cancel-in-progress: true
@@ -71,14 +75,50 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: gh api -X DELETE "repos/$REPOSITORY/issues/$NUMBER/labels/visual%3Aupdate" || true
 
-  render:
-    name: Render shard ${{ matrix.shard }}/4
+  # The branch and the exact commit to render and to write to, from the event itself; nothing of the
+  # branch runs here. The commit job writes only to this branch and only from this commit.
+  resolve:
+    name: Resolve the branch
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'visual:update' &&
        github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    outputs:
+      branch: ${{ steps.resolve.outputs.branch }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Resolve
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          branch="${PR_BRANCH:-${INPUT_BRANCH:-$REF_NAME}}"
+          case "$branch" in
+            main | develop | staging)
+              echo "::error::Baselines of $branch change only through a pull request."
+              exit 1
+              ;;
+          esac
+          sha="${PR_SHA:-$(gh api "repos/$REPOSITORY/commits/heads/$branch" --jq .sha)}"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not resolve $branch to a commit."
+            exit 1
+          fi
+          { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
+
+  render:
+    name: Render shard ${{ matrix.shard }}/4
+    needs: resolve
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 7
+    timeout-minutes: 6
     container:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
@@ -88,26 +128,10 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - name: Choose the branch
-        id: branch
-        env:
-          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
-          INPUT_BRANCH: ${{ inputs.branch }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          branch="${PR_BRANCH:-${INPUT_BRANCH:-$REF_NAME}}"
-          case "$branch" in
-            main | develop | staging)
-              echo "::error::Baselines of $branch change only through a pull request."
-              exit 1
-              ;;
-          esac
-          echo "name=$branch" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout the branch
+      - name: Checkout the resolved commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.branch.outputs.name }}
+          ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
 
       - name: Cache npm
@@ -128,7 +152,7 @@ jobs:
 
       - name: Collect the rendered files
         env:
-          BRANCH: ${{ steps.branch.outputs.name }}
+          BRANCH: ${{ needs.resolve.outputs.branch }}
         run: |
           mkdir -p /tmp/visual/files
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -148,7 +172,7 @@ jobs:
 
   commit:
     name: Commit the baselines
-    needs: render
+    needs: [resolve, render]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -160,19 +184,17 @@ jobs:
           pattern: visual-baselines-*
           path: artifacts
 
-      - name: Read the rendered commit
-        run: echo "SHA=$(cat artifacts/visual-baselines-1/sha.txt)" >> "$GITHUB_ENV"
-
-      # Read only: the baselines of the rendered commit. Nothing of it is executed.
+      # Read only: the baselines of the resolved commit. Nothing of it is executed.
       - name: Checkout the rendered baselines
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.SHA }}
+          ref: ${{ needs.resolve.outputs.sha }}
           path: branch
           persist-credentials: false
           sparse-checkout: e2e/screenshots/baseline
 
-      # The commit script of this workflow's own commit, not of the rendered branch.
+      # The commit script of the run's own commit (for a label run the pull request's merge commit). Only
+      # people with write access to this repository can change it; no npm package or app code runs here.
       - name: Checkout the commit script
         uses: actions/checkout@v4
         with:
@@ -186,4 +208,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
+          EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
         run: node tools/scripts/visual/commit-baselines.mjs

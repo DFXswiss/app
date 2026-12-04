@@ -515,9 +515,10 @@ local port (`http://127.0.0.1:9`), every request to another host fails at once,
 and each spec answers the API calls it needs with `page.route`. Gate specs import
 `test` and `expect` from `e2e/visual/fixtures.ts`: it answers pictures of other
 hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
-copies in `e2e/fixtures/external/<host>/<path>`. A picture the app starts to load
-from another host needs its copy there (`VISUAL_RECORD_EXTERNAL=<file>` lists
-the missing ones), or it stays empty. A spec that
+copies in `e2e/fixtures/external/<host>/<path>`. A picture without a copy fails
+the test with its address, so a broken picture never becomes a baseline: add the
+copy (`VISUAL_RECORD_EXTERNAL=<file>` lists every missing one in a full run
+instead of failing). A spec that
 shows the date of today fixes the clock (`page.clock`) at an instant, so the
 result does not depend on the runner's time zone.
 
@@ -556,11 +557,15 @@ commit in your pull request:
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
   spec. It commits through the GitHub API, so the commit is signed and verified,
-  and it moves the branch only from the commit it rendered. The rendering jobs
-  have a read-only token and no secret; only the commit job writes, and it runs
-  no code of the branch (only `scripts/visual/commit-baselines.mjs` of the
-  workflow's own commit). It removes the label when it starts, so adding the
-  label again starts the next update whatever the outcome.
+  and it moves the branch only from the commit it rendered. The branch and its
+  commit come from the event, never from the rendering jobs, and `main`,
+  `develop` and `staging` are refused. The rendering jobs run the branch's code
+  and npm packages with a read-only token and no secret; only the commit job
+  writes, and no npm package or app code runs there (only
+  `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
+  workflow file, only people with write access change). It removes the label
+  when it starts, so adding the label again starts the next update whatever the
+  outcome.
 - GitHub starts no workflow for a push made with the workflow token: push your
   next commit (or run `gh workflow run visual.yml --ref <branch>`) to run the
   gate on the new head.
