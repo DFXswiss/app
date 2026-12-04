@@ -1,9 +1,13 @@
+import i18n from 'i18next';
+import { setupLanguages } from '../translations';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 
 const WATCH_HINT =
-  'If an app does not accept <0;1>, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.';
+  'If an app does not accept {{multipath}}, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.';
+const ADDRESS_LIST_HINT =
+  "The first address in the other wallet's address list must be the same as this one. Its receive screen may show a later address.";
 
 // The texts of the "Open your wallet outside DFX" sheet (M-04).
 const exitKeys = [
@@ -19,7 +23,7 @@ const exitKeys = [
   'Passphrase',
   'None',
   'First receive address',
-  'The first receive address in the other wallet must be the same as this one.',
+  ADDRESS_LIST_HINT,
   'Ethereum & EVM (MetaMask)',
   'Watch-only wallet',
   'With this, another app sees your balance but cannot spend anything.',
@@ -60,8 +64,28 @@ it('translates every text of the exit sheet in German, French and Italian', () =
       if (!unchanged[language].includes(key)) expect(value).not.toBe(key);
     }
     expect(messages['QR code: {{label}}']).toContain('{{label}}');
-    expect(messages[WATCH_HINT]).toContain('<0;1>');
+    expect(messages[WATCH_HINT]).toContain('{{multipath}}');
     expect(messages[WATCH_HINT]).toContain('Electrum');
+  }
+});
+
+// The app resolves texts as t('screens/home.<key>') with nsSeparator '>': a key holding '>' is cut there and falls
+// back to English. Resolving through the real setup catches that, which a check of the JSON files cannot.
+it('resolves every text of the exit sheet through the app i18next setup', async () => {
+  setupLanguages();
+  try {
+    for (const [language, catalog] of catalogs) {
+      await i18n.changeLanguage(language);
+      for (const key of exitKeys) {
+        expect(key).not.toContain('>');
+        const expected = (catalog as Record<string, string>)[key]
+          .replace('{{multipath}}', '<0;1>')
+          .replace('{{label}}', 'X');
+        expect(i18n.t(`screens/home.${key}`, key, { multipath: '<0;1>', label: 'X' })).toBe(expected);
+      }
+    }
+  } finally {
+    await i18n.changeLanguage('en');
   }
 });
 

@@ -26,6 +26,7 @@ const details: ExitDetails = {
 };
 
 const GUIDE = 'https://docs.dfx.swiss/en/wallet-exit.html';
+// As rendered: the sheet passes <0;1> as the value of {{multipath}}.
 const WATCH_HINT =
   'If an app does not accept <0;1>, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.';
 
@@ -67,7 +68,10 @@ describe('PasskeyExitSheet', () => {
     expect(restore).toHaveTextContent("m/84'/0'/0'");
     expect(restore).toHaveTextContent('None');
     expect(screen.getByTestId('passkey-exit-address')).toHaveTextContent('bc1qfirstaddress');
-    expect(restore).toHaveTextContent('The first receive address in the other wallet must be the same as this one.');
+    // Other wallets show the next unused address on their receive screen; the check is against their address list.
+    expect(restore).toHaveTextContent(
+      "The first address in the other wallet's address list must be the same as this one. Its receive screen may show a later address.",
+    );
     expect(restore).not.toHaveTextContent('MetaMask');
   });
 

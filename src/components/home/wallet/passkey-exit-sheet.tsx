@@ -99,7 +99,9 @@ export default function PasskeyExitSheet({
               {details.firstAddress}
             </span>
             <span className="mt-1 block text-sm leading-5 text-dfxGray-800">
-              {t('The first receive address in the other wallet must be the same as this one.')}
+              {t(
+                "The first address in the other wallet's address list must be the same as this one. Its receive screen may show a later address.",
+              )}
             </span>
             <button
               className={`${small} mt-2`}
@@ -123,8 +125,10 @@ export default function PasskeyExitSheet({
         {t('With this, another app sees your balance but cannot spend anything.')}
       </p>
       <p data-testid="passkey-exit-watch-hint" className="px-1 pb-3 text-sm leading-5 text-dfxGray-800">
+        {/* <0;1> is passed as a value: i18next splits a key at ">" (nsSeparator), so it must not be in the key. */}
         {t(
-          'If an app does not accept <0;1>, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.',
+          'If an app does not accept {{multipath}}, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.',
+          { multipath: '<0;1>' },
         )}
       </p>
       <dl data-testid="passkey-exit-watch" className={card}>
