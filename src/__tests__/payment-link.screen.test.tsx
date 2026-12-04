@@ -78,6 +78,7 @@ interface MockPaymentLinkContext {
     | undefined;
   metaMaskError: string | undefined;
   isMetaMaskPaying: boolean;
+  isMetaMaskSubmitted: boolean;
   isMerchantMode: boolean;
   showAssets: boolean;
   showMap: boolean;
@@ -501,6 +502,7 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.metaMaskInfo = undefined;
   mockPaymentLinkContext.metaMaskError = undefined;
   mockPaymentLinkContext.isMetaMaskPaying = false;
+  mockPaymentLinkContext.isMetaMaskSubmitted = false;
   mockPaymentLinkContext.isMerchantMode = false;
   mockPaymentLinkContext.showAssets = false;
   mockPaymentLinkContext.showMap = false;
@@ -1565,13 +1567,31 @@ describe('PaymentLinkScreen', () => {
   });
 
   describe('MetaMask', () => {
-    it('shows MetaMask error text', () => {
+    it('shows MetaMask error text instead of the Pay button and the OpenCryptoPay path', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
       mockPaymentLinkContext.metaMaskError = 'Please connect MetaMask';
 
       renderScreen();
 
       expect(screen.getByText('Please connect MetaMask')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps the Pay button under the error of a failed payment, so the visitor can try again', () => {
+      mockPaymentLinkContext.metaMaskInfo = {
+        transferAmount: 3,
+        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
+      };
+      mockPaymentLinkContext.metaMaskError = 'Switch your wallet to the network of this payment';
+
+      renderScreen();
+
+      expect(screen.getByText('Switch your wallet to the network of this payment')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Pay' }));
+      expect(mockPayWithMetaMask).toHaveBeenCalled();
     });
 
     it('calls payWithMetaMask from the info pay button', () => {
@@ -1601,6 +1621,19 @@ describe('PaymentLinkScreen', () => {
       expect(pay).toHaveAttribute('data-loading', 'true');
       fireEvent.click(pay);
       expect(mockPayWithMetaMask).toHaveBeenCalled();
+    });
+
+    it('shows that the payment is sent instead of a second Pay button', () => {
+      mockPaymentLinkContext.metaMaskInfo = {
+        transferAmount: 3,
+        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
+      };
+      mockPaymentLinkContext.isMetaMaskSubmitted = true;
+
+      renderScreen();
+
+      expect(screen.getByText('Payment sent, waiting for its confirmation.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
     });
   });
 
