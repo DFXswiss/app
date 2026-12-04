@@ -1,17 +1,24 @@
-import type { ClientPayment } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import logo from '../static/assets/logo-dark.svg';
 import { aggregatePayments } from './aggregate';
 import { dashboardCopy, LOCALES } from './copy';
 import { formatMoney, formatNumber, hasDisplayData } from './data';
 import { PartnerChart } from './partner-chart';
-import type { Currency, Granularity, Language, PartnerDashboardProps, PartnerSnapshot, Period } from './types';
+import type {
+  Currency,
+  Granularity,
+  Language,
+  LoadedPartnerPayments,
+  PartnerDashboardProps,
+  PartnerSnapshot,
+  Period,
+} from './types';
 import { BreakdownPanel, KpiTile, SegmentedControl } from './ui';
 import './styles.css';
 
 type PaymentState =
   | { status: 'loading'; period: Period }
-  | { status: 'ready'; period: Period; payments: ClientPayment[] }
+  | { status: 'ready'; period: Period; result: LoadedPartnerPayments }
   | { status: 'error'; period: Period };
 
 const CURRENCIES: Currency[] = ['CHF', 'EUR', 'USD'];
@@ -21,7 +28,6 @@ const GRANULARITIES: Granularity[] = ['day', 'week', 'month'];
 
 export function PartnerDashboard({
   loadPayments,
-  now,
   initialLanguage = 'de',
   onSignOut,
 }: PartnerDashboardProps): JSX.Element {
@@ -31,22 +37,22 @@ export function PartnerDashboard({
   const [granularity, setGranularity] = useState<Granularity>('day');
   const [paymentState, setPaymentState] = useState<PaymentState>({ status: 'loading', period: 30 });
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const cache = useRef(new Map<Period, ClientPayment[]>());
+  const cache = useRef(new Map<Period, LoadedPartnerPayments>());
 
   useEffect(() => {
     const cached = cache.current.get(period);
     if (cached) {
-      setPaymentState({ status: 'ready', period, payments: cached });
+      setPaymentState({ status: 'ready', period, result: cached });
       return;
     }
 
     const controller = new AbortController();
     setPaymentState({ status: 'loading', period });
     void loadPayments(period, controller.signal)
-      .then((payments) => {
+      .then((result) => {
         if (controller.signal.aborted) return;
-        cache.current.set(period, payments);
-        setPaymentState({ status: 'ready', period, payments });
+        cache.current.set(period, result);
+        setPaymentState({ status: 'ready', period, result });
       })
       .catch(() => {
         if (!controller.signal.aborted) setPaymentState({ status: 'error', period });
@@ -60,9 +66,14 @@ export function PartnerDashboard({
   const snapshot = useMemo(
     () =>
       visibleState.status === 'ready'
-        ? aggregatePayments(visibleState.payments, { period, granularity, currency, now: now() })
+        ? aggregatePayments(visibleState.result.payments, {
+            granularity,
+            currency,
+            from: visibleState.result.from,
+            to: visibleState.result.to,
+          })
         : undefined,
-    [currency, granularity, now, period, visibleState],
+    [currency, granularity, visibleState],
   );
   const readySnapshot = snapshot as PartnerSnapshot;
 
@@ -166,9 +177,6 @@ export function PartnerDashboard({
                 </KpiTile>
                 <KpiTile testId="kpi-transactions" label={copy.transactions}>
                   {formatNumber(readySnapshot.transactions, locale)}
-                </KpiTile>
-                <KpiTile testId="kpi-active-users" label={copy.activeUsers} caption={copy.activeUsersCaption}>
-                  {formatNumber(readySnapshot.activeUsers, locale)}
                 </KpiTile>
                 <KpiTile testId="kpi-avg" label={copy.averageVolume}>
                   {formatMoney(readySnapshot.averageVolume, currency, locale, 2)}

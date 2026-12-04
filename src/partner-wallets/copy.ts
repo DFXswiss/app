@@ -8,7 +8,6 @@ export interface DashboardCopy {
   period: string;
   granularity: string;
   amountsNote: string;
-  activeUsersCaption: string;
   signOut: string;
   signInIntro: string;
   signIn: string;
@@ -21,7 +20,6 @@ export interface DashboardCopy {
   granularities: Record<Granularity, string>;
   totalVolume: string;
   transactions: string;
-  activeUsers: string;
   averageVolume: string;
   assets: string;
   fiat: string;
@@ -58,7 +56,6 @@ export function dashboardCopy(language: Language): DashboardCopy {
     amountsNote: translate(
       'Amounts are exact in the selected currency and include only payments in that currency. Crypto swaps count without an amount.',
     ),
-    activeUsersCaption: translate('distinct customer addresses'),
     signOut: translate('Sign out'),
     signInIntro: translate('Sign in with the company address in your browser wallet to open the partner statistics.'),
     signIn: translate('Sign in with wallet'),
@@ -71,7 +68,6 @@ export function dashboardCopy(language: Language): DashboardCopy {
     granularities: { day: translate('Day'), week: translate('Week'), month: translate('Month') },
     totalVolume: translate('Total volume'),
     transactions: translate('Transactions'),
-    activeUsers: translate('Active users'),
     averageVolume: translate('Average transaction volume'),
     assets: translate('Volume by cryptocurrency'),
     fiat: translate('Fiat currencies'),

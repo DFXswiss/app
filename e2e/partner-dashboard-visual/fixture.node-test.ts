@@ -34,9 +34,12 @@ test('recognises only the seven supported sign-in states', () => {
 
 test('provides deterministic synthetic payments and a fixed clock', async () => {
   const provider = createFixtureProvider(fixtures, 'filled');
-  const payments = await provider.loadPayments(30, new AbortController().signal);
+  const result = await provider.loadPayments(30, new AbortController().signal);
+  const { payments } = result;
 
   assert.equal(provider.now().toISOString(), '2026-12-02T11:00:00.000Z');
+  assert.equal(result.from.toISOString(), '2026-11-03T00:00:00.000Z');
+  assert.equal(result.to.toISOString(), '2026-12-02T11:00:00.000Z');
   assert.equal(payments.length, 6);
   assert.deepEqual(
     payments.map(({ id, type, state }) => ({ id, type, state })),
@@ -49,17 +52,31 @@ test('provides deterministic synthetic payments and a fixed clock', async () => 
       { id: 1001, type: 'Buy', state: 'Failed' },
     ],
   );
-  assert.match(payments[0].targetAccount ?? '', /synthetic/i);
-
   payments.splice(0);
-  assert.equal((await provider.loadPayments(30, new AbortController().signal)).length, 6);
+  assert.equal((await provider.loadPayments(30, new AbortController().signal)).payments.length, 6);
+});
+
+test('computes exact fixture ranges for every supported period', async () => {
+  const provider = createFixtureProvider(fixtures, 'filled');
+  const signal = new AbortController().signal;
+  const expected = [
+    [30, '2026-11-03T00:00:00.000Z', '2026-12-02T11:00:00.000Z'],
+    [90, '2026-09-04T00:00:00.000Z', '2026-12-02T11:00:00.000Z'],
+    [365, '2025-12-03T00:00:00.000Z', '2026-12-02T11:00:00.000Z'],
+  ] as const;
+
+  for (const [period, from, to] of expected) {
+    const range = await provider.loadPayments(period, signal);
+    assert.equal(range.from.toISOString(), from);
+    assert.equal(range.to.toISOString(), to);
+  }
 });
 
 test('provides empty and error scenarios', async () => {
   const signal = new AbortController().signal;
-  assert.deepEqual(await createFixtureProvider(fixtures, 'empty').loadPayments(365, signal), []);
+  assert.deepEqual((await createFixtureProvider(fixtures, 'empty').loadPayments(365, signal)).payments, []);
   assert.deepEqual(
-    (await createFixtureProvider(fixtures, 'empty-chart').loadPayments(30, signal)).map(({ type }) => type),
+    (await createFixtureProvider(fixtures, 'empty-chart').loadPayments(30, signal)).payments.map(({ type }) => type),
     ['Swap'],
   );
   await assert.rejects(

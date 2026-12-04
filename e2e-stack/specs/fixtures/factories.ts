@@ -355,6 +355,8 @@ export interface CreateTransactionOptions {
   buyId?: number;
   /** Sell route id for buy_fiat linkage. Created if missing for sell states. */
   sellId?: number;
+  /** Fiat output asset persisted for a completed sell. Omitted to preserve the existing sparse seed. */
+  sellOutputFiat?: string;
   amount?: number;
   inputAsset?: string;
   amlReason?: string;
@@ -1205,6 +1207,10 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
   if (isSell) {
     // crypto_input required for buy_fiat (nullable: false)
     const asset = await resolveBuyableAsset(undefined, 'Ethereum');
+    const outputAssetId =
+      state === 'completed_sell' && options.sellOutputFiat !== undefined
+        ? await resolveSellableFiatId(options.sellOutputFiat)
+        : undefined;
     const assetName =
       options.inputAsset ??
       (await queryOne<{ name: string }>(`SELECT name FROM asset WHERE id = $1`, [asset.id]))?.name ??
@@ -1254,6 +1260,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
         'amountInChf',
         'amountInEur',
         'outputAmount',
+        ...(outputAssetId === undefined ? [] : ['outputAssetId', 'outputReferenceAssetId']),
         'outputDate',
       ],
       [
@@ -1269,6 +1276,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
         amount * 1000,
         amount * 1000,
         isComplete ? amount * 1000 : null,
+        ...(outputAssetId === undefined ? [] : [outputAssetId, outputAssetId]),
         isComplete ? new Date() : null,
       ],
     );

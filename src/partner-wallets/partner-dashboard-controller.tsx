@@ -7,7 +7,7 @@ import { paymentRange } from './aggregate';
 import { dashboardCopy } from './copy';
 import { PartnerDashboard } from './partner-dashboard';
 import { loadPayments } from './payments-loader';
-import type { Language, Period } from './types';
+import type { Language, LoadedPartnerPayments, Period } from './types';
 
 type SignInError = 'no-wallet' | 'not-registered' | 'signature-rejected' | 'failed';
 
@@ -64,10 +64,11 @@ function SignedInPartnerDashboard({
   token,
 }: SignedInPartnerDashboardProps): JSX.Element {
   const loadPartnerPayments = useCallback(
-    async (period: Period, signal: AbortSignal) => {
+    async (period: Period, signal: AbortSignal): Promise<LoadedPartnerPayments> => {
       const { from, to } = paymentRange(new Date(), period);
       try {
-        return await loadPayments((query) => getPayments(token, query), from, to, signal);
+        const payments = await loadPayments((query) => getPayments(token, query), from, to, signal);
+        return { payments, from, to };
       } catch (loadError) {
         if (!signal.aborted && statusCode(loadError) === 401) onSessionExpired();
         throw loadError;
@@ -75,12 +76,9 @@ function SignedInPartnerDashboard({
     },
     [getPayments, onSessionExpired, token],
   );
-  const currentTime = useCallback(() => new Date(), []);
-
   return (
     <PartnerDashboard
       loadPayments={loadPartnerPayments}
-      now={currentTime}
       initialLanguage={language}
       onSignOut={onSignOut}
     />

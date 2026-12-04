@@ -1,6 +1,8 @@
 import type { ClientPayment } from '@dfx.swiss/react';
 import type { PartnerDashboardControllerProps } from '../../src/partner-wallets/partner-dashboard-controller';
-import type { Period } from '../../src/partner-wallets/types';
+import type { LoadedPartnerPayments, Period } from '../../src/partner-wallets/types';
+
+const DAY_MS = 86_400_000;
 
 export type Scenario = 'filled' | 'empty' | 'empty-chart' | 'error';
 export type SignInState =
@@ -21,7 +23,7 @@ export interface FixtureData {
 
 export interface FixtureProvider {
   now: () => Date;
-  loadPayments: (period: Period, signal: AbortSignal) => Promise<ClientPayment[]>;
+  loadPayments: (period: Period, signal: AbortSignal) => Promise<LoadedPartnerPayments>;
 }
 
 export interface SignInFixture {
@@ -54,11 +56,18 @@ function abort(signal: AbortSignal): void {
 export function createFixtureProvider(data: FixtureData, scenario: Scenario): FixtureProvider {
   return {
     now: () => new Date(data.now),
-    async loadPayments(_period: Period, signal: AbortSignal): Promise<ClientPayment[]> {
+    async loadPayments(period: Period, signal: AbortSignal): Promise<LoadedPartnerPayments> {
       abort(signal);
       if (scenario === 'error') throw new Error(data.error.message);
-      if (scenario === 'empty-chart') return structuredClone(data.filled.filter(({ type }) => type === 'Swap'));
-      return structuredClone(data[scenario]);
+      const payments =
+        scenario === 'empty-chart'
+          ? structuredClone(data.filled.filter(({ type }) => type === 'Swap'))
+          : structuredClone(data[scenario]);
+      const to = new Date(data.now);
+      const from = new Date(
+        Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - (period - 1) * DAY_MS,
+      );
+      return { payments, from, to };
     },
   };
 }
@@ -99,7 +108,7 @@ export function createSignInFixture(data: FixtureData, state: SignInState): Sign
       if (state === 'session-expired') {
         throw Object.assign(new Error('Fixture session expired'), { statusCode: 401 });
       }
-      return payments.loadPayments(30, new AbortController().signal);
+      return (await payments.loadPayments(30, new AbortController().signal)).payments;
     },
   };
 }

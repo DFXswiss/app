@@ -1,5 +1,5 @@
 import { type ApexOptions } from 'apexcharts';
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Chart from 'react-apexcharts';
 import './partner-chart.css';
 import type { Bucket, Granularity, Metric, PartnerChartProps } from './types';
@@ -51,7 +51,26 @@ export function formatPartnerChartValue(
 }
 
 export function formatPartnerChartAxis(value: number, locale: string): string {
-  if (Math.abs(value) >= 1000) return `${Math.round(value / 1000)}k`;
+  const absolute = Math.abs(value);
+  const units = [
+    { divisor: 1000, suffix: 'k' },
+    { divisor: 1_000_000, suffix: 'm' },
+    { divisor: 1_000_000_000, suffix: 'b' },
+  ];
+  let unitIndex = units.length - 1;
+  while (unitIndex >= 0 && absolute < units[unitIndex].divisor) unitIndex -= 1;
+  while (
+    unitIndex >= 0 &&
+    unitIndex < units.length - 1 &&
+    Math.round((absolute / units[unitIndex].divisor) * 100) / 100 >= 1000
+  ) {
+    unitIndex += 1;
+  }
+  const compact = units[unitIndex];
+  if (compact) {
+    const formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value / compact.divisor);
+    return `${formatted}${compact.suffix}`;
+  }
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
@@ -147,6 +166,7 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
   const { buckets, currency, from, granularity, labels, locale, to } = props;
   const [metric, setMetric] = useState<Metric>('volume');
   const [showTable, setShowTable] = useState(false);
+  const [fontRevision, setFontRevision] = useState(0);
   const volumeTab = useRef<HTMLButtonElement>(null);
   const transactionsTab = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -173,6 +193,12 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
   const range = `${rangeStart} – ${rangeEnd}`;
   const unit = metric === 'volume' ? currency : labels.metric;
   const hasMetricData = series.some(({ data }) => data.some((value) => value !== 0));
+
+  useEffect(() => {
+    // ApexCharts measures its axes when it mounts but does not reliably recompute them when a web font finishes
+    // loading. Remount once with the final font metrics so screenshots and the visible chart share one layout.
+    void document.fonts?.ready.then(() => setFontRevision(1));
+  }, []);
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const nextMetric = (
@@ -238,7 +264,7 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
         ) : (
           <>
             <div className="partner-chart__plot">
-              <Chart height={260} options={options} series={series} type="area" />
+              <Chart key={fontRevision} height={260} options={options} series={series} type="area" />
             </div>
             <div className="partner-chart__table-control">
               <button

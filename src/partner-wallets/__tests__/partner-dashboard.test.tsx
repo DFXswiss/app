@@ -8,7 +8,8 @@ import {
 } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { setupLanguages } from 'src/translations';
-import type { PartnerChartProps } from '../types';
+import { paymentRange } from '../aggregate';
+import type { LoadedPartnerPayments, PartnerChartProps, Period } from '../types';
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
@@ -19,11 +20,13 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('../partner-chart', () => ({
-  PartnerChart: ({ buckets, currency, granularity }: PartnerChartProps) => (
+  PartnerChart: ({ buckets, currency, from, granularity, to }: PartnerChartProps) => (
     <section
       data-testid="partner-metric-chart"
       data-currency={currency}
+      data-from={from}
       data-granularity={granularity}
+      data-to={to}
       data-total={String(buckets.reduce((sum, bucket) => sum + bucket.volume.total, 0))}
     />
   ),
@@ -34,6 +37,10 @@ import { PartnerDashboard } from '../partner-dashboard';
 setupLanguages();
 
 const fixedNow = () => new Date('2026-12-02T11:00:00.000Z');
+
+function loaded(result: ClientPayment[], period: Period = 30, to = fixedNow()): LoadedPartnerPayments {
+  return { payments: result, ...paymentRange(to, period) };
+}
 
 function payment(partial: Partial<ClientPayment>): ClientPayment {
   return {
@@ -87,14 +94,13 @@ function deferred<T>() {
 
 describe('PartnerDashboard', () => {
   it('aggregates loaded payments and handles currency, granularity, language and sign-out controls', async () => {
-    const loadPayments = jest.fn().mockResolvedValue(payments);
+    const loadPayments = jest.fn().mockResolvedValue(loaded(payments));
     const onSignOut = jest.fn();
-    render(<PartnerDashboard loadPayments={loadPayments} now={fixedNow} initialLanguage="de" onSignOut={onSignOut} />);
+    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="de" onSignOut={onSignOut} />);
 
     expect(screen.getByTestId('dashboard-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100.00 CHF');
     expect(screen.getByTestId('kpi-transactions')).toHaveTextContent('3');
-    expect(screen.getByTestId('kpi-active-users')).toHaveTextContent('3verschiedene Kunden-Adressen');
     expect(screen.getByTestId('kpi-avg')).toHaveTextContent('100.00 CHF');
     expect(screen.getByTestId('currency-status')).toHaveTextContent(
       'Beträge exakt in der gewählten Währung, nur Zahlungen in dieser Währung.',
@@ -123,8 +129,8 @@ describe('PartnerDashboard', () => {
   });
 
   it('loads once per period and reuses the component-local period cache', async () => {
-    const loadPayments = jest.fn().mockResolvedValue(payments);
-    render(<PartnerDashboard loadPayments={loadPayments} now={fixedNow} />);
+    const loadPayments = jest.fn((period: Period) => Promise.resolve(loaded(payments, period)));
+    render(<PartnerDashboard loadPayments={loadPayments} />);
     await screen.findByTestId('kpi-grid');
 
     fireEvent.click(screen.getByTestId('period-90'));
@@ -136,28 +142,31 @@ describe('PartnerDashboard', () => {
   });
 
   it('does not expose stale period data and aborts superseded and unmounted loads', async () => {
-    const thirty = deferred<ClientPayment[]>();
-    const ninety = deferred<ClientPayment[]>();
+    const thirty = deferred<LoadedPartnerPayments>();
+    const ninety = deferred<LoadedPartnerPayments>();
     const signals: AbortSignal[] = [];
     const loadPayments = jest.fn((period: number, signal: AbortSignal) => {
       signals.push(signal);
       return period === 30 ? thirty.promise : ninety.promise;
     });
-    const { unmount } = render(<PartnerDashboard loadPayments={loadPayments} now={fixedNow} />);
+    const { unmount } = render(<PartnerDashboard loadPayments={loadPayments} />);
     fireEvent.click(screen.getByTestId('period-90'));
     expect(signals[0].aborted).toBe(true);
 
-    await act(async () => thirty.resolve(payments));
+    await act(async () => thirty.resolve(loaded(payments)));
     expect(screen.getByTestId('dashboard-loading')).toBeInTheDocument();
-    await act(async () => ninety.resolve(payments));
+    await act(async () => ninety.resolve(loaded(payments, 90)));
     expect(await screen.findByTestId('kpi-grid')).toBeInTheDocument();
     unmount();
     expect(signals[1].aborted).toBe(true);
   });
 
   it('shows a translated error and retries the selected period', async () => {
-    const loadPayments = jest.fn().mockRejectedValueOnce(new Error('synthetic')).mockResolvedValueOnce(payments);
-    render(<PartnerDashboard loadPayments={loadPayments} now={fixedNow} initialLanguage="en" />);
+    const loadPayments = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('synthetic'))
+      .mockResolvedValueOnce(loaded(payments));
+    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="en" />);
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('The partner statistics could not be loaded.');
     expect(error).not.toHaveTextContent('synthetic');
@@ -167,7 +176,7 @@ describe('PartnerDashboard', () => {
   });
 
   it('shows the empty state when the period has no completed payments', async () => {
-    render(<PartnerDashboard loadPayments={jest.fn().mockResolvedValue([])} now={fixedNow} initialLanguage="fr" />);
+    render(<PartnerDashboard loadPayments={jest.fn().mockResolvedValue(loaded([]))} initialLanguage="fr" />);
     expect(await screen.findByTestId('dashboard-empty')).toHaveTextContent(
       'Aucune donnée disponible pour cette période.',
     );
@@ -177,16 +186,53 @@ describe('PartnerDashboard', () => {
   it.each(['resolve', 'reject'] as const)(
     'ignores a provider that %s after unmount',
     async (outcome: 'resolve' | 'reject') => {
-      const pending = deferred<ClientPayment[]>();
-      const { unmount } = render(
-        <PartnerDashboard loadPayments={jest.fn().mockReturnValue(pending.promise)} now={fixedNow} />,
-      );
+      const pending = deferred<LoadedPartnerPayments>();
+      const { unmount } = render(<PartnerDashboard loadPayments={jest.fn().mockReturnValue(pending.promise)} />);
       unmount();
       await act(async () => {
-        if (outcome === 'resolve') pending.resolve(payments);
+        if (outcome === 'resolve') pending.resolve(loaded(payments));
         else pending.reject(new Error('late'));
         await Promise.resolve();
       });
     },
   );
+
+  it('keeps the request range when the clock advances before aggregation', async () => {
+    let clock = new Date('2026-12-02T11:00:00.000Z');
+    const response = deferred<void>();
+    const fetchedPayment = payment({ id: 9, date: new Date('2026-12-02T10:30:00.000Z') });
+    const loadPayments = jest.fn((selectedPeriod: Period) => {
+      const result = loaded([fetchedPayment], selectedPeriod, clock);
+      return response.promise.then(() => result);
+    });
+
+    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="en" />);
+    clock = new Date('2026-12-02T12:00:00.000Z');
+    await act(async () => response.resolve());
+    expect(await screen.findByTestId('kpi-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-to', '2026-12-02T11:00:00.000Z');
+  });
+
+  it('keeps each cached period paired with the range used to fetch it', async () => {
+    let clock = new Date('2026-12-02T11:00:00.000Z');
+    const fetchedPayment = payment({ id: 9, date: new Date('2026-12-02T10:30:00.000Z') });
+    const loadPayments = jest.fn((selectedPeriod: Period) =>
+      Promise.resolve(loaded([fetchedPayment], selectedPeriod, clock)),
+    );
+
+    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="en" />);
+    await screen.findByTestId('kpi-grid');
+    expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-to', '2026-12-02T11:00:00.000Z');
+
+    clock = new Date('2026-12-02T12:00:00.000Z');
+    fireEvent.click(screen.getByTestId('period-90'));
+    await screen.findByTestId('kpi-grid');
+    expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-to', '2026-12-02T12:00:00.000Z');
+
+    clock = new Date('2026-12-02T13:00:00.000Z');
+    fireEvent.click(screen.getByTestId('period-30'));
+    expect(await screen.findByTestId('kpi-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-to', '2026-12-02T11:00:00.000Z');
+    expect(loadPayments).toHaveBeenCalledTimes(2);
+  });
 });

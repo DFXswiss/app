@@ -3,7 +3,7 @@
  * browser loads that wallet's customer payments from the real API and database.
  *
  * Preconditions written by SQL: this spec inserts its own company `wallet`, attaches only its two
- * factory-created customers through `user.walletId`, and writes completed payment rows because partner onboarding
+ * factory-created customers through `user.walletId`, and writes payment starting rows because partner onboarding
  * and the bank/chain processing jobs are disabled in this stack. Isolated wallets cover the tenant boundary,
  * KycClientCompany role, real API paging beyond 1,000 rows, and recovery from a real mapper failure. The
  * session-expiry case temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API
@@ -13,7 +13,7 @@
 import type { Page } from '@playwright/test';
 import { apiGet, expect, queryOne, queryRows, test, testWallet } from './fixtures';
 import { cleanupCreatedData, createBuy, createTransaction, createUser } from './fixtures/factories';
-import { injectWallet, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
+import { injectWallet, USER_REJECTION, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -76,11 +76,12 @@ async function restoreJwtAddressDenylist(): Promise<void> {
 async function openWithWallet(
   page: Page,
   wallet = companyWallet,
-  sign: () => { error: typeof USER_REJECTION } | undefined = () => undefined,
+  sign: () => WalletAnswer | undefined = () => undefined,
+  signer = wallet,
 ): Promise<string[]> {
   const calls = await injectWallet(
     page,
-    walletAnswers(wallet, {
+    walletAnswers(signer, {
       connected: () => false,
       requestAccounts: () => ({ result: [wallet.address] }),
       sign,
@@ -89,6 +90,55 @@ async function openWithWallet(
   await page.goto('/partner-dashboard');
   await expect(page.getByRole('button', { name: /sign in with wallet|mit wallet anmelden/i })).toBeVisible();
   return calls;
+}
+
+async function browserStorageContains(page: Page, value: string): Promise<boolean> {
+  return page.evaluate((expected) => {
+    const entries = [localStorage, sessionStorage]
+      .flatMap((storage) =>
+        Array.from({ length: storage.length }, (_, index) => {
+          const key = storage.key(index);
+          if (key === null) return [];
+          const storedValue = storage.getItem(key);
+          return storedValue === null ? [key] : [key, storedValue];
+        }),
+      )
+      .flat();
+    return entries.some((entry) => entry.includes(expected));
+  }, value);
+}
+
+type BreakdownRowText = [label: string, amount: string, count: string];
+
+async function breakdownRows(page: Page, testId: string): Promise<BreakdownRowText[]> {
+  return page
+    .getByTestId(testId)
+    .getByTestId('bar-row')
+    .evaluateAll((rows) =>
+      rows.map((row): BreakdownRowText => {
+        const label = row.querySelector(':scope > .partner-breakdown-line > span:first-child');
+        const values = row.querySelectorAll(':scope > .partner-breakdown-line > .partner-breakdown-value > span');
+        return [
+          label?.textContent?.trim() ?? '',
+          values[0]?.textContent?.trim() ?? '',
+          values[1]?.textContent?.trim() ?? '',
+        ];
+      }),
+    );
+}
+
+function weekLabel(date: Date): string {
+  const day = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const weekday = new Date(day).getUTCDay();
+  const monday = day - ((weekday + 6) % 7) * 86_400_000;
+  const sunday = monday + 7 * 86_400_000 - 1;
+  const format = new Intl.DateTimeFormat('en-US', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return `${format.format(new Date(monday))} – ${format.format(new Date(sunday))}`;
 }
 
 async function signIn(page: Page, wallet = companyWallet): Promise<{ accessToken: string; calls: string[] }> {
@@ -203,6 +253,27 @@ test.describe('Partner Wallets dashboard', () => {
       inputAsset: 'CHF',
     });
     if (chfTransaction.buyId === undefined) throw new Error('partner CHF buy route was not inserted');
+    const chfSell = await createTransaction({
+      tag: 'partner-dashboard-chf-sell',
+      state: 'completed_sell',
+      userId: chfCustomer.userId,
+      userDataId: chfCustomer.userDataId,
+      jwt: chfCustomer.jwt,
+      amount: 0.5,
+      inputAsset: 'ETH',
+      sellOutputFiat: 'CHF',
+    });
+    if (chfSell.sellId === undefined) throw new Error('partner CHF sell route was not inserted');
+    await createTransaction({
+      tag: 'partner-dashboard-chf-pending',
+      state: 'pending_sell',
+      userId: chfCustomer.userId,
+      userDataId: chfCustomer.userDataId,
+      jwt: chfCustomer.jwt,
+      amount: 0.25,
+      inputAsset: 'ETH',
+      sellId: chfSell.sellId,
+    });
     const olderTransaction = await createTransaction({
       tag: 'partner-dashboard-chf-older',
       state: 'completed_buy',
@@ -267,48 +338,77 @@ test.describe('Partner Wallets dashboard', () => {
     const { accessToken, calls } = await signIn(page);
     const apiPayments = (await (await paymentsResponse).json()) as Array<Record<string, unknown>>;
     await page.getByTestId('lang-en').click();
-    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
-    await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,250\.00 CHF/u);
+    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
+    await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,750\.00 CHF/u);
+    await expect(page.getByTestId('kpi-avg')).toHaveText(/Average transaction volume\s*875\.00 CHF/u);
+    await expect(page.getByTestId('kpi-active-users')).toHaveCount(0);
+    expect(apiPayments.some(({ state }) => state !== 'Completed')).toBe(true);
     expect(
       apiPayments.some(({ inputAmount, inputAsset }) => Number(inputAmount) === 7777 || inputAsset === 'USD'),
     ).toBe(false);
     await expect(page.getByTestId('bars-fiat')).not.toContainText('USD');
     await expect(page.getByTestId('bars-fiat')).not.toContainText('7,777');
+    const completedBuy = apiPayments.find(({ state, type }) => state === 'Completed' && type === 'Buy');
+    const completedSell = apiPayments.find(({ state, type }) => state === 'Completed' && type === 'Sell');
+    if (!completedBuy || !completedSell) throw new Error('seeded completed buy and sell were not returned');
+    const buyAsset = `${String(completedBuy.outputAsset)} (${String(completedBuy.outputBlockchain)})`;
+    const sellAsset = `${String(completedSell.inputAsset)} (${String(completedSell.inputBlockchain)})`;
+    const buyBlockchain = String(completedBuy.outputBlockchain);
+    const sellBlockchain = String(completedSell.inputBlockchain);
+    const expectedAssetRows: BreakdownRowText[] =
+      buyAsset === sellAsset
+        ? [[buyAsset, '1,750.00 CHF', '(3)']]
+        : [
+            [buyAsset, '1,250.00 CHF', '(2)'],
+            [sellAsset, '500.00 CHF', '(1)'],
+          ];
+    const expectedBlockchainRows: BreakdownRowText[] =
+      buyBlockchain === sellBlockchain
+        ? [[buyBlockchain, '1,750.00 CHF', '(3)']]
+        : [
+            [buyBlockchain, '1,250.00 CHF', '(2)'],
+            [sellBlockchain, '500.00 CHF', '(1)'],
+          ];
+    expect(await breakdownRows(page, 'bars-assets')).toEqual(expectedAssetRows);
+    expect(await breakdownRows(page, 'bars-fiat')).toEqual([
+      ['CHF', '1,750.00 CHF', '(2)'],
+      ['EUR', '980.00 EUR', '(1)'],
+    ]);
+    expect(await breakdownRows(page, 'bars-blockchains')).toEqual(expectedBlockchainRows);
+    expect(await breakdownRows(page, 'bars-payment-methods')).toEqual([['Bank transfer', '1,750.00 CHF', '(3)']]);
     expect(calls).toContain('personal_sign');
 
-    const stored = await page.evaluate((token) => {
-      const values = [localStorage, sessionStorage].flatMap((storage) =>
-        Array.from({ length: storage.length }, (_, index) => {
-          const key = storage.key(index);
-          return key ? [key, storage.getItem(key)] : [];
-        }),
-      );
-      return values.includes(token);
-    }, accessToken);
-    expect(stored).toBe(false);
+    const probeKey = 'e2e-partner-token-probe';
+    await page.evaluate(({ key, token }) => sessionStorage.setItem(key, JSON.stringify({ token })), {
+      key: probeKey,
+      token: accessToken,
+    });
+    expect(await browserStorageContains(page, accessToken)).toBe(true);
+    await page.evaluate((key) => sessionStorage.removeItem(key), probeKey);
+    expect(await browserStorageContains(page, accessToken)).toBe(false);
   });
 
   test('switches to the exact EUR money while keeping the transaction count', async ({ page }) => {
     await signIn(page);
     await page.getByTestId('lang-en').click();
-    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
+    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
     await page.getByTestId('currency-eur').click();
     await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*980\.00 EUR/u);
-    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
+    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
   });
 
   test('reloads a narrower period and excludes the older seeded payment', async ({ page }) => {
     await signIn(page);
     await page.getByTestId('lang-en').click();
-    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
+    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
 
     const yearRequest = page.waitForResponse(
       (response) => response.status() === 200 && new URL(response.url()).pathname === '/v2/kyc/client/payments',
     );
     await page.getByTestId('period-365').click();
     const yearFrom = new URL((await yearRequest).url()).searchParams.get('from');
-    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
-    await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,625\.00 CHF/u);
+    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*4/u);
+    await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*2,125\.00 CHF/u);
 
     const quarterRequest = page.waitForResponse(
       (response) => response.status() === 200 && new URL(response.url()).pathname === '/v2/kyc/client/payments',
@@ -317,8 +417,8 @@ test.describe('Partner Wallets dashboard', () => {
     const quarterFrom = new URL((await quarterRequest).url()).searchParams.get('from');
     if (!yearFrom || !quarterFrom) throw new Error('period request did not include a from parameter');
     expect(new Date(quarterFrom).getTime()).toBeGreaterThan(new Date(yearFrom).getTime());
-    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
-    await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,250\.00 CHF/u);
+    await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
+    await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,750\.00 CHF/u);
   });
 
   test('groups real payments by month, switches to transactions and expands their data table', async ({ page }) => {
@@ -338,7 +438,77 @@ test.describe('Partner Wallets dashboard', () => {
       .evaluateAll((rows) =>
         rows.map((row) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent?.trim() ?? '')),
       );
-    expect(values).toContainEqual(['2', '0', '0', '2']);
+    expect(values).toContainEqual(['2', '1', '0', '3']);
+  });
+
+  test('groups seeded payments on both sides of an ISO-week boundary into their exact weeks', async ({ page }) => {
+    const partner = await createDedicatedPartner(testWallet(906), 'partner-dashboard-week-boundary');
+    try {
+      const boundary = await queryOne<{ monday: Date }>(
+        `SELECT date_trunc('week', NOW()) - INTERVAL '7 days' AS monday`,
+      );
+      if (!boundary) throw new Error('week boundary query returned no row');
+      const sunday = new Date(boundary.monday.getTime() - 60 * 60 * 1000);
+      const monday = new Date(boundary.monday.getTime() + 60 * 60 * 1000);
+      const first = await createTransaction({
+        tag: 'partner-dashboard-week-sunday',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: 111,
+        inputAsset: 'CHF',
+      });
+      const second = await createTransaction({
+        tag: 'partner-dashboard-week-monday',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: 222,
+        inputAsset: 'CHF',
+        buyId: first.buyId,
+      });
+      if (first.transactionId === undefined || second.transactionId === undefined) {
+        throw new Error('week-boundary transactions were not inserted');
+      }
+      await queryRows(`UPDATE transaction SET created = $1, "eventDate" = $1, "outputDate" = $1 WHERE id = $2`, [
+        sunday,
+        first.transactionId,
+      ]);
+      await queryRows(`UPDATE transaction SET created = $1, "eventDate" = $1, "outputDate" = $1 WHERE id = $2`, [
+        monday,
+        second.transactionId,
+      ]);
+
+      await signIn(page, partner.wallet);
+      await page.getByTestId('lang-en').click();
+      await page.getByTestId('granularity-week').click();
+      await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
+      await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*333\.00 CHF/u);
+      await expect(page.getByTestId('granularity-week')).toHaveAttribute('aria-pressed', 'true');
+      const chart = page.getByTestId('partner-metric-chart');
+      await chart.getByRole('button', { name: 'Show as table' }).click();
+      const table = chart.getByRole('table', { name: 'Volume over time' });
+      await expect(table).toBeVisible();
+      const rows = await table
+        .locator('tbody tr')
+        .evaluateAll((elements) =>
+          elements.map((row) => Array.from(row.querySelectorAll('th, td'), (cell) => cell.textContent?.trim() ?? '')),
+        );
+      const nonZeroRows = rows.filter(([, buy, sell]) => buy !== '0 CHF' || sell !== '0 CHF');
+      expect(nonZeroRows).toEqual([
+        [weekLabel(sunday), '111 CHF', '0 CHF'],
+        [weekLabel(monday), '222 CHF', '0 CHF'],
+      ]);
+      const total = nonZeroRows.reduce(
+        (sum, [, buy, sell]) => sum + Number.parseFloat(buy) + Number.parseFloat(sell),
+        0,
+      );
+      expect(total).toBe(333);
+    } finally {
+      await cleanupDedicatedPartner(partner);
+    }
   });
 
   test('loads all 1,001 payments through the real paged API', async ({ page }) => {
@@ -496,13 +666,21 @@ test.describe('Partner Wallets dashboard', () => {
     await page.getByRole('button', { name: /sign in with wallet|mit wallet anmelden/i }).click();
     await expect(page.getByRole('alert')).toContainText(/not linked to a partner account|keinem Partnerkonto/i);
     await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          [localStorage, sessionStorage].every((storage) => !storage.getItem('dfx.authenticationToken')),
-        ),
-      )
-      .toBe(true);
+    await expect.poll(() => browserStorageContains(page, 'dfx.authenticationToken')).toBe(false);
+  });
+
+  test('shows the generic failure when the real sign-in API rejects another key signature and stores no token', async ({
+    page,
+  }) => {
+    await openWithWallet(page, companyWallet, () => undefined, unregisteredWallet);
+    const responsePromise = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/auth/signIn',
+    );
+    await page.getByRole('button', { name: /sign in with wallet|mit wallet anmelden/i }).click();
+    expect((await responsePromise).status()).not.toBe(201);
+    await expect(page.getByRole('alert')).toContainText(/sign-in failed|anmeldung fehlgeschlagen/i);
+    await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
+    await expect.poll(() => browserStorageContains(page, 'dfx.authenticationToken')).toBe(false);
   });
 
   test('shows the signature-rejected message when the injected wallet rejects with EIP-1193 code 4001', async ({
@@ -547,17 +725,7 @@ test.describe('Partner Wallets dashboard', () => {
       await expect(page.getByRole('alert')).toContainText(/session expired|sitzung abgelaufen/i);
       await expect(page.getByRole('button', { name: /sign in with wallet|mit wallet anmelden/i })).toBeVisible();
       await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
-      const stored = await page.evaluate(
-        (token) =>
-          [localStorage, sessionStorage].some((storage) =>
-            Array.from({ length: storage.length }, (_, index) => {
-              const key = storage.key(index);
-              return key === token || (key !== null && storage.getItem(key) === token);
-            }).some(Boolean),
-          ),
-        accessToken,
-      );
-      expect(stored).toBe(false);
+      expect(await browserStorageContains(page, accessToken)).toBe(false);
     } finally {
       await restoreJwtAddressDenylist();
       await expect

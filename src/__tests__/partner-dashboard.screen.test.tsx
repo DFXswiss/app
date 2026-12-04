@@ -41,10 +41,9 @@ jest.mock('src/hooks/wallets/metamask.hook', () => ({
 }));
 
 jest.mock('src/partner-wallets/partner-dashboard', () => ({
-  PartnerDashboard: ({ loadPayments, now, initialLanguage, onSignOut }: PartnerDashboardProps) => (
+  PartnerDashboard: ({ loadPayments, initialLanguage, onSignOut }: PartnerDashboardProps) => (
     <section>
       <h1>Dashboard {initialLanguage}</h1>
-      <time>{now().toISOString()}</time>
       <button
         type="button"
         onClick={() => {

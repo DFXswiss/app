@@ -57,14 +57,14 @@ async function main(): Promise<void> {
     const presentation = params.get('presentation');
     const loadPayments: typeof provider.loadPayments = async (period, signal) => {
       if (presentation === 'loading') return pendingUntilAbort(signal);
-      if (presentation === 'no-data') return [];
-      return provider.loadPayments(period, signal);
+      const result = await provider.loadPayments(period, signal);
+      return presentation === 'no-data' ? { ...result, payments: [] } : result;
     };
     content = (
       <PartnerDashboard
         loadPayments={loadPayments}
-        now={provider.now}
         initialLanguage={language(params.get('language'))}
+        onSignOut={() => undefined}
       />
     );
   }

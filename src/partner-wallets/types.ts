@@ -36,7 +36,6 @@ export interface PartnerSnapshot {
   to: string;
   volume: number;
   transactions: number;
-  activeUsers: number;
   averageVolume: number;
   assets: BreakdownRow[];
   fiat: BreakdownRow[];
@@ -46,15 +45,20 @@ export interface PartnerSnapshot {
 }
 
 export interface AggregateOptions {
-  period: Period;
   granularity: Granularity;
   currency: Currency;
-  now: Date;
+  from: Date;
+  to: Date;
+}
+
+export interface LoadedPartnerPayments {
+  payments: ClientPayment[];
+  from: Date;
+  to: Date;
 }
 
 export interface PartnerDashboardProps {
-  loadPayments: (period: Period, signal: AbortSignal) => Promise<ClientPayment[]>;
-  now: () => Date;
+  loadPayments: (period: Period, signal: AbortSignal) => Promise<LoadedPartnerPayments>;
   initialLanguage?: Language;
   onSignOut?: () => void;
 }

@@ -14,8 +14,7 @@
       "outputAsset": "BTC",
       "outputBlockchain": "Bitcoin",
       "outputPaymentMethod": "Crypto",
-      "sourceAccount": "CH00 0000 0000 0000 0000 0",
-      "targetAccount": "bc1qsyntheticcustomer0001"
+      "sourceAccount": "CH00 0000 0000 0000 0000 0"
     },
     {
       "id": 1005,
@@ -30,7 +29,6 @@
       "outputAmount": 420,
       "outputAsset": "CHF",
       "outputPaymentMethod": "Bank",
-      "sourceAccount": "BC1QSYNTHETICCUSTOMER0001",
       "targetAccount": "CH00 0000 0000 0000 0000 1"
     },
     {
@@ -46,8 +44,7 @@
       "outputAsset": "ETH",
       "outputBlockchain": "Ethereum",
       "outputPaymentMethod": "Crypto",
-      "sourceAccount": "CH00 0000 0000 0000 0000 2",
-      "targetAccount": "0xSyntheticCustomer0002"
+      "sourceAccount": "CH00 0000 0000 0000 0000 2"
     },
     {
       "id": 1003,
@@ -62,7 +59,6 @@
       "outputAmount": 760,
       "outputAsset": "USD",
       "outputPaymentMethod": "Card",
-      "sourceAccount": "synthetic-solana-customer-0003",
       "targetAccount": "synthetic-card-target"
     },
     {
@@ -79,7 +75,6 @@
       "outputAsset": "ETH",
       "outputBlockchain": "Ethereum",
       "outputPaymentMethod": "Crypto",
-      "sourceAccount": "bc1qsyntheticcustomer0004",
       "targetAccount": "0xSyntheticSwapTarget"
     },
     {

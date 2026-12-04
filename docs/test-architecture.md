@@ -249,15 +249,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   - **Does NOT prove:** A green run does not prove wallet-extension behavior, authentication, an API or database
     response, session expiry timing, or any website function; it proves only that the fixture states match the
     committed baselines.
-- **The Partner Wallets full-stack spec SQL-seeds the company wallet, completed payments and session denylist.**
+- **The Partner Wallets full-stack spec SQL-seeds the company wallet, payment starting rows and session denylist.**
   - **Component:** `e2e-stack/specs/partner-dashboard.spec.ts`.
   - **Status:** The frontend, API, company signature verification and Postgres are real; the wallet extension and
     transaction-arrival jobs are replaced.
   - **Mechanism:** The spec injects the shared EIP-1193 wallet fixture, which signs the real API challenge with an
     ethers key. It inserts a dedicated company `wallet`, attaches only the two factory-created customers through
-    `user.walletId`, and uses `createTransaction` to SQL-write their completed payment rows. A second dedicated
+    `user.walletId`, and uses `createTransaction` to SQL-write completed buy and sell rows plus a pending sell that
+    the dashboard must exclude. A second dedicated
     company wallet with its own customer and distinctive payment verifies that the API and dashboard keep the tenant
-    boundary. Further dedicated wallets cover the `KycClientCompany` role, a 1,001-payment data set inserted with one
+    boundary. Two completed buys are moved to opposite sides of an ISO-week boundary to prove weekly grouping, and a
+    mismatched injected signing key makes the real sign-in endpoint reject the company login. Further dedicated
+    wallets cover the `KycClientCompany` role, a 1,001-payment data set inserted with one
     `generate_series` statement per payment table, and a completed `buy_crypto` row whose unknown `inputAsset` makes
     the real payments endpoint fail until the spec repairs it to `CHF` and clicks Retry. For session expiry it
     temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API cron to reload
@@ -266,10 +269,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   - **Production:** A real browser extension signs the company challenge, partner onboarding owns the wallet address
     and customer association, and bank/chain processing jobs create completed transactions.
   - **Does NOT prove:** A green run does not prove a real extension, partner onboarding, transaction arrival or
-    processing, the migration chain, or natural JWT expiry; the expired-session path is reached by SQL-writing the
-    denylist starting state rather than through an operator-facing product flow. The paging case proves retrieval of
-    the SQL-seeded rows, not their arrival through production processing. The retry case proves recovery after a
-    server error, not after a network failure.
+    processing, the migration chain, natural JWT expiry, a network-failure retry, or a completed swap because the
+    expired-session, payment, paging, retry and weekly-grouping paths begin from SQL-written starting state and the
+    available swap factory creates only a route, not a completed payment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes

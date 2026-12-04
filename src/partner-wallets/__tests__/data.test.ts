@@ -7,7 +7,6 @@ function snapshot(transactions = 0): PartnerSnapshot {
     to: '2026-12-02T00:00:00.000Z',
     volume: 0,
     transactions,
-    activeUsers: 0,
     averageVolume: 0,
     assets: [],
     fiat: [],

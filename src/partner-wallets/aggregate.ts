@@ -2,12 +2,10 @@ import type { ClientPayment, TransactionState, TransactionType } from '@dfx.swis
 import type {
   AggregateOptions,
   BreakdownRow,
-  Bucket,
   Granularity,
   PartnerSnapshot,
   Period,
   TransactionValues,
-  VolumeValues,
 } from './types';
 
 const DAY = 86_400_000;
@@ -25,18 +23,31 @@ const PAYMENT_TYPE = {
   sell: 'Sell',
   swap: 'Swap',
 } satisfies Record<'buy' | 'sell' | 'swap', `${TransactionType}`>;
-const EVM_ADDRESS = /^0x[0-9a-f]{40}$/iu;
-const BECH32_ADDRESS = /^(?:bc|tb|bcrt|ltc|tltc)1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]+$/iu;
+
+interface ExactAmount {
+  units: bigint;
+  scale: number;
+}
 
 interface MutableBreakdownRow {
-  volume: number;
+  volume: ExactAmount;
   transactions: number;
   currency?: string;
 }
 
-interface MutableBucket extends Bucket {
+interface MutableBucket {
   anchor: number;
+  from: string;
+  to: string;
+  volume: {
+    buy: ExactAmount;
+    sell: ExactAmount;
+    total: ExactAmount;
+  };
+  transactions: TransactionValues;
 }
+
+const ZERO_AMOUNT: ExactAmount = { units: BigInt(0), scale: 0 };
 
 export function paymentRange(now: Date, period: Period): { from: Date; to: Date } {
   const to = new Date(now);
@@ -59,8 +70,43 @@ function nextBucket(anchor: number, granularity: Granularity): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
 }
 
-function emptyVolume(): VolumeValues {
-  return { buy: 0, sell: 0, total: 0 };
+function exactAmount(value: unknown): ExactAmount {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return ZERO_AMOUNT;
+  const [mantissa, exponent = '0'] = String(value).toLowerCase().split('e');
+  const fractionLength = mantissa.split('.')[1]?.length ?? 0;
+  const decimal = mantissa.replace('.', '');
+  const rawScale = fractionLength - Number(exponent);
+  if (rawScale < 0) {
+    return { units: BigInt(decimal) * BigInt(10) ** BigInt(-rawScale), scale: 0 };
+  }
+  return { units: BigInt(decimal), scale: rawScale };
+}
+
+function addExact(left: ExactAmount, right: ExactAmount): ExactAmount {
+  const scale = Math.max(left.scale, right.scale);
+  return {
+    units:
+      left.units * BigInt(10) ** BigInt(scale - left.scale) +
+      right.units * BigInt(10) ** BigInt(scale - right.scale),
+    scale,
+  };
+}
+
+function compareExact(left: ExactAmount, right: ExactAmount): number {
+  const difference = addExact(left, { units: -right.units, scale: right.scale }).units;
+  return Number(difference > BigInt(0)) - Number(difference < BigInt(0));
+}
+
+function exactNumber(value: ExactAmount): number {
+  return Number(value.units) / 10 ** value.scale;
+}
+
+function exactAverage(value: ExactAmount, count: number): number {
+  return Number(value.units) / (10 ** value.scale * count);
+}
+
+function emptyVolume(): MutableBucket['volume'] {
+  return { buy: ZERO_AMOUNT, sell: ZERO_AMOUNT, total: ZERO_AMOUNT };
 }
 
 function emptyTransactions(): TransactionValues {
@@ -93,29 +139,34 @@ function text(value: unknown): string | undefined {
 function addBreakdown(
   rows: Map<string, MutableBreakdownRow>,
   key: string | undefined,
-  volume: number,
+  volume: ExactAmount,
   currency?: string,
 ): void {
   if (!key) return;
-  const current = rows.get(key) ?? { volume: 0, transactions: 0, currency };
-  current.volume += volume;
+  const current = rows.get(key) ?? { volume: ZERO_AMOUNT, transactions: 0, currency };
+  current.volume = addExact(current.volume, volume);
   current.transactions += 1;
   rows.set(key, current);
 }
 
 function sortedRows(rows: Map<string, MutableBreakdownRow>): BreakdownRow[] {
   return [...rows.entries()]
-    .map(([key, row]) => ({ key, ...row }))
     .sort(
-      (left, right) =>
-        right.volume - left.volume || right.transactions - left.transactions || left.key.localeCompare(right.key),
-    );
+      ([leftKey, left], [rightKey, right]) =>
+        compareExact(right.volume, left.volume) ||
+        right.transactions - left.transactions ||
+        leftKey.localeCompare(rightKey),
+    )
+    .map(([key, row]) => ({ key, ...row, volume: exactNumber(row.volume) }));
 }
 
 function sortedFiatRows(rows: Map<string, MutableBreakdownRow>): BreakdownRow[] {
   return [...rows.entries()]
-    .map(([key, row]) => ({ key, ...row }))
-    .sort((left, right) => right.transactions - left.transactions || left.key.localeCompare(right.key));
+    .sort(
+      ([leftKey, left], [rightKey, right]) =>
+        right.transactions - left.transactions || leftKey.localeCompare(rightKey),
+    )
+    .map(([key, row]) => ({ key, ...row, volume: exactNumber(row.volume) }));
 }
 
 function paymentMethod(
@@ -133,29 +184,17 @@ function assetLabel(asset: unknown, blockchain: unknown): string | undefined {
   return chain ? `${name} (${chain})` : name;
 }
 
-function finiteAmount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
-function customerKey(value: string): string {
-  const lower = value.toLowerCase();
-  const hasUniformCase = value === lower || value === value.toUpperCase();
-  return EVM_ADDRESS.test(value) || (hasUniformCase && BECH32_ADDRESS.test(value)) ? lower : value;
-}
-
 export function aggregatePayments(payments: ClientPayment[], options: AggregateOptions): PartnerSnapshot {
-  const { currency, granularity, now, period } = options;
-  const { from, to } = paymentRange(now, period);
+  const { currency, from, granularity, to } = options;
   const fromTime = from.getTime();
   const toTime = to.getTime();
   const buckets = buildBuckets(from, to, granularity);
   const bucketsByAnchor = Object.fromEntries(buckets.map((bucket) => [bucket.anchor, bucket]));
-  const users = new Set<string>();
   const assets = new Map<string, MutableBreakdownRow>();
   const fiat = new Map<string, MutableBreakdownRow>();
   const blockchains = new Map<string, MutableBreakdownRow>();
   const paymentMethods = new Map<string, MutableBreakdownRow>();
-  let volume = 0;
+  let volume = ZERO_AMOUNT;
   let transactions = 0;
   let moneyPayments = 0;
 
@@ -171,30 +210,28 @@ export function aggregatePayments(payments: ClientPayment[], options: AggregateO
     const isBuy = payment.type === PAYMENT_TYPE.buy;
     const isSell = payment.type === PAYMENT_TYPE.sell;
     const isSwap = payment.type === PAYMENT_TYPE.swap;
-    const customer = text(isBuy ? payment.targetAccount : isSell || isSwap ? payment.sourceAccount : undefined);
-    if (customer) users.add(customerKey(customer));
 
-    let money = 0;
+    let money = ZERO_AMOUNT;
     if (isBuy) {
       bucket.transactions.buy += 1;
-      if (payment.inputAsset === currency) money = finiteAmount(payment.inputAmount);
+      if (payment.inputAsset === currency) money = exactAmount(payment.inputAmount);
     } else if (isSell) {
       bucket.transactions.sell += 1;
-      if (payment.outputAsset === currency) money = finiteAmount(payment.outputAmount);
+      if (payment.outputAsset === currency) money = exactAmount(payment.outputAmount);
     } else if (isSwap) {
       bucket.transactions.swap += 1;
     }
 
     if (isBuy && payment.inputAsset === currency) {
-      volume += money;
+      volume = addExact(volume, money);
       moneyPayments += 1;
-      bucket.volume.buy += money;
-      bucket.volume.total += money;
+      bucket.volume.buy = addExact(bucket.volume.buy, money);
+      bucket.volume.total = addExact(bucket.volume.total, money);
     } else if (isSell && payment.outputAsset === currency) {
-      volume += money;
+      volume = addExact(volume, money);
       moneyPayments += 1;
-      bucket.volume.sell += money;
-      bucket.volume.total += money;
+      bucket.volume.sell = addExact(bucket.volume.sell, money);
+      bucket.volume.total = addExact(bucket.volume.total, money);
     }
 
     const cryptoAsset = isBuy
@@ -211,7 +248,7 @@ export function aggregatePayments(payments: ClientPayment[], options: AggregateO
     addBreakdown(paymentMethods, method, money);
 
     const fiatAsset = text(isBuy ? payment.inputAsset : isSell ? payment.outputAsset : undefined);
-    const fiatAmount = finiteAmount(isBuy ? payment.inputAmount : isSell ? payment.outputAmount : undefined);
+    const fiatAmount = exactAmount(isBuy ? payment.inputAmount : isSell ? payment.outputAmount : undefined);
     if ((isBuy || isSell) && fiatAsset) {
       addBreakdown(fiat, fiatAsset, fiatAmount, fiatAsset);
     }
@@ -220,14 +257,20 @@ export function aggregatePayments(payments: ClientPayment[], options: AggregateO
   return {
     from: from.toISOString(),
     to: to.toISOString(),
-    volume,
+    volume: exactNumber(volume),
     transactions,
-    activeUsers: users.size,
-    averageVolume: moneyPayments === 0 ? 0 : volume / moneyPayments,
+    averageVolume: moneyPayments === 0 ? 0 : exactAverage(volume, moneyPayments),
     assets: sortedRows(assets),
     fiat: sortedFiatRows(fiat),
     blockchains: sortedRows(blockchains),
     paymentMethods: sortedRows(paymentMethods),
-    buckets: buckets.map(({ anchor: _anchor, ...bucket }) => bucket),
+    buckets: buckets.map(({ anchor: _anchor, volume: bucketVolume, ...bucket }) => ({
+      ...bucket,
+      volume: {
+        buy: exactNumber(bucketVolume.buy),
+        sell: exactNumber(bucketVolume.sell),
+        total: exactNumber(bucketVolume.total),
+      },
+    })),
   };
 }

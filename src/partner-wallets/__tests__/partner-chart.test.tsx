@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ApexOptions } from 'apexcharts';
 import {
   buildPartnerChartOptions,
@@ -19,9 +19,14 @@ type ChartProps = {
 };
 
 const mockChartProps: ChartProps[] = [];
+const mockChartMounts: number[] = [];
 jest.mock('react-apexcharts', () => ({
   __esModule: true,
-  default: (props: ChartProps) => {
+  default: function MockChart(props: ChartProps) {
+    const { useEffect } = jest.requireActual<typeof import('react')>('react');
+    useEffect(() => {
+      mockChartMounts.push(1);
+    }, []);
     mockChartProps.push(props);
     return <div data-testid="apex-chart" />;
   },
@@ -84,6 +89,16 @@ describe('PartnerChart helpers', () => {
     expect(formatPartnerChartValue(1234.5, 'volume', 'en-US', 'CHF')).toBe('1,234.5 CHF');
     expect(formatPartnerChartValue(1234.5, 'transactions', 'en-US', 'CHF')).toBe('1,235');
     expect(formatPartnerChartAxis(10000, 'de-CH')).toBe('10k');
+    expect(formatPartnerChartAxis(1250, 'en-US')).toBe('1.25k');
+    expect(formatPartnerChartAxis(1500, 'en-US')).toBe('1.5k');
+    expect(formatPartnerChartAxis(1500, 'fr-CH')).toBe('1,5k');
+    expect(formatPartnerChartAxis(2_000_000, 'en-US')).toBe('2m');
+    expect(formatPartnerChartAxis(2_500_000, 'fr-CH')).toBe('2,5m');
+    expect(formatPartnerChartAxis(2_000_000_000, 'it-CH')).toBe('2b');
+    expect(formatPartnerChartAxis(999_999, 'en-US')).toBe('1m');
+    expect(formatPartnerChartAxis(999_999, 'de-CH')).toBe('1m');
+    expect(formatPartnerChartAxis(999_999_999, 'en-US')).toBe('1b');
+    expect(formatPartnerChartAxis(999_999_999, 'de-CH')).toBe('1b');
     expect(formatPartnerChartAxis(12.4, 'en-US')).toBe('12');
   });
 
@@ -114,7 +129,7 @@ describe('PartnerChart helpers', () => {
     const emptyXAxis = emptyOptions.xaxis as { categories: string[] };
     const yAxis = options.yaxis as { labels: { formatter: (value: number) => string } };
     expect(emptyXAxis.categories).toEqual([]);
-    expect(yAxis.labels.formatter(1250)).toBe('1k');
+    expect(yAxis.labels.formatter(1250)).toBe('1.25k');
 
     const longBuckets = Array.from({ length: 10 }, (_, index) => ({
       ...buckets[0],
@@ -132,6 +147,7 @@ describe('PartnerChart helpers', () => {
 describe('PartnerChart', () => {
   beforeEach(() => {
     mockChartProps.length = 0;
+    mockChartMounts.length = 0;
   });
 
   it('shows Buy/Sell only for volume and Buy/Sell/Swap/Total for transactions', () => {
@@ -152,6 +168,30 @@ describe('PartnerChart', () => {
     expect(screen.getByText(/^Count ·/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Volume' }));
     expect(screen.getByRole('heading', { name: 'Volume history' })).toBeInTheDocument();
+  });
+
+  it('remounts the chart after the document fonts finish loading', async () => {
+    const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+    let resolveFonts: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      resolveFonts = resolve;
+    });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+
+    try {
+      render(<PartnerChart {...baseProps} />);
+      expect(mockChartProps).toHaveLength(1);
+      expect(mockChartMounts).toHaveLength(1);
+      await act(async () => {
+        resolveFonts();
+        await ready;
+      });
+      expect(mockChartProps).toHaveLength(2);
+      expect(mockChartMounts).toHaveLength(2);
+    } finally {
+      if (originalFonts) Object.defineProperty(document, 'fonts', originalFonts);
+      else delete (document as { fonts?: unknown }).fonts;
+    }
   });
 
   it('supports tab keyboard behavior and metric-specific table columns', () => {
