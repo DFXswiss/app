@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { answerExternalImages } from './helpers/external-images';
 
 // Bootstrap calls are mocked so the signed-out home toolbox renders without a live API. The
 // BUY/SELL/SWAP images still load from dfx.swiss. A green run does not prove the passkey sign-in
@@ -16,6 +17,7 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
 }
 
 async function installRoutes(page: Page): Promise<void> {
+  await answerExternalImages(page);
   await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
 
   await page.route('**/v1/**', async (route) => {

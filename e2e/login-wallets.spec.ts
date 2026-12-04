@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { answerExternalImages } from './helpers/external-images';
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
 // selection renders without a live API; the wallet tile images other than the DFX Wallet still load from
@@ -18,6 +19,7 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
 }
 
 async function installRoutes(page: Page): Promise<void> {
+  await answerExternalImages(page);
   await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
 
   await page.route('**/v1/**', async (route) => {
