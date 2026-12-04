@@ -190,6 +190,34 @@ describe('passkey wallet guards', () => {
       expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(2);
     });
 
+    it('shares one lock request between ceremonies and keeps the claim until the last one ends', async () => {
+      const { guard } = load();
+      let answer: (value: 'acquired' | 'busy') => void = () => undefined;
+      mockAcquire = () => new Promise((resolve) => (answer = resolve));
+      const first = guard.claimWalletTab();
+      const second = guard.claimWalletTab();
+      answer('acquired');
+      await expect(Promise.all([first, second])).resolves.toEqual(['acquired', 'acquired']);
+      expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(1);
+      guard.releaseWalletTab();
+      expect(mockTabLocks[0].release).not.toHaveBeenCalled();
+      expect(guard.holdsWalletTab()).toBe(true);
+      guard.releaseWalletTab();
+      expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
+      expect(guard.holdsWalletTab()).toBe(false);
+    });
+
+    it('counts a claim that Use here made while the lock request said busy', async () => {
+      const { guard } = load();
+      let answer: (value: 'acquired' | 'busy') => void = () => undefined;
+      mockAcquire = () => new Promise((resolve) => (answer = resolve));
+      const pending = guard.claimWalletTab();
+      guard.takeOverWalletTab();
+      answer('busy');
+      await expect(pending).resolves.toBe('acquired');
+      expect(guard.holdsWalletTab()).toBe(true);
+    });
+
     it('takes the wallet over with Use here', async () => {
       const { guard } = load();
       guard.takeOverWalletTab();
@@ -247,6 +275,9 @@ describe('passkey wallet guards', () => {
       await guard.claimWalletTab();
       const first = session('first');
       store.setOpenPasskey(first);
+      // The login ceremony ends; the open wallet keeps the claim.
+      guard.releaseWalletTab();
+      expect(mockTabLocks[0].release).not.toHaveBeenCalled();
       const uninstall = guard.installWalletGuards();
       expect(mockIdleLocks).toHaveLength(1);
 

@@ -59,9 +59,12 @@ export function endWalletSession(session: OpenPasskey): void {
 }
 
 // One open wallet per browser (the package's TabLock). This tab claims the wallet before a login or a
-// registration, so a second tab never derives the keys while another tab holds the wallet.
+// registration, so a second tab never derives the keys while another tab holds the wallet. Each ceremony
+// counts its claim; the lock goes back only when no ceremony runs and no wallet is open in this tab.
 let tab: TabLock | undefined;
 let claimed = false;
+let ceremonies = 0;
+let pendingAcquire: Promise<'acquired' | 'busy'> | undefined;
 
 function walletTab(): TabLock {
   if (!tab) {
@@ -74,11 +77,22 @@ function walletTab(): TabLock {
   return tab;
 }
 
+// Claims the wallet for one ceremony; every 'acquired' is given back with releaseWalletTab when the ceremony
+// ends. Ceremonies that start at the same time share one request for the lock.
 export async function claimWalletTab(): Promise<'acquired' | 'busy'> {
-  if (claimed) return 'acquired';
-  const result = await walletTab().acquire();
-  claimed = result === 'acquired';
-  return result;
+  if (!claimed) {
+    pendingAcquire ??= walletTab()
+      .acquire()
+      .finally(() => {
+        pendingAcquire = undefined;
+      });
+    const result = await pendingAcquire;
+    // "Use here" may have claimed the wallet while the request ran.
+    if (result === 'busy' && !claimed) return 'busy';
+    claimed = true;
+  }
+  ceremonies += 1;
+  return 'acquired';
 }
 
 // Whether this tab still holds the wallet; another tab's "Use here" can take it during a running ceremony.
@@ -92,9 +106,14 @@ export function takeOverWalletTab(): void {
   walletTab().takeOver();
 }
 
-// Gives the claim back when no wallet is open in this tab (a login that failed or was cancelled, a lock).
+// Ends the claim of one ceremony. The lock goes back when no other ceremony runs and no wallet is open here.
 export function releaseWalletTab(): void {
-  if (getOpenPasskey() || !claimed) return;
+  if (ceremonies > 0) ceremonies -= 1;
+  releaseUnusedWalletTab();
+}
+
+function releaseUnusedWalletTab(): void {
+  if (ceremonies > 0 || getOpenPasskey() || !claimed) return;
   claimed = false;
   walletTab().release();
 }
@@ -120,7 +139,7 @@ export function installWalletGuards(): () => void {
     idle = undefined;
     open = next;
     if (next) idle = new IdleLock({ delay: WALLET_IDLE_MS, onIdle: () => lockWallet('idle') });
-    else releaseWalletTab();
+    else releaseUnusedWalletTab();
   };
   sync();
   const unsubscribe = subscribeOpenPasskey(sync);

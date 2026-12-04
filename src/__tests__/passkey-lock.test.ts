@@ -31,6 +31,13 @@ describe('lockOpenPasskey', () => {
     setWalletLockReason('idle');
     expect(heard).toHaveBeenCalledTimes(1);
 
+    // A later lock without an open wallet (the DFX logout after Sign out) keeps the sentence.
+    lockOpenPasskey();
+    expect(getWalletLockReason()).toBe('idle');
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    // A lock of an open wallet without a reason (DFX logout, "Use another passkey") clears it.
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
     lockOpenPasskey();
     expect(getWalletLockReason()).toBeUndefined();
     expect(heard).toHaveBeenCalledTimes(2);

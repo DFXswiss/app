@@ -228,11 +228,13 @@ describe('ConnectPasskey', () => {
       await renderReady();
       await click('Log in');
       expect(mockLogin).not.toHaveBeenCalled();
-      expect(mockRelease).toHaveBeenCalledTimes(1);
+      // Nothing was claimed, so nothing is given back.
+      expect(mockRelease).not.toHaveBeenCalled();
       expect(screen.getByRole('status')).toHaveTextContent('Your wallet is open in another tab.');
       await click('Use here');
       expect(mockTakeOver).toHaveBeenCalledTimes(1);
       expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockRelease).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
 

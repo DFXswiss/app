@@ -259,12 +259,14 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setNotice(undefined);
     setSheetError(undefined);
     tabLostRef.current = false;
+    let claimedHere = false;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
       if ((await claimWalletTab()) === 'busy') {
         if (!abandonedRef.current) setView('elsewhere');
         return;
       }
+      claimedHere = true;
       await action(initialSession);
       if (abandonedRef.current) return;
       unknownOfferedRef.current = false;
@@ -273,8 +275,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       if (abandonedRef.current) return;
       applyCeremonyError(nextEntry, caught);
     } finally {
-      // A ceremony that opened no wallet gives the claim back, so another tab may open it.
-      releaseWalletTab();
+      // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
+      if (claimedHere) releaseWalletTab();
       busyRef.current = false;
       if (!abandonedRef.current) setBusy(false);
     }

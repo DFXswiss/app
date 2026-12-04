@@ -71,7 +71,11 @@ export function createWalletClient() {
     }
     if (session.state !== 'unlocked') {
       session.keys?.wipe();
-      if (session.state === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
+      if (session.state === 'seed-mismatch') {
+        // The session never opens a wallet, so wallet-api ends it right away (a failure leaves its 12-hour lifetime).
+        api.logout(session.token).catch(() => undefined);
+        throw new Error(PASSKEY_SEED_MISMATCH);
+      }
       return { token: session.token, credentialId, bitcoinNetwork };
     }
     return { token: session.token, credentialId, keys: session.keys, bitcoinNetwork };
