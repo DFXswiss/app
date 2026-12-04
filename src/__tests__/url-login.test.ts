@@ -132,7 +132,7 @@ describe('prepareUrlLogin with a session of another account', () => {
     expect(getPendingUrlLogin()?.current).toEqual({ account: 1, address: undefined });
   });
 
-  it('leaves only the path when the switch drops the last parameter', () => {
+  it('keeps only the credentials when the switch drops the last other parameter', () => {
     signIn();
     openUrl(`?session=${FOREIGN}&hide-target-selection=true`, '/');
     prepareUrlLogin(NOW);

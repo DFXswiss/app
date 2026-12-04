@@ -74,8 +74,8 @@ function switchUrl(): string {
   const { origin, pathname, search, hash } = window.location;
   const params = new URLSearchParams(search);
   PARAMS_DROPPED_ON_SWITCH.forEach((name) => params.delete(name));
-  const query = params.toString();
-  return `${origin}${pathname}${query ? `?${query}` : ''}${hash}`;
+  // Never empty: a link that asks always keeps its credentials (`session`, or `address` with `signature`).
+  return `${origin}${pathname}?${params.toString()}${hash}`;
 }
 
 /**
