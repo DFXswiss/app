@@ -936,11 +936,7 @@ test.describe('KYC area e2e', () => {
     '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__sec073 = document.domain</script></svg>',
   ).toString('base64');
 
-  async function uploadAndOpenOwnFile(
-    page: Page,
-    tag: string,
-    fileBase64: string,
-  ): Promise<{ name: string; declaredType: string }> {
+  async function uploadOwnFile(tag: string, fileBase64: string): Promise<{ uid: string; name: string; jwt: string }> {
     const owner = await createUser({ tag, kycLevel: 0, language: 'EN' });
     await uploadRealAdditionalDocument(owner.userDataId, await kycHashOf(owner.userDataId), tag, fileBase64);
     const fileRow = await waitForRow<{ uid: string; name: string }>(
@@ -948,11 +944,20 @@ test.describe('KYC area e2e', () => {
       [owner.userDataId],
       15000,
     );
+    return { ...fileRow, jwt: owner.jwt };
+  }
+
+  async function uploadAndOpenOwnFile(
+    page: Page,
+    tag: string,
+    fileBase64: string,
+  ): Promise<{ name: string; declaredType: string }> {
+    const fileRow = await uploadOwnFile(tag, fileBase64);
 
     const metadata = page.waitForResponse(
       (res) => new URL(res.url()).pathname === `/v2/kyc/file/${fileRow.uid}` && res.request().method() === 'GET',
     );
-    await openScreen(page, `/file/${fileRow.uid}`, owner.jwt);
+    await openScreen(page, `/file/${fileRow.uid}`, fileRow.jwt);
     const { contentType } = (await (await metadata).json()) as { contentType: string };
     await expect(page.getByRole('button', { name: 'View file' })).toBeVisible({ timeout: 15000 });
     return { name: fileRow.name, declaredType: contentType };
@@ -986,6 +991,43 @@ test.describe('KYC area e2e', () => {
     expect(download.suggestedFilename()).toBe(file.name);
     // A tab would open synchronously from the click; give it time to show up before asserting none did.
     await page.waitForTimeout(1000);
+    expect(popups).toHaveLength(0);
+    expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
+  });
+
+  // With ?show the screen opens the file by itself right after the file request, without a click,
+  // in a full-screen viewer of the same page.
+  test('/file/:id?show shows a real uploaded PNG full-screen as an image (SEC-073)', async ({ page, context }) => {
+    const file = await uploadOwnFile('file-show-png', TEST_PNG_BASE64);
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    await gotoWithSession(page, `/file/${file.uid}?show`, file.jwt);
+
+    const image = page.locator('img[src^="blob:"]');
+    await expect(image).toBeVisible({ timeout: 15000 });
+    const blobType = await image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type);
+    expect(blobType).toBe('image/png');
+    expect(popups).toHaveLength(0);
+  });
+
+  test('/file/:id?show downloads uploaded SVG bytes instead of showing them as the app (SEC-073)', async ({
+    page,
+    context,
+  }) => {
+    const file = await uploadOwnFile('file-show-svg', SVG_WITH_SCRIPT_BASE64);
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    const downloadPromise = page.waitForEvent('download', { timeout: 15000 });
+    await gotoWithSession(page, `/file/${file.uid}?show`, file.jwt);
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toBe(file.name);
+    // The download comes from the same call that would have opened a viewer or a tab, so either
+    // would already be there.
+    await expect(page.getByRole('button', { name: 'View file' })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src^="blob:"], embed[src^="blob:"]')).toHaveCount(0);
     expect(popups).toHaveLength(0);
     expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
   });
