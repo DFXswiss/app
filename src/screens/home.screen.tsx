@@ -157,7 +157,10 @@ function HomeScreenContent(): JSX.Element {
     );
   const usesAuthSurface =
     walletDesign &&
-    (specialMode != null || connectTo != null || unfilteredCurrentPage?.id === 'login' || isWalletChoicePage);
+    ((specialMode != null && specialMode !== SpecialMode.WALLET) ||
+      connectTo != null ||
+      unfilteredCurrentPage?.id === 'login' ||
+      isWalletChoicePage);
 
   useEffect(() => {
     // The wallet pages keep this screen mounted, so a navigation reopens a closed wallet here the way

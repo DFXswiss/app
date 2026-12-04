@@ -10,6 +10,7 @@ import { FeatureTree } from '../config/feature-tree';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
+import { normalizeRoute } from '../util/deleted-address';
 import { isNode } from '../util/utils';
 import { isWebComponent } from '../util/web-component-mode';
 import { InfoBannerComponent } from './info-banner';
@@ -32,6 +33,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const { borderless, headless, mode, wallet } = useAppParams();
   const { isEmbedded } = useAppHandlingContext();
   const webComponent = isWebComponent();
+  const currentPath = normalizeRoute(pathname);
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
   const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
   const isMerchantPaymentLink =
@@ -45,7 +47,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
     modeUsesDfxStyle &&
     !borderless &&
     headless !== 'true';
-  const isTradeStart = pathname === '/buy' || pathname === '/sell' || pathname === '/swap';
+  const isTradeStart = currentPath === '/buy' || currentPath === '/sell' || currentPath === '/swap';
 
   useEffect(() => {
     if (noHeader) setIsNavigationOpen(false);
@@ -115,7 +117,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             <ServiceNoticeBanner />
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
             {usesWalletDesign && isTradeStart && (
-              <TradeNavigation pathname={pathname} title={title} />
+              <TradeNavigation currentPath={currentPath} title={title} />
             )}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
             <WalletDesignProvider enabled={usesWalletDesign}>{children}</WalletDesignProvider>
@@ -127,10 +129,10 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
 }
 
 function TradeNavigation({
-  pathname,
+  currentPath,
   title,
 }: {
-  pathname: string;
+  currentPath: string;
   title?: string;
 }): JSX.Element | null {
   const { href, onClick } = useTradeNavigation();
@@ -140,7 +142,7 @@ function TradeNavigation({
     { path: '/sell', label: translate('navigation/links', 'Sell') },
     { path: '/swap', label: translate('navigation/links', 'Swap') },
   ];
-  const activeLink = links.find(({ path }) => path === pathname);
+  const activeLink = links.find(({ path }) => path === currentPath);
 
   if (!activeLink || activeLink.label !== title) return null;
 
@@ -150,7 +152,7 @@ function TradeNavigation({
         <a
           key={path}
           href={href(path)}
-          aria-current={pathname === path ? 'page' : undefined}
+          aria-current={currentPath === path ? 'page' : undefined}
           onClick={(event) => onClick(event, path)}
         >
           {label}

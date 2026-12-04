@@ -5,7 +5,7 @@
   },
   "buy-process": {
     "title": "Kaufprozess",
-    "description": "Buy-Flow: Seitenladezustand, Betragseingabe, Zahlungsdetails, Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot die Gesamtgebühr. «Details» öffnet die Aufschlüsselung."
+    "description": "Buy-Flow: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsdetails sowie der E-Mail-Hinweis beim zweiten Wallet. Dazu Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot die Gesamtgebühr. «Details» öffnet die Aufschlüsselung."
   },
   "buy-info": {
     "title": "Kauf-Infoseite",
@@ -13,7 +13,7 @@
   },
   "buy-bitcoin": {
     "title": "Bitcoin kaufen",
-    "description": "Buy-Flow für Bitcoin: geladene Seite, Betrag und Wechselkurs."
+    "description": "Buy-Flow für Bitcoin: CHF-Betrag, BTC-Schätzung, Wechselkurs und Zahlungsinformationen."
   },
   "buy-lightning": {
     "title": "Lightning kaufen",
@@ -25,11 +25,11 @@
   },
   "buy-ethereum-linked": {
     "title": "Ethereum kaufen (verknüpft)",
-    "description": "Buy-Flow für Ethereum mit verknüpftem Wallet-Konto."
+    "description": "Buy-Flow für Ethereum mit verknüpftem Wallet-Konto: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsinformationen."
   },
   "buy-crypto-fail-refund": {
     "title": "Fehlgeschlagener Kauf & Refund",
-    "description": "Transaktionsliste, Details und Refund-Formular nach fehlgeschlagenem Crypto-Kauf."
+    "description": "Gefüllte Transaktionsliste, Details und Refund-Formular nach fehlgeschlagenem Crypto-Kauf bis zum synthetischen Pending-Status."
   },
   "assign-transaction": {
     "title": "Transaktion zuordnen",
@@ -49,7 +49,7 @@
   },
   "sell-process": {
     "title": "Verkaufsprozess",
-    "description": "Sell-Flow mit geladener Seite, Betrag und Sepolia-ETH/USDT-Verkaufsschritten. Im eigenständigen Verkauf öffnet «Details» die Aufschlüsselung der Gesamtgebühr. Bei einer erforderlichen Verifizierung steht der Link für bereits identifizierte DFX-Kunden im KYC-Hinweis. Das eingebettete Formular zeigt den Link bei KYC-Stufe 0 weiterhin unter der IBAN-Auswahl, wenn noch kein Angebot vorliegt."
+    "description": "Sell-Flow mit ETH-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen sowie Sepolia-ETH/USDT-Verkaufsschritten. Im eigenständigen Verkauf öffnet «Details» die Aufschlüsselung der Gesamtgebühr. Bei einer erforderlichen Verifizierung steht der Link für bereits identifizierte DFX-Kunden im KYC-Hinweis. Das eingebettete Formular zeigt den Link bei KYC-Stufe 0 weiterhin unter der IBAN-Auswahl, wenn noch kein Angebot vorliegt."
   },
   "sell-info": {
     "title": "Verkaufs-Infoseite",
@@ -57,7 +57,7 @@
   },
   "sell-bitcoin": {
     "title": "Bitcoin verkaufen",
-    "description": "Sell-Flow für Bitcoin."
+    "description": "Sell-Flow für Bitcoin mit BTC-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
   },
   "sell-address-check": {
     "title": "Verkauf: Hinweis zur Wallet-Adresse",
@@ -73,7 +73,7 @@
   },
   "sell-ethereum-linked": {
     "title": "Ethereum verkaufen (verknüpft)",
-    "description": "Sell-Flow für Ethereum mit verknüpftem Wallet-Konto."
+    "description": "Sell-Flow für Ethereum mit verknüpftem Wallet-Konto, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
   },
   "sell-complete": {
     "title": "Verkauf vollständig (MetaMask)",
@@ -149,7 +149,7 @@
   },
   "refund-flow": {
     "title": "Refund-Flow",
-    "description": "Refund von Transaktionsliste über Adresse und Land bis Submit und Pending-Status."
+    "description": "Refund von einer gefüllten Transaktionsliste über Adresse und Land bis Submit und synthetischem Pending-Status."
   },
   "safe": {
     "title": "Safe",
@@ -161,7 +161,7 @@
   },
   "user-flows": {
     "title": "User-Flows",
-    "description": "Übergreifende Nutzerflüsse der Services-App."
+    "description": "Übergreifende Nutzerflüsse der Services-App. Konto zeigt Handelsvolumen, KYC-Level, Limit und das aktive benannte Wallet; Settings zeigt ausschliesslich das synthetische Auszahlungskonto."
   },
   "info-banner-layout": {
     "title": "Info-Banner in der App",
@@ -181,7 +181,7 @@
   },
   "swap-process": {
     "title": "Swap-Prozess",
-    "description": "Beim eigenständigen Swap stehen Gesamtgebühr und Wechselkurs unter den Beträgen. «Details» zeigt die vom Angebot gelieferten Gebührenpositionen."
+    "description": "ETH-zu-USDT-Swap mit Schätzung, Wechselkurs und Einzahlungsadresse. Beim eigenständigen Swap stehen Gesamtgebühr und Wechselkurs unter den Beträgen. «Details» zeigt die vom Angebot gelieferten Gebührenpositionen."
   },
   "swap-btc-to-ln": {
     "title": "Swap Bitcoin → Lightning",
@@ -257,7 +257,7 @@
   },
   "sepolia-dual-wallet": {
     "title": "Sepolia Dual-Wallet",
-    "description": "ETH- und USDT-Verkauf über zwei Sepolia-Testwallets."
+    "description": "ETH- und USDT-Verkauf über zwei Sepolia-Testwallets mit CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."
   },
   "trading-flows": {
     "title": "Trading-Flows",

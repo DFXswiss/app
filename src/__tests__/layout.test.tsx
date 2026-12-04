@@ -522,6 +522,25 @@ describe('Layout', () => {
     );
   });
 
+  it.each([
+    ['/buy/', 'Buy'],
+    ['/BUY', 'Buy'],
+    ['/Sell/', 'Sell'],
+  ])('keeps route-equivalent trade tab %s active without resetting the form', (pathname, title) => {
+    const path = `${pathname}?amount-in=300&lang=de`;
+    renderLayout({ path, config: { title } });
+
+    expect(screen.getByRole('navigation', { name: 'Buy, Sell, Swap' })).toBeInTheDocument();
+    const active = screen.getByRole('link', { name: title });
+    expect(active).toHaveAttribute('aria-current', 'page');
+    expect(active).toHaveAttribute('href', path);
+
+    fireEvent.click(active);
+
+    expect(mockSetAppParams).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('uses the screen heading when standalone content already provides one', () => {
     renderLayout({
       path: '/dashboard/financial/kundengelder',

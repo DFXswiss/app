@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 let token: string;
 
@@ -140,18 +141,18 @@ test.describe('Account & Settings', () => {
   });
 
   test('visual regression - account page', async ({ page }) => {
+    await installHandbookApiFixtures(page, { user: 'account' });
     await page.goto(`/account?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);
 
     await expect(page).toHaveScreenshot('account-main.png', {
-      mask: [page.getByRole('heading', { name: /Active address|Aktive Adresse/i }).locator('xpath=following-sibling::form[1]')],
-      maskColor: '#e7edf5',
       maxDiffPixels: 1000,
     });
   });
 
   test('visual regression - settings page', async ({ page }) => {
+    await installHandbookApiFixtures(page, { bankAccounts: true });
     await page.goto(`/settings?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);

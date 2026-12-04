@@ -1,5 +1,14 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { randomInt } from 'crypto';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  CHF,
+  ETH,
+  EUR,
+  USDC,
+  freshNonBankSwissIban,
+  fulfillJson,
+  quoteFixture,
+  type TradeMode,
+} from './helpers/handbook-api-fixtures';
 
 /**
  * Handbook-only visual baselines for the standalone trade design.
@@ -10,7 +19,6 @@ import { randomInt } from 'crypto';
  * /v1/{buy,sell,swap}/paymentInfos endpoint. Every other API write fails closed.
  */
 
-type TradeMode = 'buy' | 'sell' | 'swap';
 type ViewportName = 'mobile' | 'desktop';
 
 interface RequestRecord {
@@ -54,12 +62,6 @@ const MODE_CONFIG: Record<
   },
 };
 
-const PRICE_STEP_ASSETS: Record<TradeMode, { from: string; to: string }> = {
-  buy: { from: 'CHF', to: 'ETH' },
-  sell: { from: 'ETH', to: 'CHF' },
-  swap: { from: 'ETH', to: 'USDC' },
-};
-
 const ADDRESS = '0x1111111111111111111111111111111111111111';
 const TOKEN = unsignedVisualToken();
 const PAYOUT_IBAN = freshNonBankSwissIban();
@@ -69,98 +71,6 @@ const LANGUAGES = [
   { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
 ];
 
-const CHF = {
-  id: 1,
-  name: 'CHF',
-  description: 'Schweizer Franken',
-  buyable: true,
-  sellable: true,
-  cardBuyable: false,
-  cardSellable: false,
-  instantBuyable: false,
-  instantSellable: false,
-};
-
-const EUR = {
-  id: 2,
-  name: 'EUR',
-  description: 'Euro',
-  buyable: true,
-  sellable: true,
-  cardBuyable: false,
-  cardSellable: false,
-  instantBuyable: false,
-  instantSellable: false,
-};
-
-const ETH = {
-  id: 111,
-  name: 'ETH',
-  uniqueName: 'Ethereum/ETH',
-  description: 'Ethereum',
-  type: 'Coin',
-  category: 'Public',
-  dexName: 'ETH',
-  feeTier: 'Tier0',
-  comingSoon: false,
-  buyable: true,
-  sellable: true,
-  cardBuyable: false,
-  cardSellable: false,
-  instantBuyable: false,
-  instantSellable: false,
-  blockchain: 'Ethereum',
-  decimals: 18,
-  sortOrder: 0,
-};
-
-const USDC = {
-  id: 222,
-  name: 'USDC',
-  uniqueName: 'Ethereum/USDC',
-  description: 'USD Coin',
-  type: 'Token',
-  category: 'Public',
-  dexName: 'USDC',
-  feeTier: 'Tier0',
-  comingSoon: false,
-  buyable: true,
-  sellable: true,
-  cardBuyable: false,
-  cardSellable: false,
-  instantBuyable: false,
-  instantSellable: false,
-  blockchain: 'Ethereum',
-  decimals: 6,
-  sortOrder: 1,
-};
-
-// Every displayed line adds up to total. Bank is the aggregate of its fixed and percentage parts.
-const FIAT_FEES = {
-  rate: 0.0099,
-  fixed: 0,
-  min: 1.5,
-  dfx: 1.98,
-  platform: 0.35,
-  bank: 3.25,
-  bankFixed: 2,
-  bankVariable: 1.25,
-  network: 0.42,
-  networkStart: 0.2,
-  total: 6.2,
-};
-
-const CRYPTO_FEES = {
-  rate: 0.0099,
-  fixed: 0,
-  min: 0.0005,
-  dfx: 0.001,
-  platform: 0.0003,
-  network: 0.0002,
-  networkStart: 0.0001,
-  total: 0.0016,
-};
-
 const USER_ADDRESS = {
   address: ADDRESS,
   wallet: 'DFX',
@@ -168,12 +78,6 @@ const USER_ADDRESS = {
   blockchains: ['Ethereum'],
   isCustody: false,
 };
-
-function freshNonBankSwissIban(): string {
-  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
-  const checksum = 98n - (BigInt(`${bban}121700`) % 97n);
-  return `CH${checksum.toString().padStart(2, '0')}${bban}`;
-}
 
 function unsignedVisualToken(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -200,90 +104,6 @@ function visualUser(kycLevel: number): Record<string, unknown> {
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };
-}
-
-function quoteFixture(mode: TradeMode, kycRequired: boolean): Record<string, unknown> {
-  const verification = kycRequired ? { isValid: false, error: 'KycRequired' } : { isValid: true };
-  const common = {
-    id: 731,
-    uid: `handbook-${mode}-quote`,
-    routeId: 41,
-    timestamp: '2026-12-02T10:00:00.000Z',
-    priceSteps: [{ source: 'Handbook fixture', ...PRICE_STEP_ASSETS[mode], price: 2900 }],
-    exactPrice: true,
-    ...verification,
-  };
-
-  if (mode === 'buy') {
-    return {
-      ...common,
-      amount: 200,
-      estimatedAmount: 0.0667,
-      exchangeRate: 2900,
-      rate: 2998.5,
-      minVolume: 20,
-      maxVolume: 250000,
-      minVolumeTarget: 0.0067,
-      maxVolumeTarget: 83.3,
-      fees: FIAT_FEES,
-      currency: CHF,
-      asset: ETH,
-      bank: 'Handbook Fixture Bank',
-      bic: 'HANDCHZZ',
-      iban: PAYOUT_IBAN,
-      name: 'DFX handbook fixture',
-      street: 'Fixture Street',
-      number: '1',
-      zip: '8000',
-      city: 'Zürich',
-      country: 'Schweiz',
-      remittanceInfo: 'HANDBOOK-QUOTE',
-      sepaInstant: false,
-      isPersonalIban: false,
-    };
-  }
-
-  if (mode === 'sell') {
-    return {
-      ...common,
-      amount: 0.1,
-      estimatedAmount: 283.8,
-      exchangeRate: 1 / 2900,
-      rate: 1 / 2880,
-      minVolume: 0.01,
-      maxVolume: 100,
-      minVolumeTarget: 20,
-      maxVolumeTarget: 250000,
-      fees: CRYPTO_FEES,
-      feesTarget: FIAT_FEES,
-      currency: CHF,
-      asset: ETH,
-      blockchain: 'Ethereum',
-      depositAddress: '0x2222222222222222222222222222222222222222',
-      beneficiary: { name: 'Handbook fixture customer', iban: PAYOUT_IBAN },
-    };
-  }
-
-  return {
-    ...common,
-    amount: 0.1,
-    estimatedAmount: 288.4,
-    exchangeRate: 0.000344827586,
-    rate: 0.000346740638,
-    minVolume: 0.01,
-    maxVolume: 100,
-    minVolumeTarget: 20,
-    maxVolumeTarget: 250000,
-    fees: CRYPTO_FEES,
-    sourceAsset: ETH,
-    targetAsset: USDC,
-    blockchain: 'Ethereum',
-    depositAddress: '0x3333333333333333333333333333333333333333',
-  };
-}
-
-async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
-  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
 async function installOfflineRoutes(
@@ -329,7 +149,7 @@ async function installOfflineRoutes(
       }
       if (method === 'PUT' && path === quotePath) {
         state.quoteRequests.push({ method, path, body: request.postDataJSON() });
-        return fulfillJson(route, quoteFixture(mode, options.kycRequired === true));
+        return fulfillJson(route, quoteFixture(mode, options.kycRequired === true, {}, PAYOUT_IBAN));
       }
       if (method === 'POST' && path === '/v1/log/clientError') {
         return route.fulfill({ status: 204, body: '' });
