@@ -20,7 +20,8 @@ export const DARWIN = /^[A-Za-z0-9._-]+-chromium-darwin\.png$/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // The tallest full-page capture of the gate (dashboard-financial-kundengelder, line view) is about 15 MB.
 export const MAX_FILE = 32 * 1024 * 1024;
-export const MAX_BATCH = 24 * 1024 * 1024;
+// Base64 bytes per commit; a single larger file goes into a commit of its own.
+export const MAX_BATCH = 10 * 1024 * 1024;
 
 export const PROTECTED_BRANCHES = ['main', 'develop', 'staging'];
 const SHA = /^[0-9a-f]{40}$/;
@@ -175,9 +176,16 @@ export async function main({
   return urls;
 }
 
-export async function runEntry(entryPath, run = main) {
+// A failure is reported as an annotation of the run (readable without signing in) and fails the step.
+export async function runEntry(entryPath, run = main, processRef = process, log = console.log) {
   if (!entryPath || pathToFileURL(path.resolve(entryPath)).href !== import.meta.url) return null;
-  return run();
+  try {
+    return await run();
+  } catch (error) {
+    log(`::error::commit-baselines: ${String(error.message).replace(/\r?\n/g, '%0A')}`);
+    processRef.exitCode = 1;
+    return undefined;
+  }
 }
 
 await runEntry(process.argv[1]);

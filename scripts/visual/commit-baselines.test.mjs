@@ -245,3 +245,15 @@ test('runEntry runs only as the entry point', async () => {
   const self = new URL('./commit-baselines.mjs', import.meta.url).pathname;
   assert.equal(await runEntry(self, async () => 'ran'), 'ran');
 });
+
+test('runEntry reports a failure as an annotation and fails the step', async () => {
+  const self = new URL('./commit-baselines.mjs', import.meta.url).pathname;
+  const processRef = { exitCode: undefined };
+  const lines = [];
+  const failing = async () => {
+    throw new Error('moved\nagain');
+  };
+  assert.equal(await runEntry(self, failing, processRef, (line) => lines.push(line)), undefined);
+  assert.deepEqual(lines, ['::error::commit-baselines: moved%0Aagain']);
+  assert.equal(processRef.exitCode, 1);
+});
