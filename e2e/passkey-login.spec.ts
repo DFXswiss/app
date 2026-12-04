@@ -1001,6 +1001,40 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-settings-danger.png');
   });
 
+  // M-05: the block sheet warns only for the last active passkey (the routes above list one) and asks again when
+  // wallet-api answers 409 LastCredential because another passkey was blocked meanwhile.
+  test('shows the block sheet without the last-passkey warning while another passkey stays active', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await page.route('**/v1/wallet/credentials', (route) =>
+      fulfillJson(route, [
+        { id: 'this', backupEligible: true, backedUp: true, revokedAt: null, createdAt: '2026-12-01T00:00:00.000Z' },
+        { id: 'other', backupEligible: true, backedUp: true, revokedAt: null, createdAt: '2026-11-01T00:00:00.000Z' },
+      ]),
+    );
+    const credentials = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/credentials'));
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await credentials;
+    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    await expect(dialog.getByTestId('passkey-revoke-last')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-wallet-revoke-other-active.png');
+
+    await page.route('**/v1/wallet/revoke/finish', (route) =>
+      fulfillJson(route, { statusCode: 409, code: 'LastCredential', message: 'LastCredential' }, 409),
+    );
+    await dialog.getByLabel('I understand that this cannot be undone.').check();
+    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(
+      'This is now your only passkey. Read the warning and confirm again.',
+    );
+    await expect(dialog.getByTestId('passkey-revoke-last')).toBeVisible();
+    await expect(dialog.getByLabel('I understand that this cannot be undone.')).not.toBeChecked();
+    await expect(page).toHaveScreenshot('passkey-wallet-revoke-now-last.png');
+  });
+
   test('shows the currency and language choice of the settings', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
@@ -1223,6 +1257,9 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByRole('dialog', { name: 'Block passkey' })).toBeVisible();
+    // The routes list one active passkey: the sheet warns that only the 12 words remain and offers them.
+    await expect(page.getByTestId('passkey-revoke-last')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show recovery words now' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-revoke.png');
   });
 });
