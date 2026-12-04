@@ -41,8 +41,7 @@ async function walletApiDown(page: Page): Promise<string[]> {
 async function installAuthenticatorWithoutPrf(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const webAuthn = window.PublicKeyCredential as
-      | { getClientCapabilities?: () => Promise<Record<string, boolean>> }
-      | undefined;
+      { getClientCapabilities?: () => Promise<Record<string, boolean>> } | undefined;
     const readCapabilities = webAuthn?.getClientCapabilities?.bind(webAuthn);
     if (webAuthn && readCapabilities) {
       webAuthn.getClientCapabilities = async () => ({ ...(await readCapabilities()), 'extension:prf': true });
