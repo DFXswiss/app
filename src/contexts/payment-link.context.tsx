@@ -74,6 +74,7 @@ interface PaymentLinkInterface {
   metaMaskInfo: MetaMaskInfo | undefined;
   metaMaskError: string | undefined;
   isMetaMaskPaying: boolean;
+  isMetaMaskSubmitted: boolean;
   paymentHasQuote: (request?: PaymentLinkPayTerminal | PaymentLinkPayRequest) => request is PaymentLinkPayRequest;
   setPaymentIdentifier: (id: string | undefined) => void;
   setSessionApiUrl: (url?: string) => void;
@@ -125,6 +126,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const [isLoadingMetaMask, setIsLoadingMetaMask] = useState(false);
   const [metaMaskInfo, setMetaMaskInfo] = useState<MetaMaskInfo>();
   const [isMetaMaskPaying, setIsMetaMaskPaying] = useState(false);
+  const [isMetaMaskSubmitted, setIsMetaMaskSubmitted] = useState(false);
   const [metaMaskError, setMetaMaskError] = useState<string>();
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
@@ -483,14 +485,16 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   }
 
   async function payWithMetaMask() {
-    if (!hasQuote(payRequest) || !metaMaskInfo) return;
+    if (!hasQuote(payRequest) || !metaMaskInfo || isMetaMaskSubmitted) return;
 
     setIsMetaMaskPaying(true);
 
-    try {
-      const asset = metaMaskInfo.transferAsset;
+    const asset = metaMaskInfo.transferAsset;
+    let tx: string;
 
-      const paymentUri = await invokeCallback(
+    try {
+      // asked directly, not through invokeCallback: the pay-to-address view may have asked the same URL already
+      const response = await fetchJson(
         url({
           base: payRequest.callback,
           params: new URLSearchParams({
@@ -500,30 +504,39 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
           }),
         }),
       );
-      if (!paymentUri) throw new Error('Failed to get payment information');
+      const paymentUri: string | undefined = response?.statusCode !== 409 ? response?.uri : undefined;
+      const paymentData = paymentUri ? Evm.decodeUri(paymentUri) : null;
 
-      const paymentData = Evm.decodeUri(paymentUri);
-
-      const address = asset.type === AssetType.COIN ? paymentData?.address : paymentData?.tokenContractAddress;
+      // coins and tokens alike are paid to the quote's own address; a token is sent by its contract, which must be
+      // the asset's contract
+      const address = paymentData?.address;
       const amount = paymentData?.amount;
-      if (!address || !amount) throw new Error('Failed to get payment information');
+      const isOwnToken =
+        asset.type === AssetType.COIN ||
+        (!!asset.chainId && paymentData?.tokenContractAddress?.toLowerCase() === asset.chainId.toLowerCase());
+      if (!address || !amount || !isOwnToken) throw new Error('Failed to get payment information');
 
-      const tx = await createTransaction(new BigNumber(amount), asset, metaMaskInfo.accountAddress, address, {
+      tx = await createTransaction(new BigNumber(amount), asset, metaMaskInfo.accountAddress, address, {
         isWeiAmount: true,
         gasPrice: metaMaskInfo.minFee,
       });
-      await fetchJson(
-        url({
-          base: payRequest.callback.replace('/cb', '/tx'),
-          params: new URLSearchParams({ quote: payRequest.quote.id, method: asset.blockchain, tx }),
-        }),
-      );
     } catch (e) {
-      const error = e as Error;
-      setMetaMaskError(error.message);
-    } finally {
+      setMetaMaskError((e as Error).message);
       setIsMetaMaskPaying(false);
+      return;
     }
+
+    // The transfer is sent: its pay-in to the quote's address completes the payment, which the status wait shows,
+    // whatever the report answers. No second payment is offered.
+    setIsMetaMaskSubmitted(true);
+    setIsMetaMaskPaying(false);
+
+    await fetchJson(
+      url({
+        base: payRequest.callback.replace('/cb', '/tx'),
+        params: new URLSearchParams({ quote: payRequest.quote.id, method: asset.blockchain, tx }),
+      }),
+    ).catch(() => undefined);
   }
 
   async function assignLink(externalId: string, publicName: string): Promise<void> {
@@ -551,6 +564,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       metaMaskInfo,
       metaMaskError,
       isMetaMaskPaying,
+      isMetaMaskSubmitted,
       paymentHasQuote: hasQuote,
       setPaymentIdentifier,
       setSessionApiUrl,
@@ -573,6 +587,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       metaMaskInfo,
       metaMaskError,
       isMetaMaskPaying,
+      isMetaMaskSubmitted,
       showAssets,
       showMap,
     ],

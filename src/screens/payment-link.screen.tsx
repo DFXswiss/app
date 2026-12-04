@@ -99,6 +99,7 @@ export default function PaymentLinkScreen(): JSX.Element {
     metaMaskInfo,
     metaMaskError,
     isMetaMaskPaying,
+    isMetaMaskSubmitted,
     isMerchantMode,
     showAssets,
     showMap,
@@ -615,6 +616,10 @@ export default function PaymentLinkScreen(): JSX.Element {
                 <>
                   <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
                 </>
+              ) : isMetaMaskSubmitted ? (
+                <p className="text-base pt-3 pb-5 text-dfxGray-700">
+                  {translate('screens/payment', 'Payment sent, waiting for its confirmation.')}
+                </p>
               ) : metaMaskInfo ? (
                 <>
                   <p className="text-base pt-3 text-dfxGray-700">
