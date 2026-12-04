@@ -361,7 +361,8 @@ at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 [`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
-head branch and head commit. `workflow_approval.workflows` stays a required field
+head branch and head commit. The signal follows the open draft DFXswiss/agent#623,
+which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
 [wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
@@ -838,18 +839,23 @@ because no run started by a pull request may take 10 minutes or more. No
 workflow uses `pull_request_target`, which GitHub restricts on public
 repositories. Two signals with no permissions, no secret, no checkout and one
 `echo` start the coordinator on `workflow_run` with the default-branch
-definition: an app pull request into `develop` that is opened, reopened or
-closed runs
+definition. The `pull_request` signal
 [`.github/workflows/e2e-paired-pr-event.yml`](.github/workflows/e2e-paired-pr-event.yml)
-on `pull_request`, and a push to any branch but `develop` and `main` runs the
-push signal
-[`.github/workflows/e2e-paired-push-event.yml`](.github/workflows/e2e-paired-push-event.yml).
-GitHub runs no `pull_request` workflow while a pull request has a merge
-conflict, but it runs the push signal, so a push to a conflicting pull request
-still invalidates. An open, reopen or close of a conflicting pull request
-starts no signal: only the scheduled reconcile (every 30 minutes) repairs the
-companion's statuses then, so a companion's green `Full-stack E2E` can stay
-for up to 30 minutes after such a close. The coordinator (`cli.mjs
+(an app pull request into `develop` that is opened, pushed, reopened or closed)
+takes its definition from the merge commit with the base, so it covers every
+pull request that merges cleanly, also a branch opened before the push signal
+existed. The push signal
+[`.github/workflows/e2e-paired-push-event.yml`](.github/workflows/e2e-paired-push-event.yml)
+(a push to any branch but `develop` and `main`) takes its definition from the
+pushed commit, so it covers a push to a branch that carries it, also during a
+merge conflict. GitHub runs no `pull_request` workflow while a pull request has
+a merge conflict. A push that both signals report invalidates once: the
+coordinator skips the `synchronize` when the head carries the trusted push
+signal. What neither signal reports waits for the scheduled reconcile (every 30
+minutes), which repairs the companion's statuses: a push to a conflicting pull
+request whose branch does not carry the push signal, and an open, reopen or
+close of a conflicting pull request. Until then a companion's green
+`Full-stack E2E (paired)` status can stay. The coordinator (`cli.mjs
 resolve-event`) resolves the pull request through the API from the signal
 run's head branch and head commit, never from the run's `pull_requests` list
 or its artifacts. It takes the previous head of a push from the run name only

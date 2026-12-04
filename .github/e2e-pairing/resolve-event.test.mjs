@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import { main } from './cli.mjs';
@@ -190,6 +193,91 @@ test('an invalid pull request number fails', async () => {
     assert.deepEqual(result.writes, []);
     assert.deepEqual(result.errors, ['::error::resolved pull request number is not a positive integer']);
   }
+});
+
+const SIGNAL_PATH = '.github/workflows/e2e-paired-push-event.yml';
+const CONTENT = `GET /repos/${REPO}/contents/${encodeURIComponent(SIGNAL_PATH)}?ref=${HEAD}`;
+const SIGNAL_TEXT = 'name: e2e paired push event\n';
+
+function trustedSignalFile(text = SIGNAL_TEXT) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'push-signal-'));
+  const file = path.join(directory, 'e2e-paired-push-event.yml');
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+function encoded(text) {
+  return { encoding: 'base64', content: Buffer.from(text, 'utf8').toString('base64') };
+}
+
+const SYNCHRONIZE = `e2e paired pr event 12 synchronize ${BEFORE}`;
+
+test('a synchronize signal whose head carries the trusted push signal is a duplicate and skipped', async () => {
+  const result = await run({
+    routes: { [LIST]: [pull(12)], [CONTENT]: encoded(SIGNAL_TEXT) },
+    env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile() },
+  });
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.writes, [IGNORED]);
+  assert.deepEqual(result.calls, [LIST, CONTENT]);
+  assert.match(result.logs[0], /^Ignored: the push signal of feature\/pair@a{40} reports this push$/);
+});
+
+test('a synchronize signal invalidates when the head lacks or changed the push signal', async () => {
+  for (const [name, routes] of [
+    ['missing', {}],
+    ['changed', { [CONTENT]: encoded('name: something else\n') }],
+  ]) {
+    const result = await run({
+      routes: { [LIST]: [pull(12)], ...routes },
+      env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile() },
+    });
+    assert.equal(result.code, 0, name);
+    assert.equal(result.writes[0].invalidate, 'true', name);
+    assert.equal(result.writes[0].previous_sha, BEFORE, name);
+    assert.deepEqual(result.calls, [LIST, CONTENT], name);
+  }
+});
+
+test('a synchronize signal compares with the push signal of the trusted tooling by default', async () => {
+  const result = await run({ routes: { [LIST]: [pull(12)] }, env: { RUN_TITLE: SYNCHRONIZE } });
+  assert.equal(result.code, 0);
+  assert.equal(result.writes[0].invalidate, 'true');
+  assert.deepEqual(result.calls, [LIST, CONTENT]);
+});
+
+test('without a readable trusted push signal a synchronize signal invalidates without a lookup', async () => {
+  const result = await run({
+    routes: { [LIST]: [pull(12)], [CONTENT]: encoded(SIGNAL_TEXT) },
+    env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: path.join(os.tmpdir(), 'missing-push-signal', 'none.yml') },
+  });
+  assert.equal(result.code, 0);
+  assert.equal(result.writes[0].invalidate, 'true');
+  assert.deepEqual(result.calls, [LIST]);
+});
+
+test('a push signal is never skipped as a duplicate', async () => {
+  const result = await run({
+    routes: { [LIST]: [pull(12)], [CONTENT]: encoded(SIGNAL_TEXT) },
+    env: {
+      RUN_EVENT: 'push',
+      RUN_TITLE: `e2e paired push event ${BRANCH} ${BEFORE}`,
+      TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile(),
+    },
+  });
+  assert.equal(result.code, 0);
+  assert.equal(result.writes[0].invalidate, 'true');
+  assert.deepEqual(result.calls, [LIST]);
+});
+
+test('a closed pull request is never skipped as a duplicate', async () => {
+  const result = await run({
+    routes: { [LIST]: [pull(12, { state: 'closed' })], [CONTENT]: encoded(SIGNAL_TEXT) },
+    env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile() },
+  });
+  assert.equal(result.writes[0].closed, 'true');
+  assert.equal(result.writes[0].invalidate, 'true');
+  assert.deepEqual(result.calls, [LIST]);
 });
 
 test('an API failure fails', async () => {

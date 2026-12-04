@@ -449,23 +449,19 @@ export async function pairEvaluationSkipped(client, result, env) {
   return runIsActive(client, env.GITHUB_REPOSITORY || APP_REPO, runId);
 }
 
-// Only a pushed head supersedes an in-progress run: an app synchronize event or
-// a backend dispatch whose before head differs from the backend PR's current
-// head. Comments and manual dispatches never cancel. GitHub's cancellation then
-// replaces exactly that run, never a sibling or an unrelated run.
+// Only a pushed head supersedes an in-progress run: a backend dispatch whose
+// before head differs from the backend PR's current head (the only resolution
+// that follows a push; an app push only invalidates, through resolve-event and
+// invalidate). Comments and manual dispatches never cancel. GitHub's
+// cancellation then replaces exactly that run, never a sibling or an unrelated
+// run.
 async function cancelSupersededRuns(client, result, env) {
   if (!result.valid) {
     return;
   }
-  const appPush = env.EVENT_NAME === 'workflow_run' && env.EVENT_ACTION === 'synchronize';
-  const backendPush = env.EVENT_NAME === 'repository_dispatch';
-  if (!appPush && !backendPush) {
-    return;
-  }
   const before = previousSha(env);
-  const changedRepo = backendPush ? BACKEND_REPO : APP_REPO;
-  const changedPull = backendPush ? result.backend_pull : result.app_pull;
-  const changedCurrentSha = pullHeadSha(changedPull);
+  const changedRepo = BACKEND_REPO;
+  const changedCurrentSha = pullHeadSha(result.backend_pull);
   if (!before || before === changedCurrentSha) {
     return;
   }
@@ -488,7 +484,7 @@ async function cancelSupersededRuns(client, result, env) {
     } catch {
       continue;
     }
-    const changedSha = backendPush ? running.backend_sha : running.app_sha;
+    const changedSha = running.backend_sha;
     if (running.app_pr !== Number(result.app_pr) || running.backend_pr !== Number(result.backend_pr)) {
       continue;
     }
@@ -1059,8 +1055,8 @@ function newestRun(runs) {
   })[0];
 }
 
-// The invalidate command runs on an app pull-request event (workflow_run of the
-// e2e paired pr event signal) and must end well within its 8-minute job limit. While it posts statuses, reruns are only recorded
+// The invalidate command runs on an app pull-request or push event (workflow_run
+// of a signal) and must end well within its 8-minute job limit. While it posts statuses, reruns are only recorded
 // here; once every status is posted they run with `wait: false`, which never
 // polls. A completed local run gets its Full-stack E2E job rerun at once. A
 // local run that has not completed is cancelled when `cancelInProgress` is set
@@ -1365,7 +1361,7 @@ async function resolveValidatedCommand(client, env, deps, reviewGate, startRepo,
     await failInactiveStartCompanion(client, env, deps, result, failedInactiveHeads);
     await failInactiveCompanionSide(client, env, deps, result, failedInactiveHeads);
   }
-  if (env.EVENT_NAME === 'repository_dispatch' || env.EVENT_NAME === 'workflow_run') {
+  if (env.EVENT_NAME === 'repository_dispatch') {
     await cancelSupersededRuns(client, result, env);
   }
   if (closedCompanionFailed) {
@@ -1382,10 +1378,6 @@ async function resolveValidatedCommand(client, env, deps, reviewGate, startRepo,
       await invalidateOpenPair(client, result, env);
       openPairInvalidated = true;
     }
-  }
-  if (env.EVENT_NAME === 'workflow_run' && env.EVENT_ACTION === 'closed' && result.valid) {
-    await invalidateOpenPair(client, result, env);
-    openPairInvalidated = true;
   }
   if (env.EVENT_NAME === 'repository_dispatch') {
     await evaluateChattyTrigger(client, result, env, deps);
@@ -1832,6 +1824,17 @@ async function verifyAttestationCommand(client, env, deps) {
 
 const SIGNAL_EVENTS = new Set(['pull_request', 'push']);
 const NULL_SHA_RE = /^0{40}$/;
+const PUSH_SIGNAL_PATH = '.github/workflows/e2e-paired-push-event.yml';
+const TRUSTED_PUSH_SIGNAL = new URL('../workflows/e2e-paired-push-event.yml', import.meta.url);
+
+// The push signal as the trusted default-branch tooling carries it, or null.
+function trustedPushSignal(env) {
+  try {
+    return fs.readFileSync(env.TRUSTED_PUSH_SIGNAL_PATH || TRUSTED_PUSH_SIGNAL, 'utf8');
+  } catch {
+    return null;
+  }
+}
 
 // The coordinator's workflow_run of a permission-less signal run (e2e paired
 // pr event on pull_request, e2e paired push event on push) is resolved here,
@@ -1844,6 +1847,13 @@ const NULL_SHA_RE = /^0{40}$/;
 // reconcile repairs the statuses. The previous head comes from the last word
 // of the signal run's name and is passed on only as an exact, non-null commit
 // id: a lookup hint that can at most post `pending`.
+//
+// A push to the branch of an open pull request can arrive twice: as the push
+// signal (from the pushed commit's own definition) and as the pull_request
+// signal's synchronize (from the merge commit's definition, which also covers
+// a branch that does not carry the push signal). The synchronize signal is
+// skipped when the head commit carries exactly the trusted push signal, because
+// that commit's push signal reports the same push; otherwise it invalidates.
 async function resolveEventCommand(client, env, deps) {
   const ignore = (reason) => {
     deps.log(`Ignored: ${reason}`);
@@ -1875,6 +1885,15 @@ async function resolveEventCommand(client, env, deps) {
   const number = requirePositiveInteger(pull.number, 'resolved pull request number');
   const isClosed = pull.state === 'closed';
   const isMerged = isClosed && Boolean(pull.merged_at);
+  const words = String(env.RUN_TITLE || '').split(' ');
+  // e2e paired pr event <number> <action> <previous head>
+  const signalAction = env.RUN_EVENT === 'pull_request' ? words[5] || '' : 'push';
+  if (!isClosed && signalAction === 'synchronize') {
+    const trusted = trustedPushSignal(env);
+    if (trusted !== null && (await client.getContentJson(repository, PUSH_SIGNAL_PATH, head)) === trusted) {
+      return ignore(`the push signal of ${branch}@${head} reports this push`);
+    }
+  }
   const outputs = {
     start_repo: APP_REPO,
     start_pr: number,
@@ -1886,7 +1905,7 @@ async function resolveEventCommand(client, env, deps) {
     // merge fails the open mutual companion; a merge invalidates nothing.
     invalidate: isMerged ? 'false' : 'true',
   };
-  const previous = String(env.RUN_TITLE || '').split(' ').pop();
+  const previous = words.at(-1);
   if (SHA_RE.test(previous) && !NULL_SHA_RE.test(previous) && previous !== head) {
     outputs.previous_sha = previous;
   }

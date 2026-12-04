@@ -7,19 +7,25 @@
 # (cli.mjs resolve-event), and only invalidates a previous attestation; it
 # never starts a shared run.
 #
-# A push is signalled by e2e-paired-push-event.yml, which GitHub also runs
-# while a pull request has a merge conflict (this workflow then does not run).
-# An open, reopen or close of a conflicting pull request is left to the
-# coordinator's scheduled reconcile.
+# pull_request takes this definition from the merge commit with the base, so
+# it also signals a push to a branch that does not carry the push signal
+# (e2e-paired-push-event.yml), as long as the pull request merges cleanly. A
+# synchronize whose head carries the push signal is reported by that push
+# signal as well; the coordinator then skips this duplicate. GitHub runs no
+# pull_request workflow while a pull request has a merge conflict.
+#
+# The run name ends with the previous head of a push. The coordinator uses it
+# only as a lookup hint for a previous companion (an exact, non-null 40-hex
+# commit, or nothing); a wrong hint can at most post `pending`.
 
 name: e2e paired pr event
-run-name: e2e paired pr event ${{ github.event.pull_request.number }} ${{ github.event.action }}
+run-name: e2e paired pr event ${{ github.event.pull_request.number }} ${{ github.event.action }} ${{ github.event.before }}
 
 on:
   pull_request:
     branches:
       - develop
-    types: [opened, reopened, closed]
+    types: [opened, synchronize, reopened, closed]
 
 permissions: {}
 

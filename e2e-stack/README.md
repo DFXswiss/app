@@ -257,15 +257,20 @@ waiting: it reruns the local jobs whose runs have completed and cancels a
 companion's local run that is still in progress, so that check ends as
 cancelled instead of staying green (the pushed head's own run reads the new
 `pending` status); a maintainer then starts the new run with
-`gh workflow run e2e-paired.yml --ref develop -f app_pr=<number>`. The
-coordinator learns of an app push from the push signal
-(`e2e-paired-push-event.yml`) and of an open, reopen or close from the
-`pull_request` signal (`e2e-paired-pr-event.yml`), both without permissions.
-GitHub runs no `pull_request` workflow while a pull request has a merge
-conflict, but it runs the push signal, so a push to a conflicting pull request
-still invalidates. An open, reopen or close of a conflicting pull request
-starts no signal: only the scheduled reconcile (every 30 minutes) repairs the
-companion's statuses then. A backend
+`gh workflow run e2e-paired.yml --ref develop -f app_pr=<number>`. Two
+signals without permissions tell the coordinator about an app pull request.
+The `pull_request` signal (`e2e-paired-pr-event.yml`: opened, synchronize,
+reopened, closed) takes its definition from the merge commit with the base, so
+it covers every pull request that merges cleanly, also a branch opened before
+the push signal existed. The push signal (`e2e-paired-push-event.yml`) takes
+its definition from the pushed commit, so it covers a push to a branch that
+carries it, also during a merge conflict. GitHub runs no `pull_request`
+workflow while a pull request has a merge conflict. A push that both signals
+report invalidates once: the coordinator skips the `synchronize` when the head
+carries the trusted push signal. What neither signal reports waits for the
+scheduled reconcile (every 30 minutes), which repairs the companion's statuses:
+a push to a conflicting pull request whose branch does not carry the push
+signal, and an open, reopen or close of a conflicting pull request. A backend
 `repository_dispatch` takes the same invalidation path, using its `before` head
 as a hint to find the previous companion at that SHA. The coordinator cancels
 a run only after the re-resolved heads prove that a head of the pair moved.

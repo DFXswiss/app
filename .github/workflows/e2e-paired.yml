@@ -18,24 +18,33 @@
 #
 # Pull-request events arrive without pull_request_target (GitHub restricts it
 # on public repositories) through two permission-less signals whose completion
-# starts this workflow on workflow_run: e2e-paired-pr-event.yml (pull_request
-# opened, reopened, closed) and e2e-paired-push-event.yml (push to any branch
-# but develop and main). `cli.mjs resolve-event` resolves the pull request
-# through the API from the signal run's head branch and head commit; the run's
-# pull_requests list and artifacts are never used. GitHub runs no pull_request
-# workflow while a pull request has a merge conflict, but it runs the push
-# signal, so a push to a conflicting pull request still invalidates. An open,
-# reopen or close of a conflicting pull request starts no signal: only the
-# scheduled reconcile (every 30 minutes) repairs the companion's statuses then.
+# starts this workflow on workflow_run. `cli.mjs resolve-event` resolves the
+# pull request through the API from the signal run's head branch and head
+# commit; the run's pull_requests list and artifacts are never used.
+# - The pull_request signal (e2e-paired-pr-event.yml: opened, synchronize,
+#   reopened, closed) takes its definition from the merge commit with the base,
+#   so it covers every pull request that merges cleanly, also a branch opened
+#   before the push signal existed.
+# - The push signal (e2e-paired-push-event.yml: a push to any branch but
+#   develop and main) takes its definition from the pushed commit, so it covers
+#   a push to a branch that carries it, also during a merge conflict.
+# GitHub runs no pull_request workflow while a pull request has a merge
+# conflict. A push that both signals report invalidates once: resolve-event
+# skips the synchronize when the head carries the trusted push signal. What
+# neither signal reports waits for the scheduled reconcile (every 30 minutes),
+# which repairs the companion's statuses: a push to a conflicting pull request
+# whose branch does not carry the push signal, and an open, reopen or close of
+# a conflicting pull request. Until then a companion's green Full-stack E2E
+# (paired) status can stay.
 
 name: Paired full-stack E2E
 run-name: Paired full-stack E2E
 
 on:
   workflow_run:
-    # e2e-paired-pr-event.yml: pull_request into develop (opened, reopened,
-    # closed); e2e-paired-push-event.yml: push to any branch but develop and
-    # main. Never list this workflow itself.
+    # e2e-paired-pr-event.yml: pull_request into develop (opened, synchronize,
+    # reopened, closed); e2e-paired-push-event.yml: push to any branch but
+    # develop and main. Never list this workflow itself.
     workflows:
       - e2e paired pr event
       - e2e paired push event

@@ -551,7 +551,19 @@ test('the coordinator resolves a signal run with the tested CLI, never from the 
 
   const pr = read('.github/workflows/e2e-paired-pr-event.yml');
   assert.match(pr, /\nname: e2e paired pr event\n/);
-  assert.match(pr, /\non:\n  pull_request:\n    branches:\n      - develop\n    types: \[opened, reopened, closed\]\n/);
+  assert.match(
+    pr,
+    /\non:\n  pull_request:\n    branches:\n      - develop\n    types: \[opened, synchronize, reopened, closed\]\n/,
+    'the pull_request signal also reports pushes of branches without the push signal',
+  );
+  assert.match(
+    pr,
+    /\nrun-name: e2e paired pr event \$\{\{ github\.event\.pull_request\.number \}\} \$\{\{ github\.event\.action \}\} \$\{\{ github\.event\.before \}\}\n/,
+    'resolve-event reads the action from the sixth word and the previous head from the last',
+  );
+  // A push reported by both signals is skipped once in resolve-event (unit-tested
+  // in resolve-event.test.mjs): it compares the head's push signal with this file.
+  assert.match(read('.github/e2e-pairing/cli.mjs'), /new URL\('\.\.\/workflows\/e2e-paired-push-event\.yml', import\.meta\.url\)/);
   const push = read('.github/workflows/e2e-paired-push-event.yml');
   assert.match(push, /\nname: e2e paired push event\n/);
   assert.match(push, /\non:\n  push:\n    branches-ignore:\n      - develop\n      - main\n\npermissions/);
@@ -581,10 +593,12 @@ test('docs name what a merge conflict leaves to the 30-minute reconcile', () => 
   ]) {
     const flat = text.replace(/\s+/g, ' ');
     assert.match(flat, /no `?pull_request`? workflow while a pull request has a merge conflict/, relativePath);
-    assert.match(flat, /push signal/, relativePath);
+    assert.match(flat, /takes its definition from the merge commit with the base/, relativePath);
+    assert.match(flat, /takes its definition from the pushed commit/, relativePath);
+    assert.match(flat, /A push that both signals report invalidates once/, relativePath);
     assert.match(
       flat,
-      /open, reopen or close of a conflicting pull request starts no signal: only the scheduled reconcile \(every 30 minutes\)/,
+      /What neither signal reports waits for the scheduled reconcile \(every 30 minutes\), which repairs the companion's statuses: a push to a conflicting pull request whose branch does not carry the push signal, and an open, reopen or close of a conflicting pull request\./,
       relativePath,
     );
   }
