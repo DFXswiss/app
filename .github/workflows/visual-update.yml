@@ -17,7 +17,9 @@
 # push made with the workflow token starts no workflow, so the next push of the branch (or
 # `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
 #
-# Every job stays under 9 minutes together: render 8, commit 1.
+# The commit writes the changed and new `*-chromium-linux.png` files, removes the ones no test renders
+# any more, and removes the `*-chromium-darwin.png` baselines of every rendered spec (the macOS
+# baselines from before the gate). Every job stays under 9 minutes together: render 7, commit 2.
 
 name: Visual baselines update
 
@@ -47,7 +49,7 @@ jobs:
       (github.event.label.name == 'visual:update' &&
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 8
+    timeout-minutes: 7
     container:
       # The same image as visual.yml; both must name the same digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
@@ -121,7 +123,7 @@ jobs:
     name: Commit the baselines
     needs: render
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 2
     permissions:
       contents: write
       pull-requests: write
@@ -202,7 +204,13 @@ jobs:
               return !fs.existsSync(file) || !fs.readFileSync(file).equals(bytes);
             })
             .map(([name, bytes]) => ({ path: `${DIR}/${name}`, contents: bytes.toString('base64') }));
-          const deletions = committed.filter((name) => !rendered.has(name)).map((name) => ({ path: `${DIR}/${name}` }));
+          // A spec of the gate has only CI baselines: its macOS baselines from before the gate go as well.
+          const specOf = (name) => /^(.+?\.spec\.ts)-/.exec(name)?.[1];
+          const renderedSpecs = new Set([...rendered.keys()].map(specOf));
+          const darwin = fs.existsSync(committedDir)
+            ? fs.readdirSync(committedDir).filter((name) => /-chromium-darwin\.png$/.test(name) && renderedSpecs.has(specOf(name)))
+            : [];
+          const deletions = [...committed.filter((name) => !rendered.has(name)), ...darwin].map((name) => ({ path: `${DIR}/${name}` }));
           console.log(`rendered ${rendered.size}, changed or new ${additions.length}, removed ${deletions.length}`);
           if (additions.length === 0 && deletions.length === 0) {
             console.log('The baselines already match. Nothing to commit.');

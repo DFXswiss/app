@@ -261,6 +261,8 @@ export interface DeskRouteOptions {
   account?: DeskAccountOptions;
   // Fee estimates fail.
   feesFail?: boolean;
+  // The account holds an address of another seed.
+  foreignAddress?: boolean;
 }
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
@@ -282,7 +284,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'GET' && path.endsWith('/credentials')) {
       return fulfillJson(route, [{ credentialId: DESK_SESSION.credentialId }]);
     }
-    if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
+    if (path.endsWith('/addresses')) {
+      if (method !== 'GET') return fulfillJson(route, {});
+      // An address of another seed on the account: the SDK refuses the login as a seed mismatch.
+      return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
+    }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       return fulfillJson(route, deskAccount(postedAddresses(request.postData()), options.account));

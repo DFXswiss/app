@@ -113,6 +113,14 @@ test.describe('Passkey entry states', () => {
     await shot(page, 'passkey-entry-inapp-copied.png');
   });
 
+  test('shows the seed mismatch of a passkey whose account holds another seed', async ({ page }) => {
+    await openDesk(page, 'unlocked', false, { foreignAddress: true });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shot(page, 'passkey-entry-seed-mismatch.png');
+  });
+
   test('shows the frame note when the wallet is framed by another page', async ({ page }) => {
     await answerExternalImages(page);
     await installLoginRoutes(page);

@@ -274,6 +274,10 @@ function parseBadges(filename) {
   if (/-chromium-darwin\.png$/i.test(filename)) {
     return { project: 'chromium', platform: 'darwin' };
   }
+  // The CI baselines of the visual gate (.github/workflows/visual.yml).
+  if (/-chromium-linux\.png$/i.test(filename)) {
+    return { project: 'chromium', platform: 'linux' };
+  }
   return { project: null, platform: null };
 }
 
