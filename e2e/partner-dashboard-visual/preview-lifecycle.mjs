@@ -11,7 +11,7 @@ export function createPreviewLifecycle({ processRef = process, remove = rm, remo
 
   function reportCleanupError(action, error) {
     try {
-      const message = error instanceof Error ? error.stack ?? error.message : String(error);
+      const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
       processRef.stderr.write(`Preview ${action} failed: ${message}\n`);
     } catch {
       // Cleanup must remain best-effort even when diagnostics cannot be written.

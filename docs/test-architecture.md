@@ -237,11 +237,39 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
-- **The Partner Wallets handbook baselines use the synthetic preview provider.**
-  `e2e/partner-dashboard-handbook.spec.ts` renders the real Partner Dashboard component with the committed fixture
-  provider and locally routes one filled fixture to an exchange-rate error. A green run proves those fixture-only
-  visual states match the committed baselines; it does not prove authentication, an API or database response, a live
-  exchange rate, the initial loading timing, or any website function.
+- **The Partner Wallets handbook baselines use fixture payments and fixture sign-in answers.**
+  - **Component:** `e2e/partner-dashboard-handbook.spec.ts` and the local visual preview.
+  - **Status:** Payment data, wallet answers and company-auth SDK answers are synthetic.
+  - **Mechanism:** `e2e/partner-dashboard-visual/fixture.ts` returns the committed payments and supplies the wallet,
+    challenge, sign-in and payment functions to the real `PartnerDashboardController`; Playwright does not intercept
+    those SDK calls. The dashboard loading state deliberately leaves the payment promise pending; the signing-in
+    state resolves the account and challenge and leaves the wallet signature promise pending.
+  - **Production:** A browser-wallet extension and `@dfx.swiss/react` call the deployed API, whose company session
+    authorizes the partner wallet's customer payments.
+  - **Does NOT prove:** A green run does not prove wallet-extension behavior, authentication, an API or database
+    response, session expiry timing, or any website function; it proves only that the fixture states match the
+    committed baselines.
+- **The Partner Wallets full-stack spec SQL-seeds the company wallet, completed payments and session denylist.**
+  - **Component:** `e2e-stack/specs/partner-dashboard.spec.ts`.
+  - **Status:** The frontend, API, company signature verification and Postgres are real; the wallet extension and
+    transaction-arrival jobs are replaced.
+  - **Mechanism:** The spec injects the shared EIP-1193 wallet fixture, which signs the real API challenge with an
+    ethers key. It inserts a dedicated company `wallet`, attaches only the two factory-created customers through
+    `user.walletId`, and uses `createTransaction` to SQL-write their completed payment rows. A second dedicated
+    company wallet with its own customer and distinctive payment verifies that the API and dashboard keep the tenant
+    boundary. Further dedicated wallets cover the `KycClientCompany` role, a 1,001-payment data set inserted with one
+    `generate_series` statement per payment table, and a completed `buy_crypto` row whose unknown `inputAsset` makes
+    the real payments endpoint fail until the spec repairs it to `CHF` and clicks Retry. For session expiry it
+    temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API cron to reload
+    it. Every prior customer association and setting value is restored and all dedicated wallets, bulk rows and
+    tracked factory data are removed afterwards.
+  - **Production:** A real browser extension signs the company challenge, partner onboarding owns the wallet address
+    and customer association, and bank/chain processing jobs create completed transactions.
+  - **Does NOT prove:** A green run does not prove a real extension, partner onboarding, transaction arrival or
+    processing, the migration chain, or natural JWT expiry; the expired-session path is reached by SQL-writing the
+    denylist starting state rather than through an operator-facing product flow. The paging case proves retrieval of
+    the SQL-seeded rows, not their arrival through production processing. The retry case proves recovery after a
+    server error, not after a network failure.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes

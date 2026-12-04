@@ -1,65 +1,62 @@
+import type { ClientPayment } from '@dfx.swiss/react';
+
 export type Currency = 'CHF' | 'EUR' | 'USD';
 export type Language = 'de' | 'en' | 'fr' | 'it';
-export type Theme = 'light' | 'dark';
 export type Period = 30 | 90 | 365;
 export type Granularity = 'day' | 'week' | 'month';
 export type Metric = 'volume' | 'transactions';
-export type Value = number | null;
+export type Value = number;
 
-export interface TradeValues {
-  buy: Value;
-  sell: Value;
-  swap: Value;
-  total: Value;
+export interface VolumeValues {
+  buy: number;
+  sell: number;
+  total: number;
+}
+
+export interface TransactionValues extends VolumeValues {
+  swap: number;
 }
 
 export interface Bucket {
   from: string;
   to: string;
-  suppressed?: boolean;
-  volume: TradeValues | null;
-  transactions: TradeValues | null;
+  volume: VolumeValues;
+  transactions: TransactionValues;
 }
 
 export interface BreakdownRow {
   key: string;
-  volume: Value;
-  transactions: Value;
+  volume: number;
+  transactions: number;
+  currency?: string;
 }
 
 export interface PartnerSnapshot {
   from: string;
   to: string;
-  volume: Value;
-  transactions: Value;
-  activeUsers: Value;
-  averageVolume: Value;
-  newUsers: Value;
+  volume: number;
+  transactions: number;
+  activeUsers: number;
+  averageVolume: number;
   assets: BreakdownRow[];
   fiat: BreakdownRow[];
   blockchains: BreakdownRow[];
   paymentMethods: BreakdownRow[];
-  referral: { volume: Value; earned: Value; paid: Value; open: Value };
   buckets: Bucket[];
-  visibilityThreshold?: number;
 }
 
-export interface ReferenceRate {
-  date: string;
-  CHF: number;
-  USD: number;
-  source: 'demo' | 'ecb';
-}
-
-export interface DashboardRequest {
+export interface AggregateOptions {
   period: Period;
   granularity: Granularity;
+  currency: Currency;
+  now: Date;
 }
 
 export interface PartnerDashboardProps {
-  load: (request: DashboardRequest, signal: AbortSignal) => Promise<PartnerSnapshot>;
-  getRate: (signal: AbortSignal) => Promise<ReferenceRate>;
+  loadPayments: (period: Period, signal: AbortSignal) => Promise<ClientPayment[]>;
+  now: () => Date;
   initialLanguage?: Language;
+  onSignOut?: () => void;
 }
 
 export interface PartnerChartProps {
@@ -69,9 +66,7 @@ export interface PartnerChartProps {
   currency: Currency;
   locale: string;
   granularity: Granularity;
-  theme: Theme;
   labels: ChartLabels;
-  visibilityThreshold?: number;
 }
 
 export interface ChartLabels {
@@ -82,9 +77,7 @@ export interface ChartLabels {
   transactionsTitle: string;
   showTable: string;
   hideTable: string;
-  unavailable: string;
   noData: string;
-  visibilityThreshold: string;
   date: string;
   buy: string;
   sell: string;

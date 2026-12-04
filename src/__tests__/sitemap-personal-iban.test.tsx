@@ -31,6 +31,10 @@ describe('Sitemap personal-iban navigation', () => {
       'href',
       '/partner/onboarding-fee',
     );
+    expect(screen.getByRole('link', { name: 'Partner Dashboard (/partner-dashboard)' })).toHaveAttribute(
+      'href',
+      '/partner-dashboard',
+    );
   });
 
   it('carries only personal-iban into the Buy link', () => {

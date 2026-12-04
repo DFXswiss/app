@@ -83,17 +83,9 @@ function sendFile(response, method, filePath, headers) {
   );
 }
 
-export function createPreviewRequestHandler({
-  fixturePath,
-  headers,
-  html,
-  logoPath,
-  outputDir,
-  periodInputsPath,
-}) {
+export function createPreviewRequestHandler({ fixturePath, headers, html, logoPath, outputDir }) {
   const routes = new Map([
     ['/fixture-responses.json', fixturePath],
-    ['/period-inputs.json', periodInputsPath],
     ['/logo.svg', logoPath],
   ]);
 

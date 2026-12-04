@@ -138,8 +138,8 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
    manuellen Screenshots). Für den Build ist das optional; für einen Screen, den ein
    PR ändert, verlangt `CONTRIBUTING.md` den Eintrag.
 
-Für Partner Wallets prüft der Image-Build alle 68 Bilder dieses Screens — 64 Full-Page-Baselines, zwei generierte
-Viewport-Aufnahmen und zwei unveränderte historische Design-PNGs — auf lesbare PNGs, QR-Codes, Hashes und
+Für Partner Wallets prüft der Image-Build alle 60 Bilder dieses Screens — 29 Handbook-Fälle × 2 Viewports = 58
+generierte Baselines plus zwei unveränderte historische Design-PNGs — auf lesbare PNGs, QR-Codes, Hashes und
 freigegebenen OCR-Text. Die übrigen, bereits veröffentlichten Legacy-Bilder des Handbooks liegen ausserhalb dieser
 Partner-Wallets-Aufnahme. Nach der Aufnahme gibt
 `node scripts/handbook/verify-partner-screenshots.cjs --bootstrap` die Prüfdaten zur

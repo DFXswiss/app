@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { type ApexOptions } from 'apexcharts';
-
+import type { ApexOptions } from 'apexcharts';
 import {
   buildPartnerChartOptions,
   formatPartnerChartAxis,
@@ -10,12 +9,12 @@ import {
   partnerChartLabelIndices,
   partnerChartValue,
 } from '../partner-chart';
-import { type Bucket, type ChartLabels, type PartnerChartProps } from '../types';
+import type { Bucket, ChartLabels, PartnerChartProps } from '../types';
 
 type ChartProps = {
   height: number;
   options: ApexOptions;
-  series: { name: string; data: (number | null)[] }[];
+  series: { name: string; data: number[] }[];
   type: string;
 };
 
@@ -40,8 +39,6 @@ const labels: ChartLabels = {
   total: 'Total',
   transactions: 'Transactions',
   transactionsTitle: 'Transaction history',
-  unavailable: 'Unavailable',
-  visibilityThreshold: 'Visibility threshold',
   volume: 'Volume',
   volumeTitle: 'Volume history',
 };
@@ -50,21 +47,14 @@ const buckets: Bucket[] = [
   {
     from: '2026-11-03T00:00:00.000Z',
     to: '2026-11-03T23:59:59.999Z',
-    volume: { buy: 1000, sell: 0, swap: null, total: 1000 },
-    transactions: { buy: 10, sell: 0, swap: null, total: 10 },
+    volume: { buy: 1000, sell: 200, total: 1200 },
+    transactions: { buy: 10, sell: 2, swap: 1, total: 13 },
   },
   {
     from: '2026-11-04T00:00:00.000Z',
     to: '2026-11-04T23:59:59.999Z',
-    suppressed: true,
-    volume: { buy: 999, sell: 999, swap: 999, total: 2997 },
-    transactions: { buy: 9, sell: 9, swap: 9, total: 27 },
-  },
-  {
-    from: '2026-11-05T00:00:00.000Z',
-    to: '2026-11-05T23:59:59.999Z',
-    volume: null,
-    transactions: null,
+    volume: { buy: 0, sell: 0, total: 0 },
+    transactions: { buy: 0, sell: 0, swap: 0, total: 0 },
   },
 ];
 
@@ -75,168 +65,67 @@ const baseProps: PartnerChartProps = {
   granularity: 'day',
   labels,
   locale: 'de-CH',
-  theme: 'light',
-  to: '2026-12-02T00:00:00.000Z',
+  to: '2026-11-04T23:59:59.999Z',
 };
 
 describe('PartnerChart helpers', () => {
   it('formats day, week and month buckets in the requested locale', () => {
     const bucket = { from: '2026-11-03T00:00:00.000Z', to: '2026-11-09T00:00:00.000Z' };
-
     expect(formatPartnerChartDate(bucket, 'day', 'en-US')).toBe('Nov 3');
-    expect(formatPartnerChartDate(bucket, 'day', 'en-US', true)).toBe('Nov 03, 2026');
     expect(formatPartnerChartDate(bucket, 'week', 'en-US')).toBe('Nov 3 – Nov 9');
-    expect(formatPartnerChartDate(bucket, 'week', 'en-US', true)).toBe('Nov 03, 2026 – Nov 09, 2026');
     expect(formatPartnerChartDate(bucket, 'month', 'en-US')).toBe('Nov 2026');
     expect(formatPartnerChartDate(bucket, 'month', 'en-US', true)).toBe('November 2026');
   });
 
-  it('preserves zero while withholding null and suppressed values', () => {
-    expect(partnerChartValue(buckets[0], 'volume', 'sell')).toBe(0);
-    expect(partnerChartValue(buckets[0], 'volume', 'swap')).toBeNull();
-    expect(partnerChartValue(buckets[1], 'volume', 'total')).toBeNull();
-    expect(partnerChartValue(buckets[2], 'transactions', 'total')).toBeNull();
-
-    expect(formatPartnerChartValue(null, 'volume', 'en-US', 'CHF', 'Unavailable')).toBe('Unavailable');
-    expect(formatPartnerChartValue(1234.5, 'volume', 'en-US', 'CHF', 'Unavailable')).toBe('1,234.5 CHF');
-    expect(formatPartnerChartValue(1234.5, 'transactions', 'en-US', 'CHF', 'Unavailable')).toBe('1,235');
-    expect(formatPartnerChartValue(0, 'transactions', 'en-US', 'CHF', 'Unavailable')).toBe('0');
-  });
-
-  it('uses compact thousands and locale-aware smaller axis values', () => {
+  it('returns exact series values and formats axes and units', () => {
+    expect(partnerChartValue(buckets[0], 'volume', 'buy')).toBe(1000);
+    expect(partnerChartValue(buckets[0], 'volume', 'swap')).toBe(0);
+    expect(partnerChartValue(buckets[0], 'transactions', 'swap')).toBe(1);
+    expect(formatPartnerChartValue(1234.5, 'volume', 'en-US', 'CHF')).toBe('1,234.5 CHF');
+    expect(formatPartnerChartValue(1234.5, 'transactions', 'en-US', 'CHF')).toBe('1,235');
     expect(formatPartnerChartAxis(10000, 'de-CH')).toBe('10k');
-    expect(formatPartnerChartAxis(-1500, 'de-CH')).toBe('-1k');
-    expect(formatPartnerChartAxis(999.6, 'de-CH')).toMatch(/^1(?:['’\u202f ])000$/);
+    expect(formatPartnerChartAxis(12.4, 'en-US')).toBe('12');
   });
 
-  it('selects up to eight uniform category slots', () => {
+  it('selects uniform label indices and builds options from existing CSS variables', () => {
     expect(partnerChartLabelIndices(0)).toEqual([]);
     expect(partnerChartLabelIndices(1)).toEqual([0]);
-    expect(partnerChartLabelIndices(3)).toEqual([0, 1, 2]);
     expect(partnerChartLabelIndices(30)).toEqual([0, 4, 8, 12, 17, 21, 25, 29]);
-  });
-
-  it('builds measured light and dark options with safe formatter fallbacks', () => {
-    const light = buildPartnerChartOptions(baseProps, 'volume');
-    const dark = buildPartnerChartOptions({ ...baseProps, theme: 'dark' }, 'transactions');
-    const xAxis = light.xaxis as {
-      axisBorder: { show: boolean };
-      categories: string[];
-      crosshairs: { show: boolean };
-      labels: { hideOverlappingLabels: boolean };
-      overwriteCategories: string[];
-      tickAmount: string;
-      tickPlacement: string;
-      type: string;
-    };
-    const tooltip = light.tooltip as {
-      x: { formatter: (value: number | string, context?: { dataPointIndex?: number }) => string };
-      y: { formatter: (value: number) => string; title: { formatter: () => string } };
-    };
-    const darkTooltip = dark.tooltip as { y: { title: { formatter: () => string } } };
-    const yAxis = light.yaxis as { labels: { formatter: (value: number) => string } };
-
-    expect(light.colors).toEqual(['#1e6ef7']);
-    expect(dark.colors).toEqual(['#5fa8ff']);
-    expect(light.grid?.borderColor).toBe('#dde5f0');
-    expect(dark.grid?.borderColor).toBe('rgba(255, 255, 255, 0.1)');
-    expect(xAxis.axisBorder.show).toBe(true);
-    expect(xAxis.categories).toEqual(['3. Nov.', '4. Nov.', '5. Nov.']);
-    expect(xAxis.crosshairs.show).toBe(true);
-    expect(xAxis.labels.hideOverlappingLabels).toBe(true);
-    expect(xAxis.overwriteCategories).toEqual(['3. Nov.', '4. Nov.', '5. Nov.']);
-    expect(xAxis.tickAmount).toBe('dataPoints');
-    expect(xAxis.tickPlacement).toBe('on');
-    expect(xAxis.type).toBe('category');
-    expect(light.grid?.padding).toEqual({ left: 4, right: 4 });
-    expect(light.chart?.fontFamily).toContain('Partner Inter');
-    expect(tooltip.x.formatter(0)).toBe('03. Nov. 2026');
-    expect(tooltip.x.formatter(0, { dataPointIndex: 0.5 })).toBe('03. Nov. 2026');
-    expect(tooltip.x.formatter('ignored', { dataPointIndex: 1 })).toBe('04. Nov. 2026');
-    expect(tooltip.x.formatter('ignored', { dataPointIndex: 99 })).toBe('');
-    expect(tooltip.x.formatter('not-a-category')).toBe('');
-    expect(tooltip.y.formatter(1000)).toMatch(/^1(?:['’\u202f ])000 CHF$/);
-    expect(tooltip.y.title.formatter()).toBe('Volume');
-    expect(darkTooltip.y.title.formatter()).toBe('Transactions');
-    expect(yAxis.labels.formatter(10000)).toBe('10k');
-  });
-
-  it('keeps axis tick fallbacks safe without buckets', () => {
-    const options = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'volume');
+    const options = buildPartnerChartOptions(baseProps, 'volume');
     const xAxis = options.xaxis as { categories: string[]; overwriteCategories: string[] };
     const tooltip = options.tooltip as {
       x: { formatter: (value: number | string, context?: { dataPointIndex?: number }) => string };
+      y: { formatter: (value: number) => string };
     };
+    expect(options.colors).toEqual([
+      'var(--partner-bar-1)',
+      'var(--partner-bar-2)',
+      'var(--partner-bar-3)',
+      'var(--partner-bar-4)',
+    ]);
+    expect(options.legend?.show).toBe(true);
+    expect(xAxis.categories).toEqual(['3. Nov.', '4. Nov.']);
+    expect(xAxis.overwriteCategories).toEqual(['3. Nov.', '4. Nov.']);
+    expect(tooltip.x.formatter(0)).toBe('03. Nov. 2026');
+    expect(tooltip.x.formatter('ignored', { dataPointIndex: 1 })).toBe('04. Nov. 2026');
+    expect(tooltip.x.formatter('missing')).toBe('');
+    expect(tooltip.y.formatter(1000)).toMatch(/^1(?:['’\u202f ])000 CHF$/);
+    const emptyOptions = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'transactions');
+    const emptyXAxis = emptyOptions.xaxis as { categories: string[] };
+    const yAxis = options.yaxis as { labels: { formatter: (value: number) => string } };
+    expect(emptyXAxis.categories).toEqual([]);
+    expect(yAxis.labels.formatter(1250)).toBe('1k');
 
-    expect(xAxis.categories).toEqual([]);
-    expect(xAxis.overwriteCategories).toEqual([]);
-    expect(tooltip.x.formatter(0)).toBe('');
-    expect(tooltip.x.formatter('ignored', { dataPointIndex: 0 })).toBe('');
-  });
-
-  it('keeps 30 numeric slots and eight localized label candidates for Apex overlap hiding', () => {
-    const day = 24 * 60 * 60 * 1000;
-    const start = new Date(buckets[0].from).getTime();
-    const dailyBuckets = Array.from({ length: 30 }, (_, index) => ({
+    const longBuckets = Array.from({ length: 10 }, (_, index) => ({
       ...buckets[0],
-      from: new Date(start + index * day).toISOString(),
-      to: new Date(start + (index + 1) * day - 1).toISOString(),
+      from: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
+      to: new Date(Date.UTC(2026, 10, index + 1, 23, 59, 59, 999)).toISOString(),
     }));
-    const options = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets }, 'volume');
-    const xAxis = options.xaxis as {
-      categories: string[];
-      overwriteCategories: string[];
-    };
-
-    expect(xAxis.categories).toHaveLength(30);
-    expect(xAxis.overwriteCategories).toHaveLength(30);
-    expect(xAxis.overwriteCategories.filter(Boolean)).toEqual([
-      '3. Nov.',
-      '7. Nov.',
-      '11. Nov.',
-      '15. Nov.',
-      '20. Nov.',
-      '24. Nov.',
-      '28. Nov.',
-      '2. Dez.',
-    ]);
-    expect(options.responsive?.[0].breakpoint).toBe(640);
-    expect(options.responsive?.[0].options.xaxis.overwriteCategories.filter(Boolean)).toEqual([
-      '3. Nov.',
-      '18. Nov.',
-      '2. Dez.',
-    ]);
-
-    const weekly = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, granularity: 'week' }, 'volume');
-    expect((weekly.xaxis as typeof xAxis).overwriteCategories.filter(Boolean)).toHaveLength(4);
-    expect(weekly.responsive?.[0].options.xaxis.overwriteCategories.filter(Boolean)).toHaveLength(2);
-
-    const monthly = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, granularity: 'month' }, 'volume');
-    const monthlyMobile = monthly.responsive?.[0].options.xaxis.overwriteCategories as string[];
-    expect(monthlyMobile.flatMap((label, index) => (label ? [index] : []))).toEqual([0, 29]);
-
-    const french = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, locale: 'fr-CH' }, 'volume');
-    const italian = buildPartnerChartOptions({ ...baseProps, buckets: dailyBuckets, locale: 'it-CH' }, 'volume');
-    expect((french.xaxis as { overwriteCategories: string[] }).overwriteCategories.filter(Boolean)).toEqual([
-      '3 nov.',
-      '7 nov.',
-      '11 nov.',
-      '15 nov.',
-      '20 nov.',
-      '24 nov.',
-      '28 nov.',
-      '2 déc.',
-    ]);
-    expect((italian.xaxis as { overwriteCategories: string[] }).overwriteCategories.filter(Boolean)).toEqual([
-      '3 nov',
-      '7 nov',
-      '11 nov',
-      '15 nov',
-      '20 nov',
-      '24 nov',
-      '28 nov',
-      '2 dic',
-    ]);
+    const weekOptions = buildPartnerChartOptions({ ...baseProps, buckets: longBuckets, granularity: 'week' }, 'volume');
+    const weekXAxis = weekOptions.xaxis as { overwriteCategories: string[] };
+    const mobileXAxis = (weekOptions.responsive?.[0].options?.xaxis ?? {}) as { overwriteCategories?: string[] };
+    expect(weekXAxis.overwriteCategories.filter(Boolean)).toHaveLength(4);
+    expect(mobileXAxis.overwriteCategories?.filter(Boolean)).toHaveLength(2);
   });
 });
 
@@ -245,99 +134,75 @@ describe('PartnerChart', () => {
     mockChartProps.length = 0;
   });
 
-  it('renders the measured volume chart and switches locally to transactions', () => {
+  it('shows Buy/Sell only for volume and Buy/Sell/Swap/Total for transactions', () => {
     render(<PartnerChart {...baseProps} />);
-
-    expect(screen.getByTestId('partner-metric-chart')).toHaveClass('partner-chart--light');
     expect(screen.getByRole('heading', { name: 'Volume history' })).toBeInTheDocument();
-    expect(screen.getByText('CHF · 03. Nov. 2026 – 02. Dez. 2026')).toBeInTheDocument();
-    expect(screen.getByTestId('apex-chart')).toBeInTheDocument();
-    expect(mockChartProps.at(-1)).toMatchObject({
-      height: 260,
-      series: [{ name: 'Volume', data: [1000, null, null] }],
-      type: 'area',
-    });
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Transactions' }));
-
-    expect(screen.getByRole('heading', { name: 'Transaction history' })).toBeInTheDocument();
-    expect(screen.getByText('Count · 03. Nov. 2026 – 02. Dez. 2026')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true');
     expect(mockChartProps.at(-1)?.series).toEqual([
-      {
-        name: 'Transactions',
-        data: [10, null, null],
-      },
+      { name: 'Buy', data: [1000, 0] },
+      { name: 'Sell', data: [200, 0] },
     ]);
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Transactions' }));
+    expect(mockChartProps.at(-1)?.series).toEqual([
+      { name: 'Buy', data: [10, 0] },
+      { name: 'Sell', data: [2, 0] },
+      { name: 'Swap', data: [1, 0] },
+      { name: 'Total', data: [13, 0] },
+    ]);
+    expect(screen.getByText(/^Count ·/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Volume' }));
     expect(screen.getByRole('heading', { name: 'Volume history' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Volume' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows the supplied visibility threshold with German text and de-CH number formatting', () => {
-    render(
-      <PartnerChart
-        {...baseProps}
-        labels={{ ...labels, visibilityThreshold: 'Sichtbarkeitsschwelle' }}
-        visibilityThreshold={1234.5}
-      />,
-    );
-
-    expect(
-      screen.getByText(
-        /^CHF · 03\. Nov\. 2026 – 02\. Dez\. 2026 · Sichtbarkeitsschwelle: 1(?:['’\u202f ])234\.5$/,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it('implements wrapping arrow, Home and End keyboard behavior for the tabs', () => {
+  it('supports tab keyboard behavior and metric-specific table columns', () => {
     render(<PartnerChart {...baseProps} />);
     const volume = screen.getByRole('tab', { name: 'Volume' });
     const transactions = screen.getByRole('tab', { name: 'Transactions' });
-
     volume.focus();
-    fireEvent.keyDown(volume, { key: 'Tab' });
-    expect(volume).toHaveAttribute('aria-selected', 'true');
-
     fireEvent.keyDown(volume, { key: 'ArrowRight' });
-    expect(transactions).toHaveFocus();
-    expect(transactions).toHaveAttribute('aria-selected', 'true');
-
-    fireEvent.keyDown(transactions, { key: 'ArrowLeft' });
-    expect(volume).toHaveFocus();
-    fireEvent.keyDown(volume, { key: 'End' });
     expect(transactions).toHaveFocus();
     fireEvent.keyDown(transactions, { key: 'Home' });
     expect(volume).toHaveFocus();
-  });
-
-  it('shows and hides the detail table without converting zero or withheld values', () => {
-    render(<PartnerChart {...baseProps} />);
+    fireEvent.keyDown(volume, { key: 'End' });
+    expect(transactions).toHaveFocus();
+    fireEvent.keyDown(transactions, { key: 'ArrowLeft' });
+    expect(volume).toHaveFocus();
+    fireEvent.keyDown(volume, { key: 'Tab' });
+    expect(volume).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show table' }));
-
-    const table = screen.getByRole('table', { name: 'Volume history' });
-    expect(within(table).getAllByRole('row')).toHaveLength(4);
-    expect(within(table).getByRole('columnheader', { name: 'Date' })).toBeInTheDocument();
-    const rows = within(table).getAllByRole('row');
-    expect(rows[1]).toHaveTextContent('03. Nov. 2026');
-    expect(rows[1]).toHaveTextContent('0 CHF');
-    expect(rows[1]).toHaveTextContent('Unavailable');
-    expect(rows[2]).not.toHaveTextContent('999');
-    expect(rows[2]).toHaveTextContent('Unavailable');
-    expect(screen.getByRole('button', { name: 'Hide table' })).toHaveAttribute('aria-expanded', 'true');
-
+    let table = screen.getByRole('table', { name: 'Volume history' });
+    expect(within(table).queryByRole('columnheader', { name: 'Swap' })).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('tab', { name: 'Transactions' }));
+    table = screen.getByRole('table', { name: 'Transaction history' });
+    expect(within(table).getByRole('columnheader', { name: 'Swap' })).toBeInTheDocument();
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(5);
     fireEvent.click(screen.getByRole('button', { name: 'Hide table' }));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('renders the empty state without a chart or table control', () => {
-    render(<PartnerChart {...baseProps} buckets={[]} theme="dark" />);
-
-    expect(screen.getByTestId('partner-metric-chart')).toHaveClass('partner-chart--dark');
+  it('shows an empty volume metric while keeping non-zero transaction data reachable', () => {
+    const transactionOnly: Bucket[] = [
+      {
+        ...buckets[1],
+        transactions: { buy: 0, sell: 0, swap: 1, total: 1 },
+      },
+    ];
+    render(<PartnerChart {...baseProps} buckets={transactionOnly} />);
     expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
     expect(screen.queryByTestId('apex-chart')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show table' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Transactions' }));
+    expect(screen.queryByText('No data in the selected period.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('apex-chart')).toBeInTheDocument();
+  });
+
+  it('shows the empty message for both metrics when every bucket value is zero', () => {
+    render(<PartnerChart {...baseProps} buckets={[buckets[1]]} />);
+    expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Transactions' }));
+    expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
+    expect(screen.queryByTestId('apex-chart')).not.toBeInTheDocument();
   });
 });

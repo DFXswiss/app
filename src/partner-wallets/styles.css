@@ -52,8 +52,6 @@
   --partner-surface-soft: #f6f8fc;
   --partner-text: #0b1426;
   --partner-muted: #566174;
-  --partner-faint: #8d98aa;
-  --partner-meta: var(--partner-muted);
   --partner-border: #dde5f0;
   --partner-shell-border: var(--partner-border);
   --partner-primary: #1e6ef7;
@@ -71,32 +69,15 @@
   overflow: hidden auto;
   background: var(--partner-bg);
   color: var(--partner-text);
-  font-family: 'Partner Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family:
+    'Partner Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
   font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-}
-
-.partner-dashboard-root.theme-dark {
-  --partner-bg: #051426;
-  --partner-shell: #081e3a;
-  --partner-surface: #081e3a;
-  --partner-surface-soft: #081e3a;
-  --partner-text: #f9fafb;
-  --partner-muted: #bdc9d9;
-  --partner-faint: #90a1b8;
-  --partner-meta: var(--partner-faint);
-  --partner-border: rgba(255, 255, 255, 0.1);
-  --partner-shell-border: rgba(255, 255, 255, 0.14);
-  --partner-primary: #5fa8ff;
-  --partner-primary-hover: #7ab7ff;
-  --partner-primary-soft: rgba(255, 255, 255, 0.06);
-  --partner-on-primary: #041326;
-  --partner-bar-1: #3f86fb;
-  --partner-bar-2: #5a9cf5;
-  --partner-bar-3: #7eb0f5;
-  --partner-bar-4: #a0c4f0;
-  color-scheme: dark;
 }
 
 .partner-dashboard-shell {
@@ -165,6 +146,21 @@
   min-width: 0;
 }
 
+.partner-sign-out {
+  border: 0;
+  background: transparent;
+  color: var(--partner-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.partner-sign-out:focus-visible {
+  outline: 2px solid var(--partner-primary);
+  outline-offset: 2px;
+}
+
 .partner-segmented {
   display: inline-flex;
   min-width: 0;
@@ -187,7 +183,10 @@
   background: transparent;
   color: var(--partner-muted);
   cursor: pointer;
-  font: 400 11px/11px 'Partner Source Code Pro', ui-monospace, monospace;
+  font:
+    400 11px/11px 'Partner Source Code Pro',
+    ui-monospace,
+    monospace;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
@@ -197,7 +196,6 @@
 }
 
 .partner-segmented button:focus-visible,
-.partner-currency-status button:focus-visible,
 .partner-state button:focus-visible {
   outline: 2px solid var(--partner-primary);
   outline-offset: 2px;
@@ -244,15 +242,16 @@
 .partner-filter-label,
 .partner-currency-status,
 .partner-kpi-label,
-.partner-kpi-caption,
-.partner-referral-note,
-.partner-referral-caption {
+.partner-kpi-caption {
   color: var(--partner-muted);
   font-size: 11px;
 }
 
 .partner-filter-label {
-  font: 400 11px/1.2 'Partner Source Code Pro', ui-monospace, monospace;
+  font:
+    400 11px/1.2 'Partner Source Code Pro',
+    ui-monospace,
+    monospace;
   white-space: nowrap;
 }
 
@@ -303,18 +302,6 @@
   line-height: 14px;
 }
 
-.partner-currency-status[data-state='error'] {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: #dc2626;
-}
-
-.theme-dark .partner-currency-status[data-state='error'] {
-  color: #ffc15c;
-}
-
-.partner-currency-status button,
 .partner-state button {
   padding: 0;
   border: 0;
@@ -327,18 +314,10 @@
   text-underline-offset: 2px;
 }
 
-.partner-kpi-grid,
-.partner-kpi-secondary-grid {
-  display: grid;
-  gap: 12px;
-}
-
 .partner-kpi-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.partner-kpi-secondary-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .partner-kpi {
@@ -350,10 +329,6 @@
   border: 1px solid var(--partner-border);
   border-radius: 14px;
   background: var(--partner-surface);
-}
-
-.partner-kpi.is-secondary {
-  background: var(--partner-surface-soft);
 }
 
 .partner-kpi-label {
@@ -369,29 +344,12 @@
   margin-top: 4px;
   overflow-wrap: anywhere;
   color: var(--partner-text);
-  font: 700 clamp(1.1rem, 3vw, 1.45rem) / 1.375 'Partner Source Code Pro', ui-monospace, monospace;
+  font:
+    700 clamp(1.1rem, 3vw, 1.45rem) / 1.375 'Partner Source Code Pro',
+    ui-monospace,
+    monospace;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.035em;
-}
-
-.partner-kpi.is-secondary .partner-kpi-value {
-  font-size: 16px;
-}
-
-.partner-kpi[data-state='unavailable'] .partner-kpi-value,
-.partner-referral-card[data-state='withheld'] .partner-referral-value {
-  color: var(--partner-meta);
-  font-family: inherit;
-  font-variant-numeric: normal;
-  letter-spacing: normal;
-  line-height: 1.5;
-}
-
-.partner-breakdown-row[data-state='withheld'] .partner-breakdown-value {
-  color: var(--partner-faint);
-  font-family: 'Partner Inter', sans-serif;
-  font-size: 13px;
-  letter-spacing: 0;
 }
 
 .partner-kpi-caption {
@@ -492,8 +450,7 @@
   gap: 12px;
 }
 
-.partner-breakdown,
-.partner-referral {
+.partner-breakdown {
   padding: 18px;
 }
 
@@ -513,11 +470,6 @@
   margin-bottom: 12px;
   font-weight: 600;
   line-height: 1.5;
-}
-
-.partner-referral > h2 {
-  font-weight: 700;
-  line-height: 1.4;
 }
 
 .partner-breakdown-rows {
@@ -558,7 +510,12 @@
   display: inline;
   flex: none;
   color: var(--partner-text);
-  font-family: 'Partner Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family:
+    'Partner Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -568,10 +525,6 @@
   margin-left: 4px;
   color: var(--partner-muted);
   font-weight: 400;
-}
-
-.theme-dark .partner-breakdown-value > span + span {
-  color: var(--partner-faint);
 }
 
 .partner-bar {
@@ -610,81 +563,20 @@
   align-items: center;
   justify-content: center;
   margin: 0;
-  color: var(--partner-meta);
+  color: var(--partner-muted);
   font-size: 14px;
   text-align: center;
 }
 
-.partner-referral-grid {
-  display: grid;
-  grid-auto-rows: 1fr;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.partner-referral-card {
-  display: block;
-  container-type: inline-size;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--partner-border);
-  border-radius: 14px;
-  background: var(--partner-surface-soft);
-}
-
-.partner-referral-label {
-  display: block;
-  min-height: 27.5px;
-  color: var(--partner-muted);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1.375;
-}
-
-.partner-referral-value {
-  display: block;
-  min-width: 0;
-  margin-top: 4px;
-  overflow-wrap: anywhere;
-  color: var(--partner-text);
-  font: 700 clamp(0.8125rem, 13cqi, 1.25rem) / 1.375 'Partner Source Code Pro', ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.035em;
-}
-
-.partner-referral-caption {
-  display: block;
-  margin-top: 4px;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  line-height: 15px;
-}
-
-.partner-referral-note {
-  margin: 8px 0 0;
-  font-size: 11px;
-  line-height: 16.5px;
-}
-
 @media (min-width: 640px) {
-  .partner-kpi-label,
-  .partner-referral-label {
+  .partner-kpi-label {
     font-size: 12px;
   }
-
-  .partner-referral-label {
-    min-height: 33px;
-  }
-
-  .partner-kpi.is-secondary .partner-kpi-value {
-    font-size: 20px;
-  }
 }
 
-@media (min-width: 768px) {
-  .partner-kpi.is-secondary .partner-kpi-value {
-    font-size: 24px;
+@media (max-width: 900px) {
+  .partner-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -709,19 +601,11 @@
   .partner-time-controls {
     justify-content: flex-start;
   }
-
-  .partner-referral-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 639px) {
   .partner-title-wrap h1 {
     font-size: 24px;
-  }
-
-  .partner-kpi[data-state='unavailable'] .partner-kpi-value {
-    font-size: 16px;
   }
 }
 
@@ -782,25 +666,6 @@
     width: 100%;
   }
 
-  .partner-currency-status {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .partner-currency-status[data-state='error'] span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .partner-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .partner-kpi.is-wide {
-    grid-column: 1 / -1;
-  }
-
   .partner-kpi {
     padding: 14px;
   }
@@ -808,43 +673,4 @@
   .partner-breakdown-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .partner-referral-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-}
-
-@media (max-width: 360px) {
-  .partner-referral {
-    padding-inline: 12px;
-  }
-
-  .partner-referral-card {
-    padding-inline: 8px;
-  }
-}
-
-.theme-dark .partner-segmented button,
-.theme-dark .partner-currency-status,
-.theme-dark .partner-kpi-label,
-.theme-dark .partner-kpi-caption,
-.theme-dark .partner-referral-label,
-.theme-dark .partner-referral-note,
-.theme-dark .partner-referral-caption {
-  color: var(--partner-faint);
-}
-
-.theme-dark .partner-segmented button.is-selected {
-  color: var(--partner-text);
-}
-
-.theme-dark .partner-period-control button,
-.theme-dark .partner-granularity-control button {
-  color: var(--partner-muted);
-}
-
-.theme-dark .partner-period-control button.is-selected,
-.theme-dark .partner-granularity-control button.is-selected {
-  color: var(--partner-on-primary);
 }

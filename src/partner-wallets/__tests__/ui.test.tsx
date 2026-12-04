@@ -1,9 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { COPY } from '../copy';
-import { BreakdownPanel, KpiTile, ReferralCard, SegmentedControl } from '../ui';
+import { setupLanguages } from 'src/translations';
+import { dashboardCopy } from '../copy';
+import { BreakdownPanel, KpiTile, SegmentedControl } from '../ui';
+
+setupLanguages();
 
 describe('partner dashboard primitives', () => {
-  it('renders an accessible segmented control and emits enabled choices', () => {
+  const copy = dashboardCopy('en');
+  it('renders an accessible segmented control and emits string and numeric choices', () => {
     const onChange = jest.fn();
     const { rerender } = render(
       <SegmentedControl
@@ -15,12 +19,10 @@ describe('partner dashboard primitives', () => {
         ]}
         onChange={onChange}
         testId="choice"
-        disabled={(value) => value === 'one'}
       />,
     );
-    expect(screen.getByRole('group', { name: 'Choice' })).toBeInTheDocument();
-    expect(screen.getByTestId('choice')).toBeInTheDocument();
-    expect(screen.getByTestId('one')).toBeDisabled();
+    expect(screen.getByTestId('choice')).toHaveAttribute('aria-label', 'Choice');
+    expect(screen.getByTestId('one')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('two'));
     expect(onChange).toHaveBeenCalledWith('two');
 
@@ -35,87 +37,66 @@ describe('partner dashboard primitives', () => {
         onChange={onChange}
       />,
     );
-    expect(screen.getByRole('button', { name: 'One' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Two' }));
     expect(onChange).toHaveBeenLastCalledWith(2);
   });
 
-  it('renders ready, unavailable KPI and withheld referral variants', () => {
+  it('renders KPI values with and without a caption', () => {
     render(
       <>
-        <KpiTile testId="kpi" label="Label" secondary wide unavailable="Unavailable">
-          Withheld
+        <KpiTile testId="with-caption" label="Active" caption="distinct addresses">
+          4
         </KpiTile>
-        <KpiTile testId="ready-kpi" label="Ready label">
-          Ready value
+        <KpiTile testId="plain" label="Volume">
+          10 CHF
         </KpiTile>
-        <ReferralCard
-          testId="referral"
-          label="Referral"
-          value={null}
-          currency="CHF"
-          locale="en-US"
-          unavailable="Unavailable"
-          captionTestId="withheld-referral-caption"
-        />
-        <ReferralCard
-          testId="ready-referral"
-          label="Ready referral"
-          value={12.5}
-          currency="CHF"
-          locale="en-US"
-          unavailable="Unavailable"
-          caption="Account-wide"
-          captionTestId="ready-referral-caption"
-        />
       </>,
     );
-    expect(screen.getByTestId('kpi')).toHaveAttribute('data-state', 'unavailable');
-    expect(screen.getByTestId('kpi')).toHaveTextContent('–');
-    expect(screen.getByTestId('kpi-caption')).toHaveTextContent('Unavailable');
-    expect(screen.getByTestId('ready-kpi')).toHaveAttribute('data-state', 'ready');
-    expect(screen.getByTestId('ready-kpi')).toHaveTextContent('Ready label');
-    expect(screen.getByTestId('ready-kpi')).toHaveTextContent('Ready value');
-    expect(screen.getByTestId('referral')).toHaveTextContent('–');
-    expect(screen.queryByTestId('withheld-referral-caption')).not.toBeInTheDocument();
-    expect(screen.getByTestId('ready-referral')).toHaveAttribute('data-state', 'ready');
-    expect(screen.getByText('12.50 CHF', { exact: true })).toBeInTheDocument();
-    expect(screen.getByTestId('ready-referral-caption')).toHaveTextContent('Account-wide');
+    expect(screen.getByTestId('with-caption')).toHaveTextContent('Active4distinct addresses');
+    expect(screen.getByTestId('plain')).toHaveTextContent('Volume10 CHF');
     expect(screen.getAllByTestId('kpi-value')).toHaveLength(2);
-    expect(screen.getAllByTestId('kpi-absent')).toHaveLength(2);
   });
 
-  it('renders populated, withheld and empty breakdowns', () => {
-    const { container, rerender } = render(
+  it('renders selected-currency and own-currency breakdown rows plus an empty panel', () => {
+    const { rerender } = render(
       <BreakdownPanel
         testId="breakdown"
         title="Assets"
         rows={[
           { key: 'bank-transfer', volume: 100, transactions: 2 },
-          { key: 'custom', volume: null, transactions: null },
+          { key: 'EUR', volume: 40, transactions: 1, currency: 'EUR' },
         ]}
-        factor={1}
         currency="CHF"
         locale="en-US"
-        copy={COPY.en}
+        copy={copy}
       />,
     );
-    expect(screen.getByTestId('breakdown')).toHaveTextContent('Bank transfer');
-    expect(screen.getByTestId('breakdown')).toHaveTextContent('custom');
-    expect(screen.getByTestId('breakdown')).toHaveTextContent('Withheld');
-    expect(container.querySelector('.partner-breakdown-value')?.textContent).toBe('100 CHF(2)');
+    expect(screen.getByTestId('breakdown')).toHaveTextContent('Bank transfer100.00 CHF(2)');
+    expect(screen.getByTestId('breakdown')).toHaveTextContent('EUR40.00 EUR(1)');
+    expect(screen.getAllByTestId('bar-row')).toHaveLength(2);
+    expect(document.querySelectorAll('.partner-bar')).toHaveLength(2);
 
     rerender(
       <BreakdownPanel
         testId="breakdown"
-        title="Assets"
-        rows={[]}
-        factor={1}
+        title="Fiat"
+        rows={[
+          { key: 'CHF', volume: 100, transactions: 2, currency: 'CHF' },
+          { key: 'USD', volume: 500, transactions: 1, currency: 'USD' },
+        ]}
         currency="CHF"
         locale="en-US"
-        copy={COPY.en}
+        copy={copy}
+        comparable={false}
       />,
     );
+    expect(screen.getAllByTestId('bar-row').map((row) => row.textContent)).toEqual([
+      'CHF100.00 CHF(2)',
+      'USD500.00 USD(1)',
+    ]);
+    expect(document.querySelector('.partner-bar')).not.toBeInTheDocument();
+
+    rerender(<BreakdownPanel testId="breakdown" title="Assets" rows={[]} currency="CHF" locale="en-US" copy={copy} />);
     expect(screen.getByTestId('breakdown')).toHaveAttribute('data-state', 'empty');
     expect(screen.getByTestId('breakdown')).toHaveTextContent('No data.');
   });

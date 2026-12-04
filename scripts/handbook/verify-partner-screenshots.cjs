@@ -9,12 +9,9 @@ const { spawnSync } = require('child_process');
 
 const GENERATED_PREFIX = 'partner-dashboard-handbook.spec.ts-';
 const MANUAL_PREFIX = 'partner-dashboard-design-';
-const ORIGINAL_SCREENSHOTS = [
-  'partner-dashboard-design-desktop.png',
-  'partner-dashboard-design-mobile.png',
-];
-const EXPECTED_GENERATED = 66;
-const EXPECTED_TOTAL = 68;
+const ORIGINAL_SCREENSHOTS = ['partner-dashboard-design-desktop.png', 'partner-dashboard-design-mobile.png'];
+const EXPECTED_GENERATED = 58;
+const EXPECTED_TOTAL = 60;
 const OCR_COMMAND = 'tesseract --dpi 144 -l eng --psm 6';
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -32,10 +29,7 @@ function verifyPartnerScreenshots(options = {}) {
   const screenshotDir = path.join(repoRoot, 'e2e/screenshots/baseline');
   const manualScreenshotDir = path.join(repoRoot, 'e2e/screenshots');
   const specPath = path.join(repoRoot, 'e2e/partner-dashboard-handbook.spec.ts');
-  const manifestPath = path.join(
-    screenshotDir,
-    'partner-dashboard-handbook.handbook-redaction.json',
-  );
+  const manifestPath = path.join(screenshotDir, 'partner-dashboard-handbook.handbook-redaction.json');
   const bootstrap = args.includes('--bootstrap');
   const unknownArgs = args.filter((arg) => arg !== '--bootstrap');
 
@@ -51,9 +45,7 @@ function verifyPartnerScreenshots(options = {}) {
           .readdirSync(screenshotDir, { withFileTypes: true })
           .filter(
             (entry) =>
-              entry.isFile() &&
-              entry.name.startsWith(GENERATED_PREFIX) &&
-              entry.name.toLowerCase().endsWith('.png'),
+              entry.isFile() && entry.name.startsWith(GENERATED_PREFIX) && entry.name.toLowerCase().endsWith('.png'),
           )
           .map((entry) => ({ filename: entry.name, filePath: path.join(screenshotDir, entry.name) }))
       : [];
@@ -62,9 +54,7 @@ function verifyPartnerScreenshots(options = {}) {
           .readdirSync(manualScreenshotDir, { withFileTypes: true })
           .filter(
             (entry) =>
-              entry.isFile() &&
-              entry.name.startsWith(MANUAL_PREFIX) &&
-              entry.name.toLowerCase().endsWith('.png'),
+              entry.isFile() && entry.name.startsWith(MANUAL_PREFIX) && entry.name.toLowerCase().endsWith('.png'),
           )
           .map((entry) => ({
             filename: entry.name,
@@ -126,27 +116,12 @@ function verifyPartnerScreenshots(options = {}) {
     if (qr.status === 0) fail(`${relativePath} contains a QR/barcode; publication is blocked`);
     // zbarimg uses 4 for a successfully decoded image with no symbol.
     if (qr.status !== 4) {
-      fail(
-        `QR decoding failed for ${relativePath} (exit ${qr.status}): ` +
-          String(qr.stderr || qr.stdout).trim(),
-      );
+      fail(`QR decoding failed for ${relativePath} (exit ${qr.status}): ` + String(qr.stderr || qr.stdout).trim());
     }
 
-    const ocr = run('tesseract', [
-      filePath,
-      'stdout',
-      '--dpi',
-      '144',
-      '-l',
-      'eng',
-      '--psm',
-      '6',
-    ]);
+    const ocr = run('tesseract', [filePath, 'stdout', '--dpi', '144', '-l', 'eng', '--psm', '6']);
     if (ocr.status !== 0) {
-      fail(
-        `OCR failed for ${relativePath} (exit ${ocr.status}): ` +
-          String(ocr.stderr || ocr.stdout).trim(),
-      );
+      fail(`OCR failed for ${relativePath} (exit ${ocr.status}): ` + String(ocr.stderr || ocr.stdout).trim());
     }
     const text = String(ocr.stdout).replace(/\r\n?/gu, '\n').trim().normalize('NFKC');
     const tokens = text === '' ? [] : text.split(/\s+/u);
@@ -185,10 +160,7 @@ function verifyPartnerScreenshots(options = {}) {
   }
 
   const inventory = listScopedScreenshots();
-  const scopeActive =
-    fs.existsSync(specPath) ||
-    inventory.screenshots.length > 0 ||
-    fs.existsSync(manifestPath);
+  const scopeActive = fs.existsSync(specPath) || inventory.screenshots.length > 0 || fs.existsSync(manifestPath);
 
   if (!scopeActive) {
     output.log('partner handbook redaction gate: inactive (Partner Wallets scope absent)');
@@ -199,9 +171,7 @@ function verifyPartnerScreenshots(options = {}) {
   }
   if (
     inventory.generated.length < EXPECTED_GENERATED ||
-    ORIGINAL_SCREENSHOTS.some(
-      (required) => !inventory.originals.some(({ filename }) => filename === required),
-    )
+    ORIGINAL_SCREENSHOTS.some((required) => !inventory.originals.some(({ filename }) => filename === required))
   ) {
     fail(
       `Partner Wallets inventory must contain at least ${EXPECTED_GENERATED} generated PNGs and ` +

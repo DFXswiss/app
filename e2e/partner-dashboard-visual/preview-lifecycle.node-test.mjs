@@ -48,10 +48,12 @@ async function request(port, path = '/') {
 async function waitForOutput(child, marker) {
   return new Promise((resolve, reject) => {
     let output = '';
+    // The real preview child builds esbuild and Tailwind/PostCSS output before listening. Thirty seconds keeps the
+    // lifecycle assertion intact while covering that cold build under the node:test suite's normal parallel load.
     const timeout = setTimeout(() => {
       cleanup();
       reject(new Error(`Timed out waiting for ${marker}`));
-    }, 10_000);
+    }, 30_000);
     const cleanup = () => {
       clearTimeout(timeout);
       child.stdout.off('data', onData);
@@ -256,8 +258,9 @@ test('invalid ports fail before creating an output directory', async () => {
 test('each missing required input fails before creating an output directory', async () => {
   for (const [missingName, expectedError] of [
     ['fixture-responses.json', 'Missing synthetic fixture'],
-    ['period-inputs.json', 'Missing synthetic period fixture'],
     ['logo-dark.svg', 'Missing official DFX logo'],
+    ['index.css', 'Missing app stylesheet'],
+    ['tailwind.config.js', 'Missing Tailwind configuration'],
   ]) {
     let makeDirectoryCalls = 0;
     await assert.rejects(
@@ -272,6 +275,27 @@ test('each missing required input fails before creating an output directory', as
     );
     assert.equal(makeDirectoryCalls, 0);
   }
+});
+
+test('startup refuses to serve a preview whose builder omitted the Tailwind layer', async (t) => {
+  const root = createEvidenceScope(t);
+  let serverCreations = 0;
+
+  await assert.rejects(
+    startPreview({
+      buildPreview: async ({ outdir }) => writeFileSync(join(outdir, 'entry.js'), 'preview'),
+      buildTailwind: async () => {},
+      createHttpServer: () => {
+        serverCreations += 1;
+        return createServer();
+      },
+      processRef: new ProcessHarness(),
+      temporaryParent: root,
+    }),
+    /Tailwind builder did not produce tailwind\.css/,
+  );
+  assert.equal(serverCreations, 0);
+  assert.deepEqual(readdirSync(root), []);
 });
 
 test('shutdown during default-builder loading waits for startup and creates no output', async () => {
@@ -452,7 +476,11 @@ test('the default esbuild child serves and removes its actual bundle on SIGTERM'
   assert.match(bundleName, /^partner-dashboard-visual-/);
   const outputDir = join(root, bundleName);
   assert.equal(existsSync(join(outputDir, 'entry.js')), true);
-  assert.match(await request(port), /partner-dashboard-preview/);
+  assert.equal(existsSync(join(outputDir, 'tailwind.css')), true);
+  const page = await request(port);
+  assert.match(page, /partner-dashboard-preview/);
+  assert.match(page, /href="\/tailwind\.css"/);
+  assert.match(await request(port, '/tailwind.css'), /\.max-w-md/);
 
   child.kill('SIGTERM');
   const [code, signal] = await exited;

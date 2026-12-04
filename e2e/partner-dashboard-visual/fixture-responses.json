@@ -1,50 +1,106 @@
 {
-  "filled:/__partner-preview/fx": {
-    "http": 200,
-    "text": "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-12-01,0.92\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-01,1.10\n"
-  },
-  "filled:/v1/statistic/partner?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z": {
-    "http": 200,
-    "text": "{\"period\":{\"from\":\"2026-11-03T00:00:00.000Z\"},\"totals\":{\"volume\":{\"total\":201337},\"transactions\":{\"total\":1642},\"averageTransactionVolume\":122.6169305724726,\"activeUsers\":952,\"newUsers\":102},\"breakdown\":{\"assets\":[{\"name\":\"BTC\",\"blockchain\":\"Bitcoin\",\"volume\":81668,\"transactions\":522},{\"name\":\"ETH\",\"blockchain\":\"Ethereum\",\"volume\":39376,\"transactions\":386},{\"name\":\"USDC\",\"blockchain\":\"Ethereum\",\"volume\":9291,\"transactions\":99},{\"name\":\"BTC\",\"blockchain\":\"Bitcoin\",\"volume\":28361,\"transactions\":165},{\"name\":\"XMR\",\"blockchain\":\"Monero\",\"volume\":24792,\"transactions\":336}],\"fiatCurrencies\":[{\"name\":\"CHF\",\"volume\":116775,\"transactions\":952},{\"name\":\"EUR\",\"volume\":60401,\"transactions\":493},{\"name\":\"USD\",\"volume\":24161,\"transactions\":197}],\"blockchains\":[{\"name\":\"Bitcoin\",\"volume\":104695,\"transactions\":854},{\"name\":\"Ethereum\",\"volume\":68455,\"transactions\":558},{\"name\":\"Monero\",\"volume\":28187,\"transactions\":230}],\"paymentMethods\":[{\"name\":\"Bank\",\"volume\":128856,\"transactions\":1051},{\"name\":\"OnChain\",\"volume\":50334,\"transactions\":411},{\"name\":\"Card\",\"volume\":22147,\"transactions\":180}]},\"referral\":{\"volume\":38254,\"creditEarned\":906.02,\"creditPaid\":543.61,\"creditOpen\":442.94}}"
-  },
-  "filled:/v1/statistic/partner/timeline?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z&granularity=Day": {
-    "http": 200,
-    "text": "{\"buckets\":[{\"date\":\"2026-11-03T00:00:00.000Z\",\"volume\":{\"buy\":5300,\"sell\":580,\"swap\":172},\"transactions\":{\"buy\":53,\"sell\":4,\"swap\":2}},{\"date\":\"2026-11-04T00:00:00.000Z\",\"volume\":{\"buy\":4060,\"sell\":1815,\"swap\":686},\"transactions\":{\"buy\":35,\"sell\":11,\"swap\":7}},{\"date\":\"2026-11-05T00:00:00.000Z\",\"volume\":{\"buy\":6336,\"sell\":1480,\"swap\":440},\"transactions\":{\"buy\":48,\"sell\":8,\"swap\":4}},{\"date\":\"2026-11-06T00:00:00.000Z\",\"volume\":{\"buy\":3120,\"sell\":750,\"swap\":801},\"transactions\":{\"buy\":30,\"sell\":5,\"swap\":9}},{\"date\":\"2026-11-07T00:00:00.000Z\",\"volume\":{\"buy\":5160,\"sell\":2040,\"swap\":606},\"transactions\":{\"buy\":43,\"sell\":12,\"swap\":6}},{\"date\":\"2026-11-08T00:00:00.000Z\",\"volume\":{\"buy\":7616,\"sell\":1710,\"swap\":339},\"transactions\":{\"buy\":56,\"sell\":9,\"swap\":3}},{\"date\":\"2026-11-09T00:00:00.000Z\",\"volume\":{\"buy\":4104,\"sell\":930,\"swap\":736},\"transactions\":{\"buy\":38,\"sell\":6,\"swap\":8}},{\"date\":\"2026-11-10T00:00:00.000Z\",\"volume\":{\"buy\":6324,\"sell\":2275,\"swap\":520},\"transactions\":{\"buy\":51,\"sell\":13,\"swap\":5}},{\"date\":\"2026-11-11T00:00:00.000Z\",\"volume\":{\"buy\":3168,\"sell\":1400,\"swap\":166},\"transactions\":{\"buy\":33,\"sell\":10,\"swap\":2}},{\"date\":\"2026-11-12T00:00:00.000Z\",\"volume\":{\"buy\":5152,\"sell\":1120,\"swap\":665},\"transactions\":{\"buy\":46,\"sell\":7,\"swap\":7}},{\"date\":\"2026-11-13T00:00:00.000Z\",\"volume\":{\"buy\":3584,\"sell\":720,\"swap\":428},\"transactions\":{\"buy\":28,\"sell\":4,\"swap\":4}},{\"date\":\"2026-11-14T00:00:00.000Z\",\"volume\":{\"buy\":4100,\"sell\":1595,\"swap\":774},\"transactions\":{\"buy\":41,\"sell\":11,\"swap\":9}},{\"date\":\"2026-11-15T00:00:00.000Z\",\"volume\":{\"buy\":6264,\"sell\":1320,\"swap\":588},\"transactions\":{\"buy\":54,\"sell\":8,\"swap\":6}},{\"date\":\"2026-11-16T00:00:00.000Z\",\"volume\":{\"buy\":4752,\"sell\":925,\"swap\":330},\"transactions\":{\"buy\":36,\"sell\":5,\"swap\":3}},{\"date\":\"2026-11-17T00:00:00.000Z\",\"volume\":{\"buy\":0,\"sell\":0,\"swap\":0},\"transactions\":{\"buy\":0,\"sell\":0,\"swap\":0}},{\"date\":\"2026-11-18T00:00:00.000Z\",\"volume\":{\"buy\":3720,\"sell\":1530,\"swap\":505},\"transactions\":{\"buy\":31,\"sell\":9,\"swap\":5}},{\"date\":\"2026-11-19T00:00:00.000Z\",\"volume\":{\"buy\":5984,\"sell\":1140,\"swap\":226},\"transactions\":{\"buy\":44,\"sell\":6,\"swap\":2}},{\"date\":\"2026-11-20T00:00:00.000Z\",\"volume\":{\"buy\":6156,\"sell\":2015,\"swap\":644},\"transactions\":{\"buy\":57,\"sell\":13,\"swap\":7}},{\"date\":\"2026-11-21T00:00:00.000Z\",\"volume\":{\"buy\":4836,\"sell\":1750,\"swap\":416},\"transactions\":{\"buy\":39,\"sell\":10,\"swap\":4}},{\"date\":\"2026-11-22T00:00:00.000Z\",\"volume\":{\"buy\":4992,\"sell\":980,\"swap\":747},\"transactions\":{\"buy\":52,\"sell\":7,\"swap\":9}},{\"date\":\"2026-11-23T00:00:00.000Z\",\"volume\":{\"buy\":3808,\"sell\":640,\"swap\":570},\"transactions\":{\"buy\":34,\"sell\":4,\"swap\":6}},{\"date\":\"2026-11-24T00:00:00.000Z\",\"volume\":{\"buy\":6016,\"sell\":1980,\"swap\":321},\"transactions\":{\"buy\":47,\"sell\":11,\"swap\":3}},{\"date\":\"2026-11-25T00:00:00.000Z\",\"volume\":{\"buy\":2900,\"sell\":1160,\"swap\":688},\"transactions\":{\"buy\":29,\"sell\":8,\"swap\":8}},{\"date\":\"2026-11-26T00:00:00.000Z\",\"volume\":{\"buy\":4872,\"sell\":825,\"swap\":490},\"transactions\":{\"buy\":42,\"sell\":5,\"swap\":5}},{\"date\":\"2026-11-27T00:00:00.000Z\",\"volume\":{\"buy\":7260,\"sell\":2220,\"swap\":220},\"transactions\":{\"buy\":55,\"sell\":12,\"swap\":2}},{\"date\":\"2026-11-28T00:00:00.000Z\",\"volume\":{\"buy\":3848,\"sell\":1350,\"swap\":623},\"transactions\":{\"buy\":37,\"sell\":9,\"swap\":7}},{\"date\":\"2026-11-29T00:00:00.000Z\",\"volume\":{\"buy\":6000,\"sell\":1020,\"swap\":404},\"transactions\":{\"buy\":50,\"sell\":6,\"swap\":4}},{\"date\":\"2026-11-30T00:00:00.000Z\",\"volume\":{\"buy\":4352,\"sell\":2470,\"swap\":1017},\"transactions\":{\"buy\":32,\"sell\":13,\"swap\":9}},{\"date\":\"2026-12-01T00:00:00.000Z\",\"volume\":{\"buy\":4860,\"sell\":1550,\"swap\":552},\"transactions\":{\"buy\":45,\"sell\":10,\"swap\":6}},{\"date\":\"2026-12-02T00:00:00.000Z\",\"volume\":{\"buy\":7192,\"sell\":1225,\"swap\":312},\"transactions\":{\"buy\":58,\"sell\":7,\"swap\":3}}]}"
-  },
-  "empty:/__partner-preview/fx": {
-    "http": 200,
-    "text": "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-12-01,0.92\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-01,1.10\n"
-  },
-  "empty:/v1/statistic/partner?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z": {
-    "http": 200,
-    "text": "{\"period\":{\"from\":\"2026-11-03T00:00:00.000Z\"},\"totals\":{\"volume\":{\"total\":0},\"transactions\":{\"total\":0},\"averageTransactionVolume\":null,\"activeUsers\":0,\"newUsers\":0},\"breakdown\":{\"assets\":[],\"fiatCurrencies\":[],\"blockchains\":[],\"paymentMethods\":[]},\"referral\":{\"volume\":0,\"creditEarned\":0,\"creditPaid\":0,\"creditOpen\":0}}"
-  },
-  "empty:/v1/statistic/partner/timeline?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z&granularity=Day": {
-    "http": 200,
-    "text": "{\"buckets\":[]}"
-  },
-  "suppressed:/__partner-preview/fx": {
-    "http": 200,
-    "text": "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-12-01,0.92\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-01,1.10\n"
-  },
-  "suppressed:/v1/statistic/partner?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z": {
-    "http": 200,
-    "text": "{\"period\":{\"from\":\"2026-11-03T00:00:00.000Z\"},\"totals\":{\"volume\":{\"total\":null},\"transactions\":{\"total\":null},\"averageTransactionVolume\":null,\"activeUsers\":null,\"newUsers\":0},\"breakdown\":{\"assets\":[],\"fiatCurrencies\":[],\"blockchains\":[],\"paymentMethods\":[]},\"referral\":{\"volume\":null,\"creditEarned\":null,\"creditPaid\":null,\"creditOpen\":null},\"meta\":{\"suppressionThreshold\":5}}"
-  },
-  "suppressed:/v1/statistic/partner/timeline?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z&granularity=Day": {
-    "http": 200,
-    "text": "{\"buckets\":[{\"date\":\"2026-11-03T00:00:00.000Z\",\"suppressed\":true,\"volume\":null,\"transactions\":null},{\"date\":\"2026-11-04T00:00:00.000Z\",\"suppressed\":true,\"volume\":null,\"transactions\":null},{\"date\":\"2026-11-05T00:00:00.000Z\",\"volume\":{\"buy\":6336,\"sell\":1480,\"swap\":440},\"transactions\":{\"buy\":48,\"sell\":8,\"swap\":4}},{\"date\":\"2026-11-06T00:00:00.000Z\",\"volume\":{\"buy\":3120,\"sell\":750,\"swap\":801},\"transactions\":{\"buy\":30,\"sell\":5,\"swap\":9}},{\"date\":\"2026-11-07T00:00:00.000Z\",\"volume\":{\"buy\":5160,\"sell\":2040,\"swap\":606},\"transactions\":{\"buy\":43,\"sell\":12,\"swap\":6}},{\"date\":\"2026-11-08T00:00:00.000Z\",\"volume\":{\"buy\":7616,\"sell\":1710,\"swap\":339},\"transactions\":{\"buy\":56,\"sell\":9,\"swap\":3}},{\"date\":\"2026-11-09T00:00:00.000Z\",\"volume\":{\"buy\":4104,\"sell\":930,\"swap\":736},\"transactions\":{\"buy\":38,\"sell\":6,\"swap\":8}},{\"date\":\"2026-11-10T00:00:00.000Z\",\"volume\":{\"buy\":6324,\"sell\":2275,\"swap\":520},\"transactions\":{\"buy\":51,\"sell\":13,\"swap\":5}},{\"date\":\"2026-11-11T00:00:00.000Z\",\"volume\":{\"buy\":3168,\"sell\":1400,\"swap\":166},\"transactions\":{\"buy\":33,\"sell\":10,\"swap\":2}},{\"date\":\"2026-11-12T00:00:00.000Z\",\"volume\":{\"buy\":5152,\"sell\":1120,\"swap\":665},\"transactions\":{\"buy\":46,\"sell\":7,\"swap\":7}},{\"date\":\"2026-11-13T00:00:00.000Z\",\"volume\":{\"buy\":3584,\"sell\":720,\"swap\":428},\"transactions\":{\"buy\":28,\"sell\":4,\"swap\":4}},{\"date\":\"2026-11-14T00:00:00.000Z\",\"volume\":{\"buy\":4100,\"sell\":1595,\"swap\":774},\"transactions\":{\"buy\":41,\"sell\":11,\"swap\":9}},{\"date\":\"2026-11-15T00:00:00.000Z\",\"volume\":{\"buy\":6264,\"sell\":1320,\"swap\":588},\"transactions\":{\"buy\":54,\"sell\":8,\"swap\":6}},{\"date\":\"2026-11-16T00:00:00.000Z\",\"volume\":{\"buy\":4752,\"sell\":925,\"swap\":330},\"transactions\":{\"buy\":36,\"sell\":5,\"swap\":3}},{\"date\":\"2026-11-17T00:00:00.000Z\",\"volume\":{\"buy\":0,\"sell\":0,\"swap\":0},\"transactions\":{\"buy\":0,\"sell\":0,\"swap\":0}},{\"date\":\"2026-11-18T00:00:00.000Z\",\"volume\":{\"buy\":3720,\"sell\":1530,\"swap\":505},\"transactions\":{\"buy\":31,\"sell\":9,\"swap\":5}},{\"date\":\"2026-11-19T00:00:00.000Z\",\"volume\":{\"buy\":5984,\"sell\":1140,\"swap\":226},\"transactions\":{\"buy\":44,\"sell\":6,\"swap\":2}},{\"date\":\"2026-11-20T00:00:00.000Z\",\"volume\":{\"buy\":6156,\"sell\":2015,\"swap\":644},\"transactions\":{\"buy\":57,\"sell\":13,\"swap\":7}},{\"date\":\"2026-11-21T00:00:00.000Z\",\"volume\":{\"buy\":4836,\"sell\":1750,\"swap\":416},\"transactions\":{\"buy\":39,\"sell\":10,\"swap\":4}},{\"date\":\"2026-11-22T00:00:00.000Z\",\"volume\":{\"buy\":4992,\"sell\":980,\"swap\":747},\"transactions\":{\"buy\":52,\"sell\":7,\"swap\":9}},{\"date\":\"2026-11-23T00:00:00.000Z\",\"volume\":{\"buy\":3808,\"sell\":640,\"swap\":570},\"transactions\":{\"buy\":34,\"sell\":4,\"swap\":6}},{\"date\":\"2026-11-24T00:00:00.000Z\",\"volume\":{\"buy\":6016,\"sell\":1980,\"swap\":321},\"transactions\":{\"buy\":47,\"sell\":11,\"swap\":3}},{\"date\":\"2026-11-25T00:00:00.000Z\",\"volume\":{\"buy\":2900,\"sell\":1160,\"swap\":688},\"transactions\":{\"buy\":29,\"sell\":8,\"swap\":8}},{\"date\":\"2026-11-26T00:00:00.000Z\",\"volume\":{\"buy\":4872,\"sell\":825,\"swap\":490},\"transactions\":{\"buy\":42,\"sell\":5,\"swap\":5}},{\"date\":\"2026-11-27T00:00:00.000Z\",\"volume\":{\"buy\":7260,\"sell\":2220,\"swap\":220},\"transactions\":{\"buy\":55,\"sell\":12,\"swap\":2}},{\"date\":\"2026-11-28T00:00:00.000Z\",\"volume\":{\"buy\":3848,\"sell\":1350,\"swap\":623},\"transactions\":{\"buy\":37,\"sell\":9,\"swap\":7}},{\"date\":\"2026-11-29T00:00:00.000Z\",\"volume\":{\"buy\":6000,\"sell\":1020,\"swap\":404},\"transactions\":{\"buy\":50,\"sell\":6,\"swap\":4}},{\"date\":\"2026-11-30T00:00:00.000Z\",\"volume\":{\"buy\":4352,\"sell\":2470,\"swap\":1017},\"transactions\":{\"buy\":32,\"sell\":13,\"swap\":9}},{\"date\":\"2026-12-01T00:00:00.000Z\",\"volume\":{\"buy\":4860,\"sell\":1550,\"swap\":552},\"transactions\":{\"buy\":45,\"sell\":10,\"swap\":6}},{\"date\":\"2026-12-02T00:00:00.000Z\",\"volume\":{\"buy\":7192,\"sell\":1225,\"swap\":312},\"transactions\":{\"buy\":58,\"sell\":7,\"swap\":3}}]}"
-  },
-  "error:/v1/statistic/partner?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z": {
-    "http": 500,
-    "text": "{\"statusCode\":500,\"message\":\"Local preview error state\"}"
-  },
-  "error:/v1/statistic/partner/timeline?from=2026-11-03T00%3A00%3A00.000Z&to=2026-12-02T11%3A00%3A00.000Z&granularity=Day": {
-    "http": 500,
-    "text": "{\"statusCode\":500,\"message\":\"Local preview error state\"}"
-  },
-  "error:/__partner-preview/fx": {
-    "http": 200,
-    "text": "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR.D.CHF.EUR.SP00.A,D,CHF,EUR,SP00,A,2026-12-01,0.92\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-01,1.10\n"
+  "now": "2026-12-02T11:00:00.000Z",
+  "filled": [
+    {
+      "id": 1006,
+      "dfxReference": 900006,
+      "type": "Buy",
+      "state": "Completed",
+      "date": "2026-12-02T09:30:00.000Z",
+      "inputAmount": 1250,
+      "inputAsset": "CHF",
+      "inputPaymentMethod": "Bank",
+      "outputAmount": 0.0125,
+      "outputAsset": "BTC",
+      "outputBlockchain": "Bitcoin",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "CH00 0000 0000 0000 0000 0",
+      "targetAccount": "bc1qsyntheticcustomer0001"
+    },
+    {
+      "id": 1005,
+      "dfxReference": 900005,
+      "type": "Sell",
+      "state": "Completed",
+      "date": "2026-12-01T14:00:00.000Z",
+      "inputAmount": 0.004,
+      "inputAsset": "BTC",
+      "inputBlockchain": "Bitcoin",
+      "inputPaymentMethod": "Crypto",
+      "outputAmount": 420,
+      "outputAsset": "CHF",
+      "outputPaymentMethod": "Bank",
+      "sourceAccount": "BC1QSYNTHETICCUSTOMER0001",
+      "targetAccount": "CH00 0000 0000 0000 0000 1"
+    },
+    {
+      "id": 1004,
+      "dfxReference": 900004,
+      "type": "Buy",
+      "state": "Completed",
+      "date": "2026-11-28T08:15:00.000Z",
+      "inputAmount": 980,
+      "inputAsset": "EUR",
+      "inputPaymentMethod": "Instant",
+      "outputAmount": 0.3,
+      "outputAsset": "ETH",
+      "outputBlockchain": "Ethereum",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "CH00 0000 0000 0000 0000 2",
+      "targetAccount": "0xSyntheticCustomer0002"
+    },
+    {
+      "id": 1003,
+      "dfxReference": 900003,
+      "type": "Sell",
+      "state": "Completed",
+      "date": "2026-11-20T17:45:00.000Z",
+      "inputAmount": 15,
+      "inputAsset": "SOL",
+      "inputBlockchain": "Solana",
+      "inputPaymentMethod": "Crypto",
+      "outputAmount": 760,
+      "outputAsset": "USD",
+      "outputPaymentMethod": "Card",
+      "sourceAccount": "synthetic-solana-customer-0003",
+      "targetAccount": "synthetic-card-target"
+    },
+    {
+      "id": 1002,
+      "dfxReference": 900002,
+      "type": "Swap",
+      "state": "Completed",
+      "date": "2026-11-15T12:00:00.000Z",
+      "inputAmount": 0.01,
+      "inputAsset": "BTC",
+      "inputBlockchain": "Bitcoin",
+      "inputPaymentMethod": "Crypto",
+      "outputAmount": 0.22,
+      "outputAsset": "ETH",
+      "outputBlockchain": "Ethereum",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "bc1qsyntheticcustomer0004",
+      "targetAccount": "0xSyntheticSwapTarget"
+    },
+    {
+      "id": 1001,
+      "dfxReference": 900001,
+      "type": "Buy",
+      "state": "Failed",
+      "date": "2026-11-10T10:00:00.000Z",
+      "inputAmount": 9999,
+      "inputAsset": "CHF",
+      "inputPaymentMethod": "Bank",
+      "outputAmount": 1,
+      "outputAsset": "BTC",
+      "outputBlockchain": "Bitcoin",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "CH00 0000 0000 0000 0000 3",
+      "targetAccount": "bc1qsyntheticfailed"
+    }
+  ],
+  "empty": [],
+  "error": {
+    "message": "Local preview payment error"
   }
 }

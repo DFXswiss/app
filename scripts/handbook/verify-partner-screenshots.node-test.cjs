@@ -17,10 +17,7 @@ const {
   verifyPartnerScreenshots,
 } = require('./verify-partner-screenshots.cjs');
 
-const PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  Buffer.from('scanner-test'),
-]);
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('scanner-test')]);
 const SHA = crypto.createHash('sha256').update(PNG).digest('hex');
 
 function silentOutput() {
@@ -124,7 +121,7 @@ test('rejects unknown CLI arguments without invoking external tools', () => {
   }
 });
 
-test('requires at least 66 generated images independently of both historical design originals', () => {
+test('requires the generated dashboard and sign-in image floor independently of both historical design originals', () => {
   const scope = createScope();
   try {
     const generated = scope.files.filter((filename) => filename.startsWith(GENERATED_PREFIX));
@@ -402,7 +399,7 @@ test('rejects SHA256 and normalized OCR token mismatches', async (t) => {
   });
 });
 
-test('approves all 68 images with installed-tool semantics and normalized OCR', () => {
+test('approves the complete discovered image set with installed-tool semantics and normalized OCR', () => {
   const scope = createScope();
   try {
     const { captured, result } = verify(scope);
@@ -425,7 +422,9 @@ test('bootstrap prints normalized review data without writing any scoped file', 
         : scope.baseline;
       return path.join(directory, filename);
     });
-    const before = new Map([scope.manifestPath, ...scopedPaths].map((filePath) => [filePath, fs.readFileSync(filePath)]));
+    const before = new Map(
+      [scope.manifestPath, ...scopedPaths].map((filePath) => [filePath, fs.readFileSync(filePath)]),
+    );
     const { captured, result } = verify(scope, { args: ['--bootstrap'] });
     assert.deepEqual(result, { active: true, bootstrap: true, count: EXPECTED_TOTAL });
     assert.match(captured.error[0], /read-only output/u);

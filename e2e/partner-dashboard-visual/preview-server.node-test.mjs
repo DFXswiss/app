@@ -41,7 +41,6 @@ function createScope() {
   writeFileSync(join(outputDir, 'entry.bin'), 'binary');
   writeFileSync(join(outputDir, 'nested', 'entry.css'), 'body{}');
   writeFileSync(join(root, 'fixture-responses.json'), '{"fixture":true}');
-  writeFileSync(join(root, 'period-inputs.json'), '{"period":true}');
   writeFileSync(join(root, 'logo.svg'), '<svg/>');
   writeFileSync(join(root, 'outside.txt'), 'outside');
   symlinkSync(join(root, 'outside.txt'), join(outputDir, 'outside-link.txt'));
@@ -54,7 +53,6 @@ function createScope() {
     html: '<!doctype html><title>Preview</title>',
     logoPath: join(root, 'logo.svg'),
     outputDir,
-    periodInputsPath: join(root, 'period-inputs.json'),
   });
   return { handler, outputDir, root };
 }
@@ -149,7 +147,6 @@ test('serves the page, committed fixtures, logo and contained bundle files', asy
     for (const [url, type, body] of [
       ['/', 'text/html; charset=utf-8', '<!doctype html><title>Preview</title>'],
       ['/fixture-responses.json', 'application/json; charset=utf-8', '{"fixture":true}'],
-      ['/period-inputs.json', 'application/json; charset=utf-8', '{"period":true}'],
       ['/logo.svg', 'image/svg+xml', '<svg/>'],
       ['/entry.js?cache=1', 'text/javascript; charset=utf-8', 'window.preview = true;'],
       ['/entry.bin', 'application/octet-stream', 'binary'],
