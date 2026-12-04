@@ -17,7 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { sortStrings, listPngFiles, resolveGroupKeys } = require('./groups');
+const { sortStrings, listPngFiles, parseBadges, resolveGroupKeys } = require('./groups');
 
 // --- Floor guards (today's counts minus a small buffer; never exact) ---
 const MIN_SCREENSHOTS = 170;
@@ -266,20 +266,6 @@ function assertValidPng(filePath) {
   }
 }
 
-/** Project / platform badges from Playwright naming conventions. */
-function parseBadges(filename) {
-  if (/-chromium-metamask-darwin\.png$/i.test(filename)) {
-    return { project: 'chromium-metamask', platform: 'darwin' };
-  }
-  if (/-chromium-darwin\.png$/i.test(filename)) {
-    return { project: 'chromium', platform: 'darwin' };
-  }
-  // The CI baselines of the visual gate (.github/workflows/visual.yml).
-  if (/-chromium-linux\.png$/i.test(filename)) {
-    return { project: 'chromium', platform: 'linux' };
-  }
-  return { project: null, platform: null };
-}
 
 function titleFromFilename(filename) {
   return filename.replace(/\.png$/i, '');

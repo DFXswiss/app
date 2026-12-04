@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import {
+  BASELINE_DIR,
+  batches,
+  commitBatches,
+  main,
+  planChanges,
+  readCommitted,
+  readShards,
+  runEntry,
+  specOf,
+} from './commit-baselines.mjs';
+
+const PNG = (tag) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tag)]);
+const A = 'a.spec.ts-one-chromium-linux.png';
+const B = 'b.spec.ts-two-chromium-linux.png';
+
+function tmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'visual-commit-'));
+}
+
+function shards(files = [[A], [B], [], []], { sha = 'abc', branch = 'feature', bytes = {} } = {}) {
+  const root = tmp();
+  files.forEach((names, index) => {
+    const dir = path.join(root, `visual-baselines-${index + 1}`);
+    fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sha.txt'), `${index === 3 && sha === 'split' ? 'other' : sha}\n`);
+    fs.writeFileSync(path.join(dir, 'branch.txt'), `${branch}\n`);
+    fs.writeFileSync(path.join(dir, 'written.txt'), names.join('\n'));
+    for (const name of names) fs.writeFileSync(path.join(dir, 'files', name), bytes[name] ?? PNG(name));
+  });
+  fs.mkdirSync(path.join(root, 'unrelated'));
+  return root;
+}
+
+test('specOf names the spec of a baseline', () => {
+  assert.equal(specOf(A), 'a.spec.ts');
+  assert.equal(specOf('loose.png'), undefined);
+});
+
+test('readShards returns the commit, the branch and the rendered files', () => {
+  const { sha, branch, rendered } = readShards(shards());
+  assert.equal(sha, 'abc');
+  assert.equal(branch, 'feature');
+  assert.deepEqual([...rendered.keys()], [A, B]);
+});
+
+test('readShards refuses incomplete, inconsistent and foreign uploads', () => {
+  assert.throws(() => readShards(shards([[A]])), /expected 4 shards, got 1/);
+  assert.throws(() => readShards(shards(undefined, { sha: 'split' })), /different commits/);
+  assert.throws(() => readShards(shards([['../evil.png'], [], [], []])), /refused file name/);
+  assert.throws(() => readShards(shards([[A], [A], [], []])), /rendered twice/);
+  assert.throws(() => readShards(shards([[A], [], [], []], { bytes: { [A]: Buffer.from('nope') } })), /not a PNG/);
+  assert.throws(() => readShards(shards([[], [], [], []])), /rendered no screenshot/);
+});
+
+test('planChanges adds new and changed files and removes orphans and the macOS baselines of rendered specs', () => {
+  const rendered = new Map([
+    [A, PNG('new')],
+    [B, PNG('same')],
+  ]);
+  const committed = new Map([
+    [A, PNG('old')],
+    [B, PNG('same')],
+    ['a.spec.ts-gone-chromium-linux.png', PNG('x')],
+    ['a.spec.ts-one-chromium-darwin.png', PNG('x')],
+    ['live.spec.ts-one-chromium-darwin.png', PNG('x')],
+    ['loose-chromium-darwin.png', PNG('x')],
+  ]);
+  const { additions, deletions } = planChanges(rendered, committed);
+  assert.deepEqual(
+    additions.map((item) => item.path),
+    [`${BASELINE_DIR}/${A}`],
+  );
+  assert.equal(additions[0].contents, PNG('new').toString('base64'));
+  assert.deepEqual(
+    deletions.map((item) => item.path),
+    [`${BASELINE_DIR}/a.spec.ts-gone-chromium-linux.png`, `${BASELINE_DIR}/a.spec.ts-one-chromium-darwin.png`],
+  );
+  assert.equal(planChanges(new Map([[A, PNG('n')]]), new Map()).additions.length, 1);
+});
+
+test('batches keeps each commit below the limit and puts the deletions first', () => {
+  const additions = ['aaaa', 'bbbb', 'cc'].map((contents, index) => ({ path: `p${index}`, contents }));
+  const parts = batches({ additions, deletions: [{ path: 'd' }] }, 6);
+  assert.deepEqual(
+    parts.map((part) => [part.additions.map((item) => item.path), part.deletions.length]),
+    [
+      [['p0'], 1],
+      [['p1', 'p2'], 0],
+    ],
+  );
+  assert.deepEqual(batches({ additions: [], deletions: [{ path: 'd' }] }).length, 1);
+});
+
+function fakeFetch(answers) {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    const answer = answers.shift();
+    return { ok: answer.ok ?? true, json: async () => answer.body };
+  };
+  return { impl, calls };
+}
+
+const committed = (oid) => ({ body: { data: { createCommitOnBranch: { commit: { oid, url: `u/${oid}` } } } } });
+
+test('commitBatches chains the commits from the rendered head', async () => {
+  const { impl, calls } = fakeFetch([committed('c1'), committed('c2')]);
+  const urls = await commitBatches({
+    parts: [
+      { additions: [{ path: 'x', contents: 'y' }], deletions: [] },
+      { additions: [], deletions: [{ path: 'z' }] },
+    ],
+    sha: 'abc',
+    branch: 'feature',
+    repository: 'o/r',
+    runUrl: 'run',
+    token: 't',
+    fetchImpl: impl,
+  });
+  assert.deepEqual(urls, ['u/c1', 'u/c2']);
+  assert.equal(calls[0].body.variables.input.expectedHeadOid, 'abc');
+  assert.equal(calls[1].body.variables.input.expectedHeadOid, 'c1');
+  assert.equal(calls[0].headers.authorization, 'bearer t');
+  assert.equal(calls[1].body.variables.input.message.headline, 'Update visual baselines in CI (2/2)');
+});
+
+test('commitBatches stops on an error answer', async () => {
+  const parts = [{ additions: [], deletions: [] }];
+  const base = { parts, sha: 'a', branch: 'b', repository: 'o/r', runUrl: 'r', token: 't' };
+  await assert.rejects(
+    commitBatches({ ...base, fetchImpl: fakeFetch([{ body: { errors: [{ message: 'moved' }] } }]).impl }),
+    /moved/,
+  );
+  await assert.rejects(commitBatches({ ...base, fetchImpl: fakeFetch([{ ok: false, body: { message: 'no' } }]).impl }), /no/);
+});
+
+test('readCommitted reads linux and darwin baselines only', () => {
+  const root = tmp();
+  assert.equal(readCommitted(root).size, 0);
+  fs.mkdirSync(path.join(root, BASELINE_DIR), { recursive: true });
+  fs.writeFileSync(path.join(root, BASELINE_DIR, A), 'l');
+  fs.writeFileSync(path.join(root, BASELINE_DIR, 'a.spec.ts-one-chromium-darwin.png'), 'd');
+  fs.writeFileSync(path.join(root, BASELINE_DIR, 'manual.png'), 'm');
+  assert.deepEqual([...readCommitted(root).keys()].sort(), [A, 'a.spec.ts-one-chromium-darwin.png']);
+});
+
+test('main commits the changes, or nothing when they match', async () => {
+  const lines = [];
+  const env = { REPOSITORY: 'o/r', RUN_URL: 'run', GH_TOKEN: 't' };
+  const { impl } = fakeFetch([committed('c1')]);
+  const urls = await main({ env, artifactsDir: shards(), checkoutDir: tmp(), fetchImpl: impl, log: (line) => lines.push(line) });
+  assert.deepEqual(urls, ['u/c1']);
+  assert.deepEqual(lines, ['rendered 2, changed or new 2, removed 0', 'committed u/c1']);
+
+  const checkout = tmp();
+  fs.mkdirSync(path.join(checkout, BASELINE_DIR), { recursive: true });
+  fs.writeFileSync(path.join(checkout, BASELINE_DIR, A), PNG(A));
+  fs.writeFileSync(path.join(checkout, BASELINE_DIR, B), PNG(B));
+  const quiet = [];
+  assert.deepEqual(await main({ env, artifactsDir: shards(), checkoutDir: checkout, log: (line) => quiet.push(line) }), []);
+  assert.deepEqual(quiet, ['rendered 2, changed or new 0, removed 0', 'The baselines already match. Nothing to commit.']);
+});
+
+test('main defaults read the working directory', async () => {
+  const cwd = process.cwd();
+  const root = tmp();
+  fs.renameSync(shards(), path.join(root, 'artifacts'));
+  process.chdir(root);
+  const original = { log: console.log, fetch: globalThis.fetch };
+  console.log = () => undefined;
+  globalThis.fetch = fakeFetch([committed('c')]).impl;
+  try {
+    assert.deepEqual(await main(), ['u/c']);
+  } finally {
+    console.log = original.log;
+    globalThis.fetch = original.fetch;
+    process.chdir(cwd);
+  }
+});
+
+test('runEntry runs only as the entry point', async () => {
+  assert.equal(await runEntry(undefined, async () => 'ran'), null);
+  assert.equal(await runEntry('/elsewhere.mjs', async () => 'ran'), null);
+  const self = new URL('./commit-baselines.mjs', import.meta.url).pathname;
+  assert.equal(await runEntry(self, async () => 'ran'), 'ran');
+});
