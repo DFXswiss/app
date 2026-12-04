@@ -46,6 +46,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { passkeyErrorText } from './passkey-error-text';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -55,6 +56,8 @@ type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
 const PASSKEY_DID_NOT_UNLOCK =
   'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+
+const OWN_PLACE_TEXTS = [PASSKEY_UNKNOWN_HEADING, PASSKEY_WALLET_NAME_REJECTED];
 
 declare global {
   interface Window {
@@ -200,7 +203,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setView('error');
       return;
     }
-    setSheetError(PASSKEY_GENERIC_ERROR);
+    // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else keeps the
+    // generic sentence, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
+    // and field above, so they do not stand here for another ceremony.
+    const text = passkeyErrorText(caught);
+    setSheetError(text === undefined || OWN_PLACE_TEXTS.includes(text) ? PASSKEY_GENERIC_ERROR : text);
     setView('error');
   }
 
@@ -241,7 +248,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     });
   }
 
-  // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
+  // "Create a new wallet" first shows the welcome step; the passkey prompt only opens from its button.
   function openWelcome(origin: WelcomeOrigin): void {
     welcomeOriginRef.current = origin;
     setWalletName(defaultPasskeyWalletName(new Date()));
@@ -441,10 +448,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   if (view === 'error') {
-    const message =
-      sheetError === PASSKEY_PRF_UNSUPPORTED || sheetError === PASSKEY_SEED_MISMATCH
-        ? sheetError
-        : PASSKEY_GENERIC_ERROR;
+    // applyCeremonyError sets the sentence together with this view; a retry clears it only while the preparing
+    // card shows.
+    const message = sheetError as string;
     return (
       <StyledVerticalStack gap={2} center>
         <p role="alert" className="text-center text-dfxRed-150">

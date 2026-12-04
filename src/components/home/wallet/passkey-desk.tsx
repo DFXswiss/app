@@ -28,6 +28,7 @@ import {
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
+import { lastUnshownErrorCode } from './passkey-error-text';
 import { passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
@@ -161,9 +162,12 @@ async function readClientCapabilities(): Promise<Record<string, boolean> | undef
 
 function diagnosticRecord(report: PlatformReport, capabilities: Record<string, boolean> | undefined): DiagnosticPayload {
   const prf = diagnosticPrf(report.prf);
+  // The code of the last failure that showed the general sentence: the screen never names it, the diagnostic does.
+  const errorCode = lastUnshownErrorCode();
   return passkeyDiagnostic({
     stage: 'Capability',
     outcome: 'completed',
+    ...(errorCode === undefined ? {} : { errorName: errorCode }),
     ...(prf === undefined ? {} : { prf }),
     ...(report.os === undefined ? {} : { os: report.os }),
     ...(capabilities === undefined ? {} : { clientCapabilities: capabilities }),

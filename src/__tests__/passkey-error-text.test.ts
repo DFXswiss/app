@@ -1,0 +1,340 @@
+// passkey-host imports the wallet SDK for RP_IDS; none of its SDK use runs here.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
+
+import { readdirSync, readFileSync, statSync } from 'fs';
+import { join } from 'path';
+import {
+  lastUnshownErrorCode,
+  PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_ERROR_DESTINATION,
+  PASSKEY_ERROR_DID_NOT_UNLOCK,
+  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_FRAMED,
+  PASSKEY_ERROR_FUNDS,
+  PASSKEY_ERROR_IN_APP,
+  PASSKEY_ERROR_LOGIN_MISMATCH,
+  PASSKEY_ERROR_NOT_CONFIRMED,
+  PASSKEY_ERROR_NOT_SENT,
+  PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  PASSKEY_ERROR_PAYMENT_MISMATCH,
+  PASSKEY_ERROR_PLATFORM,
+  PASSKEY_ERROR_PRF,
+  PASSKEY_ERROR_RATE_LIMITED,
+  PASSKEY_ERROR_SEED_MISMATCH,
+  PASSKEY_ERROR_SESSION,
+  PASSKEY_ERROR_SYNCING,
+  PASSKEY_ERROR_UNKNOWN_PASSKEY,
+  PASSKEY_ERROR_UNREACHABLE,
+  PASSKEY_ERROR_WALLET_NAME,
+  PASSKEY_ERROR_WRONG_HOST,
+  PASSKEY_ERROR_WRONG_NETWORK,
+  passkeyErrorMessage,
+  passkeyErrorText,
+  resetUnshownErrorCode,
+  WALLET_API_ERROR_TEXTS,
+  WALLET_PACKAGE_ERROR_TEXTS,
+} from '../components/home/wallet/passkey-error-text';
+import {
+  PASSKEY_IN_APP_HEADING,
+  PASSKEY_PLATFORM_BLOCK,
+  PASSKEY_PRF_UNSUPPORTED,
+  PASSKEY_SEED_MISMATCH,
+  PASSKEY_UNKNOWN_HEADING,
+  PASSKEY_WRONG_HOST,
+  passkeyMessage,
+} from '../components/home/wallet/passkey-host';
+import { PASSKEY_WALLET_NAME_REJECTED } from '../components/home/wallet/passkey-wallet-name';
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import italian from '../translations/languages/it.json';
+
+beforeEach(() => resetUnshownErrorCode());
+
+// The shapes the packages throw, as in their sources: @dfx.swiss/core's ApiException (statusCode, message, code;
+// packages/core/src/definitions/error.ts) and @dfx.swiss/wallet's WalletError (code, message, cause;
+// packages/wallet/src/util/errors.ts). Their ES module builds are not transformed by this Jest setup.
+class ApiException extends Error {
+  constructor(
+    readonly statusCode: number,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'ApiException';
+  }
+}
+
+class WalletError extends Error {
+  constructor(
+    readonly code: string,
+    message?: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message ?? code, options);
+    this.name = new.target.name;
+  }
+}
+
+class PasskeyError extends WalletError {}
+
+class BitcoinSubmitError extends WalletError {
+  constructor(
+    code: 'submit-unknown' | 'submit-refused',
+    message: string,
+    readonly prepared: unknown,
+    readonly signed: unknown,
+    options?: { cause?: unknown },
+  ) {
+    super(code, message, options);
+  }
+}
+
+// wallet-api answers `{ statusCode, code, message }` with `message` repeating `code`; @dfx.swiss/core turns it into an
+// ApiException with `code` set.
+function apiError(code: string, status = 400): ApiException {
+  return new ApiException(status, code, code);
+}
+
+describe('wallet-api codes', () => {
+  it.each(Object.entries(WALLET_API_ERROR_TEXTS))('%s', (code, text) => {
+    expect(passkeyErrorMessage(apiError(code))).toBe(text ?? PASSKEY_ERROR_FALLBACK);
+    expect(passkeyErrorText(apiError(code))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  it('shows the examples of the measure', () => {
+    expect(passkeyMessage(apiError('DestinationWrongNetwork'))).toBe(
+      'This address belongs to another Bitcoin network.',
+    );
+    expect(passkeyMessage(apiError('InsufficientFunds', 422))).toBe(
+      'Your balance is not enough for this (including the network fee).',
+    );
+    expect(passkeyMessage(apiError('ChainSyncStale', 503))).toBe(
+      'The data is being updated. Please try again in a minute.',
+    );
+    expect(PASSKEY_ERROR_WRONG_NETWORK).toBe(passkeyMessage(apiError('DestinationWrongNetwork')));
+    expect(PASSKEY_ERROR_FUNDS).toBe(passkeyMessage(apiError('InsufficientFunds')));
+    expect(PASSKEY_ERROR_SYNCING).toBe(passkeyMessage(apiError('ChainSyncStale')));
+  });
+});
+
+describe('wallet package codes', () => {
+  it.each(Object.entries(WALLET_PACKAGE_ERROR_TEXTS))('%s', (code, text) => {
+    const error = /^[A-Z]/.test(code)
+      ? new DOMException('The operation either timed out or was not allowed.', code)
+      : new WalletError(code, `internal detail of ${code}`);
+    expect(passkeyErrorMessage(error)).toBe(text ?? PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  it('has a text for every code the installed @dfx.swiss/wallet throws', () => {
+    const root = join(__dirname, '../../node_modules/@dfx.swiss/wallet/dist');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const path = join(dir, entry);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (path.endsWith('.js')) files.push(path);
+      }
+    };
+    walk(root);
+    // WalletError and its subclasses with a code argument; SparkSendMismatchError takes a reason, not a code.
+    const pattern = /(?:new (?:Wallet|Passkey|BitcoinSubmit)Error|super)\(\s*'([a-z0-9-]+)'/g;
+    const codes = new Set<string>();
+    for (const file of files) {
+      for (const match of readFileSync(file, 'utf8').matchAll(pattern)) codes.add(match[1]);
+    }
+    expect(codes.size).toBeGreaterThan(40);
+    const missing = [...codes].filter((code) => !(code in WALLET_PACKAGE_ERROR_TEXTS));
+    expect(missing).toEqual([]);
+  });
+});
+
+describe('errors without a code', () => {
+  it.each([
+    [0, PASSKEY_ERROR_UNREACHABLE],
+    [401, PASSKEY_ERROR_SESSION],
+    [429, PASSKEY_ERROR_RATE_LIMITED],
+    [502, PASSKEY_ERROR_UNREACHABLE],
+    [503, PASSKEY_ERROR_UNREACHABLE],
+    [504, PASSKEY_ERROR_UNREACHABLE],
+  ])('status %s', (status, text) => {
+    expect(passkeyMessage(new ApiException(status, 'Network error: Failed to fetch'))).toBe(text);
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('keeps another status out of the screen and in the diagnostic', () => {
+    expect(passkeyMessage(new ApiException(500, 'Internal Server Error'))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBe('HTTP 500');
+  });
+
+  it('treats a failed fetch outside the SDK as unreachable', () => {
+    expect(passkeyMessage(new TypeError('Failed to fetch'))).toBe(PASSKEY_ERROR_UNREACHABLE);
+    expect(passkeyMessage(new TypeError('NetworkError when attempting to fetch resource.'))).toBe(
+      PASSKEY_ERROR_UNREACHABLE,
+    );
+    expect(passkeyMessage(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(
+      PASSKEY_ERROR_FALLBACK,
+    );
+  });
+
+  it('never shows a raw message', () => {
+    expect(passkeyMessage(new Error('wallet-api returned no session token'))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(passkeyMessage(new Error('Invalid amount in sats: 1.5'))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(passkeyMessage(new Error(''))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(passkeyMessage('nope')).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(passkeyMessage(undefined)).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(passkeyMessage(null)).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('shows the texts the wallet throws itself', () => {
+    for (const text of PASSKEY_APP_ERROR_TEXTS) expect(passkeyMessage(new Error(text))).toBe(text);
+  });
+});
+
+describe('unknown codes', () => {
+  it('shows the fallback and keeps a new code for the diagnostic', () => {
+    expect(passkeyMessage(apiError('SomethingNew', 409))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBe('SomethingNew');
+    expect(passkeyMessage(new WalletError('brand-new-code', 'detail'))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBe('brand-new-code');
+  });
+
+  it('keeps the last unshown code when a later failure has a text', () => {
+    passkeyMessage(apiError('SomethingNew'));
+    passkeyMessage(apiError('InsufficientFunds'));
+    expect(lastUnshownErrorCode()).toBe('SomethingNew');
+    resetUnshownErrorCode();
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('does not take a property of every object for a code', () => {
+    for (const code of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(passkeyMessage({ code })).toBe(PASSKEY_ERROR_FALLBACK);
+      expect(lastUnshownErrorCode()).toBe(code);
+    }
+    expect(passkeyMessage({ name: 'constructor', message: 'x' })).toBe(PASSKEY_ERROR_FALLBACK);
+  });
+
+  it('ignores an empty code', () => {
+    expect(passkeyMessage(new ApiException(503, 'Service Unavailable', ''))).toBe(PASSKEY_ERROR_UNREACHABLE);
+  });
+});
+
+describe('wrapped errors', () => {
+  const signed = {};
+
+  it('reads the code of the error an app error wraps', () => {
+    const wrapped = new Error('outer', { cause: apiError('DestinationWrongNetwork') });
+    expect(passkeyMessage(wrapped)).toBe(PASSKEY_ERROR_WRONG_NETWORK);
+    expect(passkeyMessage({ body: { code: 'InsufficientFunds' } })).toBe(PASSKEY_ERROR_FUNDS);
+    expect(passkeyMessage({ data: { error: { response: { statusCode: 0 } } } })).toBe(PASSKEY_ERROR_UNREACHABLE);
+  });
+
+  it('takes the refusal under submit-refused', () => {
+    const refused = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
+      cause: apiError('PrepareExpired', 410),
+    });
+    expect(passkeyMessage(refused)).toBe(PASSKEY_ERROR_EXPIRED);
+    const plain = new BitcoinSubmitError('submit-refused', 'refused', signed, signed, {
+      cause: apiError('BadRequest'),
+    });
+    expect(passkeyMessage(plain)).toBe(PASSKEY_ERROR_NOT_SENT);
+    expect(passkeyMessage(new WalletError('submit-refused'))).toBe(PASSKEY_ERROR_NOT_SENT);
+  });
+
+  it('never says nothing was sent when the outcome of a submit is unknown', () => {
+    const unknown = new BitcoinSubmitError('submit-unknown', 'lost', signed, signed, {
+      cause: new ApiException(0, 'Network error: Failed to fetch'),
+    });
+    expect(passkeyMessage(unknown)).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
+    const expired = new BitcoinSubmitError('submit-unknown', 'lost', signed, signed, {
+      cause: apiError('PrepareExpired', 410),
+    });
+    expect(passkeyMessage(expired)).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
+  });
+
+  it('takes the answer under provider-unavailable', () => {
+    const provider = new WalletError('provider-unavailable', 'down', { cause: apiError('ChainSyncStale', 503) });
+    expect(passkeyMessage(provider)).toBe(PASSKEY_ERROR_SYNCING);
+    expect(passkeyMessage(new WalletError('provider-unavailable', 'down', { cause: new Error('x') }))).toBe(
+      PASSKEY_ERROR_UNREACHABLE,
+    );
+  });
+
+  it('stops at a self-referencing error', () => {
+    const loop: Record<string, unknown> = { message: 'loop' };
+    loop.cause = loop;
+    expect(passkeyMessage(loop)).toBe(PASSKEY_ERROR_FALLBACK);
+    const deep = { cause: { cause: { cause: { cause: { code: 'InsufficientFunds' } } } } };
+    expect(passkeyMessage(deep)).toBe(PASSKEY_ERROR_FALLBACK);
+  });
+
+  it('reads a passkey error and a DOMException by name', () => {
+    expect(passkeyMessage(new PasskeyError('ceremony-cancelled', 'x'))).toBe(PASSKEY_ERROR_NOT_CONFIRMED);
+    expect(passkeyMessage(new DOMException('denied', 'NotAllowedError'))).toBe(PASSKEY_ERROR_NOT_CONFIRMED);
+  });
+});
+
+describe('texts', () => {
+  it('repeats the texts of the other wallet modules exactly', () => {
+    expect(PASSKEY_ERROR_PRF).toBe(PASSKEY_PRF_UNSUPPORTED);
+    expect(PASSKEY_ERROR_SEED_MISMATCH).toBe(PASSKEY_SEED_MISMATCH);
+    expect(PASSKEY_ERROR_UNKNOWN_PASSKEY).toBe(PASSKEY_UNKNOWN_HEADING);
+    expect(PASSKEY_ERROR_PLATFORM).toBe(PASSKEY_PLATFORM_BLOCK);
+    expect(PASSKEY_ERROR_WRONG_HOST).toBe(PASSKEY_WRONG_HOST);
+    expect(PASSKEY_ERROR_IN_APP).toBe(PASSKEY_IN_APP_HEADING);
+    expect(PASSKEY_ERROR_WALLET_NAME).toBe(PASSKEY_WALLET_NAME_REJECTED);
+    expect(PASSKEY_APP_ERROR_TEXTS).toContain(PASSKEY_SEED_MISMATCH);
+    expect(PASSKEY_ERROR_DESTINATION).not.toBe(PASSKEY_ERROR_WRONG_NETWORK);
+  });
+
+  // These modules import the SDKs at load, which this Jest setup does not transform, so the test reads their
+  // sources: each text stands there exactly as this module repeats it.
+  it.each([
+    ['passkey-frame-note.tsx', [PASSKEY_ERROR_FRAMED]],
+    ['connect-passkey.tsx', [PASSKEY_ERROR_DID_NOT_UNLOCK]],
+    ['passkey-send-review.ts', PASSKEY_APP_ERROR_TEXTS.slice(1, 2).concat(PASSKEY_APP_ERROR_TEXTS.slice(5, 8))],
+    ['passkey-dfx-account.ts', PASSKEY_APP_ERROR_TEXTS.slice(2, 4)],
+    ['passkey-payment.ts', PASSKEY_APP_ERROR_TEXTS.slice(4, 5)],
+    ['passkey-desk.tsx', PASSKEY_APP_ERROR_TEXTS.slice(8, 9)],
+  ])('repeats the texts of %s exactly', (file, texts) => {
+    const source = readFileSync(join(__dirname, '../components/home/wallet', file), 'utf8');
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) expect(source).toContain(`'${text}'`);
+  });
+
+  it('lists every text the wallet modules throw themselves', () => {
+    expect(PASSKEY_APP_ERROR_TEXTS).toHaveLength(9);
+    expect(PASSKEY_APP_ERROR_TEXTS.slice(1, 4)).toEqual([
+      PASSKEY_ERROR_PAYMENT_MISMATCH,
+      PASSKEY_ERROR_LOGIN_MISMATCH,
+      'The DFX session does not belong to this wallet. Nothing was signed.',
+    ]);
+  });
+
+  it('translates every text in German, French and Italian', () => {
+    const texts = new Set<string>([
+      PASSKEY_ERROR_FALLBACK,
+      ...PASSKEY_APP_ERROR_TEXTS,
+      ...Object.values(WALLET_API_ERROR_TEXTS).filter((text): text is string => text !== null),
+      ...Object.values(WALLET_PACKAGE_ERROR_TEXTS).filter((text): text is string => text !== null),
+    ]);
+    for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+      const home = messages as Record<string, string>;
+      for (const text of texts) {
+        expect([text, typeof home[text]]).toEqual([text, 'string']);
+        expect(home[text].trim()).not.toBe('');
+        expect(home[text]).not.toBe(text);
+      }
+    }
+  });
+
+  it('says the bitcoin is safe in the general sentence', () => {
+    expect((de['screens/home'] as Record<string, string>)[PASSKEY_ERROR_FALLBACK]).toBe(
+      'Etwas ist schiefgelaufen. Dein Bitcoin ist sicher. Bitte versuche es erneut.',
+    );
+  });
+});

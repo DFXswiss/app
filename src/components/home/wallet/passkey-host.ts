@@ -1,4 +1,5 @@
 import { RP_IDS, type PlatformReport, type WalletEnv } from '@dfx.swiss/wallet';
+import { PASSKEY_ERROR_SEED_MISMATCH, PASSKEY_ERROR_UNKNOWN_PASSKEY, passkeyErrorMessage } from './passkey-error-text';
 
 // DEV and STG are not subdomains of the production relying party app.dfx.swiss. A page on a test host
 // therefore cannot ask the browser for the production passkey (WebAuthn only accepts an RP ID that is the
@@ -10,13 +11,14 @@ export const PASSKEY_PLATFORM_BLOCK = 'This browser has no passkey support';
 export const PASSKEY_GENERIC_ERROR = 'Something went wrong. Please try again.';
 export const PASSKEY_LOGIN_HEADING = 'Log in with your device';
 export const PASSKEY_PREPARING = 'Preparing your login…';
-export const PASSKEY_CHOICE_HEADING = 'Do you already have an account?';
-export const PASSKEY_EXISTING = 'Log in with existing account';
-export const PASSKEY_CREATE = 'Open a new account';
+// The entry speaks of the wallet, not of an account (M-14 of the passkey wallet gap analysis).
+export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX wallet?';
+export const PASSKEY_EXISTING = 'Log in with existing wallet';
+export const PASSKEY_CREATE = 'Create a new wallet';
 export const PASSKEY_RETRY = 'Try again';
-export const PASSKEY_UNKNOWN_HEADING = 'This passkey is not an account';
+export const PASSKEY_UNKNOWN_HEADING = PASSKEY_ERROR_UNKNOWN_PASSKEY;
 export const PASSKEY_UNKNOWN_BODY =
-  'This device offered a passkey that DFX does not recognize. Open a new account. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.';
+  'This device offered a passkey that DFX does not recognize. Create a new wallet. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.';
 export const PASSKEY_IN_APP_HEADING = 'Open this page in your browser';
 export const PASSKEY_IN_APP_BODY =
   'Passkeys do not work inside Telegram or other in-app browsers. Open this page in Safari or Chrome to log in.';
@@ -27,8 +29,7 @@ export const PASSKEY_LINK_COPIED = 'Copied';
 export const PASSKEY_PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on this device.';
 // The account already holds addresses of another seed than this passkey derives (WalletApiAuth state
 // `seed-mismatch`). The wallet does not open on the wrong seed.
-export const PASSKEY_SEED_MISMATCH =
-  'This passkey does not match the addresses of this account. The wallet was not opened.';
+export const PASSKEY_SEED_MISMATCH = PASSKEY_ERROR_SEED_MISMATCH;
 
 export function passkeySeedMismatch(error: unknown): boolean {
   return error instanceof Error && error.message === PASSKEY_SEED_MISMATCH;
@@ -113,7 +114,8 @@ export function passkeyPlatformView(report: PlatformReport | undefined): Passkey
   return 'ready';
 }
 
+// The text for a failure: never the raw message of an error, only the text for its code, a text the wallet threw
+// itself, or the fallback (passkey-error-text.ts).
 export function passkeyMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim() !== '') return error.message;
-  return PASSKEY_GENERIC_ERROR;
+  return passkeyErrorMessage(error);
 }
