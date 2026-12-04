@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: Compliance Tag list page

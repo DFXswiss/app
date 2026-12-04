@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page } from './visual/fixtures';
 
 // Utils.isJwt rejects "="
 function handbookJwt(): string {

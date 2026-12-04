@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const IBAN = 'CH9300762011623852957';
 const ADDRESS = '0x1111111111111111111111111111111111111111';

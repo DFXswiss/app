@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: a connection the user cancels in an injected wallet (MetaMask) ends back at the

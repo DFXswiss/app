@@ -1,5 +1,5 @@
 // Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 type UnassignedBankTxFixture = {
   id: number;

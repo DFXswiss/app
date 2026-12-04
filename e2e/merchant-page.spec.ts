@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './visual/fixtures';
 
 /**
  * Visual baselines for the merchant page on /pl?merchant=<route>.

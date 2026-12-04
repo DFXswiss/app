@@ -1,4 +1,4 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, Page, test } from './visual/fixtures';
 import { fulfillJson, kycInfoFixture } from './helpers/merged-redirect-fixtures';
 
 const SLAVE_KYC_CODE = 'SLAVE_KYC_HASH_XYZ';

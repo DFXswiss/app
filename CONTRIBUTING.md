@@ -512,7 +512,12 @@ request.
 colour scheme, reduced motion, disabled animations and a hidden caret. The gate
 reaches no deployed environment: the API address of the dev server is a closed
 local port (`http://127.0.0.1:9`), every request to another host fails at once,
-and each spec answers the API calls it needs with `page.route`. A spec that
+and each spec answers the API calls it needs with `page.route`. Gate specs import
+`test` and `expect` from `e2e/visual/fixtures.ts`: it answers pictures of other
+hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
+copies in `e2e/fixtures/external/<host>/<path>`. A picture the app starts to load
+from another host needs its copy there (`VISUAL_RECORD_EXTERNAL=<file>` lists
+the missing ones), or it stays empty. A spec that
 shows the date of today fixes the clock (`page.clock`) at an instant, so the
 result does not depend on the runner's time zone.
 
@@ -553,7 +558,9 @@ commit in your pull request:
   spec. It commits through the GitHub API, so the commit is signed and verified,
   and it moves the branch only from the commit it rendered. The rendering jobs
   have a read-only token and no secret; only the commit job writes, and it runs
-  no code of the branch. It removes the label when it is done.
+  no code of the branch (only `scripts/visual/commit-baselines.mjs` of the
+  workflow's own commit). It removes the label when it starts, so adding the
+  label again starts the next update whatever the outcome.
 - GitHub starts no workflow for a push made with the workflow token: push your
   next commit (or run `gh workflow run visual.yml --ref <branch>`) to run the
   gate on the new head.
@@ -620,10 +627,11 @@ changes has to be represented there:
   description.
 
 If the screen you touched has no baseline yet, create one. That is the case this
-rule exists for, and it does not conflict with "regenerate only the screenshots
-your change actually affects" above: a screen you changed is affected, whether or
-not it had a baseline before. The update workflow writes missing baselines as
-well as changed ones, so the same run covers both. If the screen has no spec
+rule exists for: a screen you changed is affected, whether or not it had a
+baseline before. The update workflow (see
+[Updating baselines](#updating-baselines)) writes missing baselines as well as
+changed ones, so the same run covers both, and the review of the updated images
+still applies. If the screen has no spec
 at all, add one next to the existing specs in `e2e/` — a spec that navigates to
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.

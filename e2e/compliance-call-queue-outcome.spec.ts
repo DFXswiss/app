@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 2001;
 const STAFF_ACCOUNT = 9001;

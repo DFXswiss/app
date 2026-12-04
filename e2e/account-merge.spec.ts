@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const OTP = 'synthetic-merge-otp';
 const KYC_HASH = 'SYNTHETIC_MASTER_KYC_HASH';

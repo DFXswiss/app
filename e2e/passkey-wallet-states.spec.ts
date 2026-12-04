@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './visual/fixtures';
 import {
   DESK_RECEIVED,
   DESK_SENT,
@@ -12,7 +12,6 @@ import {
   type DeskHistoryRow,
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
-import { answerExternalImages } from './helpers/external-images';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // Handbook baselines of the passkey wallet states that passkey-login.spec.ts and wallet-entry.spec.ts do
@@ -122,7 +121,6 @@ test.describe('Passkey entry states', () => {
   });
 
   test('shows the frame note when the wallet is framed by another page', async ({ page }) => {
-    await answerExternalImages(page);
     await installLoginRoutes(page);
     await page.goto('/wallet?lang=en');
     await page.setContent(

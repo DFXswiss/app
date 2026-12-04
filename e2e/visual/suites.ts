@@ -18,13 +18,20 @@ export const LIVE_BACKEND_SPECS: LiveBackendSpec[] = liveBackend;
 const E2E_DIR = path.resolve(__dirname, '..');
 const SCREENSHOT_CALL = /\.(?:toHaveScreenshot|toMatchSnapshot)\(/;
 
-/** File names of the specs in the CI gate, sorted. */
+// A gate spec takes `test` from e2e/visual/fixtures.ts, which answers pictures of other hosts.
+const PLAIN_TEST_IMPORT = /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*'@playwright\/test'/;
+
+/** File names of the specs in the CI gate, sorted. Throws for a gate spec without the gate fixtures. */
 export function gateSpecs(dir: string = E2E_DIR, live: LiveBackendSpec[] = LIVE_BACKEND_SPECS): string[] {
   const excluded = new Set(live.map((spec) => spec.file));
-  return fs
+  const specs = fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.spec.ts') && !excluded.has(entry.name))
-    .filter((entry) => SCREENSHOT_CALL.test(fs.readFileSync(path.join(dir, entry.name), 'utf8')))
-    .map((entry) => entry.name)
-    .sort();
+    .map((entry) => ({ name: entry.name, source: fs.readFileSync(path.join(dir, entry.name), 'utf8') }))
+    .filter((spec) => SCREENSHOT_CALL.test(spec.source));
+  const plain = specs.filter((spec) => PLAIN_TEST_IMPORT.test(spec.source)).map((spec) => spec.name);
+  if (plain.length > 0) {
+    throw new Error(`Gate specs must import test from './visual/fixtures', not '@playwright/test': ${plain.join(', ')}`);
+  }
+  return specs.map((spec) => spec.name).sort();
 }
