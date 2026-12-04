@@ -235,7 +235,16 @@ export function removeNonStorageParams(params: AppParams): AppParams {
   delete copy.pubkey;
   delete copy.session;
   delete copy.autoStart;
-  // unsigned payout IBAN from a link: valid for the visit that brought it, never for a later one (SEC-077)
+
+  return copy;
+}
+
+// The unsigned payout IBAN of the `bank-account` link parameter is valid for the visit that brought it, never for a
+// later one, so it is never stored (SEC-077). Only the storage paths drop it: a widget's `bank-account` attribute is
+// host configuration and stays after a forced logout (clearCustomerSessionState).
+function removeBankAccount(params: AppParams): AppParams {
+  const copy = { ...params };
+
   delete copy.bankAccount;
 
   return copy;
@@ -321,7 +330,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   function setParameters(params: Partial<AppParams>) {
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      storeQueryParams.set(removeRedirectUri(removeNonStorageParams(updatedParams)));
+      storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams))));
       return updatedParams;
     });
   }
@@ -336,7 +345,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   function loadQueryParams(): AppParams {
     const queryParams = extractUrlParams(props.params);
-    const storeParams = removeNonStorageParams(queryParams);
+    const storeParams = removeBankAccount(removeNonStorageParams(queryParams));
 
     const storedParams = storeQueryParams.get();
     if (paramsIsNotEmpty(storeParams)) {

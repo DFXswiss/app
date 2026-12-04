@@ -11,7 +11,8 @@
  * Passing `bank-account` used to recreate accounts in a loop; that regression is pinned by the
  * dedicated test at the end of this file (select the existing account, do not POST again).
  * SEC-077: the unsigned `bank-account` parameter adds a new IBAN on /sell and /sell/info only after the
- * customer confirms it, never replaces the account the customer picks, and is not kept for a later visit.
+ * customer confirms it, never replaces the account the customer picks, and is not kept for a later visit; a value
+ * an older version stored is not read back.
  * Factory-only tests remain as independent API-path proofs: `createSell` always, `createSwap` only
  * when swap is served.
  * /sell also proves three wallet address-check outcomes through the real API: Ok without a banner,
@@ -2804,6 +2805,46 @@ test.describe('SEC-077 bank-account link parameter', () => {
     await expect(page.getByTestId('bank-account-param-iban')).toHaveCount(0);
     expect(posts.count).toBe(0);
     expect(await bankDataIbans(user.userDataId)).toEqual([]);
+  });
+
+  test('/sell ignores a bank-account parameter an older version stored', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'sell-ba-legacy',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await createBankAccount(user.jwt, { iban: OTHER_IBAN, label: 'Own account' });
+    const posts = countBankAccountPosts(page);
+    const quoteIbans = trackSellQuoteIbans(page);
+
+    // Sign in first: a launch with `session` clears the stored parameters before the app starts.
+    await gotoWithSession(page, '/sell', user.jwt);
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The stored parameters as an older version wrote them, with the unsigned link IBAN in them.
+    await page.evaluate(
+      (iban) =>
+        window.localStorage.setItem(
+          'dfx.srv.queryParams',
+          JSON.stringify({ assetIn: 'ETH', assetOut: 'CHF', amountIn: '0.1', bankAccount: iban }),
+        ),
+      TEST_IBAN,
+    );
+
+    // A later visit, still signed in, reads the stored parameters but neither offers, creates nor quotes the IBAN.
+    await page.goto('/sell');
+    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Own account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(5000);
+    await expect(page.getByText(BANK_ACCOUNT_PARAM_HINT, { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('bank-account-param-iban')).toHaveCount(0);
+    expect(posts.count, 'no bank account may be created from a stored link IBAN').toBe(0);
+    expect(quoteIbans, 'no sell quote may carry the stored link IBAN').not.toContain(TEST_IBAN);
+    expect(await bankDataIbans(user.userDataId)).toEqual([OTHER_IBAN]);
   });
 });
 

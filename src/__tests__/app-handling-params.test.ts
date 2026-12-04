@@ -22,12 +22,13 @@ describe('removeNonStorageParams', () => {
     expect(result.autoStart).toBeUndefined();
   });
 
-  it('does not store the unsigned bank-account link parameter (SEC-077)', () => {
+  // The widget rebuilds its parameters with this function after a forced logout; its `bank-account` attribute is host
+  // configuration and stays. The storage paths drop the parameter themselves (SEC-077, app-handling-context.test.tsx).
+  it('keeps the bank-account parameter for the widget attributes', () => {
     const params: AppParams = { assetIn: 'ETH', bankAccount: 'DE89370400440532013000' };
     const result = removeNonStorageParams(params);
-    expect(result).not.toHaveProperty('bankAccount');
+    expect(result.bankAccount).toBe('DE89370400440532013000');
     expect(result.assetIn).toBe('ETH');
-    expect(params.bankAccount).toBe('DE89370400440532013000');
   });
 
   it('leaves legitimately storable params untouched', () => {
