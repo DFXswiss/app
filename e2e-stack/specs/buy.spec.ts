@@ -19,6 +19,7 @@ import {
   withDb,
 } from './fixtures';
 import { apiGet, apiPut } from './fixtures/api-client';
+import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -943,6 +944,69 @@ test.describe('Buy flow', () => {
     await chooseFromSectionDropdown(page, spendSection(page), 'EUR');
 
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+  });
+
+  // SEC-074: a link that carries a session and hide-target-selection opened as a page of its own must show the
+  // address that receives the asset; the flag is a setting of an embedding partner only and is never stored.
+  test('/buy: a link with hide-target-selection opened as a page of its own still shows the receiving address', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const author = await createUser({ tag: 'buy-hide-target-link', kycLevel: 50, completePersonalData: true });
+    const capture = attachPaymentInfoCapture(page);
+
+    await page.goto(
+      `/buy?session=${encodeURIComponent(author.jwt)}&hide-target-selection=true` +
+        '&asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en',
+    );
+    await page.waitForLoadState('networkidle');
+    expect(await waitForQuoteUi(page, 45000)).toBe('payment');
+    expect(capture.get()?.iban, 'PUT /buy/paymentInfos must have answered for the route of the link').toBeTruthy();
+
+    // The address selection stays, showing the address of the session the link brought.
+    const addressSelection = getSection(page).locator('button#dropDownButton');
+    await expect(addressSelection).toBeVisible();
+    await expect(addressSelection).toContainText(new RegExp(author.address.slice(0, 8), 'i'));
+    await expect(page.getByTestId('receiving-address')).toHaveCount(0);
+
+    // Nothing of the flag is kept for later visits, and the address bar no longer carries it.
+    const stored = await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored ?? '').not.toContain('hideTargetSelection');
+    expect(new URL(page.url()).searchParams.has('hide-target-selection')).toBe(false);
+
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(getSection(page).locator('button#dropDownButton')).toBeVisible({ timeout: 20000 });
+  });
+
+  test('/buy framed by a partner with hide-target-selection shows the receiving address read-only', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const user = await createUser({ tag: 'buy-hide-target-frame', kycLevel: 50, completePersonalData: true });
+
+    // The embedding partner: a page on another origin that frames the app (fixtures/embedder.ts).
+    const embedder = await startEmbedder(page);
+    const app = await embedder.frame(
+      `${frontend}/buy?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true` +
+        '&asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en',
+    );
+
+    await expect(app.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 45000 });
+
+    // The partner hid the selection; the customer still reads the whole receiving address.
+    const receivingAddress = app.getByTestId('receiving-address');
+    await expect(receivingAddress).toBeVisible();
+    await expect(receivingAddress).toContainText('Receiving address');
+    await expect(receivingAddress).toContainText(new RegExp(user.address, 'i'));
+    const appGetSection = app.locator('h2', { hasText: /You get/ }).locator('..');
+    await expect(appGetSection.locator('button#dropDownButton')).toHaveCount(0);
+
+    // The flag holds for this framed page only: it is not stored.
+    const appFrame = required(page.frame({ url: (url) => url.origin === new URL(frontend).origin }), 'app frame');
+    const stored = await appFrame.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'));
+    expect(stored ?? '').not.toContain('hideTargetSelection');
   });
 
   // =========================================================================
