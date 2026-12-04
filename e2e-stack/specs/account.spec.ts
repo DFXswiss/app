@@ -11,7 +11,9 @@
  * - App/TOTP 2FA: customer mail branch only (see auth.spec.ts).
  */
 
-import type { Page } from '@playwright/test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { FrameLocator, Page } from '@playwright/test';
 import {
   completeMailLogin,
   decryptPii,
@@ -27,7 +29,7 @@ import {
   testEmail,
   waitForRow,
 } from './fixtures';
-import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser, e2eMail } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -93,6 +95,31 @@ async function selectStyledDropdown(page: Page, fieldLabel: string, optionLabel:
   await openBtn.click();
   await page.getByRole('button', { name: optionLabel }).click();
 }
+
+/**
+ * A third-party embedding site: a real server on loopback (another origin than the stack's frontend) whose page
+ * frames the URL given in ?src. Chromium's private network checks refuse a frame of the stack's private address
+ * inside a page they consider public, so it cannot be a data: or about: page.
+ */
+async function startEmbedder(page: Page): Promise<string> {
+  const server = createServer((request, response) => {
+    const src = new URL(request.url ?? '/', 'http://embedder').searchParams.get('src') ?? '';
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(
+      `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" style="width:480px;height:900px;border:0"></iframe></body></html>`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  page.once('close', () => server.close());
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+/** The kebab button of a settings list row, found from a text inside that row (label or tag). */
+function rowMenu(root: Page | FrameLocator, rowText: string) {
+  return root.getByText(rowText, { exact: true }).first().locator('xpath=following::button[1]');
+}
+
+const SETTINGS_FRAMED_LINK = 'Open settings in their own tab';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -312,6 +339,142 @@ test.describe('Account area e2e', () => {
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), { message: 'hint link should open /connect', timeout: 15000 })
       .toBe('/connect');
+  });
+
+  // ---------------------------------------------------------------------------
+  // /settings — irreversible account actions: top-level they run, framed they are not offered (SEC-090)
+  // ---------------------------------------------------------------------------
+
+  test('/settings deletes a bank account and then the account through their confirmations', async ({ page }) => {
+    test.setTimeout(120000);
+
+    const user = await createUser({ tag: 'settings-del-acct', language: 'EN' });
+    const bank = await createBankAccount(user.jwt, { label: 'E2E delete bank' });
+
+    await openScreen(page, '/settings', user.jwt);
+
+    await rowMenu(page, 'E2E delete bank').click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    // The confirmation replaces the screen; its confirm button carries the same label.
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await waitForRow<{ id: number }>(
+      `SELECT id FROM bank_data WHERE id = $1 AND active = false`,
+      [bank.bankAccountId],
+      20000,
+    );
+
+    await page.getByRole('button', { name: /Danger Zone/ }).click();
+    await expect(page.getByRole('link', { name: SETTINGS_FRAMED_LINK })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await waitForRow<{ id: number }>(
+      `SELECT id FROM user_data WHERE id = $1 AND status = 'Deactivated'`,
+      [user.userDataId],
+      20000,
+    );
+  });
+
+  test('/settings deletes an address through its confirmation', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({ tag: 'settings-del-addr', language: 'EN' });
+    await openScreen(page, '/settings', user.jwt);
+
+    // The logged-in address carries the ACTIVE tag.
+    await rowMenu(page, 'ACTIVE').click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await waitForRow<{ id: number }>(
+      `SELECT id FROM "user" WHERE id = $1 AND status = 'Deleted'`,
+      [user.userId],
+      20000,
+    );
+  });
+
+  test('/settings in a third-party frame offers no account, address or bank account deletion, also after in-app navigation', async ({
+    page,
+  }) => {
+    test.setTimeout(150000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const origin = new URL(frontend).origin;
+    const user = await createUser({ tag: 'settings-frame', language: 'EN' });
+    const bank = await createBankAccount(user.jwt, { label: 'E2E frame bank' });
+    const accountBefore = required(
+      await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [user.userDataId]),
+      'user_data row',
+    );
+    const addressBefore = required(
+      await queryOne<{ status: string }>(`SELECT status FROM "user" WHERE id = $1`, [user.userId]),
+      'user row',
+    );
+
+    const embedder = await startEmbedder(page);
+    const framed = async (src: string): Promise<FrameLocator> => {
+      await page.goto(`${embedder}/embed?src=${encodeURIComponent(src)}`);
+      return page.frameLocator('#app');
+    };
+    const appFrame = () => required(page.frame({ url: (url) => url.origin === origin }), 'app frame');
+
+    const expectNoDestructiveActions = async (app: FrameLocator) => {
+      // Bank account: the reversible entries stay, Delete is gone.
+      await rowMenu(app, 'E2E frame bank').click();
+      await expect(app.getByRole('button', { name: 'Copy', exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(app.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+      await expect(app.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+      await app.getByText('Language', { exact: true }).first().click();
+
+      // Address: Rename stays, Delete is gone.
+      await rowMenu(app, 'ACTIVE').click();
+      await expect(app.getByRole('button', { name: 'Rename', exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(app.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+      await app.getByText('Language', { exact: true }).first().click();
+
+      // Danger Zone: no Delete account, only the note with the link to the settings in their own tab.
+      await app.getByRole('button', { name: /Danger Zone/ }).click();
+      const link = app.getByRole('link', { name: SETTINGS_FRAMED_LINK });
+      await expect(link).toBeVisible({ timeout: 20000 });
+      await expect(link).toHaveAttribute('href', `${origin}/settings`);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener');
+      await expect(app.getByRole('button', { name: 'Delete account', exact: true })).toHaveCount(0);
+      return link;
+    };
+
+    // In-app navigation: a URL session with ?redirect=/settings moves the framed app to /settings without a new
+    // document load.
+    let app = await framed(`${frontend}/?session=${encodeURIComponent(user.jwt)}&redirect=/settings&lang=en`);
+    await expect.poll(() => normPath(new URL(appFrame().url()).pathname), { timeout: 20000 }).toBe('/settings');
+    await expectNoDestructiveActions(app);
+
+    // /settings loaded straight into the frame behaves the same. Production sends no framing header for /settings
+    // either (public/_headers), so this direct load, like any reload of a framed app standing on /settings, is
+    // closed by the screen alone.
+    app = await framed(`${frontend}/settings?session=${encodeURIComponent(user.jwt)}&lang=en`);
+    const link = await expectNoDestructiveActions(app);
+
+    // Nothing was deleted.
+    const accountAfter = await queryOne<{ status: string }>(`SELECT status FROM user_data WHERE id = $1`, [
+      user.userDataId,
+    ]);
+    const addressAfter = await queryOne<{ status: string }>(`SELECT status FROM "user" WHERE id = $1`, [user.userId]);
+    const bankAfter = await queryOne<{ active: boolean }>(`SELECT active FROM bank_data WHERE id = $1`, [
+      bank.bankAccountId,
+    ]);
+    expect(accountAfter?.status).toBe(accountBefore.status);
+    expect(addressAfter?.status).toBe(addressBefore.status);
+    expect(bankAfter?.active).toBe(true);
+
+    // The link opens the app in its own top-level tab, without a handle back to the embedding page. Whether
+    // that tab is logged in depends on the browser's storage partitioning of the frame; the top-level actions
+    // themselves are covered by the two tests above.
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+    await tab.waitForLoadState('domcontentloaded');
+    expect(new URL(tab.url()).origin).toBe(origin);
+    expect(await tab.evaluate(() => window.top === window && window.opener === null)).toBe(true);
+    await tab.close();
   });
 
   // ---------------------------------------------------------------------------
