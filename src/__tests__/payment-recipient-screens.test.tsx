@@ -1,6 +1,7 @@
 // Unit tests of the invoice and sticker screens that show the unknown-recipient hint: form wiring,
 // recipient validation, payment and sticker requests and their errors. They do not claim to cover
-// the website function; its real test is in e2e-stack/specs/payment-links.spec.ts.
+// the website function; its real tests are in e2e-stack/specs/payment-links.spec.ts (/invoice) and
+// e2e-stack/specs/sepa-misc.spec.ts (/stickers).
 
 const mockGetPaymentRecipient = jest.fn();
 const mockGetPaymentStickers = jest.fn();
