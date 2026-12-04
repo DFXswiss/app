@@ -262,6 +262,10 @@ describe('Passkey wallet dialogs', () => {
         fireEvent.click(wrong);
         expect(screen.getByRole('status')).toHaveTextContent('That is not right. Look at your paper again.');
         expect(askedPosition()).toBe(position);
+        // A second wrong answer puts a new node into the live region, so it is announced again.
+        const first = screen.getByText('That is not right. Look at your paper again.');
+        fireEvent.click(wrong);
+        expect(screen.getByText('That is not right. Look at your paper again.')).not.toBe(first);
 
         fireEvent.click(options().find((option) => option.textContent === right) as HTMLElement);
         if (step < 2) {

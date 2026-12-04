@@ -11,6 +11,8 @@ interface SelfCheck {
   // Index into positions; equal to positions.length once every asked word was right.
   step: number;
   options: string[];
+  // Number of choices made so far; keys the feedback so every answer is announced.
+  answers: number;
   result?: 'right' | 'wrong';
 }
 
@@ -92,17 +94,18 @@ export default function PasskeyWordsSheet({
 
   function startCheck(list: string[]): void {
     const positions = pickRecoveryChallenge(list, Math.min(RECOVERY_CHALLENGE_SIZE, list.length));
-    setCheck({ positions, step: 0, options: recoveryWordOptions(list, positions[0]) });
+    setCheck({ positions, step: 0, options: recoveryWordOptions(list, positions[0]), answers: 0 });
   }
 
   function answer(list: string[], current: SelfCheck, option: string): void {
+    const answers = current.answers + 1;
     if (!checkRecoveryWord(list, current.positions[current.step], option)) {
-      setCheck({ ...current, result: 'wrong' });
+      setCheck({ ...current, answers, result: 'wrong' });
       return;
     }
     const step = current.step + 1;
     const options = step < current.positions.length ? recoveryWordOptions(list, current.positions[step]) : [];
-    setCheck({ ...current, step, options, result: 'right' });
+    setCheck({ ...current, step, options, answers, result: 'right' });
   }
 
   return (
@@ -135,7 +138,7 @@ export default function PasskeyWordsSheet({
                   <button
                     key={option}
                     type="button"
-                    className={`${button} border border-dfxGray-600 font-mono font-normal`}
+                    className={`${button} border border-dfxGray-600 font-mono`}
                     onClick={() => answer(shown, check, option)}
                   >
                     {option}
@@ -154,10 +157,15 @@ export default function PasskeyWordsSheet({
             </p>
           )}
           <p data-testid="passkey-recovery-check-feedback" role="status" className="mt-3 min-h-[20px] text-sm leading-5">
+            {/* A new node per answer, so a screen reader announces a second wrong answer as well. */}
             {check.result === 'wrong' && (
-              <span className="text-dfxRed-150">{t('That is not right. Look at your paper again.')}</span>
+              <span key={check.answers} className="text-dfxRed-150">
+                {t('That is not right. Look at your paper again.')}
+              </span>
             )}
-            {check.result === 'right' && check.step < check.positions.length && t('Correct.')}
+            {check.result === 'right' && check.step < check.positions.length && (
+              <span key={check.answers}>{t('Correct.')}</span>
+            )}
           </p>
           <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
             <button className={`${button} border border-dfxGray-600`} disabled={busy} onClick={() => setCheck(undefined)}>
