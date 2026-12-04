@@ -7,6 +7,7 @@ import { ConnectProps } from '../connect-shared';
 import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
+import PasskeyEmergencyWords, { passkeyServiceUnreachable } from './passkey-emergency-words';
 import PasskeyFrameNote from './passkey-frame-note';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily } from './passkey-transfer';
@@ -117,6 +118,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const [copied, setCopied] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
+  // The last login failed without an answer from wallet-api; the emergency words link is then highlighted.
+  const [serviceDown, setServiceDown] = useState(false);
   const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
@@ -215,6 +218,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setEntry(nextEntry);
     setNotice(undefined);
     setSheetError(undefined);
+    setServiceDown(false);
     try {
       await action(initialSession);
       if (abandonedRef.current) return;
@@ -222,6 +226,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setView('idle');
     } catch (caught) {
       if (abandonedRef.current) return;
+      setServiceDown(passkeyServiceUnreachable(caught));
       applyCeremonyError(nextEntry, caught);
     } finally {
       busyRef.current = false;
@@ -455,6 +460,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           label={translate('screens/home', PASSKEY_RETRY)}
           onClick={() => retryError()}
         />
+        {/* A failed registration has no wallet whose words could be shown. */}
+        {entry === 'register' ? null : <PasskeyEmergencyWords highlighted={serviceDown} />}
       </StyledVerticalStack>
     );
   }
@@ -473,6 +480,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         label={translate('screens/home', 'Log in')}
         onClick={() => startLogin()}
       />
+      <PasskeyEmergencyWords highlighted={false} />
     </StyledVerticalStack>
   );
 }
