@@ -82,7 +82,13 @@ export function useStore(): StoreInterface {
       remove: () => remove(StoreKey.INFO_BANNER),
     },
     queryParams: {
-      get: () => getJson<AppParams>(StoreKey.QUERY_PARAMS),
+      // Older versions stored the unsigned `bank-account` link parameter here; it never applies to a later visit
+      // (SEC-077), so a stored one is not returned.
+      get: () => {
+        const params = getJson<AppParams>(StoreKey.QUERY_PARAMS);
+        if (params) delete params.bankAccount;
+        return params;
+      },
       set: (value: AppParams) => setJson(StoreKey.QUERY_PARAMS, value),
       remove: () => remove(StoreKey.QUERY_PARAMS),
     },

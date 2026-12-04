@@ -22,6 +22,14 @@ describe('removeNonStorageParams', () => {
     expect(result.autoStart).toBeUndefined();
   });
 
+  it('does not store the unsigned bank-account link parameter (SEC-077)', () => {
+    const params: AppParams = { assetIn: 'ETH', bankAccount: 'DE89370400440532013000' };
+    const result = removeNonStorageParams(params);
+    expect(result).not.toHaveProperty('bankAccount');
+    expect(result.assetIn).toBe('ETH');
+    expect(params.bankAccount).toBe('DE89370400440532013000');
+  });
+
   it('leaves legitimately storable params untouched', () => {
     const params: AppParams = { assetIn: 'EUR', blockchain: 'Ethereum' };
     const result = removeNonStorageParams(params);

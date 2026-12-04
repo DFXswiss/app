@@ -235,6 +235,8 @@ export function removeNonStorageParams(params: AppParams): AppParams {
   delete copy.pubkey;
   delete copy.session;
   delete copy.autoStart;
+  // unsigned payout IBAN from a link: valid for the visit that brought it, never for a later one (SEC-077)
+  delete copy.bankAccount;
 
   return copy;
 }
