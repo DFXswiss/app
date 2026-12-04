@@ -236,7 +236,13 @@ describe('the decision of the visitor', () => {
 
 describe('the check of a same-account link session by the API', () => {
   // A token with the visitor's account claim; the browser cannot tell whether the API signed it.
-  const LINK = jwt({ account: 1, address: '0xAbC0000000000000000000000000000000000001', exp: NOW / 1000 + 3600 });
+  // Another token of the same account (it differs from the visitor's session only in its issue time).
+  const LINK = jwt({
+    account: 1,
+    address: '0xAbC0000000000000000000000000000000000001',
+    iat: NOW / 1000,
+    exp: NOW / 1000 + 3600,
+  });
   const USER_URL = 'https://api.example/v2/user';
   const originalFetch = window.fetch;
   const mockRestore = jest.fn();
