@@ -300,6 +300,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   with a formula-like `name`, an e2e IBAN and `receive`, `send` and `amlEnabled` off by SQL, and deletes it again,
   because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
   and keeps the sum numeric, not that a real bank account carries such a name.
+- **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
+  the payouts file with `toSemicolonCsv`, but the e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
+  `realUnit` is off and `GET /v1/realunit/referral/admin/payouts` is not mounted, so no payout row reaches the
+  panel and its export cannot be clicked against the real API. No green run proves that this export writes a
+  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts:196`
+  (`RealUnit opens treasury and insights from the section nav`) accepts the unavailable answer
+  `No prize payouts found` in the payouts panel; that is not coverage of the export.
+  `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
+  `src/util/semicolon-csv.ts` check the escaping itself.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
