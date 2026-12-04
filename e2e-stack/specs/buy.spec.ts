@@ -757,6 +757,123 @@ test.describe('Buy flow', () => {
     await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);
   });
 
+  test('/buy: a KYC level 0 customer whose quote needs KYC follows "I am already verified with DFX" to /link and returns to /buy with the amount', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-link-kyc0', kycLevel: 0, language: 'EN' });
+    await withDb((client) =>
+      client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]),
+    );
+
+    const activeUserResponsePromise = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && /\/v[12]\/user$/.test(new URL(response.url()).pathname),
+      { timeout: 20000 },
+    );
+    const rejectedResponsePromise = page.waitForResponse(
+      (response) => {
+        if (response.request().method() !== 'PUT') return false;
+        if (new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+        return Number(response.request().postDataJSON()?.amount) === 100;
+      },
+      { timeout: 45000 },
+    );
+
+    await gotoWithSession(
+      page,
+      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
+      user.jwt,
+    );
+    const [activeUserResponse, rejectedResponse] = await Promise.all([
+      activeUserResponsePromise,
+      rejectedResponsePromise,
+    ]);
+    expect(activeUserResponse.ok(), `GET /v2/user returned ${activeUserResponse.status()}`).toBe(true);
+    const activeUser = (await activeUserResponse.json()) as { kyc?: { level?: number } };
+    expect(activeUser.kyc?.level).toBe(0);
+    expect(rejectedResponse.status()).toBe(400);
+
+    const rejectedMessage = ((await rejectedResponse.json()) as { message?: string }).message;
+    expect(['KycRequired', 'KycDataRequired']).toContain(rejectedMessage);
+    if (rejectedMessage === 'KycRequired') {
+      await expect(
+        page.getByText(
+          'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: 'Enter user data', exact: true })).toBeVisible();
+    }
+
+    const link = page.getByText('I am already verified with DFX', { exact: true });
+    await expect(link).toBeVisible({ timeout: 15000 });
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).toBeInViewport();
+    await link.click();
+    await page.waitForURL((url) => normPath(url.pathname) === '/link', { timeout: 15000 });
+
+    // createUser always sets a mail, so ContactData is complete and /link reaches the no-match result.
+    await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
+
+    await page.waitForURL((url) => normPath(url.pathname) === '/buy', { timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(spendAmountInput(page)).toHaveValue('100');
+  });
+
+  test('/buy: a KYC level 30 customer whose quote needs KYC sees no "I am already verified with DFX" link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const user = await createUser({
+      tag: 'buy-link-kyc30',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await withDb((client) =>
+      client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]),
+    );
+
+    const activeUserResponsePromise = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && /\/v[12]\/user$/.test(new URL(response.url()).pathname),
+      { timeout: 20000 },
+    );
+    const rejectedResponsePromise = page.waitForResponse(
+      (response) => {
+        if (response.request().method() !== 'PUT') return false;
+        if (new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+        return Number(response.request().postDataJSON()?.amount) === 100;
+      },
+      { timeout: 45000 },
+    );
+
+    await gotoWithSession(
+      page,
+      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
+      user.jwt,
+    );
+    const [activeUserResponse, rejectedResponse] = await Promise.all([
+      activeUserResponsePromise,
+      rejectedResponsePromise,
+    ]);
+    expect(activeUserResponse.ok(), `GET /v2/user returned ${activeUserResponse.status()}`).toBe(true);
+    const activeUser = (await activeUserResponse.json()) as { kyc?: { level?: number } };
+    expect(activeUser.kyc?.level).toBe(30);
+    expect(rejectedResponse.status()).toBe(400);
+
+    const rejectedMessage = ((await rejectedResponse.json()) as { message?: string }).message;
+    expect(rejectedMessage).toBe('KycRequired');
+    await expect(
+      page.getByText(
+        'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0);
+  });
+
   test('/buy: confirm after already confirmed shows completion, not error', async ({ page }) => {
     test.setTimeout(90000);
     const user = await openQuoteCapableBuy(page, 'buy-409-replay');

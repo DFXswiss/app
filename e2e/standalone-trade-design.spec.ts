@@ -16,7 +16,8 @@ import {
  * The frontend is real, while every API answer is a synthetic fixture. These screenshots do not
  * prove authentication, quote calculation, KYC decisions, payment execution or backend writes.
  * The only quote requests permitted here are intercepted PUT requests to the matching
- * /v1/{buy,sell,swap}/paymentInfos endpoint. Every other API write fails closed.
+ * /v1/{buy,sell,swap}/paymentInfos endpoint. Client-error logging may answer HTTP 204; every other
+ * API write fails closed.
  */
 
 type ViewportName = 'narrow' | 'mobile' | 'desktop';

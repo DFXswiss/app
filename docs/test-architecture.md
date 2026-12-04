@@ -600,9 +600,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `e2e-stack/specs/buy.spec.ts` (`/buy and /buy/info: provisional approval …`) sets the date to `NULL`
   after creating the customer, because the factory may leave one behind. A green run does **not** prove
   that a real KYC-30 customer of that wallet reaches the buy screen without a trade approval.
-- **Full-stack continue-race specs SQL-write `user_data.tradeApprovalDate`.**
-  `e2e-stack/specs/kyc-continue-race.spec.ts` sets the date so recommendation is skipped. A green
-  run does **not** prove that a customer obtains trade approval through the product path.
+- **Full-stack continue-race and Buy KYC-link specs SQL-write `user_data.tradeApprovalDate`.**
+  `e2e-stack/specs/kyc-continue-race.spec.ts` and the two Buy link cases in
+  `e2e-stack/specs/buy.spec.ts` set the date so recommendation is skipped. A green run does **not**
+  prove that a customer obtains trade approval through the product path.
 - **Full-stack continue-race specs SQL-insert STRICT `TfaLog` rows.**
   `e2e-stack/specs/kyc-continue-race.spec.ts` inserts `kyc_log` type `TfaLog` with comment
   `Strict (App)` so `continue()` does not 403 after FinancialData starts. A green run does
@@ -1445,6 +1446,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the `/link` cases in `e2e-stack/specs/kyc.spec.ts`). Its Back runs the same return to `/sell` as the OK after the
   merge mail was sent. A green run of that case does not prove the mail form on `/link`, the merge mail or its
   confirmation; the merge case below covers those.
+- **The full-stack `/buy` link cases cover KYC level 0 and 30 after a rejected quote.** The cases in
+  `e2e-stack/specs/buy.spec.ts` drive a CHF-to-ETH quote through the real screen, API and database. The KYC-0 case
+  follows "I am already verified with DFX" to `/link`, reaches "No matching account was found." because `createUser`
+  sets a mail, and proves that Back returns to `/buy` with the amount after `KycRequired` or `KycDataRequired`. The
+  KYC-30 case receives `KycRequired` and proves the link stays absent. A green run does not prove the mail form,
+  merge mail or confirmation, or that trade approval was obtained through the product path.
 - **The full-stack `/sell` merge case models the partner WebView and the mail app with two browser contexts.**
   The case in `e2e-stack/specs/sell-swap.spec.ts` that enters the mail of a verified account on `/link` signs up a
   fresh wallet without a mail as the KYC level 0 account and takes the verified account from `createUser`, which sets
