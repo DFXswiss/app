@@ -42,6 +42,7 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
+import { useWeb3 } from '../hooks/web3.hook';
 
 async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
   const apiUrl = url({
@@ -99,7 +100,8 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const { assets, assetsLoading } = useAssetContext();
   const { timer, startTimer } = useCountdown();
   const { closeServices } = useAppHandlingContext();
-  const { paymentLinkApiUrlStore } = useSessionStore();
+  const { paymentLinkApiUrlStore, paymentLinkSentStore } = useSessionStore();
+  const { toBlockchain } = useWeb3();
   const { redirectUri } = useAppParams();
   const { assignPaymentLink, getPaymentMerchantInfo } = usePaymentRoutes();
 
@@ -129,13 +131,19 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const [isMetaMaskSubmitted, setIsMetaMaskSubmitted] = useState(false);
   const [metaMaskError, setMetaMaskError] = useState<string>();
 
-  // A sent transfer belongs to its payment: a new payment on the page (a public link), or a payment that ended without
-  // completion, may be paid again. A new quote of the same payment keeps it, so the transfer is not paid twice.
+  // A sent transfer belongs to its payment and is kept in the session store, so a reload of the page does not offer a
+  // second payment. A new payment on the page (a public link), or a payment that ended without completion, may be paid
+  // again. A new quote of the same payment keeps it, so the transfer is not paid twice.
   const payRequestPayment = hasQuote(payRequest) ? payRequest.quote.payment : undefined;
-  useEffect(() => setIsMetaMaskSubmitted(false), [payRequestPayment]);
+  useEffect(
+    () => setIsMetaMaskSubmitted(!!payRequestPayment && paymentLinkSentStore.get() === payRequestPayment),
+    [payRequestPayment],
+  );
   useEffect(() => {
-    if (paymentStatus !== PaymentLinkPaymentStatus.PENDING && paymentStatus !== PaymentLinkPaymentStatus.COMPLETED)
+    if (paymentStatus !== PaymentLinkPaymentStatus.PENDING && paymentStatus !== PaymentLinkPaymentStatus.COMPLETED) {
+      paymentLinkSentStore.remove();
       setIsMetaMaskSubmitted(false);
+    }
   }, [paymentStatus]);
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
@@ -523,7 +531,13 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       const isOwnToken =
         asset.type === AssetType.COIN ||
         (!!asset.chainId && paymentData?.tokenContractAddress?.toLowerCase() === asset.chainId.toLowerCase());
-      if (!address || !amount || !isOwnToken) throw new Error('Failed to get payment information');
+      if (!paymentData || !address || !amount || !isOwnToken) throw new Error('Failed to get payment information');
+
+      // The wallet sends on the network it is on now, which the visitor may have switched since the page loaded: a
+      // transfer on another network than the payment URI's can never pay the quote.
+      const walletBlockchain = await requestBlockchain();
+      if (walletBlockchain !== asset.blockchain || toBlockchain(paymentData.chainId ?? '') !== asset.blockchain)
+        throw new Error('Switch your wallet to the network of this payment');
 
       tx = await createTransaction(new BigNumber(amount), asset, metaMaskInfo.accountAddress, address, {
         isWeiAmount: true,
@@ -535,17 +549,27 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       return;
     }
 
-    // The transfer is sent: its pay-in to the quote's address completes the payment, which the status wait shows,
-    // whatever the report answers. No second payment is offered.
+    // The transfer is sent: its pay-in to the quote's address completes the payment, which the status wait shows. No
+    // second payment is offered, also after a reload of the page.
+    paymentLinkSentStore.set(payRequest.quote.payment);
     setIsMetaMaskSubmitted(true);
     setIsMetaMaskPaying(false);
 
-    await fetchJson(
+    // A report the API cannot decide yet (200 without txId) or that does not reach it leaves the payment to its
+    // pay-in. A definite refusal (400: another network, reverted, another address) means the transfer does not pay
+    // this payment: the visitor sees that, and the payment may be paid again.
+    const report = await fetchJson<{ statusCode?: number }>(
       url({
         base: payRequest.callback.replace('/cb', '/tx'),
         params: new URLSearchParams({ quote: payRequest.quote.id, method: asset.blockchain, tx }),
       }),
     ).catch(() => undefined);
+
+    if (report?.statusCode === 400) {
+      paymentLinkSentStore.remove();
+      setIsMetaMaskSubmitted(false);
+      setMetaMaskError('The transaction does not pay this payment');
+    }
   }
 
   async function assignLink(externalId: string, publicName: string): Promise<void> {

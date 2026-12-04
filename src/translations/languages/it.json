@@ -1058,6 +1058,8 @@
     "By using this service, the outstanding claim of the above-mentioned company against DFX is assigned, and the General Terms and Conditions of DFX AG apply.": "Con l’utilizzo di questo servizio, il credito insoluto della suddetta azienda nei confronti di DFX viene ceduto, e si applicano i Termini e Condizioni Generali della DFX AG.",
     "Learn more about OpenCryptoPay": "Scopri di più su OpenCryptoPay",
     "Payment sent, waiting for its confirmation.": "Pagamento inviato, in attesa della conferma.",
+    "Switch your wallet to the network of this payment": "Passa il tuo wallet alla rete di questo pagamento",
+    "The transaction does not pay this payment": "La transazione non paga questo pagamento",
     "Payment routes": "Modalità di pagamento",
     "Payment route": "Modalità di pagamento",
     "Purpose of payment": "Scopo del pagamento",
