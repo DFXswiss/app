@@ -328,12 +328,18 @@ describe('redactRoute', () => {
     [`/%74x/T1234/${SECRET}`, '/%74x/T1234/:secret'],
     // A path no route matches still reaches the report, through the router's 404.
     [`/tx/T1234/${SECRET}/unknown/deeper`, '/tx/T1234/:secret/unknown/deeper'],
-    // Empty segments are skipped, never counted: the segment after them is still the secret.
+    // Doubled slashes do not move the secret out of its place.
     [`//tx//T1234//${SECRET}/`, '//tx//T1234//:secret/'],
+    // Nor does an empty uid: the segment after it is still the secret.
+    [`/tx//${SECRET}`, '/tx//:secret'],
+    [`/tx//${SECRET}/refund`, '/tx//:secret/refund'],
     // An escape that cannot be decoded is still a segment in the secret's place.
     ['/tx/T1234/%E0%A4%A', '/tx/T1234/:secret'],
     ['/support/chat/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/support/chat/:id'],
     ['/Support/Chat/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/Support/Chat/:id'],
+    ['/file/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/file/:id'],
+    ['/File/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f', '/File/:id'],
+    ['/file/9b2f4c1e-0d6a-4f0e-8c3b-1a2b3c4d5e6f/unknown', '/file/:id/unknown'],
   ])('replaces the secret segment of %s', (path, redacted) => {
     expect(redactRoute(path)).toBe(redacted);
   });
@@ -344,8 +350,14 @@ describe('redactRoute', () => {
     '/tx/T1234/REFUND',
     '/tx/T1234/%72efund',
     '/tx/T1234',
+    '/tx/T1234/',
     '/tx',
+    '/file/download',
+    '/FILE/Download',
+    '/file',
+    '/file/',
     '/support/chat',
+    '/support/chat/',
     '/support/tickets',
     `/wallet/tx/${SECRET}`,
     '/buy',

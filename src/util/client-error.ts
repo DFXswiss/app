@@ -40,13 +40,16 @@ const CLIENT_NAME = 'dfx-services';
 //   transaction. It does not expire and lets anyone read the refund data and set the refund target.
 //   `tx/:id/refund` and `tx/:id/assign` carry no secret, so those two words stay.
 // - `support/chat/:id`: the uid of a support issue, which opens the ticket without a session.
+// - `file/:id`: the uid of a KYC file, which opens the file. `file/download` is a route of its own
+//   and carries no secret, so that word stays.
 //
-// A prefix names each segment by the position it follows, `*` standing for any one segment. The
-// segment is replaced whatever comes after it, so a path that matches no route (the router's 404,
-// which the error screen reports as well) is covered too.
+// A prefix names each segment by the position it follows, `*` standing for any one segment, also an
+// empty one. The segment is replaced whatever comes after it, so a path that matches no route (the
+// router's 404, which the error screen reports as well) is covered too.
 const SECRET_SEGMENTS: { prefix: string[]; keep?: string[]; placeholder: string }[] = [
   { prefix: ['tx', '*'], keep: ['assign', 'refund'], placeholder: ':secret' },
   { prefix: ['support', 'chat'], placeholder: ':id' },
+  { prefix: ['file'], keep: ['download'], placeholder: ':id' },
 ];
 
 export interface ErrorFacts {
@@ -278,20 +281,28 @@ function isRepeatReport(signature: string): boolean {
 // else stays as it was, so the report still names the screen and the transaction.
 //
 // Matched the way the router matches, so no spelling of a path that opens the screen escapes:
-// without regard to case and on the decoded segment. Empty segments are skipped rather than
-// counted, which can only ever replace more, never less.
+// without regard to case and on the decoded segment. An empty segment is ambiguous — `/tx//<secret>`
+// has an empty uid, `//tx//<uid>//<secret>` only doubled slashes — so the segments are read both
+// ways, once counting every segment after the leading slash and once skipping the empty ones, and a
+// segment is replaced when either reading puts a secret there. Reading twice can only ever replace
+// more, never less.
 export function redactRoute(path: string): string {
   const segments = path.split('/');
-  const positions = segments.flatMap((segment, index) => (segment ? [index] : []));
-  const names = positions.map((index) => decodeSegment(segments[index]).toLowerCase());
+  const everySegment = segments.flatMap((_segment, index) => (index > 0 ? [index] : []));
+  const filledSegments = segments.flatMap((segment, index) => (segment ? [index] : []));
 
-  for (const { prefix, keep, placeholder } of SECRET_SEGMENTS) {
-    const at = prefix.length;
-    if (names.length <= at) continue;
-    if (!prefix.every((name, index) => name === '*' || name === names[index])) continue;
-    if (keep?.includes(names[at])) continue;
+  for (const positions of [everySegment, filledSegments]) {
+    const names = positions.map((index) => decodeSegment(segments[index]).toLowerCase());
 
-    segments[positions[at]] = placeholder;
+    for (const { prefix, keep, placeholder } of SECRET_SEGMENTS) {
+      const at = prefix.length;
+      if (names.length <= at) continue;
+      if (!prefix.every((name, index) => name === '*' || name === names[index])) continue;
+      // An empty segment holds nothing to hide: `/tx/<uid>/` is the status screen with a trailing slash.
+      if (!names[at] || keep?.includes(names[at])) continue;
+
+      segments[positions[at]] = placeholder;
+    }
   }
 
   return segments.join('/');
