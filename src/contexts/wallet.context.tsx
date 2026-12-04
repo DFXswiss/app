@@ -5,10 +5,12 @@ import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { storageGet } from '../util/safe-storage';
 import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
+import { takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
@@ -262,6 +264,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         const credentials = { address: appParams.address, signature: appParams.signature };
         lastAppliedCredentials.current = credentials;
         await createSession(appParams.address, appParams.signature, appParams.pubkey);
+        takeReplacedSession();
         return true;
       } else if (appParams.session) {
         // Skip if same session was already applied
@@ -278,6 +281,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         authenticatedCustomerIdentity(appParams.session);
         // A start with a session is not the launch login: it ends the renewal by an earlier launch in this tab.
         launchCredentials.remove();
+        takeReplacedSession();
         updateSession(appParams.session);
         return true;
       }
@@ -285,7 +289,14 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // Reset on error to allow retry
       lastAppliedCredentials.current = {};
       launchCredentials.remove();
-      logout();
+      // A failed link login of the account that was already signed in keeps that session (url-login.ts).
+      const replaced = takeReplacedSession();
+      if (replaced) {
+        updateSession(replaced.token);
+        setWallet(knownWalletType(replaced.wallet));
+      } else {
+        logout();
+      }
     }
 
     return false;
@@ -396,5 +407,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     [isInitialized, isSessionInitialized, isParamsInitialized, activeWallet, activeBlockchain, api, appParams],
   );
 
-  return <WalletContext.Provider value={context}>{props.children}</WalletContext.Provider>;
+  return (
+    <WalletContext.Provider value={context}>
+      <UrlLoginGate>{props.children}</UrlLoginGate>
+    </WalletContext.Provider>
+  );
 }

@@ -136,6 +136,11 @@ jest.mock('../components/home/wallet/passkey-lock', () => ({
   lockOpenPasskey: () => mockLockOpenPasskey(),
 }));
 
+// The link-login decision has its own tests (url-login-gate.test.tsx).
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';

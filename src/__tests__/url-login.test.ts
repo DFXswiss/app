@@ -1,0 +1,230 @@
+import {
+  getPendingUrlLogin,
+  keepCurrentLogin,
+  prepareUrlLogin,
+  switchToUrlLogin,
+  takeReplacedSession,
+} from '../util/url-login';
+
+const SESSION_KEY = 'dfx.authenticationToken';
+const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
+const QUERY_PARAMS_KEY = 'dfx.srv.queryParams';
+const NOW = Date.UTC(2026, 11, 4);
+
+function base64Url(value: object): string {
+  return btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// An unsigned token of the shape the API issues; the browser only reads its claims.
+function jwt(claims: object): string {
+  return `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url(claims)}.signature`;
+}
+
+const CURRENT = jwt({ account: 1, address: '0xAbC0000000000000000000000000000000000001', exp: NOW / 1000 + 3600 });
+const FOREIGN = jwt({ account: 2, address: 'bc1qforeign', exp: NOW / 1000 + 3600 });
+
+const mockReplace = jest.fn();
+const mockReplaceState = jest.spyOn(window.history, 'replaceState');
+
+function openUrl(search: string, pathname = '/buy', hash = ''): void {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { origin: 'https://app.example', pathname, search, hash, replace: mockReplace },
+  });
+}
+
+function signIn(token: string = CURRENT, wallet = 'MetaMask'): void {
+  localStorage.setItem(SESSION_KEY, token);
+  localStorage.setItem(ACTIVE_WALLET_KEY, wallet);
+  localStorage.setItem(QUERY_PARAMS_KEY, '{"wallet":"own"}');
+  sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example');
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  mockReplace.mockReset();
+  mockReplaceState.mockReset();
+  openUrl('');
+  prepareUrlLogin(NOW);
+});
+
+describe('prepareUrlLogin without login credentials in the URL', () => {
+  it.each(['', '?lang=de', '?address=0x1', '?signature=sig'])('changes nothing for %s', (search) => {
+    signIn();
+    openUrl(search);
+
+    expect(prepareUrlLogin(NOW)).toBe('none');
+    expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
+    expect(getPendingUrlLogin()).toBeUndefined();
+    expect(mockReplaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe('prepareUrlLogin without a usable session', () => {
+  it.each([
+    ['no stored session', undefined],
+    ['an undecodable stored session', 'not-a-jwt'],
+    ['a stored session without an account', jwt({ address: 'x' })],
+    ['an expired stored session', jwt({ account: 1, exp: NOW / 1000 - 1 })],
+  ])('signs in with the link and clears the stored login for %s', (_case, token) => {
+    if (token) signIn(token);
+    openUrl(`?session=${FOREIGN}`);
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(getPendingUrlLogin()).toBeUndefined();
+    expect(takeReplacedSession()).toBeUndefined();
+    expect(mockReplaceState).not.toHaveBeenCalled();
+  });
+
+  it('keeps the documented direct login for a malformed session as before', () => {
+    openUrl('?session=not-a-jwt');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+  });
+
+  it('signs in with address and signature', () => {
+    openUrl('?address=0x1&signature=sig');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+  });
+});
+
+describe('prepareUrlLogin with a session of another account', () => {
+  it('asks before a link session of another account replaces the current one', () => {
+    signIn();
+    openUrl(`?session=${FOREIGN}&redirect=/buy&hide-target-selection=true&lang=de`, '/buy', '#top');
+
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+    expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
+    expect(localStorage.getItem(ACTIVE_WALLET_KEY)).toBe('MetaMask');
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBe('{"wallet":"own"}');
+    expect(sessionStorage.getItem('dfx.srv.redirectUri')).toBe('https://partner.example');
+    expect(getPendingUrlLogin()).toEqual({
+      current: { account: 1, address: '0xAbC0000000000000000000000000000000000001' },
+      target: { account: 2, address: 'bc1qforeign' },
+      switchUrl: `https://app.example/buy?session=${FOREIGN}&redirect=%2Fbuy&lang=de#top`,
+    });
+    expect(mockReplaceState).toHaveBeenCalledWith(window.history.state, '', '/buy#top');
+  });
+
+  it('asks before an address login of another address replaces the current session', () => {
+    signIn();
+    openUrl('?address=bc1qforeign&signature=sig');
+
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+    expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
+    expect(getPendingUrlLogin()?.target).toEqual({ address: 'bc1qforeign' });
+    expect(getPendingUrlLogin()?.switchUrl).toBe('https://app.example/buy?address=bc1qforeign&signature=sig');
+    expect(mockReplaceState).toHaveBeenCalledWith(window.history.state, '', '/buy');
+  });
+
+  it('asks when the current session names no address', () => {
+    signIn(jwt({ account: 1 }));
+    openUrl('?address=bc1qforeign&signature=sig');
+
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+    expect(getPendingUrlLogin()?.current).toEqual({ account: 1, address: undefined });
+  });
+
+  it('leaves only the path when the switch drops the last parameter', () => {
+    signIn();
+    openUrl(`?session=${FOREIGN}&hide-target-selection=true`, '/');
+    prepareUrlLogin(NOW);
+
+    expect(getPendingUrlLogin()?.switchUrl).toBe(`https://app.example/?session=${FOREIGN}`);
+  });
+});
+
+describe('prepareUrlLogin with a malformed link and a session', () => {
+  it.each([
+    ['a session that is no token', '?session=not-a-jwt'],
+    ['an empty session', '?session='],
+    ['a session without an account', `?session=${jwt({ account: 'two' })}`],
+    ['an expired session', `?session=${jwt({ account: 2, exp: NOW / 1000 - 1 })}`],
+    ['an address with an empty signature', '?address=bc1qforeign&signature='],
+  ])('keeps the current session for %s', (_case, search) => {
+    signIn();
+    openUrl(search);
+
+    expect(prepareUrlLogin(NOW)).toBe('ignored');
+    expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
+    expect(localStorage.getItem(ACTIVE_WALLET_KEY)).toBe('MetaMask');
+    expect(getPendingUrlLogin()).toBeUndefined();
+    expect(mockReplaceState).toHaveBeenCalledWith(window.history.state, '', '/buy');
+  });
+});
+
+describe('prepareUrlLogin with a link of the current account', () => {
+  it('signs in silently with a session of the same account and keeps the replaced session', () => {
+    signIn();
+    const sameAccount = jwt({ account: 1, address: 'bc1qother' });
+    openUrl(`?session=${sameAccount}`);
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(getPendingUrlLogin()).toBeUndefined();
+    expect(mockReplaceState).not.toHaveBeenCalled();
+    expect(takeReplacedSession()).toEqual({ token: CURRENT, wallet: 'MetaMask' });
+    expect(takeReplacedSession()).toBeUndefined();
+  });
+
+  it('signs in silently with the address of the current session in another case', () => {
+    signIn();
+    openUrl('?address=0xabc0000000000000000000000000000000000001&signature=sig');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(takeReplacedSession()).toEqual({ token: CURRENT, wallet: 'MetaMask' });
+  });
+
+  it('takes address and signature over a session, as the wallet context does', () => {
+    signIn();
+    openUrl(`?address=0xabc0000000000000000000000000000000000001&signature=sig&session=${FOREIGN}`);
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+  });
+
+  it('reads the current time by default', () => {
+    signIn(jwt({ account: 1 }));
+    openUrl(`?session=${jwt({ account: 1 })}`);
+
+    expect(prepareUrlLogin()).toBe('login');
+  });
+});
+
+describe('the decision of the visitor', () => {
+  beforeEach(() => {
+    signIn();
+    openUrl(`?session=${FOREIGN}&hide-target-selection=true`);
+    prepareUrlLogin(NOW);
+  });
+
+  it('keeps the current account', () => {
+    keepCurrentLogin();
+
+    expect(getPendingUrlLogin()).toBeUndefined();
+    expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('switches: clears the current login and loads the link again without hide-target-selection', () => {
+    switchToUrlLogin();
+
+    expect(getPendingUrlLogin()).toBeUndefined();
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(sessionStorage.getItem('dfx.srv.redirectUri')).toBeNull();
+    expect(mockReplace).toHaveBeenCalledWith(`https://app.example/buy?session=${FOREIGN}`);
+  });
+
+  it('does nothing on a switch without a pending link', () => {
+    keepCurrentLogin();
+    switchToUrlLogin();
+
+    expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});

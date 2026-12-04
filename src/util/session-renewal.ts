@@ -48,7 +48,7 @@ const HEX_ADDRESS = /^0x[0-9a-f]+$/i;
 
 // A hex (EVM) address is case-insensitive: the launch URL carries the checksummed form, the session may carry another
 // case. Base58 addresses (Bitcoin legacy, Solana, Tron, Monero) are case-sensitive and must match exactly.
-function isSameAddress(sessionAddress: string | undefined, launchAddress: string): boolean {
+export function isSameAddress(sessionAddress: string | undefined, launchAddress: string): boolean {
   return (
     sessionAddress === launchAddress ||
     (sessionAddress !== undefined &&
