@@ -111,6 +111,9 @@ Reject the pull request when any of these is true:
   API calls with `page.route` (the map of `spar-place-map.spec.ts` is the one
   declared exception), or a passkey wallet state without its entry in
   `e2e/visual/passkey-catalog.json`.
+- A gate screenshot shows the date of today or a time span up to now (an age,
+  a waiting time, a relative date), and its spec does not fix the clock with
+  `page.clock`: the baseline changes with the hour of the run.
 
 A screenshot is still no real test of a function (see above).
 
