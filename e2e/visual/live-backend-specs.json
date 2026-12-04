@@ -1,0 +1,10 @@
+[
+  {
+    "file": "partner-onboarding-fee.spec.ts",
+    "reason": "Reads and writes the local API database (pg) and logs in against the local API."
+  },
+  {
+    "file": "settings-add-bank-account-kyc-only.spec.ts",
+    "reason": "Reads and writes the local API database (pg) and logs in against the local API."
+  }
+]

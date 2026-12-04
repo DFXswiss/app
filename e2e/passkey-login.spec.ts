@@ -829,7 +829,8 @@ test.describe('Passkey login', () => {
 
   test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {
     await openDesk(page, 'unlocked', true);
-    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
     await page.getByRole('button', { name: 'Open a new account' }).click();

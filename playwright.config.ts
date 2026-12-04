@@ -1,35 +1,76 @@
 import { defineConfig, devices } from '@playwright/test';
+import { gateSpecs } from './e2e/visual/suites';
+
+const GATE = gateSpecs().map((file) => `**/e2e/${file}`);
+
+// Visual regression suite (see CONTRIBUTING.md, "Visual regression tests (Playwright)").
+//
+// Project `chromium` is the CI gate: every spec that renders against mocked network answers. Its
+// baselines (`*-chromium-linux.png`) are generated and compared only in the pinned Playwright image
+// of .github/workflows/visual.yml and visual-update.yml; a run anywhere else (macOS, another image)
+// has no baselines to compare with. Everything that makes a screenshot depend on the machine is fixed
+// here: browser build (the image), viewport and device scale, locale, time zone, colour scheme,
+// reduced motion, animations, caret, and the network (every request outside localhost that a spec
+// does not answer itself fails at once, so no deployed environment is ever reached).
+//
+// Project `local` holds every other spec: the screenshot specs listed in e2e/visual/live-backend-specs.json,
+// which need a running DFX API (`REACT_APP_API_URL=http://localhost:3000`), and the specs that take no
+// screenshot. It is not part of the gate and runs only by hand (e2e/visual/suites.ts decides the split).
+
+const BLOCK_EXTERNAL_NETWORK = {
+  // A proxy that refuses every connection. Localhost is never proxied, and requests a spec answers
+  // with page.route never reach the network.
+  server: 'http://127.0.0.1:9',
+  bypass: 'localhost,127.0.0.1',
+};
+
+const DETERMINISTIC = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1280, height: 720 },
+  deviceScaleFactor: 1,
+  locale: 'en-US',
+  timezoneId: 'Europe/Zurich',
+  colorScheme: 'light' as const,
+  reducedMotion: 'reduce' as const,
+};
 
 export default defineConfig({
   testDir: './e2e',
   snapshotDir: './e2e/screenshots/baseline',
   snapshotPathTemplate: '{snapshotDir}/{testFileName}-{arg}-{projectName}-{platform}{ext}',
   outputDir: './e2e/test-results',
-  // Keep test results after test run
   preserveOutput: 'always',
-  // Disable parallel execution to prevent API rate limiting
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  // Use single worker to prevent rate limiting
-  workers: 1,
-  // Use list reporter for real-time progress, html for detailed results
-  // HTML report is saved to playwright-report/ and persists across runs
-  reporter: process.env.CI ? 'html' : [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
-  // Global timeout for tests
+  // A visual difference is never retried away: the first run decides.
+  retries: 0,
+  workers: process.env.CI ? 3 : 1,
+  reporter: process.env.CI
+    ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
+    : [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   timeout: 60000,
+  expect: {
+    toHaveScreenshot: { animations: 'disabled', caret: 'hide', scale: 'css' },
+  },
   use: {
     baseURL: 'http://localhost:3001',
-    // Always capture traces, screenshots and videos
-    trace: 'on',
-    screenshot: 'on',
-    video: 'on',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    video: 'off',
   },
 
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      testMatch: GATE,
+      use: { ...DETERMINISTIC, proxy: BLOCK_EXTERNAL_NETWORK },
+    },
+    {
+      name: 'local',
+      testIgnore: ['**/e2e/synpress/**', ...GATE],
+      // The live-backend baselines keep the names they had before the gate existed (`*-chromium-darwin.png`).
+      snapshotPathTemplate: '{snapshotDir}/{testFileName}-{arg}-chromium-{platform}{ext}',
+      use: { ...devices['Desktop Chrome'], trace: 'on', screenshot: 'on', video: 'on' },
     },
   ],
 
@@ -37,6 +78,15 @@ export default defineConfig({
     command: 'npm start',
     url: 'http://localhost:3001',
     reuseExistingServer: !process.env.CI,
-    timeout: 120000,
+    timeout: 240000,
+    // Without a .env file (as in CI) the dev server would pick port 3000, and the default heap is too small
+    // for this app. The API address is a closed local port: the specs answer every API call themselves
+    // (`page.route('**/v1/**')` matches any host), and a call they do not answer fails at once.
+    env: {
+      PORT: '3001',
+      BROWSER: 'none',
+      NODE_OPTIONS: '--max-old-space-size=6144',
+      REACT_APP_API_URL: process.env.REACT_APP_API_URL ?? 'http://127.0.0.1:9',
+    },
   },
 });

@@ -1,0 +1,257 @@
+# Regenerates the visual baselines of a branch of this repository in the CI environment of
+# .github/workflows/visual.yml and commits them to that branch as one verified commit per batch.
+#
+# Start it in one of two ways (see CONTRIBUTING.md, "Visual regression tests (Playwright)"):
+# - add the label `visual:update` to a pull request whose branch lives in this repository, or
+# - `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (or `-f branch=<branch>`).
+#
+# Trust: the `render` shards run the branch's code with a read-only token and no secrets. Only the
+# `commit` job holds a write token, and it runs no code of the branch: it reads the PNG files the
+# shards uploaded, checks every name and file, and writes them with the GraphQL API
+# (createCommitOnBranch), so GitHub signs the commit and shows it as verified. A pull request from a
+# fork never gets here: its label run is skipped, and a fork branch is no branch of this repository.
+# The fork's author runs this same workflow in their fork (`gh workflow run visual-update.yml --repo
+# <fork> --ref <branch>`), which renders in the same pinned image and commits to the fork's branch.
+#
+# The commit moves the branch only from the exact commit the shards rendered (expectedHeadOid). A
+# push made with the workflow token starts no workflow, so the next push of the branch (or
+# `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
+#
+# Every job stays under 9 minutes together: render 8, commit 1.
+
+name: Visual baselines update
+
+on:
+  pull_request:
+    types:
+      - labeled
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch of DFXswiss/app to regenerate (default the branch the run starts on)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-update-${{ github.event.pull_request.number || inputs.branch || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: Render shard ${{ matrix.shard }}/4
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'visual:update' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    container:
+      # The same image as visual.yml; both must name the same digest.
+      image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
+      options: --ipc=host
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Choose the branch
+        id: branch
+        env:
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          branch="${PR_BRANCH:-${INPUT_BRANCH:-$REF_NAME}}"
+          case "$branch" in
+            main | develop | staging)
+              echo "::error::Baselines of $branch change only through a pull request."
+              exit 1
+              ;;
+          esac
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.branch.outputs.name }}
+          persist-credentials: false
+
+      - name: Cache npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      # Every baseline gets an old time stamp first; the ones this shard writes are newer afterwards.
+      - name: Render every screenshot of this shard
+        env:
+          CI: 'true'
+        run: |
+          find e2e/screenshots/baseline -name '*-chromium-linux.png' -exec touch -d '2001-01-01T00:00:00Z' {} +
+          touch /tmp/render-start
+          npx playwright test --project=chromium --shard=${{ matrix.shard }}/4 --update-snapshots=all
+
+      - name: Collect the rendered files
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          mkdir -p /tmp/visual/files
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git rev-parse HEAD > /tmp/visual/sha.txt
+          printf '%s\n' "$BRANCH" > /tmp/visual/branch.txt
+          find e2e/screenshots/baseline -name '*-chromium-linux.png' -newer /tmp/render-start -printf '%f\n' | sort > /tmp/visual/written.txt
+          while read -r name; do cp "e2e/screenshots/baseline/$name" /tmp/visual/files/; done < /tmp/visual/written.txt
+          echo "Rendered $(wc -l < /tmp/visual/written.txt) screenshots."
+
+      - name: Upload the rendered files
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines-${{ matrix.shard }}
+          path: /tmp/visual/
+          if-no-files-found: error
+          retention-days: 7
+
+  commit:
+    name: Commit the baselines
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Download the rendered files
+        uses: actions/download-artifact@v4
+        with:
+          pattern: visual-baselines-*
+          path: artifacts
+
+      # Read only: the branch as the shards rendered it. Nothing of it is executed.
+      - name: Read the branch
+        run: |
+          set -euo pipefail
+          sha=$(cat artifacts/visual-baselines-1/sha.txt)
+          branch=$(cat artifacts/visual-baselines-1/branch.txt)
+          for dir in artifacts/visual-baselines-*; do
+            if [ "$(cat "$dir/sha.txt")" != "$sha" ] || [ "$(cat "$dir/branch.txt")" != "$branch" ]; then
+              echo '::error::The shards rendered different commits; start the update again.'
+              exit 1
+            fi
+          done
+          {
+            echo "SHA=$sha"
+            echo "BRANCH=$branch"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout the rendered commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          path: branch
+          persist-credentials: false
+          sparse-checkout: e2e/screenshots/baseline
+
+      - name: Commit changed, new and removed baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cat > /tmp/commit-baselines.mjs <<'EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+
+          const SHARDS = 4;
+          const DIR = 'e2e/screenshots/baseline';
+          const NAME = /^[A-Za-z0-9._-]+-chromium-linux\.png$/;
+          const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+          const MAX_FILE = 8 * 1024 * 1024;
+          const MAX_BATCH = 24 * 1024 * 1024;
+          const { SHA, BRANCH, REPOSITORY, RUN_URL, GH_TOKEN } = process.env;
+
+          const shardDirs = fs.readdirSync('artifacts').filter((name) => name.startsWith('visual-baselines-'));
+          if (shardDirs.length !== SHARDS) throw new Error(`expected ${SHARDS} shards, got ${shardDirs.length}`);
+
+          const rendered = new Map();
+          for (const shard of shardDirs) {
+            const names = fs.readFileSync(path.join('artifacts', shard, 'written.txt'), 'utf8').split('\n').filter(Boolean);
+            for (const name of names) {
+              if (!NAME.test(name)) throw new Error(`refused file name: ${name}`);
+              if (rendered.has(name)) throw new Error(`rendered twice: ${name}`);
+              const bytes = fs.readFileSync(path.join('artifacts', shard, 'files', name));
+              if (bytes.length > MAX_FILE || !bytes.subarray(0, 8).equals(PNG)) throw new Error(`not a PNG: ${name}`);
+              rendered.set(name, bytes);
+            }
+          }
+          if (rendered.size === 0) throw new Error('the shards rendered no screenshot');
+
+          const committedDir = path.join('branch', DIR);
+          const committed = fs.existsSync(committedDir)
+            ? fs.readdirSync(committedDir).filter((name) => NAME.test(name))
+            : [];
+          const additions = [...rendered]
+            .filter(([name, bytes]) => {
+              const file = path.join(committedDir, name);
+              return !fs.existsSync(file) || !fs.readFileSync(file).equals(bytes);
+            })
+            .map(([name, bytes]) => ({ path: `${DIR}/${name}`, contents: bytes.toString('base64') }));
+          const deletions = committed.filter((name) => !rendered.has(name)).map((name) => ({ path: `${DIR}/${name}` }));
+          console.log(`rendered ${rendered.size}, changed or new ${additions.length}, removed ${deletions.length}`);
+          if (additions.length === 0 && deletions.length === 0) {
+            console.log('The baselines already match. Nothing to commit.');
+            process.exit(0);
+          }
+
+          const batches = [];
+          let current = { additions: [], deletions, size: 0 };
+          for (const addition of additions) {
+            if (current.size + addition.contents.length > MAX_BATCH && current.additions.length > 0) {
+              batches.push(current);
+              current = { additions: [], deletions: [], size: 0 };
+            }
+            current.additions.push(addition);
+            current.size += addition.contents.length;
+          }
+          batches.push(current);
+
+          const mutation = `mutation ($input: CreateCommitOnBranchInput!) {
+            createCommitOnBranch(input: $input) { commit { oid url } }
+          }`;
+          let head = SHA;
+          for (const [index, batch] of batches.entries()) {
+            const input = {
+              branch: { repositoryNameWithOwner: REPOSITORY, branchName: BRANCH },
+              expectedHeadOid: head,
+              message: {
+                headline: `Update visual baselines in CI (${index + 1}/${batches.length})`,
+                body: `Rendered by ${RUN_URL} from ${SHA}.`,
+              },
+              fileChanges: { additions: batch.additions, deletions: batch.deletions },
+            };
+            const response = await fetch('https://api.github.com/graphql', {
+              method: 'POST',
+              headers: { authorization: `bearer ${GH_TOKEN}`, 'content-type': 'application/json' },
+              body: JSON.stringify({ query: mutation, variables: { input } }),
+            });
+            const result = await response.json();
+            if (!response.ok || result.errors) throw new Error(JSON.stringify(result.errors ?? result));
+            head = result.data.createCommitOnBranch.commit.oid;
+            console.log(`committed ${result.data.createCommitOnBranch.commit.url}`);
+          }
+          EOF
+          node /tmp/commit-baselines.mjs
+
+      - name: Remove the label
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh api -X DELETE "repos/$REPOSITORY/issues/$NUMBER/labels/visual%3Aupdate" || true

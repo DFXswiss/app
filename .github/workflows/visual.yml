@@ -1,0 +1,110 @@
+# Visual regression gate: every pull request compares the screenshots of the Playwright gate
+# (project `chromium` in playwright.config.ts) with the committed `*-chromium-linux.png` baselines.
+# A difference or a missing baseline fails the check; the diff images are uploaded as an artifact.
+#
+# The baselines are made and compared in exactly one environment: the Playwright image pinned below
+# by digest (its version equals @playwright/test in package-lock.json; the lint job checks it) on a
+# GitHub-hosted `ubuntu-24.04-arm` runner. Nothing here reaches a deployed environment: the specs
+# answer the API themselves and playwright.config.ts refuses every other request.
+#
+# No run started by a pull request takes 9 minutes or more: four shards run side by side, each with
+# `timeout-minutes: 8`, and `Visual regression` after them has 1 minute. A fork pull request runs with
+# a read-only token and no secrets (`pull_request`, never `pull_request_target`). A skipped shard
+# counts as passed on GitHub, so the required check is the summary job: it runs always, also after a
+# cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
+# or cancelled run) is reported as such, not as a visual difference, and still fails the check.
+#
+# Baselines are updated by .github/workflows/visual-update.yml (see CONTRIBUTING.md).
+
+name: Visual regression
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+      - staging
+    types:
+      - opened
+      - synchronize
+      - reopened
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push cancels the previous run of the same pull request.
+concurrency:
+  group: visual-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Visual shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    container:
+      # Playwright 1.57.0 (Chromium 143, Ubuntu 24.04, Node 24) by digest. Change it only together with
+      # @playwright/test in package-lock.json, and regenerate every baseline in the same pull request.
+      image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Cache npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Compare screenshots
+        env:
+          CI: 'true'
+        run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/4 --update-snapshots=none
+
+      - name: Upload diff images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff-${{ matrix.shard }}
+          path: |
+            e2e/test-results/**/*-actual.png
+            e2e/test-results/**/*-expected.png
+            e2e/test-results/**/*-diff.png
+            e2e/test-results/**/trace.zip
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  result:
+    name: Visual regression
+    needs: compare
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.compare.result }}
+        run: |
+          if [ "$RESULT" = 'success' ]; then
+            echo 'Every shard matched its baselines.'
+            exit 0
+          fi
+          if [ "$RESULT" = 'cancelled' ]; then
+            # Not a test result: a shard ran out of time or the run was cancelled. It still never passes.
+            echo "::error::A shard was cancelled (timeout or cancelled run). This is no visual difference; run the check again."
+          else
+            echo "::error::The visual comparison did not pass ($RESULT). Download the visual-diff-* artifacts of this run."
+          fi
+          exit 1
