@@ -175,9 +175,9 @@ keine Schaltfläche **Allow camera**.
 
 ![Telefon ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported-chromium-darwin.png)
 
-**Paste** übernimmt jeden nicht leeren Text der Zwischenablage und öffnet die Betragsseite. Ist nichts
-Brauchbares darin, steht **No Bitcoin address to paste** mit **Copy a Bitcoin address first, or enter it by
-hand.** Es wird nichts zum Empfänger. Fehlt der Zugriff auf die Zwischenablage, steht an derselben Stelle
+**Paste** übernimmt jeden nicht leeren Text der Zwischenablage und öffnet die Betragsseite; das Format der
+Adresse prüft die App nicht. Ist die Zwischenablage leer oder enthält nur Leerzeichen, steht **No Bitcoin
+address to paste** mit **Copy a Bitcoin address first, or enter it by hand.** Es wird nichts zum Empfänger. Fehlt der Zugriff auf die Zwischenablage, steht an derselben Stelle
 dieselbe Hinweiskarte mit **Paste is not available in this browser.**, ohne zweiten Satz.
 
 ![Desktop mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-chromium-darwin.png)
