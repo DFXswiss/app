@@ -47,7 +47,7 @@ export default function PasskeyWalletCard({
   const lastSeparator = formatted ? Math.max(formatted.lastIndexOf('.'), formatted.lastIndexOf(',')) : -1;
   return (
     <header
-      className="overflow-hidden rounded-[4px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)]"
+      className="overflow-hidden rounded-[20px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)]"
       style={PASSKEY_CARD_BACKGROUND}
     >
       <div className="px-5 pt-3">
