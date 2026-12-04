@@ -1,6 +1,10 @@
 // The read-only receiving address that buy and swap show when an embedding partner hides the address
 // selection (SEC-074): the customer sees the whole address, never a shortened one.
 
+// the component reaches @dfx.swiss/react through src/util/lnurl -> src/util/utils; the package ships ES modules
+// that Jest does not load, and the receiving address uses none of it
+jest.mock('@dfx.swiss/react', () => ({}));
+
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => `t:${key}` }),
 }));
