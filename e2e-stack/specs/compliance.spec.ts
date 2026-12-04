@@ -15,6 +15,7 @@
 
 import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
 import {
   apiGet,
@@ -28,6 +29,7 @@ import {
   queryOne,
   queryRows,
   resolveAppSourcePath,
+  required,
   ROLE_WALLET_INDEX,
   test,
   testWallet,
@@ -1122,6 +1124,74 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('Status', { exact: true }).first()).toBeVisible();
 
     expect(pageErrors, `uncaught pageerror on kyc-files: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // A customer's name reaches the compliance CSV exports. A spreadsheet must read it as text: a leading
+  // = becomes '=, embedded quotes are doubled, and a missing value stays a plain dash.
+  test('compliance CSV exports write a formula-like customer name as text', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const name = `=HYPERLINK("http://example.com","e2e-csv-${randomUUID().slice(0, 8)}")`;
+    const escaped = `"'${name.replace(/"/g, '""')}"`;
+    const customer = await createUser({ tag: 'cmp-csv', kycLevel: 30, completePersonalData: true });
+    const kycFileId = await withDb(async (client) => {
+      const { rows } = await client.query<{ id: number }>(
+        `UPDATE user_data
+         SET "kycFileId" = (SELECT COALESCE(MAX("kycFileId"), 0) + 1 FROM user_data),
+             "verifiedName" = $1, "amlListAddedDate" = NOW(), "amlListExpiredDate" = NULL
+         WHERE id = $2 RETURNING "kycFileId" AS id`,
+        [name, customer.userDataId],
+      );
+      return rows[0].id;
+    });
+    const tx = await createTransaction({
+      state: 'completed_buy',
+      tag: 'cmp-csv',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 100,
+      inputAsset: 'CHF',
+    });
+    await queryRows(`UPDATE transaction SET "eventDate" = $1 WHERE id = $2`, [
+      new Date().toISOString(),
+      tx.transactionId,
+    ]);
+
+    async function exportedCsv(path: string, rowText: string): Promise<string> {
+      await openScreen(page, path, jwt);
+      await expect(page.locator('tbody tr', { hasText: rowText }).first()).toBeVisible({ timeout: 20000 });
+      const download = page.waitForEvent('download', { timeout: 30000 });
+      await page.getByTitle('Export CSV').click();
+      return readFileSync(required(await (await download).path(), 'CSV download must be saved'), 'utf8');
+    }
+
+    const list = await exportedCsv('/compliance/kyc-files', name);
+    const listRow = required(
+      list.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file list export must hold the seeded file',
+    );
+    // Columns: KycFileId, AccountId, Type, Name — the name is the last cell.
+    expect(listRow.endsWith(`,${escaped}`)).toBe(true);
+
+    const details = await exportedCsv('/compliance/kyc-files/details', name);
+    const detailsRow = required(
+      details.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file details export must hold the seeded file',
+    );
+    expect(detailsRow).toContain(`,${escaped},"open",`);
+    // The closing date is missing: a plain dash, not a neutralized '-.
+    expect(detailsRow).toContain(',"-",');
+    expect(detailsRow).not.toContain(`"'-"`);
+
+    const transactions = await exportedCsv('/compliance/transactions', String(tx.transactionId));
+    const txRow = required(
+      transactions.split('\n').find((line) => line.startsWith(`"${tx.transactionId}",`)),
+      'the transaction list export must hold the seeded transaction',
+    );
+    expect(txRow).toContain(`,"${customer.userDataId}","${kycFileId}",${escaped},`);
   });
 
   // -------------------------------------------------------------------------

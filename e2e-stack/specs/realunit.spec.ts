@@ -194,9 +194,12 @@ test.describe('RealUnit area', () => {
     await openScreen(page, '/realunit/treasury', jwt);
     await expect(page.getByRole('heading', { name: 'Max tokens per buy' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Prize payouts' })).toBeVisible();
+    // realUnit is off in the API, so admin/payouts answers 404 and the panel shows its error hint (see the case below).
     const payouts = page.getByTestId('payouts-panel');
     await expect(
-      payouts.getByText('No prize payouts found').or(payouts.getByRole('columnheader', { name: 'Referrer' })),
+      payouts.getByText(
+        'Something went wrong. Please try again. If the issue persists please reach out to our support.',
+      ),
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Treasury' })).toHaveAttribute('aria-current', 'page');
 
@@ -236,6 +239,37 @@ test.describe('RealUnit area', () => {
         return true;
       }),
     );
+  });
+
+  // The API runs with realUnit off, so GET /v1/realunit/referral/admin/payouts is not mounted and answers 404.
+  // The payouts panel shows its error hint and keeps its CSV export disabled. This is the unavailable answer the
+  // RealUnit payouts entry of docs/test-architecture.md declares; it does not prove the export itself.
+  test('/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('RealUnit');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    let payouts404 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 404 && response.url().includes('/v1/realunit/referral/admin/payouts')) {
+        payouts404 += 1;
+      }
+    });
+
+    await openScreen(page, '/realunit/treasury', jwt);
+    const payouts = page.getByTestId('payouts-panel');
+    await expect(payouts.getByRole('heading', { name: 'Prize payouts' })).toBeVisible();
+    await expect(
+      payouts.getByText(
+        'Something went wrong. Please try again. If the issue persists please reach out to our support.',
+      ),
+    ).toBeVisible();
+    await expect(payouts.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    await expect(payouts.getByRole('table')).toHaveCount(0);
+    expect(payouts404, 'GET admin/payouts answered 404').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
   });
 
   // GET /v1/realunit/admin/holders returns 503 when the graph URL is not configured. The screen
