@@ -49,6 +49,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   return (
     <div
       id="app-root"
+      data-standalone-layout={!webComponent && !borderless ? '' : undefined}
       className={`h-full flex flex-col ${webComponent ? 'relative' : ''}`}
       ref={rootRef}
       onClick={onClick}
@@ -81,7 +82,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
       >
         <div className="flex flex-grow justify-center">
           <div
-            className={`relative w-full ${!noMaxWidth && !isRealunitWorkspace && 'max-w-screen-md'} flex flex-grow flex-col items-center ${
+            className={`dfx-layout-content relative w-full ${!noMaxWidth && !isRealunitWorkspace && 'max-w-screen-md'} flex flex-grow flex-col items-center ${
               textStart || isRealunitWorkspace ? 'text-start' : 'text-center'
             } ${!(noPadding || borderless) && 'p-5'} gap-2`}
           >

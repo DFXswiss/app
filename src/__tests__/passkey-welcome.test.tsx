@@ -68,7 +68,7 @@ describe('PasskeyWelcome', () => {
     expect(card).toHaveAttribute('aria-hidden', 'true');
     expect(card).toHaveTextContent('DFX Wallet 2026-11-28 09:05');
     // jsdom drops a gradient background, so the shared card background is checked as a value.
-    expect(PASSKEY_CARD_BACKGROUND.backgroundImage).toContain('https://dfx.swiss/images/app/berge.jpg');
+    expect(PASSKEY_CARD_BACKGROUND.backgroundImage).toContain('/images/berge.jpg');
     expect(card.querySelector('#dfxwelcome_p0')).not.toBeNull();
     expect(card.querySelector('#dfxwelcome_clip')).not.toBeNull();
   });
