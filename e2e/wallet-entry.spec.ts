@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
 // The open passkey session of the app (src/components/home/wallet/passkey-session.ts).
 type OpenPasskeySession = { token: string; credentialId: string; bitcoinNetwork: 'mainnet' | 'testnet4' | 'regtest' };
 
@@ -171,10 +172,17 @@ async function shoot(
     }
   }
   if (prepare) await prepare(page);
+  await page.locator('img[alt="logo"]').evaluateAll((images: HTMLImageElement[]) =>
+    Promise.all(images.map((image) => image.decode())),
+  );
   await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
 test.describe('/wallet passkey entry', () => {
+  test.beforeEach(async ({ context }) => {
+    await installPasskeyBrandAssets(context);
+  });
+
   test('shows a spinner while the signed-in user is still loading', async ({ page }) => {
     let release = (): void => undefined;
     const holdUser = new Promise<void>((resolve) => {
@@ -220,7 +228,6 @@ test.describe('/wallet passkey entry', () => {
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Create passkey' })).toHaveCount(0);
     await expectWalletAddress(page);
-    await page.locator('img[alt="logo"]').evaluate((image: HTMLImageElement) => image.decode());
     await page.getByTestId('passkey-login-card').evaluate(async (card) => {
       const match = getComputedStyle(card).backgroundImage.match(/url\("([^"]+)"\)/);
       if (!match) throw new Error('Missing Passkey login card background image');

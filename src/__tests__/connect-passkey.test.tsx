@@ -391,6 +391,41 @@ describe('ConnectPasskey', () => {
     expect(getOpenPasskey()).toBeUndefined();
   });
 
+  it('wipes a register result that arrives after Cancel', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockRegister.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    const before = getOpenPasskey();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'Creating your wallet' })).toBeInTheDocument();
+    await act(async () => finish(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(before);
+  });
+
+  it('wipes a login result that arrives after Close', async () => {
+    const ring = keys();
+    let finish: (value: OpenPasskey) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await renderReady();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    const before = getOpenPasskey();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    await act(async () => finish(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(before);
+  });
+
   it('ignores a login error after unmount', async () => {
     let fail: (error: unknown) => void = () => undefined;
     mockLogin.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
@@ -469,7 +504,7 @@ describe('ConnectPasskey', () => {
     const opened = session();
     await act(async () => finish(opened));
     expect(mockRegister).toHaveBeenCalledTimes(1);
-    expect(getOpenPasskey()).toBe(opened);
+    expect(getOpenPasskey()).toBeUndefined();
   });
 
   it('goes back from the welcome step to the account choice without a ceremony', async () => {

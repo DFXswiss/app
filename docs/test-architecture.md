@@ -1248,12 +1248,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   passkey tab session without keys through the non-production hook. The planted token is a synthetic JWT: the
   payload has a future expiry, an empty blockchain list and account 7, and the signature is not checked.
   A green run does not prove a real passkey login or a real account session.
-  The spec fulfils no image from committed bytes. The logo
-  (`https://dfx.swiss/images/app/logo-dark.svg`) loads from the public image host. The home
-  tiles and the bottom picture are not rendered while the passkey form is open; on the home
-  screen they load from the public image host (the bottom picture is
-  `https://dfx.swiss/images/app/berge.jpg`). The wallet card background comes from the app
-  file `/images/berge.jpg`. A green
+  Like `e2e/passkey-login.spec.ts`, the spec fulfils exactly the logo
+  (`https://dfx.swiss/images/app/logo-dark.svg`) from `src/static/assets/logo-dark.svg` and the home
+  screen's `https://dfx.swiss/images/app/berge.jpg` from `public/images/berge.jpg`
+  (`e2e/helpers/passkey-brand-assets.ts`), and waits until every header logo has decoded before each
+  shot. The home tiles are not rendered while the passkey form is open. The wallet card background
+  comes from the app file `/images/berge.jpg`. A green run does not prove that the public host
+  serves those bytes. A green
   run proves `/wallet` renders the spinner, the idle card (`Log in with your passkey` and
   Log in), the blocked card (`This browser has no passkey support` and Close), the signed-in
   wallet without a lock card from those fixtures, and that the address

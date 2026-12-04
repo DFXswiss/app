@@ -277,8 +277,15 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }
   }
 
+  // Mark the ceremony abandoned before the parent closes the screen. The cleanup effect sets the same
+  // flag only after unmount, which is too late when the wallet-api answer is already settling.
+  function cancel(): void {
+    abandonedRef.current = true;
+    onCancel();
+  }
+
   function closeButton(): JSX.Element {
-    return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Close')} onClick={onCancel} />;
+    return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Close')} onClick={cancel} />;
   }
 
   function preparing(): JSX.Element {
@@ -324,7 +331,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   // A new wallet shows the create screen. Login, authenticate and the platform check stay on preparing().
   if (busy && entry === 'register') {
-    return <PasskeyCreating name={registerNameRef.current} onCancel={onCancel} />;
+    return <PasskeyCreating name={registerNameRef.current} onCancel={cancel} />;
   }
 
   if (busy) return preparing();
