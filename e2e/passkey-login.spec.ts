@@ -773,6 +773,44 @@ test.describe('Passkey login', () => {
     await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true });
+
+    // The voluntary self-check (M-22). Zero bytes as the random source make it repeatable: it asks positions 1, 2
+    // and 3, and the choices for position 1 are words 4, 3, 2 and 1 in this order.
+    const words = await page
+      .getByTestId('passkey-recovery-words')
+      .locator('li')
+      .evaluateAll((items) => items.map((item) => (item.textContent ?? '').replace(/^\s*\d+\s*/, '').trim()));
+    expect(words).toHaveLength(12);
+    await page.evaluate(() => {
+      Object.defineProperty(window.crypto, 'getRandomValues', {
+        configurable: true,
+        value: <T extends ArrayBufferView>(array: T): T => {
+          new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(0);
+          return array;
+        },
+      });
+    });
+    await dialog.getByRole('button', { name: 'Check my words' }).click();
+    const check = dialog.getByTestId('passkey-recovery-check');
+    const feedback = dialog.getByTestId('passkey-recovery-check-feedback');
+    await expect(check.getByText('Word no. 1?')).toBeVisible();
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+    await expect(check.getByRole('button')).toHaveText([words[3], words[2], words[1], words[0]]);
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-check.png', { fullPage: true });
+    await check.getByRole('button', { name: words[1], exact: true }).click();
+    await expect(feedback).toHaveText('That is not right. Look at your paper again.');
+    await expect(check.getByText('Word no. 1?')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-check-wrong.png', { fullPage: true });
+    await check.getByRole('button', { name: words[0], exact: true }).click();
+    await expect(feedback).toHaveText('Correct.');
+    await expect(check.getByText('Word no. 2?')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-check-right.png', { fullPage: true });
+    await check.getByRole('button', { name: words[1], exact: true }).click();
+    await check.getByRole('button', { name: words[2], exact: true }).click();
+    await expect(dialog.getByTestId('passkey-recovery-check-passed')).toHaveText('All words you checked are correct.');
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-check-passed.png', { fullPage: true });
+    await dialog.getByRole('button', { name: 'Show the words again' }).click();
+    await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-hidden.png', { fullPage: true });
@@ -835,6 +873,13 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
+    await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
+    await expect(page.getByRole('link', { name: 'What happens if I lose my passkey or my device?' })).toHaveAttribute(
+      'href',
+      'https://docs.dfx.swiss/en/wallet-exit.html',
+    );
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
 
     await page.getByLabel('Wallet name').fill('   ');

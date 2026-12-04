@@ -1,7 +1,10 @@
+let mockLanguage: { symbol: string } | undefined;
+
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_namespace: string, text: string, values?: Record<string, string>) =>
       text.replace(/{{(\w+)}}/g, (match, key: string) => values?.[key] ?? match),
+    language: mockLanguage,
   }),
 }));
 
@@ -46,7 +49,34 @@ function field(): HTMLInputElement {
 }
 
 describe('PasskeyWelcome', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLanguage = undefined;
+  });
+
+  it('explains self-custody as plain text with a help link, and asks for nothing', () => {
+    render(<Harness initial="DFX Wallet 2026-11-28 09:05" />);
+    const custody = screen.getByTestId('passkey-welcome-custody');
+    expect(custody).toHaveTextContent('You alone hold your bitcoin. DFX can neither access it nor restore it.');
+    expect(custody).toHaveTextContent(
+      'You can find your 12 recovery words at any time under Settings → Security.',
+    );
+    const link = screen.getByRole('link', { name: 'What happens if I lose my passkey or my device?' });
+    expect(link).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    // Informational only: no checkbox, no extra button, nothing to confirm before Create wallet.
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Create wallet', 'Back']);
+    fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
+    expect(onCreate).toHaveBeenCalledWith('DFX Wallet 2026-11-28 09:05');
+  });
+
+  it('opens the help page in the language of the app', () => {
+    mockLanguage = { symbol: 'DE' };
+    render(<Harness initial="DFX Wallet" />);
+    expect(screen.getByRole('link')).toHaveAttribute('href', 'https://docs.dfx.swiss/de/wallet-exit.html');
+  });
 
   it('explains the passkey, focuses the heading and shows the prefilled name on the card', () => {
     render(<Harness initial="DFX Wallet 2026-11-28 09:05" />);

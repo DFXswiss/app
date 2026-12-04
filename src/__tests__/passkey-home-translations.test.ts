@@ -190,6 +190,18 @@ const addedHomeKeys = [
   'Chart not available',
   'Loading chart',
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
+  'You alone hold your bitcoin. DFX can neither access it nor restore it.',
+  'You can find your 12 recovery words at any time under Settings → Security.',
+  'What happens if I lose my passkey or my device?',
+  'Would you like to check that you wrote them down correctly?',
+  'Check my words',
+  'Check your words',
+  'Look at your paper, not at a screen, and choose the word at each position. You can stop at any time.',
+  'Word no. {{position}}?',
+  'Correct.',
+  'That is not right. Look at your paper again.',
+  'All words you checked are correct.',
+  'Show the words again',
 ];
 
 // Network names and the fee unit read the same in every language.

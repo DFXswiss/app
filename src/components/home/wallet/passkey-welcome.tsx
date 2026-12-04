@@ -2,6 +2,7 @@ import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
+import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
 
@@ -10,6 +11,11 @@ export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX wallet, s
 export const PASSKEY_WELCOME_WHAT = 'A passkey is a digital key that replaces passwords and stays on your device.';
 export const PASSKEY_WELCOME_SECURE =
   'Your device protects it with Face ID, Touch ID or your PIN. DFX never sees your keys.';
+// Self-custody, informational only (gap analysis M-22): no question, no checkbox, no extra step and no reminder.
+// Creating the wallet never requires or nags for a backup (product owner decision, DFXswiss/app#1763).
+export const PASSKEY_WELCOME_CUSTODY = 'You alone hold your bitcoin. DFX can neither access it nor restore it.';
+export const PASSKEY_WELCOME_WORDS = 'You can find your 12 recovery words at any time under Settings → Security.';
+export const PASSKEY_WELCOME_LOSS_LINK = 'What happens if I lose my passkey or my device?';
 export const PASSKEY_WALLET_NAME_LABEL = 'Wallet name';
 export const PASSKEY_WALLET_NAME_HINT = 'Between 1 and {{max}} characters.';
 export const PASSKEY_CREATE_WALLET = 'Create wallet';
@@ -31,7 +37,7 @@ export default function PasskeyWelcome({
   onBack,
   nameError,
 }: PasskeyWelcomeProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, language } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const [touched, setTouched] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -107,6 +113,18 @@ export default function PasskeyWelcome({
         <p>{t(PASSKEY_WELCOME_INTRO)}</p>
         <p>{t(PASSKEY_WELCOME_WHAT)}</p>
         <p>{t(PASSKEY_WELCOME_SECURE)}</p>
+      </div>
+      <div data-testid="passkey-welcome-custody" className="flex flex-col gap-2 text-left text-dfxGray-700">
+        <p>{t(PASSKEY_WELCOME_CUSTODY)}</p>
+        <p>{t(PASSKEY_WELCOME_WORDS)}</p>
+        <a
+          href={passkeyExitGuideUrl(language?.symbol)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="self-start text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2"
+        >
+          {t(PASSKEY_WELCOME_LOSS_LINK)}
+        </a>
       </div>
 
       <div className="flex flex-col gap-1 text-left">
