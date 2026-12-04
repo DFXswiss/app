@@ -1278,16 +1278,19 @@ describe('KycScreen startup and route modes', () => {
     await waitFor(() => expect(mockApp.setParams).toHaveBeenCalledWith({ autoStart: undefined }), { timeout: 10000 });
   });
 
-  it.each([
-    ['processing', true, '/kyc?code=CODE'],
-    ['missing code', false, '/kyc'],
-  ])('keeps auto-start pending while %s', async (_label, processing, path) => {
+  it('keeps auto-start pending while the code is missing', async () => {
     mockApp.params = { autoStart: 'true' };
-    mockSettings.processingKycData = processing;
-    renderPath(path);
+    renderPath('/kyc');
     await waitFor(() => expect(mockGuard).toHaveBeenCalled(), { timeout: 10000 });
     expect(mockContinueKyc).not.toHaveBeenCalled();
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+  });
+
+  // SEC-082: the KYC data of a link are no longer sent before the start, so the start waits for nothing
+  it('auto-starts at once, also with KYC data in the link', async () => {
+    mockApp.params = { autoStart: 'true', accountType: 'Personal', firstName: 'Eve' } as never;
+    renderPath('/kyc?code=CODE');
+    await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('CODE'), { timeout: 10000 });
   });
 
   it.each([

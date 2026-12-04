@@ -5,11 +5,13 @@ const mockReadBalances = jest.fn();
 const mockSendMessage = jest.fn();
 const mockRouterNavigate = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
+let mockAuth: { isInitialized: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
+  useAuthContext: () => mockAuth,
 }));
 
 jest.mock('../contexts/balance.context', () => ({
@@ -136,6 +138,7 @@ describe('AppHandlingContextProvider', () => {
     sessionStorage.removeItem(LAUNCH_CREDENTIALS_KEY);
     window.history.pushState({}, '', '/');
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: ['Bitcoin', 'Ethereum'] };
+    mockAuth = { isInitialized: true, session: undefined };
     mockIsUsedByIframe = false;
   });
 
@@ -221,8 +224,12 @@ describe('AppHandlingContextProvider', () => {
         mail: 'customer@example.com',
       });
       expect(mockReadBalances).toHaveBeenCalledWith('BTC:1');
-      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', mode: 'partner' });
-      expect(storedQueryParams()?.session).toBeUndefined();
+      expect(storedQueryParams()).toEqual({
+        wallet: 'Partner',
+        mode: 'partner',
+        blockchain: 'Ethereum',
+        balances: 'BTC:1',
+      });
       expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://partner.example/done');
       expect(localStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
@@ -485,12 +492,12 @@ describe('AppHandlingContextProvider', () => {
 
       await setLoggedIn(result, false, options);
 
+      // the next sign-in after a forced logout may be another customer: the mail and special code of the
+      // attributes do not pre-fill that customer's forms (SEC-075)
       expect(ctx.params).toEqual({
         mode: 'partner',
         wallet: 'Partner',
-        specialCode: 'CODE',
         lang: 'de',
-        mail: 'customer@example.com',
       });
       expect(ctx.widgetPersonalIban).toBe('frick');
       expect(storedQueryParams()).toBeUndefined();

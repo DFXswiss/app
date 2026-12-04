@@ -368,11 +368,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
+    // The API adds a special code sent with the login to the account, also to an existing one: the special code of
+    // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
     return api.authenticate(
       address,
       signature,
       key,
-      appParams.specialCode,
+      undefined,
       appParams.wallet,
       appParams.refcode,
       authWallet,

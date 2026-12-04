@@ -319,34 +319,24 @@ describe('WalletContextProvider', () => {
     await waitFor(() => expect(mockReadBalances).toHaveBeenCalledWith(undefined));
   });
 
-  it('adds a special code only when set and swallows a rejection', async () => {
+  // SEC-082: a special code of a link is added only after the customer confirms it (special-code-confirmation.tsx)
+  it('never adds a special code of the link by itself, also not when the session starts again', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = true;
-    mockParams.current = {};
+    mockParams.current = { specialCode: 'SPECIAL' };
     const view = await renderProvider();
     await waitFor(() => expect(ctx.isInitialized).toBe(true));
-    expect(mockAddSpecialCode).not.toHaveBeenCalled();
 
-    mockParams.current.specialCode = 'SPECIAL';
-    mockSession.isInitialized = false;
-    await rerenderProvider(view);
-
-    mockAddSpecialCode.mockResolvedValueOnce(undefined);
-    mockSession.isInitialized = true;
-    await rerenderProvider(view);
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('SPECIAL'));
-
-    mockAddSpecialCode.mockClear();
-    mockAddSpecialCode.mockRejectedValueOnce(new Error('special failed'));
     mockSession.isInitialized = false;
     await rerenderProvider(view);
     mockSession.isInitialized = true;
     await rerenderProvider(view);
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('SPECIAL'));
     await act(async () => {
       await Promise.resolve();
     });
+
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 
   it('creates a session from address and signature, then skips the same pair', async () => {

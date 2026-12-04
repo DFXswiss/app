@@ -229,6 +229,13 @@ export function removeNonStorageParams(params: AppParams): AppParams {
   return copy;
 }
 
+// The parameters without the values an earlier visit stored that this visit has not changed since (SEC-075).
+function withoutRestoredParams(params: AppParams, restored: AppParams): AppParams {
+  return Object.fromEntries(
+    Object.entries(params).filter(([key, value]) => restored[key as keyof AppParams] !== value),
+  ) as AppParams;
+}
+
 // The redirect URI is kept for one browser session only (store.hook.ts), never in the stored parameters;
 // on a reload in the same session, loadQueryParams takes it from the session store.
 function removeRedirectUri(params: AppParams): AppParams {
@@ -246,6 +253,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
   const { isInitialized: isAuthInitialized, session } = useAuthContext();
   const sessionAccount = useRef<{ account?: number }>();
+  const restoredParams = useRef<AppParams>();
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -275,14 +283,20 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   // Parameters stored by an earlier visit belong to the account that was signed in then. Every change of the
   // account after the start - a login, also over an expired session that never counted as logged in, a switch to
-  // another account or a logout - drops them, so they never reach another account (SEC-075). Parameters this
-  // page load brought in its own address are this visit's, whoever signs in during it.
+  // another account or a logout - drops them from the store and the values this page restored from them, so they
+  // never reach another account (SEC-075). Parameters this page load brought in its own address are this visit's,
+  // whoever signs in during it.
   useEffect(() => {
     if (!isAuthInitialized) return;
 
     const account = session?.account;
     const accountChanged = sessionAccount.current && sessionAccount.current.account !== account;
-    if (accountChanged && !urlHasStorableParams) storeQueryParams.remove();
+    if (accountChanged && !urlHasStorableParams) {
+      storeQueryParams.remove();
+      const restored = restoredParams.current;
+      restoredParams.current = undefined;
+      if (restored) setParams((p) => withoutRestoredParams(p, restored));
+    }
     sessionAccount.current = { account };
   }, [isAuthInitialized, session?.account]);
 
@@ -316,6 +330,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     const cleanParams = removeAccountMutationParams(removeRedirectUri(storedParams));
     if (Object.keys(cleanParams).length !== Object.keys(storedParams).length) storeQueryParams.set(cleanParams);
+
+    // init restores them when the address brings no parameters of its own
+    if (!urlHasStorableParams) restoredParams.current = cleanParams;
   }
 
   function clearCustomerSessionState() {
