@@ -27,6 +27,9 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
+import { exitDetails, type ExitDetails } from './passkey-exit';
+import PasskeyExitSheet from './passkey-exit-sheet';
+import { passkeyExitGuideUrl } from './passkey-help-links';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
@@ -180,7 +183,7 @@ export default function PasskeyDesk({
   history,
   receiveError,
 }: PasskeyDeskProps): JSX.Element {
-  const { translate, locale } = useSettingsContext();
+  const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
   const location = useLocation();
   const page = walletPage(location.pathname);
@@ -194,14 +197,17 @@ export default function PasskeyDesk({
   // The source whose answers the chart cache holds; a newer source starts without them.
   const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
-  // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
+  // Settings, recovery words, the exit data and revoke stay sheets over /wallet; Receive and Send are pages with
+  // routes.
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'exit' | 'revoke'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNoteValue] = useState<string>();
   const [noteKind, setNoteKind] = useState<NoteKind>('message');
   const [words, setWords] = useState<string[]>();
+  // The public exit data, derived once when its sheet opens.
+  const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   const [account, setAccount] = useState<BitcoinAccount>();
   const busyRef = useRef(false);
@@ -256,6 +262,7 @@ export default function PasskeyDesk({
     wordsKeys.current = undefined;
     setSheet(undefined);
     setWords(undefined);
+    setExit(undefined);
     setRevokeAcknowledged(false);
     setNote(undefined);
   }
@@ -473,15 +480,16 @@ export default function PasskeyDesk({
   const requestCloseSheet = () => {
     if (!busyRef.current) closeSheet();
   };
-  const copyAddress = async (address: string) => {
+  const copyText = async (text: string, done: string) => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available.');
-      await navigator.clipboard.writeText(address);
-      displayToast(t('Address copied'));
+      await navigator.clipboard.writeText(text);
+      displayToast(t(done));
     } catch (caught) {
       displayToast(translate('screens/home', passkeyMessage(caught)));
     }
   };
+  const copyAddress = (address: string) => copyText(address, 'Address copied');
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
     clearChartCache();
@@ -819,6 +827,19 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
+          onExit={() => {
+            if (!canUseKeys(open)) return;
+            // Derived once here: a failure stays a note on the settings instead of breaking the wallet screen.
+            let details: ExitDetails;
+            try {
+              details = exitDetails(open.keys);
+            } catch (caught) {
+              setNote(passkeyMessage(caught));
+              return;
+            }
+            openSheet('exit');
+            setExit(details);
+          }}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
               await reloadWallet(session);
@@ -862,6 +883,16 @@ export default function PasskeyDesk({
           onReveal={() => void showWords()}
           onClose={requestCloseSheet}
           onDone={closeSheet}
+        />
+      )}
+      {sheet === 'exit' && (
+        <PasskeyExitSheet
+          details={exit as ExitDetails}
+          showEvm={shownFamilies.includes('evm')}
+          guideUrl={passkeyExitGuideUrl(language?.symbol)}
+          returnFocus={sheetOrigin.current}
+          onCopy={(value) => void copyText(value, 'Copied')}
+          onClose={requestCloseSheet}
         />
       )}
       {sheet === 'revoke' && (

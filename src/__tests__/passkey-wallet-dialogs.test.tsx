@@ -213,6 +213,7 @@ describe('Passkey wallet dialogs', () => {
 
   it('exposes the remaining settings actions', () => {
     const onWords = jest.fn(),
+      onExit = jest.fn(),
       onRefresh = jest.fn();
     const onStatus = jest.fn(),
       onDiagnostics = jest.fn(),
@@ -225,6 +226,7 @@ describe('Passkey wallet dialogs', () => {
       currency: 'CHF' as const,
       onCurrencyChange: jest.fn(),
       onWords,
+      onExit,
       onRefresh,
       onStatus,
       onDiagnostics,
@@ -244,12 +246,17 @@ describe('Passkey wallet dialogs', () => {
     expect(screen.queryByRole('button', { name: /Check addresses/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /Export recovery phrase/ }));
+    // The way out of DFX sits next to the recovery words in the security group (M-04, E-05).
+    const exitButton = screen.getByRole('button', { name: /Open your wallet outside DFX/ });
+    expect(exitButton).toHaveTextContent('Standard wallets and watch-only');
+    expect(exitButton.parentElement).toBe(screen.getByRole('button', { name: /Export recovery phrase/ }).parentElement);
+    fireEvent.click(exitButton);
     fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
     fireEvent.click(screen.getByRole('button', { name: 'Check passkey status' }));
     fireEvent.click(screen.getByRole('button', { name: 'Record a diagnostic' }));
     fireEvent.click(screen.getByRole('button', { name: 'Use another passkey' }));
     fireEvent.click(screen.getByRole('button', { name: 'Block passkey' }));
-    [onWords, onRefresh, onStatus, onDiagnostics, onAnotherPasskey, onRevoke].forEach((fn) =>
+    [onWords, onExit, onRefresh, onStatus, onDiagnostics, onAnotherPasskey, onRevoke].forEach((fn) =>
       expect(fn).toHaveBeenCalledTimes(1),
     );
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
@@ -278,6 +285,7 @@ describe('Passkey wallet dialogs', () => {
 
     view.rerender(<PasskeySettingsSheet {...props} busy />);
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();
     screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
   });
@@ -289,6 +297,7 @@ describe('Passkey wallet dialogs', () => {
       currency: 'EUR' as const,
       onCurrencyChange,
       onWords: jest.fn(),
+      onExit: jest.fn(),
       onRefresh: jest.fn(),
       onStatus: jest.fn(),
       onDiagnostics: jest.fn(),
