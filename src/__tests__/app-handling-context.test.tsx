@@ -508,6 +508,25 @@ describe('AppHandlingContextProvider', () => {
       expect(ctx.canClose).toBe(false);
     });
 
+    it('does not restore parameters an earlier mount or an older version stored on the host page (SEC-076)', async () => {
+      const earlier = JSON.stringify({ redirect: '/sell', type: 'Address', mail: 'earlier@example.com', wallet: 'X' });
+      localStorage.setItem(QUERY_PARAMS_KEY, earlier);
+
+      await renderProvider({ isWidget: true, params: { session: 'widget-jwt' } });
+
+      expect(ctx.params).toEqual({ session: 'widget-jwt' });
+      expect(ctx.hasSession).toBe(true);
+      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBe(earlier);
+    });
+
+    it('does not store its attributes or later parameters on the host page', async () => {
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner', mail: 'customer@example.com' } });
+      act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', mail: 'customer@example.com', assetIn: 'EUR' });
+      expect(storedQueryParams()).toBeUndefined();
+    });
+
     it('keeps the widget attributes without the credentials after a forced logout', async () => {
       mockSession = { ...mockSession, isLoggedIn: true };
       window.history.pushState({}, '', '/host?redirect=/sell&type=Address');

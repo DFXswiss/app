@@ -382,7 +382,7 @@ describe('safe-storage', () => {
     expect(() => clearLoginSessionStorage()).not.toThrow();
   });
 
-  it('clearWidgetSessionStorage removes only the stored session and wallet, never the host page storage', () => {
+  it('clearWidgetSessionStorage removes only the stored session, wallet and parameters, never the host page storage', () => {
     const { local, session } = installWorkingStorage();
     local.setItem('dfx.authenticationToken', 'tok');
     local.setItem('dfx.srv.activeWallet', 'MetaMask');
@@ -396,7 +396,7 @@ describe('safe-storage', () => {
 
     expect(local.getItem('dfx.authenticationToken')).toBeNull();
     expect(local.getItem('dfx.srv.activeWallet')).toBeNull();
-    expect(local.getItem('dfx.srv.queryParams')).toBe('{"wallet":"Partner"}');
+    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
     expect(local.getItem('dfx.srv.language')).toBe('de');
     expect(local.getItem('host.key')).toBe('1');
     expect(session.getItem('host.session')).toBe('2');

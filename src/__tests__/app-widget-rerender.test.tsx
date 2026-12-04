@@ -179,6 +179,7 @@ describe('App widget re-render stability (router + home navigation)', () => {
 describe('App widget session storage (SEC-076)', () => {
   const TOKEN_KEY = 'dfx.authenticationToken';
   const WALLET_KEY = 'dfx.srv.activeWallet';
+  const PARAMS_KEY = 'dfx.srv.queryParams';
 
   beforeEach(() => {
     mockTokensSeenBySdk.length = 0;
@@ -186,6 +187,7 @@ describe('App widget session storage (SEC-076)', () => {
     sessionStorage.clear();
     localStorage.setItem(TOKEN_KEY, 'earlier-customer-jwt');
     localStorage.setItem(WALLET_KEY, 'MetaMask');
+    localStorage.setItem(PARAMS_KEY, '{"redirect":"/sell","type":"Address"}');
     localStorage.setItem('dfx.srv.language', 'de');
     localStorage.setItem('host.key', 'host');
     sessionStorage.setItem('host.session', 'host');
@@ -199,6 +201,7 @@ describe('App widget session storage (SEC-076)', () => {
     expect(mockTokensSeenBySdk[0]).toBeNull();
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(localStorage.getItem(WALLET_KEY)).toBeNull();
+    expect(localStorage.getItem(PARAMS_KEY)).toBeNull();
     expect(localStorage.getItem('dfx.srv.language')).toBe('de');
     expect(localStorage.getItem('host.key')).toBe('host');
     expect(sessionStorage.getItem('host.session')).toBe('host');
@@ -232,5 +235,6 @@ describe('App widget session storage (SEC-076)', () => {
     expect(mockTokensSeenBySdk[0]).toBe('earlier-customer-jwt');
     expect(localStorage.getItem(TOKEN_KEY)).toBe('earlier-customer-jwt');
     expect(localStorage.getItem(WALLET_KEY)).toBe('MetaMask');
+    expect(localStorage.getItem(PARAMS_KEY)).toBe('{"redirect":"/sell","type":"Address"}');
   });
 });

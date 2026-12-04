@@ -320,7 +320,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   function setParameters(params: Partial<AppParams>) {
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      storeQueryParams.set(removeRedirectUri(removeNonStorageParams(updatedParams)));
+      // a widget keeps its parameters in memory only (see loadQueryParams)
+      if (!props.params) storeQueryParams.set(removeRedirectUri(removeNonStorageParams(updatedParams)));
       return updatedParams;
     });
   }
@@ -337,11 +338,16 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     const queryParams = extractUrlParams(props.params);
     const storeParams = removeNonStorageParams(queryParams);
 
-    const storedParams = storeQueryParams.get();
-    if (paramsIsNotEmpty(storeParams)) {
-      storeQueryParams.set(removeRedirectUri(storeParams));
-    } else {
-      Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
+    // A widget or library instance neither stores nor restores parameters: the stored ones belong to the host page's
+    // origin and may come from an earlier mount, an earlier customer or the host URL of an older version (redirect,
+    // type, prefill data), so only the embedder's attributes of this mount apply.
+    if (!props.params) {
+      const storedParams = storeQueryParams.get();
+      if (paramsIsNotEmpty(storeParams)) {
+        storeQueryParams.set(removeRedirectUri(storeParams));
+      } else {
+        Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
+      }
     }
 
     // standalone only: after a reload in the same session, the redirect URI comes from the session store; a widget

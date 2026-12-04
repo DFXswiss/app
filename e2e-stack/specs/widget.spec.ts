@@ -312,6 +312,44 @@ async function settle(page: Page): Promise<void> {
 }
 
 test.describe('Widget mode — session comes only from the embedder (SEC-076)', () => {
+  test.beforeEach(async ({ page }) => {
+    await allowWidgetHost(page);
+  });
+
+  test('parameters an earlier widget or an older version stored on the host page do not set the wallet type', async ({
+    page,
+  }) => {
+    const jwt = await signatureLogin(testWallet(0));
+
+    await page.goto(widgetUrl(), { waitUntil: 'domcontentloaded' });
+    await settle(page);
+    // what a version before the fix stored from a host URL `?redirect=/sell&type=Address`
+    await page.evaluate(() => {
+      window.localStorage.removeItem('dfx.srv.activeWallet');
+      window.localStorage.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ redirect: '/sell', type: 'Address', mail: 'earlier-customer@example.com' }),
+      );
+    });
+
+    const authorizedRequest = page.waitForRequest(
+      async (request) => (await request.allHeaders()).authorization === `Bearer ${jwt}`,
+      { timeout: 20000 },
+    );
+    await mountWidget(page, { service: 'buy', session: jwt });
+    await authorizedRequest;
+    await settle(page);
+
+    // with a session, the wallet context stores the parameter `type` as the active wallet
+    expect(
+      await page.evaluate(() => window.localStorage.getItem('dfx.srv.activeWallet')),
+      'a stored type must not become the wallet type of the new widget',
+    ).toBeNull();
+    expect(
+      await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams')),
+      'the parameters an earlier widget stored must be removed',
+    ).toBeNull();
+  });
   test('a session, redirect and type in the host page URL do not log the widget in and stay in the host address', async ({
     page,
   }) => {
