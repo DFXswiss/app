@@ -62,7 +62,8 @@ async function answerWithNothing(page: Page): Promise<void> {
 async function openWallet(page: Page): Promise<void> {
   await installRoutes(page);
   await page.goto('/wallet?lang=en');
-  await expect(page.getByText('Log in with your device')).toBeVisible();
+  // The first load of the dev server can take a while on a small machine.
+  await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole('button', { name: LINK })).toBeVisible();
 }
 
@@ -129,7 +130,7 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
 
     await rememberSeedCheck(page, address);
     await page.reload();
-    await expect(page.getByRole('button', { name: LINK })).toBeVisible();
+    await expect(page.getByRole('button', { name: LINK })).toBeVisible({ timeout: 20000 });
     await openWarnings(page);
     await confirmAndReveal(page);
     expect(await revealedAddress(page)).toBe(address);
