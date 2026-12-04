@@ -1,0 +1,68 @@
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import italian from '../translations/languages/it.json';
+
+// The texts of the "Open your wallet outside DFX" sheet (M-04).
+const exitKeys = [
+  'Open your wallet outside DFX',
+  'Standard wallets and watch-only',
+  'Your wallet follows open standards. With your 12 recovery words you can open it in another Bitcoin wallet such as Sparrow, BlueWallet, Electrum or Blockstream App, also without DFX.',
+  'Read the step-by-step guide',
+  'Never type your 12 words into a website. DFX will never ask for them.',
+  'Restore with your 12 words',
+  'Wallet type',
+  'Native SegWit (BIP84)',
+  'Derivation path',
+  'Passphrase',
+  'None',
+  'First receive address',
+  'The first receive address in the other wallet must be the same as this one.',
+  'Ethereum & EVM (MetaMask)',
+  'Watch-only wallet',
+  'With this, another app sees your balance but cannot spend anything.',
+  'Master fingerprint',
+  'Descriptor',
+  'Descriptor, receive addresses only',
+  'Descriptor, change addresses only',
+  'Account public key',
+  'Copy',
+  'Show QR code',
+  'QR code: {{label}}',
+  'If an app does not accept <0;1>, use the two single descriptors or the account public key.',
+];
+
+// Product and standard names read the same; German keeps "Passphrase" and "Descriptor", Italian "Passphrase".
+const unchanged: Record<string, string[]> = {
+  de: ['Native SegWit (BIP84)', 'Ethereum & EVM (MetaMask)', 'Passphrase', 'Descriptor'],
+  fr: ['Ethereum & EVM (MetaMask)'],
+  it: ['Ethereum & EVM (MetaMask)', 'Passphrase'],
+};
+
+const catalogs = [
+  ['de', de['screens/home']],
+  ['fr', fr['screens/home']],
+  ['it', italian['screens/home']],
+] as const;
+
+it('translates every text of the exit sheet in German, French and Italian', () => {
+  for (const [language, catalog] of catalogs) {
+    const messages = catalog as Record<string, string>;
+    for (const key of exitKeys) {
+      const value = messages[key];
+      expect(typeof value).toBe('string');
+      expect(value.trim()).toBe(value);
+      expect(value).not.toBe('');
+      if (!unchanged[language].includes(key)) expect(value).not.toBe(key);
+    }
+    expect(messages['QR code: {{label}}']).toContain('{{label}}');
+    expect(
+      messages['If an app does not accept <0;1>, use the two single descriptors or the account public key.'],
+    ).toContain('<0;1>');
+  }
+});
+
+it('names the page in German as the measure does', () => {
+  expect((de['screens/home'] as Record<string, string>)['Open your wallet outside DFX']).toBe(
+    'Wallet ausserhalb von DFX öffnen',
+  );
+});
