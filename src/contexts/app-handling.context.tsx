@@ -1,18 +1,11 @@
-import { Blockchain, Buy, Sell, Swap, useSessionContext } from '@dfx.swiss/react';
+import { Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { Router } from '@remix-run/router';
-import {
-  PropsWithChildren,
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
 import { useStore } from '../hooks/store.hook';
+import { removeAccountMutationParams } from '../util/account-mutation-params';
 import { APP_PARAM_URL_NAMES } from '../util/app-param-names';
 import { launchCredentials } from '../util/session-renewal';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
@@ -170,11 +163,7 @@ export interface PaymentLinkServicesParams extends CloseMessageData {
 }
 
 export type CloseServicesParams =
-  | CancelServicesParams
-  | BuyServicesParams
-  | SellServicesParams
-  | SwapServicesParams
-  | PaymentLinkServicesParams;
+  CancelServicesParams | BuyServicesParams | SellServicesParams | SwapServicesParams | PaymentLinkServicesParams;
 
 // --- CONTEXT --- //
 interface AppHandlingContextInterface {
@@ -228,7 +217,8 @@ export function useAppHandlingContext(): AppHandlingContextInterface {
 // parameter (standalone) or live widget property (embedded). See src/hooks/personal-iban.hook.ts
 // for source derivation. Customer ownership is checked when a quote applies the selector.
 export function removeNonStorageParams(params: AppParams): AppParams {
-  const copy = { ...params };
+  // mail, KYC data and special code apply to the visit that brought them, never to a later one (SEC-075)
+  const copy = removeAccountMutationParams(params);
 
   delete copy.address;
   delete copy.signature;
@@ -237,6 +227,13 @@ export function removeNonStorageParams(params: AppParams): AppParams {
   delete copy.autoStart;
 
   return copy;
+}
+
+// The parameters without the values an earlier visit stored that this visit has not changed since (SEC-075).
+function withoutRestoredParams(params: AppParams, restored: AppParams): AppParams {
+  return Object.fromEntries(
+    Object.entries(params).filter(([key, value]) => restored[key as keyof AppParams] !== value),
+  ) as AppParams;
 }
 
 // The redirect URI is kept for one browser session only (store.hook.ts), never in the stored parameters;
@@ -254,6 +251,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { isUsedByIframe, sendMessage } = useIframe();
   const { readBalances } = useBalanceContext();
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
+  const { isInitialized: isAuthInitialized, session } = useAuthContext();
+  const sessionAccount = useRef<{ account?: number }>();
+  const restoredParams = useRef<AppParams>();
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -271,6 +271,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   });
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
+  const [urlHasStorableParams] = useState(() =>
+    paramsIsNotEmpty(removeNonStorageParams(extractUrlParams(props.params))),
+  );
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -278,10 +281,29 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
   }, isLoggedIn);
 
+  // Parameters stored by an earlier visit belong to the account that was signed in then. Every change of the
+  // account after the start - a login, also over an expired session that never counted as logged in, a switch to
+  // another account or a logout - drops them from the store and the values this page restored from them, so they
+  // never reach another account (SEC-075). Parameters this page load brought in its own address are this visit's,
+  // whoever signs in during it.
+  useEffect(() => {
+    if (!isAuthInitialized) return;
+
+    const account = session?.account;
+    const accountChanged = sessionAccount.current && sessionAccount.current.account !== account;
+    if (accountChanged && !urlHasStorableParams) {
+      storeQueryParams.remove();
+      const restored = restoredParams.current;
+      restoredParams.current = undefined;
+      if (restored) setParams((p) => withoutRestoredParams(p, restored));
+    }
+    sessionAccount.current = { account };
+  }, [isAuthInitialized, session?.account]);
+
   // runs once on mount, when redirectUri is still unset, and before init reads the stored parameters; a widget
   // does not take the redirect URI an earlier widget left in the host page's session store (see loadQueryParams)
   useEffect(() => {
-    removeLegacyRedirectUri();
+    removeLegacyStoredValues();
     if (!props.params) setRedirectUri(storeRedirectUri.get());
   }, []);
 
@@ -298,12 +320,19 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     return query.get(key) ?? undefined;
   }
 
-  // an older version kept the redirect URI in localStorage, which outlived the browser session
-  function removeLegacyRedirectUri() {
+  // Older versions kept the redirect URI in localStorage, which outlived the browser session, and stored the mail,
+  // KYC data and special code of a link for every later visit (SEC-075). Neither is read again.
+  function removeLegacyStoredValues() {
     storeRedirectUri.removeLegacy();
 
     const storedParams = storeQueryParams.get();
-    if (storedParams?.redirectUri !== undefined) storeQueryParams.set(removeRedirectUri(storedParams));
+    if (!storedParams) return;
+
+    const cleanParams = removeAccountMutationParams(removeRedirectUri(storedParams));
+    if (Object.keys(cleanParams).length !== Object.keys(storedParams).length) storeQueryParams.set(cleanParams);
+
+    // init restores them when the address brings no parameters of its own
+    if (!urlHasStorableParams) restoredParams.current = cleanParams;
   }
 
   function clearCustomerSessionState() {

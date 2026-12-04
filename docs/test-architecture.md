@@ -1642,6 +1642,35 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The account-changing link parameter cases write their starting state and log in through the injected
+  MetaMask.** `e2e-stack/specs/url-params-account.spec.ts` (SEC-082, SEC-075) clears `user_data.mail` with SQL
+  for the two mail cases, inserts a `Discount` fee row with a `specialCode` for the special-code case, writes the
+  parameters an older app version stored into `localStorage` `dfx.srv.queryParams` with `page.evaluate`, and
+  replaces the first account's login token with an expired, unsigned JWT-shaped token carrying its claims before
+  the second account logs in through the injected MetaMask (`e2e-stack/specs/fixtures/injected-wallet.ts`). The
+  purchase mail case opens the completion at `/buy/success` without a card payment id, the page a card purchase
+  returns to, instead of making a purchase first. Every request it checks and every outcome - no
+  `PUT /v2/user/mail`, `POST /v1/user/data` or `PUT /v1/user/specialCodes` without the customer's action, the
+  pre-filled KYC and mail forms, the mail, names and fee the customer's submit writes, the stored parameters - comes
+  from the real frontend, API and Postgres. A green run does not prove that a browser keeps an expired token exactly
+  that way, that an older app version stored exactly that shape, how the special code changes a later quote, or
+  that a bank-transfer purchase reaches the same mail form.
+- **The account-changing link parameter unit tests replace the SDK and the app contexts.**
+  `src/__tests__/app-handling-account-params.test.tsx`, `mail-parameter-retry.test.tsx`,
+  `settings-organization-country-prefill.test.tsx`, `special-code-confirmation.test.tsx`, `mail-edit.test.tsx`,
+  `kyc-prefill.hook.test.tsx` and the cases added to `kyc-screen-forms-identity.test.tsx`, `wallet-context.test.tsx`
+  and `wallet.context.test.tsx` stub `@dfx.swiss/react` (session, auth session, user, KYC and settings hooks) and
+  the app parameters; `kyc-screen-forms-identity.test.tsx` also replaces the location hook with a state a test sets
+  late. A green run proves which calls the code makes and what it stores for the given hook values. It
+  does not prove that the real SDK reports the account of an expired token, that the API accepts those calls, that
+  the real location lookup answers late, or that a visitor sees the result; the full-stack cases above are the real
+  tests of these functions.
+- **The special-code confirmation visual spec answers the API itself.**
+  `e2e/special-code-confirmation.spec.ts` plants a synthetic unsigned JWT, fulfils the bootstrap GETs and
+  `GET /v2/user` with fixtures, holds `PUT /v1/user/specialCodes` open for the adding shot and answers it with a
+  400 for the error shot. It only brings the confirmation into each state for the handbook. A green run does not
+  prove that the API adds or rejects a code, or a real session; the full-stack special-code case above is the real
+  test.
 
 ## Known gaps
 

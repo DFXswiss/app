@@ -38,6 +38,8 @@ const KNOWN_ORPHANS = [
   'compliance-pending-merges',
   'home-wallet-tile',
   'login-wallets',
+  // declared deviation of #1758: its baselines need macOS, which was not available
+  'special-code-confirmation',
   'support-kyc-file-transfer',
   'test-simulation',
 ];
