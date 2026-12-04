@@ -60,4 +60,14 @@ async function answerExternalImages(context, { dir = EXTERNAL_DIR, record = proc
   return missing;
 }
 
-module.exports = { EXTERNAL_DIR, answerExternalImages, externalCopy, isExternalImage };
+/** Throws with every address (once) that had no copy; does nothing for an empty list. */
+function assertCopies(missing) {
+  if (missing.length === 0) return;
+  throw new Error(
+    `Pictures of other hosts without a copy in e2e/fixtures/external (add them, see CONTRIBUTING.md):\n${[
+      ...new Set(missing),
+    ].join('\n')}`,
+  );
+}
+
+module.exports = { EXTERNAL_DIR, answerExternalImages, assertCopies, externalCopy, isExternalImage };

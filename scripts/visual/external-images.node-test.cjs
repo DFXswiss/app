@@ -5,7 +5,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { EXTERNAL_DIR, answerExternalImages, externalCopy, isExternalImage } = require('./external-images.cjs');
+const { EXTERNAL_DIR, answerExternalImages, assertCopies, externalCopy, isExternalImage } = require('./external-images.cjs');
+
+test('assertCopies passes without missing pictures and lists each missing one once', () => {
+  assert.doesNotThrow(() => assertCopies([]));
+  assert.throws(
+    () => assertCopies(['https://a.example/x.png', 'https://b.example/y.svg', 'https://a.example/x.png']),
+    (error) => error.message.endsWith('\nhttps://a.example/x.png\nhttps://b.example/y.svg'),
+  );
+});
 
 function copies() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-external-'));
