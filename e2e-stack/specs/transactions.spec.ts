@@ -931,3 +931,44 @@ test('completed buy is not refundable and shows ErrorHint with DB unchanged', as
   expect(row?.chargebackIban).toBeNull();
   expect(row?.chargebackAllowedDateUser).toBeNull();
 });
+
+// The action secret opens the refund data and sets the refund target, and it does not expire. The API
+// writes the reported route into its log in clear, so the error the guest sees must reach it without
+// the secret: the route keeps the transaction and names the secret by its placeholder instead.
+test('a failing guest refund link reports the error without the action secret', async ({ page }) => {
+  const user = await createUser({
+    tag: 'tx-refund-report',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'completed_buy',
+    tag: 'tx-refund-report',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 190,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  const report = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
+    { timeout: 20000 },
+  );
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+
+  await expect(
+    page.getByText('Something went wrong. Please try again. If the issue persists please reach out to our support.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  const response = await report;
+  expect(response.ok()).toBe(true);
+  const sent = response.request().postData() ?? '';
+  expect(JSON.parse(sent).route).toBe(`/tx/${tx.uid}/:secret/refund`);
+  expect(sent).not.toContain(ACTION_SECRET);
+});
