@@ -28,8 +28,8 @@ import {
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
-import { lastUnshownErrorCode } from './passkey-error-text';
 import { passkeySend } from './passkey-payment';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
@@ -162,16 +162,17 @@ async function readClientCapabilities(): Promise<Record<string, boolean> | undef
 
 function diagnosticRecord(report: PlatformReport, capabilities: Record<string, boolean> | undefined): DiagnosticPayload {
   const prf = diagnosticPrf(report.prf);
-  // The code of the last failure that showed the general sentence: the screen never names it, the diagnostic does.
-  const errorCode = lastUnshownErrorCode();
   return passkeyDiagnostic({
     stage: 'Capability',
     outcome: 'completed',
-    ...(errorCode === undefined ? {} : { errorName: errorCode }),
     ...(prf === undefined ? {} : { prf }),
     ...(report.os === undefined ? {} : { os: report.os }),
     ...(capabilities === undefined ? {} : { clientCapabilities: capabilities }),
   }) as DiagnosticPayload;
+}
+
+function failureRecord(errorCode: string): DiagnosticPayload {
+  return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
@@ -482,12 +483,15 @@ export default function PasskeyDesk({
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available.');
       await navigator.clipboard.writeText(address);
       displayToast(t('Address copied'));
-    } catch (caught) {
-      displayToast(translate('screens/home', passkeyMessage(caught)));
+    } catch {
+      // A missing clipboard and a refused write (a NotAllowedError, also the name of a dismissed passkey prompt)
+      // both mean the address was not copied.
+      displayToast(t('Clipboard is not available.'));
     }
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    resetUnshownErrorCode();
     clearChartCache();
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
@@ -845,6 +849,13 @@ export default function PasskeyDesk({
               const report = await checkPasskeyPlatform(walletEnvForHost(window.location.hostname));
               const capabilities = await readClientCapabilities();
               await client.diagnostics(session, diagnosticRecord(report, capabilities));
+              // The code of the last failure that showed the general sentence: the screen never names it, a
+              // failure record of its own does, once.
+              const errorCode = lastUnshownErrorCode();
+              if (errorCode !== undefined) {
+                await client.diagnostics(session, failureRecord(errorCode));
+                resetUnshownErrorCode();
+              }
               if (isCurrent()) setNote('Diagnostic recorded.', 'diagnostics');
             })
           }

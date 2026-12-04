@@ -27,6 +27,7 @@ export const PASSKEY_ERROR_FEE_EXCEEDS = 'The network fee would be higher than t
 export const PASSKEY_ERROR_TOO_MANY_INPUTS =
   'This payment would combine too many small amounts. Send a smaller amount.';
 export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
+export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
 export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
@@ -60,7 +61,6 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
-  'Clipboard is not available.',
 ];
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
@@ -84,7 +84,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   CrossDeviceRegistration: PASSKEY_ERROR_CROSS_DEVICE,
   CurrencyInvalid: null,
   DescriptorInvalid: null,
-  DescriptorNotRegistered: PASSKEY_ERROR_SYNCING,
+  DescriptorNotRegistered: null,
   DescriptorRegisteredElsewhere: null,
   DestinationInvalid: PASSKEY_ERROR_DESTINATION,
   DestinationIsOwnAddress: PASSKEY_ERROR_OWN_ADDRESS,
@@ -106,7 +106,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   InternalServerError: null,
   LookupDisabled: PASSKEY_ERROR_UNAVAILABLE,
   OutboundRequestFailed: PASSKEY_ERROR_UNREACHABLE,
-  OutboundUrlRefused: PASSKEY_ERROR_DESTINATION,
+  OutboundUrlRefused: null,
   PasskeyCredentialAlreadyRegistered: PASSKEY_ERROR_ALREADY_REGISTERED,
   PasskeyCredentialNotFound: PASSKEY_ERROR_UNKNOWN_PASSKEY,
   PasskeyCredentialRevoked: PASSKEY_ERROR_REVOKED,
@@ -114,7 +114,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PayloadTooLarge: null,
   PeriodInvalid: null,
   PrepareExpired: PASSKEY_ERROR_EXPIRED,
-  PrepareNotFound: PASSKEY_ERROR_EXPIRED,
+  // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
+  PrepareNotFound: PASSKEY_ERROR_REQUEST_EXPIRED,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
@@ -129,16 +130,17 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   SparkIdentityMismatch: null,
   SparkInvoiceSendOpen: PASSKEY_ERROR_INVOICE_OPEN,
   SparkRequestClosed: null,
-  SparkRequestExpired: PASSKEY_ERROR_EXPIRED,
-  SparkRequestNotFound: PASSKEY_ERROR_EXPIRED,
-  SparkSessionRequired: PASSKEY_ERROR_UNREACHABLE,
+  SparkRequestExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
+  SparkRequestNotFound: null,
+  SparkSessionRequired: null,
   SparkTooManyOpenRequests: PASSKEY_ERROR_RATE_LIMITED,
   SubmitPayloadInvalid: null,
   TooManyAddresses: null,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
   TransactionInvalid: null,
-  TransactionMismatch: PASSKEY_ERROR_PAYMENT_MISMATCH,
+  // Answered at submit, after the device signed: wallet-api queued nothing.
+  TransactionMismatch: PASSKEY_ERROR_NOT_SENT,
   TransactionNotSigned: null,
   WalletDataNotFound: null,
   WalletFamilyDisabled: PASSKEY_ERROR_UNAVAILABLE,
@@ -146,18 +148,20 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses), in the installed version and on the package's main branch, plus the names of the WebAuthn
-// DOMExceptions a ceremony rejects with.
+// subclasses): the installed 0.2.0-beta.1, the released 0.2.0 and the branches develop and main of the packages
+// repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
+// site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
+// NotAllowedError too, shows its own text).
 export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   'amount-below-dust': PASSKEY_ERROR_DUST,
   'async-key-use': null,
   'ceremony-cancelled': PASSKEY_ERROR_NOT_CONFIRMED,
   'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
-  'chain-unavailable': PASSKEY_ERROR_UNREACHABLE,
+  'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,
   'confirm-required': null,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
-  'csprng-unavailable': PASSKEY_ERROR_PLATFORM,
+  'csprng-unavailable': null,
   'embedded-context': PASSKEY_ERROR_FRAMED,
   'foreign-input': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'in-app-browser': PASSKEY_ERROR_IN_APP,
@@ -185,22 +189,35 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'keyring-wiped': PASSKEY_ERROR_SESSION,
   'login-message-mismatch': PASSKEY_ERROR_LOGIN_MISMATCH,
   'login-text-refused': PASSKEY_ERROR_LOGIN_MISMATCH,
+  // The checks of the previous transactions run before the device signs an input.
+  'missing-previous-transaction': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'network-not-allowed': null,
   'no-credential': PASSKEY_ERROR_NOT_CONFIRMED,
-  'passkey-refused': PASSKEY_ERROR_DID_NOT_UNLOCK,
+  // DFX refused the passkey (reported compromised or lost).
+  'passkey-refused': PASSKEY_ERROR_REVOKED,
   'platform-unsupported': PASSKEY_ERROR_PLATFORM,
   'prepare-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'previous-output-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'previous-transaction-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'prf-mismatch': PASSKEY_ERROR_PRF,
   'prf-unavailable': PASSKEY_ERROR_PRF,
   'provider-error': PASSKEY_ERROR_UNREACHABLE,
-  'provider-invalid': PASSKEY_ERROR_UNREACHABLE,
+  'provider-invalid': null,
   'provider-unavailable': PASSKEY_ERROR_UNREACHABLE,
   'seed-mismatch': PASSKEY_ERROR_SEED_MISMATCH,
   'send-cancelled': PASSKEY_ERROR_CANCELLED,
   'signing-failed': null,
   'spark-amount-invalid': PASSKEY_ERROR_AMOUNT,
+  'spark-amount-out-of-range': PASSKEY_ERROR_AMOUNT,
+  'spark-api-key-missing': PASSKEY_ERROR_UNAVAILABLE,
+  'spark-claim-unknown': null,
   'spark-codec-invalid': null,
+  'spark-comment-too-long': null,
   'spark-destination-unsupported': PASSKEY_ERROR_DESTINATION,
+  'spark-disabled': PASSKEY_ERROR_UNAVAILABLE,
+  'spark-identity-mismatch': null,
+  'spark-invalid-amount': null,
+  'spark-not-connected': null,
   'spark-receive-failed': null,
   'spark-sdk-unavailable': PASSKEY_ERROR_UNREACHABLE,
   'spark-send-declined': PASSKEY_ERROR_CANCELLED,
@@ -208,12 +225,16 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'spark-send-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'spark-session-not-running': PASSKEY_ERROR_UNREACHABLE,
   'spark-signer-closed': PASSKEY_ERROR_UNREACHABLE,
+  'spark-target-unsupported': null,
   'spark-timeout': PASSKEY_ERROR_UNREACHABLE,
+  'spark-token-unsupported': null,
+  'spark-username-invalid': null,
   'storage-failed': PASSKEY_ERROR_STORAGE,
   'storage-unavailable': PASSKEY_ERROR_STORAGE,
   'submit-refused': PASSKEY_ERROR_NOT_SENT,
   'submit-unknown': PASSKEY_ERROR_OUTCOME_UNKNOWN,
-  'txid-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  // Thrown after signing, before anything is submitted.
+  'txid-mismatch': PASSKEY_ERROR_NOT_SENT,
   'unknown-address': null,
   'unsupported-sighash': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'user-activation-missing': PASSKEY_ERROR_NOT_CONFIRMED,
@@ -237,10 +258,11 @@ const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response'];
 const MAX_WRAP_DEPTH = 3;
 
 // An answer of @dfx.swiss/core without a code: status 0 is a network failure, the gateway statuses mean wallet-api
-// itself did not answer (section 9.2 of the gap analysis), 401 an ended session and 429 a rate limit.
+// itself did not answer (section 9.2 of the gap analysis), and 429 a rate limit. A 401 without a code is not
+// wallet-api's (its 401s carry SessionRequired, SessionInvalid or PasskeyCredentialRevoked) but, for example, the
+// DFX API's during a buy or sell, so it gets no session text.
 const STATUS_TEXTS: Readonly<Record<number, string>> = {
   0: PASSKEY_ERROR_UNREACHABLE,
-  401: PASSKEY_ERROR_SESSION,
   429: PASSKEY_ERROR_RATE_LIMITED,
   502: PASSKEY_ERROR_UNREACHABLE,
   503: PASSKEY_ERROR_UNREACHABLE,
@@ -292,14 +314,31 @@ function shown(code: string): boolean {
   return known(code) && codeText(code) !== null;
 }
 
-// The text for one error, or undefined when it has none of its own (the caller shows its fallback). The outermost
-// known code wins, except a deferring wrapper with a code below it that has a text.
-export function passkeyErrorText(error: unknown): string | undefined {
-  const links = chain(error);
-  const codes = links.map((item) => item.code).filter((code): code is string => code !== undefined);
-  const chosen = codes.find(
+function codesOf(error: unknown): string[] {
+  return chain(error)
+    .map((item) => item.code)
+    .filter((code): code is string => code !== undefined);
+}
+
+// The outermost known code, except a deferring wrapper with a code below it that has a text.
+function chosenCode(codes: string[]): string | undefined {
+  return codes.find(
     (code, index) => known(code) && !(DEFERRING_CODES.includes(code) && codes.slice(index + 1).some(shown)),
   );
+}
+
+// The code an error carries, for a caller that branches on it (CONTRIBUTING: handle each error by its `code`, never
+// by its message): the code the text below is chosen by, else the outermost code, else undefined.
+export function passkeyErrorCode(error: unknown): string | undefined {
+  const codes = codesOf(error);
+  return chosenCode(codes) ?? codes[0];
+}
+
+// The text for one error, or undefined when it has none of its own (the caller shows its fallback).
+export function passkeyErrorText(error: unknown): string | undefined {
+  const links = chain(error);
+  const codes = codesOf(error);
+  const chosen = chosenCode(codes);
   if (chosen !== undefined) {
     const text = codeText(chosen);
     if (text !== null) return text;

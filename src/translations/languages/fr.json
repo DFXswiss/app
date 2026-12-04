@@ -658,6 +658,7 @@
     "The network fee would be higher than the amount. Enter a larger amount.": "Les frais de réseau seraient plus élevés que le montant. Saisissez un montant plus élevé.",
     "This payment would combine too many small amounts. Send a smaller amount.": "Ce paiement devrait regrouper trop de petits montants. Envoyez un montant plus petit.",
     "This payment has expired. Nothing was sent. Please start it again.": "Ce paiement a expiré. Rien n’a été envoyé. Veuillez le recommencer.",
+    "This request has expired. Please start again.": "Cette demande a expiré. Veuillez recommencer.",
     "The payment was not sent. Please start it again.": "Le paiement n’a pas été envoyé. Veuillez le recommencer.",
     "It is not clear whether the payment was sent. Check the history before you send it again.": "Il n’est pas certain que le paiement ait été envoyé. Vérifiez l’historique avant de l’envoyer à nouveau.",
     "The payment was cancelled. Nothing was sent.": "Le paiement a été annulé. Rien n’a été envoyé.",

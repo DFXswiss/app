@@ -89,7 +89,7 @@ import PasskeyDesk, {
 } from '../components/home/wallet/passkey-desk';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
-import { resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -1327,12 +1327,44 @@ describe('PasskeyDesk', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
     expect(screen.queryByText('SomethingNew')).not.toBeInTheDocument();
     await click('Record a diagnostic');
-    expect(mockClient.diagnostics.mock.calls[0][1]).toEqual({
-      stage: 'Capability',
-      outcome: 'completed',
-      errorName: 'SomethingNew',
-      recorded: true,
-    });
+    expect(mockClient.diagnostics.mock.calls.map((call) => call[1])).toEqual([
+      { stage: 'Capability', outcome: 'completed', recorded: true },
+      { stage: 'Error', outcome: 'failed', errorName: 'SomethingNew', recorded: true },
+    ]);
+    expect(screen.getByRole('button', { name: 'Record a diagnostic' })).toHaveTextContent('Diagnostic recorded.');
+    // The code goes into one diagnostic only.
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics).toHaveBeenCalledTimes(3);
+    expect(mockClient.diagnostics.mock.calls[2][1]).toEqual({ stage: 'Capability', outcome: 'completed', recorded: true });
+  });
+
+  it('forgets an unshown code when the wallet closes for another passkey', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(lastUnshownErrorCode()).toBe('SomethingNew');
+    await click('Use another passkey');
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('says the address was not copied when the browser refuses the clipboard', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      open();
+      await renderDesk();
+      await click('Show wallet');
+      await click('Copy address Bitcoin Regtest');
+      expect(writeText).toHaveBeenCalledWith('bcrt1qreceiveaddress2');
+      expect(screen.getByRole('status')).toHaveTextContent('Clipboard is not available.');
+      expect(screen.queryByText('The passkey was not confirmed. Please try again.')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
   });
 
   it('ends the wallet and the passkey DFX session for another passkey', async () => {
