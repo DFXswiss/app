@@ -59,6 +59,10 @@ export default defineConfig({
   ],
   timeout: 60000,
   expect: {
+    // The 4-core CI runner serves the dev server and three workers: a redirect or a load there can take
+    // longer than Playwright's 5 s default (link-merged-redirect timed out in a label run). Waiting
+    // longer changes no screenshot.
+    timeout: process.env.CI ? 15000 : 5000,
     // threshold: Playwright's default per-pixel colour distance (YIQ), written out because it is the only
     // tolerance of the gate: it absorbs anti-aliasing noise; a pixel beyond it fails. Gate specs cannot
     // change it (scripts/visual/gate.cjs).
