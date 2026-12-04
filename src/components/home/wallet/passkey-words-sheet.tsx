@@ -1,9 +1,11 @@
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 
 interface PasskeyWordsSheetProps {
   words?: string[];
+  // Shown under the words once they are revealed, e.g. the first address of the emergency export.
+  afterWords?: ReactNode;
   note?: string;
   busy: boolean;
   returnFocus?: HTMLElement | null;
@@ -48,6 +50,7 @@ const WARNINGS: { label: string; detail: string }[] = [
 
 export default function PasskeyWordsSheet({
   words,
+  afterWords,
   note,
   busy,
   returnFocus,
@@ -98,6 +101,7 @@ export default function PasskeyWordsSheet({
               </li>
             ))}
           </ol>
+          {afterWords}
           <div
             data-testid="passkey-recovery-reminder"
             role="note"
