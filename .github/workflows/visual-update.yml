@@ -30,8 +30,8 @@
 # `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
 #
 # The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever
-# this run's outcome. Every job has a limit below 9 minutes; the jobs that run one after another add up
-# to 8 minutes of runtime (resolve 1, render 5, commit 2; runner queue time comes on top).
+# this run's outcome. Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (6), and
+# `commit` (2) follows both, so the longest chain is 8 minutes of runtime (runner queue time on top).
 
 name: Visual baselines update
 
@@ -111,13 +111,17 @@ jobs:
           fi
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
+  # Runs side by side with `resolve` (same event fields, same refusal), so the longest chain of jobs is
+  # render 6 + commit 2. Install and dev server take most of every job on the 4-core arm runner; eight
+  # shards keep the tests of each short (the commit job reads SHARDS below).
   render:
     name: Render shard ${{ matrix.shard }}/8
-    needs: resolve
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'visual:update' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04-arm
-    # Eight shards: install and dev server take about 2.5 minutes of every job, so a quarter of the gate
-    # did not fit into 5 minutes (the commit job reads SHARDS below).
-    timeout-minutes: 5
+    timeout-minutes: 6
     container:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
@@ -127,6 +131,17 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
+      - name: Refuse a protected branch
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          case "$BRANCH" in
+            main | develop | staging)
+              echo "::error::Baselines of $BRANCH change only through a pull request."
+              exit 1
+              ;;
+          esac
+
       # The same commit as `resolve` names: the pull request's head for a label run, the run's own commit
       # for a dispatch (no other commit is ever checked out in the dispatch's cache scope).
       - name: Checkout the resolved commit
@@ -156,7 +171,7 @@ jobs:
 
       - name: Collect the rendered files
         env:
-          BRANCH: ${{ needs.resolve.outputs.branch }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
         run: |
           mkdir -p /tmp/visual/files
           git config --global --add safe.directory "$GITHUB_WORKSPACE"

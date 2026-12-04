@@ -51,7 +51,12 @@ export default defineConfig({
   // A visual difference is never retried away: the first run decides.
   retries: 0,
   workers: process.env.CI ? 3 : 1,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  // In CI every failure is also an annotation of the run, which anyone can read without signing in.
+  reporter: [
+    ...(process.env.CI ? [['github'] as const] : []),
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+  ],
   timeout: 60000,
   expect: {
     // threshold: Playwright's default per-pixel colour distance (YIQ), written out because it is the only
