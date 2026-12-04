@@ -88,6 +88,10 @@ jest.mock('src/components/payment/add-bank-account', () => ({
   AddBankAccount: () => null,
 }));
 
+jest.mock('src/components/settings/optional-mails-setting', () => ({
+  OptionalMailsSetting: () => <div data-testid="optional-mails-setting" />,
+}));
+
 jest.mock('src/config/labels', () => ({
   addressLabel: (address: { address: string }) => address.address,
   PhoneCallTimeLabels: {},
@@ -150,6 +154,14 @@ describe('Settings Danger Zone', () => {
     expect(screen.queryByText(LEGAL_NOTICE)).not.toBeInTheDocument();
   });
 
+  it('shows the optional e-mails setting above the Danger Zone', () => {
+    render(<SettingsScreen />);
+
+    const setting = screen.getByTestId('optional-mails-setting');
+    const dangerZone = screen.getByRole('button', { name: 'Danger Zone' });
+    expect(setting.compareDocumentPosition(dangerZone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('toggles the legal notice and Delete account when Danger Zone is clicked', () => {
     render(<SettingsScreen />);
 
@@ -157,6 +169,8 @@ describe('Settings Danger Zone', () => {
 
     expect(screen.getByRole('button', { name: 'Danger Zone' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(LEGAL_NOTICE)).toBeInTheDocument();
+    // #65728A on white (about 4.9:1) meets WCAG AA for small text; dfxGray-700 (#9AA5B8, about 2.5:1) does not
+    expect(screen.getByText(LEGAL_NOTICE)).toHaveClass('text-dfxGray-800');
     expect(screen.getByRole('button', { name: 'Delete account' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Danger Zone' }));

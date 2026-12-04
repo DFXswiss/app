@@ -13,6 +13,7 @@
 
 import type { Page } from '@playwright/test';
 import {
+  apiGet,
   completeMailLogin,
   decryptPii,
   expect,
@@ -262,6 +263,39 @@ test.describe('Account area e2e', () => {
       [user.userDataId, deLanguageId],
       20000,
     );
+  });
+
+  // The newsletter's "Unsubscribe from all emails" page links here: the customer turns optional e-mails off and back
+  // on, and the API stores each choice on the account (checked through GET /v1/mailPreference and after a reload).
+  test('/settings turns optional e-mails off and back on', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({ tag: 'acct-optional-mails', language: 'EN' });
+    const stored = async () =>
+      (await apiGet<{ optionalMails: boolean }>('mailPreference', { jwt: user.jwt })).optionalMails;
+    expect(await stored(), 'a new account receives optional e-mails').toBe(true);
+
+    await openScreen(page, '/settings', user.jwt);
+    const checkbox = page.getByRole('checkbox', {
+      name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
+    });
+    await expect(checkbox).toBeChecked({ timeout: 15000 });
+    await expect(checkbox).toHaveAccessibleDescription(
+      'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
+    );
+
+    await checkbox.click();
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    await expect.poll(stored, { timeout: 15000 }).toBe(false);
+
+    await openScreen(page, '/settings', user.jwt);
+    await expect(checkbox).not.toBeChecked({ timeout: 15000 });
+
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'false');
+    await expect.poll(stored, { timeout: 15000 }).toBe(true);
   });
 
   test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {

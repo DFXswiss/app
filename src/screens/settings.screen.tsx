@@ -32,6 +32,7 @@ import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay
 import { EditBankAccount } from 'src/components/overlay/edit-bank-overlay';
 import { EditOverlay } from 'src/components/overlay/edit-overlay';
 import { AddBankAccount } from 'src/components/payment/add-bank-account';
+import { OptionalMailsSetting } from 'src/components/settings/optional-mails-setting';
 import { addressLabel, PhoneCallTimeLabels } from 'src/config/labels';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -361,7 +362,7 @@ export default function SettingsScreen(): JSX.Element {
               </h1>
 
               <StyledVerticalStack full gap={4}>
-                <p className="text-dfxGray-700 text-sm text-center">
+                <p className="text-dfxGray-800 text-sm text-center">
                   {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
                 </p>
 
@@ -398,6 +399,8 @@ export default function SettingsScreen(): JSX.Element {
             </StyledVerticalStack>
           )}
 
+          <OptionalMailsSetting />
+
           <StyledVerticalStack full gap={2}>
             <button
               type="button"
@@ -410,7 +413,7 @@ export default function SettingsScreen(): JSX.Element {
             </button>
             {open && (
               <StyledVerticalStack full gap={4}>
-                <p className="text-dfxGray-700 text-sm text-center">
+                <p className="text-dfxGray-800 text-sm text-center">
                   {translate(
                     'screens/settings',
                     'Deleting your account ends our business relationship. Under Swiss law we are required to retain all data for 10 years and then permanently delete it.',

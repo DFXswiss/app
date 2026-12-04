@@ -203,6 +203,9 @@ jest.mock('src/components/payment/add-bank-account', () => ({
     </div>
   ),
 }));
+jest.mock('src/components/settings/optional-mails-setting', () => ({
+  OptionalMailsSetting: () => null,
+}));
 jest.mock('copy-to-clipboard', () => (...args: unknown[]) => mockCopy(...args));
 jest.mock('react-i18next', () => ({
   Trans: ({ children }: any) => children,
@@ -651,6 +654,10 @@ describe('Settings screen remaining coverage', () => {
     loadUser({ kyc: { phoneCallAccepted: false, preferredPhoneTimes: [], phoneCallStatus: undefined } });
     const undefinedStatus = render(<SettingsScreen />);
     expect(screen.getByText('Verification Call')).toBeInTheDocument();
+    // #65728A on white (about 4.9:1) meets WCAG AA for small text; dfxGray-700 (#9AA5B8, about 2.5:1) does not
+    expect(screen.getByText('Verification may require a phone call. Should we call you?')).toHaveClass(
+      'text-dfxGray-800',
+    );
 
     undefinedStatus.unmount();
     loadUser({ kyc: { phoneCallAccepted: false, preferredPhoneTimes: [], phoneCallStatus: 'Pending' } });

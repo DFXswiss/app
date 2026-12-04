@@ -1344,7 +1344,12 @@
     "No, don't call me": "Nein, ruft mich nicht an",
     "Verification may require a phone call. Should we call you?": "Die Verifizierung kann einen Anruf erfordern. Sollen wir Dich anrufen?",
     "Phone verification": "Telefonische Verifizierung",
-    "Danger Zone": "Gefahrenzone"
+    "Danger Zone": "Gefahrenzone",
+    "Emails": "E-Mails",
+    "Optional emails (newsletters, marketing, announcements, community invitations)": "Optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen)",
+    "Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.": "E-Mails zu Deinen Transaktionen und Auszahlungen, zu KYC und Compliance, zu Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen werden immer gesendet.",
+    "Your email setting could not be loaded.": "Deine E-Mail-Einstellung konnte nicht geladen werden.",
+    "Your email setting could not be saved.": "Deine E-Mail-Einstellung konnte nicht gespeichert werden."
   },
   "screens/safe": {
     "My DFX Safe": "Mein DFX Safe",
