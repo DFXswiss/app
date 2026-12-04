@@ -4,7 +4,6 @@ let mockUser: { kyc: { level: number } } | undefined;
 const mockNavigate = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
-  KycLevel: { Completed: 30 },
   useUserContext: () => ({ user: mockUser }),
 }));
 
@@ -46,18 +45,14 @@ describe('AlreadyVerifiedLink', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
   });
 
-  it('uses an incoming incomplete level only when explicitly enabled', () => {
+  it('does not use an unlinked context user when the incoming KYC level is 20', () => {
     mockUser = { kyc: { level: 0 } };
-    const { rerender } = render(<AlreadyVerifiedLink kycLevel={12} />);
+    render(<AlreadyVerifiedLink kycLevel={20} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-
-    rerender(<AlreadyVerifiedLink kycLevel={12} showForIncomplete />);
-    fireEvent.click(screen.getByRole('button'));
-    expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
   });
 
   it.each([undefined, 30, 50])('renders nothing for a non-actionable level %s', (kycLevel) => {
-    render(<AlreadyVerifiedLink kycLevel={kycLevel} showForIncomplete />);
+    render(<AlreadyVerifiedLink kycLevel={kycLevel} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

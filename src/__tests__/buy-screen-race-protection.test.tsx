@@ -12,6 +12,7 @@ const mockSetParams = jest.fn();
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
 const mockSwitchBlockchain = jest.fn();
+const mockQuoteErrorProps = jest.fn();
 const mockEmptyPersonalIbans: never[] = [];
 const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
@@ -289,16 +290,11 @@ jest.mock('../components/private-asset-hint', () => ({
   PrivateAssetHint: () => <div data-testid="private-asset-hint" />,
 }));
 jest.mock('../components/quote-error-hint', () => ({
-  QuoteErrorHint: ({
-    error,
-    showAlreadyVerifiedLink = true,
-    alreadyVerifiedKycLevel,
-    showAlreadyVerifiedForIncomplete = false,
-  }: any) => {
+  QuoteErrorHint: (props: any) => {
+    const { error, showAlreadyVerifiedLink = true, alreadyVerifiedKycLevel } = props;
+    mockQuoteErrorProps(props);
     const level = alreadyVerifiedKycLevel ?? mockUser?.kyc.level;
-    const showsLink =
-      showAlreadyVerifiedLink &&
-      (level === 0 || (showAlreadyVerifiedForIncomplete && level > 0 && level < 50));
+    const showsLink = showAlreadyVerifiedLink && level === 0;
 
     return (
       <div data-testid="quote-error">
@@ -306,7 +302,7 @@ jest.mock('../components/quote-error-hint', () => ({
         {showsLink && (
           <button
             type="button"
-            onClick={() => mockNavigate(level === 0 ? '/link' : '/login', { setRedirect: true })}
+            onClick={() => mockNavigate('/link', { setRedirect: true })}
           >
             I am already verified with DFX
           </button>
@@ -628,17 +624,19 @@ describe('BuyScreen cleared amount protection', () => {
     expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
   });
 
-  it('sends a positive but incomplete matched customer to the existing account chooser under KYC', async () => {
-    mockUser = { kyc: { level: 10 }, accountId: 1 };
+  it('does not show the existing-customer action for a matched customer at KYC level 20', async () => {
+    mockUser = { kyc: { level: 20 }, accountId: 1 };
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<BuyScreen />);
 
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
-    const action = screen.getByRole('button', { name: 'I am already verified with DFX' });
-    await act(async () => action.click());
-    expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ showAlreadyVerifiedLink: false }),
+    );
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockLogout).not.toHaveBeenCalled();
   });
 
@@ -660,6 +658,9 @@ describe('BuyScreen cleared amount protection', () => {
     const { rerender } = render(<BuyScreen />);
 
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ showAlreadyVerifiedLink: true, alreadyVerifiedKycLevel: 0 }),
+    );
     expect(screen.getByRole('button', { name: 'I am already verified with DFX' })).toBeVisible();
 
     mockIsUserLoading = true;

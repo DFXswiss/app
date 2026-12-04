@@ -19,7 +19,7 @@ import {
  * /v1/{buy,sell,swap}/paymentInfos endpoint. Every other API write fails closed.
  */
 
-type ViewportName = 'mobile' | 'desktop';
+type ViewportName = 'narrow' | 'mobile' | 'desktop';
 
 interface RequestRecord {
   method: string;
@@ -33,6 +33,7 @@ interface RouteState {
 }
 
 const VIEWPORTS: Record<ViewportName, { width: number; height: number }> = {
+  narrow: { width: 360, height: 780 },
   mobile: { width: 390, height: 844 },
   desktop: { width: 1366, height: 960 },
 };
@@ -313,7 +314,7 @@ test.describe('standalone trade design handbook baselines', () => {
   test.use({ locale: 'de-DE', timezoneId: 'Europe/Zurich', reducedMotion: 'reduce' });
 
   for (const mode of ['buy', 'sell', 'swap'] as const) {
-    for (const viewport of ['mobile', 'desktop'] as const) {
+    for (const viewport of ['narrow', 'mobile', 'desktop'] as const) {
       test(`${mode} ${viewport}: collapsed and expanded fee disclosure`, async ({ page }) => {
         await openQuotedTrade(page, mode, viewport);
         await assertSellIbanIsPresent(page, mode);
@@ -338,40 +339,42 @@ test.describe('standalone trade design handbook baselines', () => {
     }
   }
 
-  test('buy mobile: open currency picker keeps its surface opaque', async ({ page }) => {
-    await openQuotedTrade(page, 'buy', 'mobile');
-    const currencyPicker = page.locator('.dfx-wallet-amount-row').first().locator('button#dropDownButton');
-    await expect(currencyPicker).toContainText('CHF');
-    await expectActionInsideViewport(page, currencyPicker);
-    await currencyPicker.click();
+  for (const viewport of ['mobile', 'desktop'] as const) {
+    test(`buy ${viewport}: open currency picker keeps its surface opaque`, async ({ page }) => {
+      await openQuotedTrade(page, 'buy', viewport);
+      const currencyPicker = page.locator('.dfx-wallet-amount-row').first().locator('button#dropDownButton');
+      await expect(currencyPicker).toContainText('CHF');
+      await expectActionInsideViewport(page, currencyPicker);
+      await currencyPicker.click();
 
-    const euroOption = page.getByText('EUR', { exact: true }).last();
-    await expect(euroOption).toBeVisible();
-    await expect(page.getByText('Euro', { exact: true }).last()).toBeVisible();
-    const menu = page.locator('.dfx-wallet-amount-card .absolute.overflow-y-auto').filter({ has: euroOption });
-    await expect(currencyPicker).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    await captureTradeFrame(page, 'standalone-trade-buy-mobile-picker-open.png', euroOption);
-  });
-
-  test('sell mobile: KYC error keeps the existing-customer action neutral', async ({ page }) => {
-    await openQuotedTrade(page, 'sell', 'mobile', { kycRequired: true });
-    await assertSellIbanIsPresent(page, 'sell');
-
-    const hint = page.getByText(
-      'Diese Transaktion ist nur mit einem verifizierten Konto möglich. Bitte schliesse unser KYC-Verfahren (Know-Your-Customer) ab.',
-      { exact: true },
-    );
-    const primaryAction = page.getByRole('button', { name: 'KYC vervollständigen', exact: true });
-    const existingCustomer = page.locator('a').filter({ hasText: 'Ich bin bereits bei DFX verifiziert' });
-    await expect(hint).toBeVisible();
-    await expect(primaryAction).toBeVisible();
-    await expect(existingCustomer).toBeVisible();
-    await expect(existingCustomer).not.toHaveClass(/dfx-wallet-primary-action/);
-
-    const notice = page.locator('div').filter({ has: primaryAction }).filter({ has: existingCustomer }).last();
-    await expect(notice).toHaveScreenshot('standalone-trade-sell-mobile-kyc-existing-customer.png', {
-      animations: 'disabled',
+      const euroOption = page.getByText('EUR', { exact: true }).last();
+      await expect(euroOption).toBeVisible();
+      await expect(page.getByText('Euro', { exact: true }).last()).toBeVisible();
+      const menu = page.locator('.dfx-wallet-amount-card .absolute.overflow-y-auto').filter({ has: euroOption });
+      await expect(currencyPicker).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await captureTradeFrame(page, `standalone-trade-buy-${viewport}-picker-open.png`, euroOption);
     });
-  });
+
+    test(`sell ${viewport}: KYC error keeps the existing-customer action neutral`, async ({ page }) => {
+      await openQuotedTrade(page, 'sell', viewport, { kycRequired: true });
+      await assertSellIbanIsPresent(page, 'sell');
+
+      const hint = page.getByText(
+        'Diese Transaktion ist nur mit einem verifizierten Konto möglich. Bitte schliesse unser KYC-Verfahren (Know-Your-Customer) ab.',
+        { exact: true },
+      );
+      const primaryAction = page.getByRole('button', { name: 'KYC vervollständigen', exact: true });
+      const existingCustomer = page.locator('a').filter({ hasText: 'Ich bin bereits bei DFX verifiziert' });
+      await expect(hint).toBeVisible();
+      await expect(primaryAction).toBeVisible();
+      await expect(existingCustomer).toBeVisible();
+      await expect(existingCustomer).not.toHaveClass(/dfx-wallet-primary-action/);
+
+      const notice = page.locator('div').filter({ has: primaryAction }).filter({ has: existingCustomer }).last();
+      await expect(notice).toHaveScreenshot(`standalone-trade-sell-${viewport}-kyc-existing-customer.png`, {
+        animations: 'disabled',
+      });
+    });
+  }
 });

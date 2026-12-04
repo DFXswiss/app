@@ -346,16 +346,12 @@ jest.mock('../components/private-asset-hint', () => ({
 }));
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
-    const { AlreadyVerifiedLink } = jest.requireActual('../components/already-verified-link');
     mockQuoteErrorProps(props);
     return (
       <div data-testid="quote-error">
         {props.error}
-        {props.showAlreadyVerifiedLink && props.showAlreadyVerifiedForIncomplete && (
-          <AlreadyVerifiedLink
-            kycLevel={props.alreadyVerifiedKycLevel}
-            showForIncomplete={props.showAlreadyVerifiedForIncomplete}
-          />
+        {props.showAlreadyVerifiedLink && props.alreadyVerifiedKycLevel === 0 && (
+          <span>I am already verified with DFX</span>
         )}
       </div>
     );
@@ -883,10 +879,35 @@ describe('SellScreen', () => {
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
   });
 
-  it('offers account switching for the incomplete customer authenticated by the standalone sell quote', async () => {
+  it('does not show the existing-customer action for the standalone sell customer at KYC level 20', async () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 10 } };
+    mockUser = { accountId: 7, kyc: { level: 20 } };
+    mockReceiveFor.mockImplementation((req: any) =>
+      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
+    );
+
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        error: 'KycRequired',
+        showAlreadyVerifiedLink: false,
+        alreadyVerifiedKycLevel: 20,
+      }),
+    );
+    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+  });
+
+  it('shows the existing-customer action for the standalone sell customer at KYC level 0', async () => {
+    mockSession = { address: '0xabc', account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level: 0 } };
     mockReceiveFor.mockImplementation((req: any) =>
       Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
     );
@@ -902,11 +923,10 @@ describe('SellScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: true,
-        alreadyVerifiedKycLevel: 10,
-        showAlreadyVerifiedForIncomplete: true,
+        alreadyVerifiedKycLevel: 0,
       }),
     );
-    expect(screen.getAllByText('I am already verified with DFX')).toHaveLength(1);
+    expect(screen.getByText('I am already verified with DFX')).toBeInTheDocument();
   });
 
   it.each([
@@ -931,7 +951,7 @@ describe('SellScreen', () => {
     await flushQuote();
 
     expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ showAlreadyVerifiedLink: false, showAlreadyVerifiedForIncomplete: true }),
+      expect.objectContaining({ showAlreadyVerifiedLink: false }),
     );
   });
 

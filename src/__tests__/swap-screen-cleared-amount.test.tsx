@@ -294,7 +294,14 @@ jest.mock('../components/private-asset-hint', () => ({
 jest.mock('../components/quote-error-hint', () => ({
   QuoteErrorHint: (props: any) => {
     mockQuoteErrorProps(props);
-    return <div data-testid="quote-error">{props.error}</div>;
+    return (
+      <div data-testid="quote-error">
+        {props.error}
+        {props.showAlreadyVerifiedLink && props.alreadyVerifiedKycLevel === 0 && (
+          <span>I am already verified with DFX</span>
+        )}
+      </div>
+    );
   },
 }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => <div data-testid="sanction-hint" /> }));
@@ -772,10 +779,35 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
   });
 
-  it('offers account switching for the incomplete customer authenticated by the standalone swap quote', async () => {
+  it('does not show the existing-customer action for the standalone swap customer at KYC level 20', async () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
-    mockUser = { accountId: 7, kyc: { level: 30 } };
+    mockUser = { accountId: 7, kyc: { level: 20 } };
+    mockReceiveFor.mockImplementation((req: any) =>
+      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
+    );
+
+    render(
+      <WalletDesignProvider enabled>
+        <SwapScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        error: 'KycRequired',
+        showAlreadyVerifiedLink: false,
+        alreadyVerifiedKycLevel: 20,
+      }),
+    );
+    expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+  });
+
+  it('shows the existing-customer action for the standalone swap customer at KYC level 0', async () => {
+    mockSession = { ...sessionAddress, account: 7 };
+    mockIsLoggedIn = true;
+    mockUser = { accountId: 7, kyc: { level: 0 } };
     mockReceiveFor.mockImplementation((req: any) =>
       Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
     );
@@ -791,10 +823,10 @@ describe('SwapScreen', () => {
       expect.objectContaining({
         error: 'KycRequired',
         showAlreadyVerifiedLink: true,
-        alreadyVerifiedKycLevel: 30,
-        showAlreadyVerifiedForIncomplete: true,
+        alreadyVerifiedKycLevel: 0,
       }),
     );
+    expect(screen.getByText('I am already verified with DFX')).toBeInTheDocument();
   });
 
   it('does not offer standalone swap account switching for a user from another session identity', async () => {
@@ -816,7 +848,6 @@ describe('SwapScreen', () => {
       expect.objectContaining({
         showAlreadyVerifiedLink: false,
         alreadyVerifiedKycLevel: undefined,
-        showAlreadyVerifiedForIncomplete: true,
       }),
     );
   });

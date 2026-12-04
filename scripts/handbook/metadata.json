@@ -1,7 +1,7 @@
 {
   "standalone-trade-design": {
     "title": "Eigenständiges Handelsdesign",
-    "description": "Kaufen, Verkaufen und Swap auf schmalen und breiten Ansichten. Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Die Screenshots zeigen auch die Gesamtgebühr, die Währungsauswahl und den neutralen Link für Bestandskunden im KYC-Hinweis."
+    "description": "Kaufen, Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt."
   },
   "buy-process": {
     "title": "Kaufprozess",

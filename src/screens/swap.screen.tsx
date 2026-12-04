@@ -3,7 +3,6 @@ import {
   Asset,
   AssetCategory,
   Blockchain,
-  KycLevel,
   Session,
   Swap,
   SwapPaymentInfo,
@@ -879,10 +878,9 @@ export default function SwapScreen(): JSX.Element {
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
                           activeUser !== undefined &&
-                          activeUser.kyc.level < KycLevel.Completed)
+                          activeUser.kyc.level === 0)
                       }
                       alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
-                      showAlreadyVerifiedForIncomplete={walletDesign}
                     />
                   )}
 

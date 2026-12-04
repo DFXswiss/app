@@ -1086,7 +1086,7 @@ test.describe('Sell + Swap e2e', () => {
     expect(stored.blockchain).not.toBe('Bitcoin');
   });
 
-  test('hamburger trade links drop stale amount and asset state', async ({ page }) => {
+  test('hamburger Sell link drops stale amount and asset state', async ({ page }) => {
     const user = await createUser({
       walletIndex: nextWalletIndex(),
       tag: 'trade-menu-reset',

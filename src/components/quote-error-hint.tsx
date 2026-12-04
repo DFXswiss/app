@@ -19,7 +19,6 @@ export function QuoteErrorHint({
   message,
   showAlreadyVerifiedLink = true,
   alreadyVerifiedKycLevel,
-  showAlreadyVerifiedForIncomplete = false,
 }: {
   type: TransactionType;
   error: TransactionError;
@@ -29,8 +28,6 @@ export function QuoteErrorHint({
   showAlreadyVerifiedLink?: boolean;
   /** Pins the link to the identity that produced the standalone quote. */
   alreadyVerifiedKycLevel?: number;
-  /** Lets an incomplete standalone customer choose a different existing account. */
-  showAlreadyVerifiedForIncomplete?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { start, startStep, limit, defaultLimit, limitToString, isComplete } = useKycHelper();
@@ -186,10 +183,7 @@ export function QuoteErrorHint({
             }
           />
           {showAlreadyVerifiedLink && (
-            <AlreadyVerifiedLink
-              kycLevel={alreadyVerifiedKycLevel}
-              showForIncomplete={showAlreadyVerifiedForIncomplete}
-            />
+            <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />
           )}
         </>
       )}

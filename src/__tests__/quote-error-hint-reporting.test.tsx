@@ -393,19 +393,18 @@ describe('QuoteErrorHint reporting', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
   });
 
-  it('routes an incomplete matched standalone identity to the existing account chooser', () => {
+  it('hides the already-verified action for a matched standalone identity at KYC level 20', () => {
     renderHint(
       <QuoteErrorHint
         type={TransactionType.BUY}
         error={TransactionError.KYC_REQUIRED}
-        alreadyVerifiedKycLevel={10}
-        showAlreadyVerifiedForIncomplete
+        alreadyVerifiedKycLevel={20}
       />,
       true,
     );
 
-    fireEvent.click(screen.getByTestId('styled-link'));
-    expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
+    expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('can omit only the embedded already-verified action', () => {

@@ -5,7 +5,6 @@ import {
   BankAccount,
   Blockchain,
   Fiat,
-  KycLevel,
   Sell,
   SellPaymentInfo,
   TransactionError,
@@ -819,10 +818,9 @@ export default function SellScreen(): JSX.Element {
                         (hasAuthenticatedCustomer &&
                           !isActiveUserLoading &&
                           activeUser !== undefined &&
-                          activeUser.kyc.level < KycLevel.Completed)
+                          activeUser.kyc.level === 0)
                       }
                       alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
-                      showAlreadyVerifiedForIncomplete={walletDesign}
                     />
                   )}
 
