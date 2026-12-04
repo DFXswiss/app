@@ -418,12 +418,12 @@ async function shoot(page: Page, name: string, controls: Locator[]): Promise<voi
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
-// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
+// wallet-api registers without an e-mail. "Create a new wallet" opens the welcome step with the editable wallet
 // name; its "Create wallet" button starts the passkey ceremony.
 async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have an account?')).toBeVisible();
-  await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
@@ -502,6 +502,47 @@ test.describe('Passkey login', () => {
     await expect(page.getByText('Something went wrong. Please try again.', { exact: true })).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-prf.png', { fullPage: true });
   });
+
+  // M-14: a failure with a known cause names it instead of the general sentence, and never the raw message.
+  for (const [name, status, body, sentence] of [
+    [
+      'passkey-login-unreachable.png',
+      502,
+      '<html>Bad Gateway</html>',
+      'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+    ],
+    [
+      'passkey-login-rate-limited.png',
+      429,
+      JSON.stringify({ statusCode: 429, code: 'ChallengeRateLimited', message: 'ChallengeRateLimited' }),
+      'Too many attempts in a short time. Please wait a few minutes and try again.',
+    ],
+  ] as const) {
+    test(`shows the sentence for a refused register (${status})`, async ({ page }) => {
+      await installDeskAuthenticator(page, true, true);
+      await installLoginRoutes(page);
+      await page.route('**/v1/wallet/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        // The first login is dismissed on the device, which leads to the choice of the entry.
+        if (route.request().method() === 'POST' && path.endsWith('/authenticate/begin')) {
+          return fulfillJson(route, DESK_CHALLENGE);
+        }
+        if (route.request().method() === 'POST' && path.endsWith('/register/begin')) {
+          return route.fulfill({ status, contentType: status === 429 ? 'application/json' : 'text/html', body });
+        }
+        return fulfillJson(route, []);
+      });
+      await page.goto('/login?feature=Passkey&lang=en');
+      await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+      await page.locator('img[src$="login-passkey.jpg"]').click();
+      await waitForPlatform(page);
+      await registerThroughGuidance(page);
+      await expect(page.getByRole('alert')).toHaveText(sentence);
+      await expect(page.getByText('ChallengeRateLimited')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(page).toHaveScreenshot(name, { fullPage: true });
+    });
+  }
 
   test('shows the unlocked desk after registration', async ({ page }) => {
     await registerUnlockedDesk(page);
@@ -599,9 +640,9 @@ test.describe('Passkey login', () => {
     ]);
   });
 
-  test('shows the wallet-api error when the payment cannot be prepared', async ({ page }) => {
+  test('shows the text for the wallet-api code when the payment cannot be prepared', async ({ page }) => {
     await registerUnlockedDesk(page, {
-      prepareError: { statusCode: 422, code: 'InsufficientFunds', message: 'Insufficient funds' },
+      prepareError: { statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds' },
     });
     await openSend(page);
     const send = walletPage(page, SEND_PAGE);
@@ -609,7 +650,8 @@ test.describe('Passkey login', () => {
     await send.getByLabel('Amount (sats)').fill('900000');
     await send.getByRole('button', { name: 'Review payment' }).click();
     const alert = send.getByRole('alert');
-    await expect(alert).toContainText('Insufficient funds');
+    await expect(alert).toHaveText('Your balance is not enough for this (including the network fee).');
+    await expect(send.getByText('InsufficientFunds')).toHaveCount(0);
     await shoot(page, 'passkey-desk-send-error.png', [...(await pageControls(page, SEND_PAGE)), alert]);
   });
 
@@ -823,7 +865,7 @@ test.describe('Passkey login', () => {
   test('shows the account choice after a dismissed login', async ({ page }) => {
     await openDesk(page, 'unlocked', true);
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
   });
 
@@ -831,8 +873,8 @@ test.describe('Passkey login', () => {
     await openDesk(page, 'unlocked', true);
     await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have an account?')).toBeVisible();
-    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
     await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
@@ -883,7 +925,7 @@ test.describe('Passkey login', () => {
       () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
     );
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('This passkey is not an account')).toBeVisible();
+    await expect(page.getByText('This passkey does not belong to a DFX wallet')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-unknown.png', { fullPage: true });
   });
 
@@ -986,7 +1028,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.locator('li [title]')).toHaveCount(0);
-    await expect(page.getByText('Something went wrong. Please try again.')).toBeVisible();
+    await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-expanded-receive-error.png');
   });
 

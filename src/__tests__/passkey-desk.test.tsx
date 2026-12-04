@@ -89,6 +89,7 @@ import PasskeyDesk, {
 } from '../components/home/wallet/passkey-desk';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
+import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -222,6 +223,7 @@ async function confirmWarningsAndReveal(): Promise<void> {
 describe('PasskeyDesk', () => {
   beforeEach(() => {
     jest.useRealTimers();
+    resetUnshownErrorCode();
     setOpenPasskey(undefined);
     localStorage.removeItem('dfx.wallet.currency');
     sessionStorage.clear();
@@ -402,7 +404,7 @@ describe('PasskeyDesk', () => {
     await click('Show wallet');
     expect(screen.getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
-    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
   });
 
   it('does not load an account when Bitcoin is off or the ring is locked', async () => {
@@ -430,11 +432,12 @@ describe('PasskeyDesk', () => {
   });
 
   it('reports load and address registration failures as a toast', async () => {
-    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
-    mockClient.syncAddresses.mockRejectedValueOnce(new Error('sync offline'));
+    mockGetConfig.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: config offline' });
+    mockClient.syncAddresses.mockRejectedValueOnce({ statusCode: 0, message: 'Network error: sync offline' });
     open();
     await renderDesk();
-    expect(screen.getByRole('status')).toHaveTextContent(/offline/);
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
     // Without a wallet there is no balance history: the chart says so instead of loading forever.
     expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
     expect(totalButton()).toHaveTextContent('Not available yet');
@@ -909,7 +912,8 @@ describe('PasskeyDesk', () => {
     await choose('Receive', /Buy with a bank transfer/);
     const buy = page('Buy with a bank transfer');
     expect(within(buy).getByText('Transfer francs or euros and receive Bitcoin.')).toBeInTheDocument();
-    expect(within(buy).getByRole('alert')).toHaveTextContent('Signature rejected');
+    expect(within(buy).getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(within(buy).queryByText('Signature rejected')).not.toBeInTheDocument();
     expect(pathname()).toBe('/wallet/buy');
     // A failure is not retried on its own; Try again starts the sign-in once more.
     expect(mockConnect).toHaveBeenCalledTimes(3);
@@ -1000,10 +1004,10 @@ describe('PasskeyDesk', () => {
   });
 
   it('shows a load failure as a toast on a subpage too', async () => {
-    mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+    mockGetConfig.mockRejectedValueOnce({ statusCode: 502, message: 'config offline' });
     open();
     await renderDesk({}, '/wallet/receive');
-    expect(screen.getByRole('status')).toHaveTextContent('config offline');
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
   });
 
   it('opens the existing send panel under the Pay title', async () => {
@@ -1234,14 +1238,14 @@ describe('PasskeyDesk', () => {
   });
 
   it('keeps the warnings with the error when the export fails and lets the customer retry', async () => {
-    mockClient.exportMnemonic.mockRejectedValueOnce(new Error('PasskeyInvalid')).mockResolvedValueOnce(['alpha']);
+    mockClient.exportMnemonic.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError')).mockResolvedValueOnce(['alpha']);
     open();
     await renderDesk();
     await click('Settings');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     const dialog = wordsDialog();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The passkey was not confirmed. Please try again.');
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     within(dialog)
       .getAllByRole('checkbox')
@@ -1304,11 +1308,63 @@ describe('PasskeyDesk', () => {
 
   it('shows a settings failure inside the open dialog', async () => {
     open();
-    mockClient.credentials.mockRejectedValue(new Error('SessionRequired'));
+    mockClient.credentials.mockRejectedValue({ statusCode: 401, code: 'SessionRequired', message: 'SessionRequired' });
     await renderDesk();
     await click('Settings');
     await click('Check passkey status');
-    expect(screen.getByRole('alert')).toHaveTextContent('SessionRequired');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your wallet session has ended. Please log in again.');
+    expect(screen.queryByText('SessionRequired')).not.toBeInTheDocument();
+  });
+
+  it('records the code of the last failure that showed the general sentence, never on the screen', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    mockClient.diagnostics.mockResolvedValue(undefined);
+    mockCheckPasskeyPlatform.mockResolvedValue({ available: true, prf: 'unknown' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(screen.queryByText('SomethingNew')).not.toBeInTheDocument();
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics.mock.calls.map((call) => call[1])).toEqual([
+      { stage: 'Capability', outcome: 'completed', recorded: true },
+      { stage: 'Error', outcome: 'failed', errorName: 'SomethingNew', recorded: true },
+    ]);
+    expect(screen.getByRole('button', { name: 'Record a diagnostic' })).toHaveTextContent('Diagnostic recorded.');
+    // The code goes into one diagnostic only.
+    await click('Record a diagnostic');
+    expect(mockClient.diagnostics).toHaveBeenCalledTimes(3);
+    expect(mockClient.diagnostics.mock.calls[2][1]).toEqual({ stage: 'Capability', outcome: 'completed', recorded: true });
+  });
+
+  it('forgets an unshown code when the wallet closes for another passkey', async () => {
+    open();
+    mockClient.credentials.mockRejectedValueOnce({ statusCode: 409, code: 'SomethingNew', message: 'SomethingNew' });
+    await renderDesk();
+    await click('Settings');
+    await click('Check passkey status');
+    expect(lastUnshownErrorCode()).toBe('SomethingNew');
+    await click('Use another passkey');
+    expect(lastUnshownErrorCode()).toBeUndefined();
+  });
+
+  it('says the address was not copied when the browser refuses the clipboard', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockRejectedValue(new DOMException('Write permission denied.', 'NotAllowedError'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      open();
+      await renderDesk();
+      await click('Show wallet');
+      await click('Copy address Bitcoin Regtest');
+      expect(writeText).toHaveBeenCalledWith('bcrt1qreceiveaddress2');
+      expect(screen.getByRole('status')).toHaveTextContent('Clipboard is not available.');
+      expect(screen.queryByText('The passkey was not confirmed. Please try again.')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
   });
 
   it('ends the wallet and the passkey DFX session for another passkey', async () => {
@@ -1377,13 +1433,13 @@ describe('PasskeyDesk', () => {
 
   it('keeps the revoke dialog with the error and does not end a replaced session', async () => {
     open();
-    mockClient.revoke.mockRejectedValueOnce(new Error('PasskeyInvalid'));
+    mockClient.revoke.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
     await renderDesk();
     await click('Settings');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
-    expect(screen.getByRole('alert')).toHaveTextContent('PasskeyInvalid');
+    expect(screen.getByRole('alert')).toHaveTextContent('The passkey was not confirmed. Please try again.');
 
     mockClient.revoke.mockImplementationOnce(async () => {
       open(ring(), { token: 'replaced' });

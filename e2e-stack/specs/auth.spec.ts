@@ -871,6 +871,26 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
   });
 
+  // M-14 (gap analysis 9.2): this stack starts no wallet-api, so the API answers the wallet's /v1/wallet/* requests
+  // itself with a 404 that carries no wallet-api code (wallet-api answers every request with one). The login names
+  // the missing wallet service instead of the general sentence, and never shows the raw answer.
+  test('/wallet login without wallet-api says the wallet service cannot be reached', async ({ page }) => {
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    const walletPath = (response: { url(): string }) => new URL(response.url()).pathname.startsWith('/v1/wallet/');
+    const walletAnswer = page.waitForResponse(walletPath);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+    await page.getByRole('button', { name: 'Log in' }).click({ timeout: 20000 });
+
+    expect((await walletAnswer).status()).toBe(404);
+    await expect(page.getByRole('alert')).toHaveText(
+      'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+      { timeout: 20000 },
+    );
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText(/Cannot (GET|POST)|Not Found|statusCode/)).toHaveCount(0);
+  });
+
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
     test.setTimeout(120000);
     await ensurePasskeyPage();

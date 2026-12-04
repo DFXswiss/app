@@ -128,7 +128,7 @@ describe('PasskeyReceivePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
     expect(readReceive).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
-    expect(onReceiveError).toHaveBeenLastCalledWith('No spark');
+    expect(onReceiveError).toHaveBeenLastCalledWith('Something went wrong. Your bitcoin is safe. Please try again.');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
   });
 });
@@ -244,16 +244,19 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByTestId('passkey-send-done')).not.toBeInTheDocument();
   });
 
-  it('shows the wallet-api error on the form', async () => {
+  it('shows the text for the wallet-api code on the form, not the raw message', async () => {
     await renderSend(async () => {
-      throw new Error('Insufficient funds');
+      throw Object.assign(new Error('InsufficientFunds'), { statusCode: 422, code: 'InsufficientFunds' });
     });
     fill('bcrt1qdest', '100');
     expect(screen.getByRole('button', { name: 'Review payment' })).toBeEnabled();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Insufficient funds');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your balance is not enough for this (including the network fee).',
+    );
+    expect(screen.queryByText('InsufficientFunds')).not.toBeInTheDocument();
   });
 
   it('shows the preparing state and declines an open review on unmount', async () => {
