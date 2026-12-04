@@ -120,7 +120,7 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await expect(page).toHaveScreenshot('passkey-emergency-words-compare.png', { fullPage: true });
   });
 
-  test('confirms the address of the wallet last opened on this device', async ({ page }) => {
+  test('confirms the address when this passkey opened the wallet on this device before', async ({ page }) => {
     await installDeskAuthenticator(page, true);
     await openWallet(page);
     await openWarnings(page);
@@ -133,7 +133,9 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await openWarnings(page);
     await confirmAndReveal(page);
     expect(await revealedAddress(page)).toBe(address);
-    await expect(page.getByTestId('passkey-emergency-address')).toContainText('wallet last opened on this device');
+    await expect(page.getByTestId('passkey-emergency-address')).toContainText(
+      'This passkey opened this wallet on this device before.',
+    );
     await expect(page).toHaveScreenshot('passkey-emergency-words-checked.png', { fullPage: true });
   });
 
@@ -157,14 +159,14 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await expect(page).toHaveScreenshot('passkey-emergency-prf.png', { fullPage: true });
   });
 
-  test('refuses a passkey of another wallet than the one last opened here', async ({ page }) => {
+  test('refuses when the cache entry of this passkey names another seed', async ({ page }) => {
     await installDeskAuthenticator(page, true);
     await rememberSeedCheck(page, 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080');
     await openWallet(page);
     await openWarnings(page);
     await confirmAndReveal(page);
     await expect(page.getByRole('alert')).toHaveText(
-      'This passkey does not match the wallet last opened on this device. No words were shown.',
+      'This passkey no longer matches the wallet it opened on this device. No words were shown.',
     );
     await expect(page.getByRole('alert')).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-emergency-seed-mismatch.png', { fullPage: true });

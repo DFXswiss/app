@@ -1036,23 +1036,28 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   export of `e2e-stack/specs/passkey-emergency-words.spec.ts` (next entry), which needs no wallet-api.
 - **The emergency recovery-word full-stack cases plant a passkey and refuse wallet-api.**
   `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
-  the forwarder with the virtual authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF
-  bytes), creates a resident passkey with `navigator.credentials.create` in the page before the visitor's clicks
-  (the starting state: a passkey already on the device), and refuses every request to `/v1/wallet/*` with
-  `page.route` (`connectionrefused`), like a wallet-api that is down. A green run proves that the visitor reaches
-  the 12 words and a `bcrt1q` first receive address through the six confirmations and the passkey, that the same
-  passkey gives the same words again, that the export sends no request to wallet-api, and that a login without an
-  answer from wallet-api highlights the link. It does not prove the words a real authenticator's PRF output
-  derives, that a gateway in front of a real wallet-api answers an outage with one of the statuses the app treats
-  as no answer (0, 408, 502, 503, 504), or the confirmed-address and error messages (handbook shots and unit tests
-  only).
+  the forwarder with a Chromium virtual authenticator, creates a resident passkey with `navigator.credentials.create`
+  in the page before the visitor's clicks (the starting state: a passkey already on the device), and refuses every
+  request to `/v1/wallet/*` with `page.route` (`connectionrefused`), like a wallet-api that is down. Three cases use
+  the authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF bytes); the case without PRF
+  adds a virtual authenticator without that wrapper and an init script that keeps the browser's `extension:prf`
+  report true and reports user activation as active. A green run proves that the visitor reaches the 12 words, a
+  `bcrt1q` first receive address and the text to compare it through the six confirmations and the passkey; that the
+  same passkey gives the same words again; that the export sends no request to wallet-api; that a login without an
+  answer from wallet-api highlights the link; that a prompt which ends without a passkey (no passkey on the device;
+  the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
+  try; and that an authenticator without PRF output shows the no-PRF message and no words. It does not prove the
+  words a real authenticator's PRF output derives, a cancel click in the browser's own passkey dialog, that a
+  gateway in front of a real wallet-api answers an outage with one of the statuses the app treats as no answer (0,
+  408, 502, 503, 504), or the confirmed-address and other-seed messages, which need a credential cache written by a
+  login against wallet-api (handbook shots and unit tests only).
 - **`e2e/passkey-emergency-words.spec.ts`: fixtures, refused wallet-api and the fixed authenticator.**
   The handbook shots of the emergency words answer bootstrap GETs with fixtures, `/v2/**` with 401 and refuse every
   `/v1/wallet/*` request; the passkey is the in-page authenticator of `e2e/passkey-desk-authenticator.ts` (also
   dismissing its first prompt, or without PRF), one shot replaces `navigator.credentials.get` with a stub that
-  answers nothing, and two shots write a credential-cache entry into `localStorage` before the visit (the seed check
-  address of the wallet last opened, or another wallet's). A green run does not prove a real API, a real
-  authenticator, a real cache written by a login, or a real wallet-api outage.
+  answers nothing, and two shots write a credential-cache entry for the fixed passkey into `localStorage` before the
+  visit (with this seed's first address, or with an address of another seed). A green run does not prove a real
+  API, a real authenticator, a real cache written by a login, or a real wallet-api outage.
 - **`src/__tests__/passkey-emergency-words.test.tsx`: settings, wallet-package and wallet-client substitutes.**
   `useSettingsContext` returns the key as its translation, `@dfx.swiss/wallet` is a hand-written `RP_IDS` table and
   `createWalletClient().exportRecovery` is a `jest.fn` that resolves fixed words and a fixed address, rejects with

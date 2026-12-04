@@ -108,7 +108,7 @@ describe('PasskeyEmergencyWords', () => {
     expect(screen.getAllByRole('checkbox').every((box) => !(box as HTMLInputElement).checked)).toBe(true);
   });
 
-  it('says that the address belongs to the wallet last opened when the SDK confirmed the seed', async () => {
+  it('says that this passkey opened the wallet here before when the SDK confirmed the seed', async () => {
     mockExportRecovery.mockResolvedValue({ words: WORDS, firstAddress: ADDRESS, seedChecked: true });
     render(<PasskeyEmergencyWords highlighted />);
     await openAndConfirm();

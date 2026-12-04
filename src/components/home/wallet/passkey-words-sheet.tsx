@@ -1,11 +1,11 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 
 interface PasskeyWordsSheetProps {
   words?: string[];
   // Shown under the words once they are revealed, e.g. the first address of the emergency export.
-  afterWords?: ReactNode;
+  afterWords?: JSX.Element;
   note?: string;
   busy: boolean;
   returnFocus?: HTMLElement | null;
@@ -63,17 +63,17 @@ export default function PasskeyWordsSheet({
   // Lives only as long as this sheet: closing or cancelling unmounts it and every confirmation is gone.
   const [confirmed, setConfirmed] = useState<boolean[]>(() => WARNINGS.map(() => false));
   const [revealed, setRevealed] = useState(false);
-  // The note sits above the warnings; after the reveal the sheet is scrolled down to its buttons, so a note that
-  // arrives then is scrolled into view (as in the revoke sheet).
-  const noteRef = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    noteRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [note]);
   const allConfirmed = confirmed.every(Boolean);
   // Words that arrive without a confirmed reveal on this sheet are never shown.
   const shown = revealed ? words : undefined;
   // Moves focus to the words once they appear, so a screen reader announces them.
   const focusOnMount = useCallback((node: HTMLHeadingElement | null) => node?.focus(), []);
+  // The note sits above the warnings while the reveal button is at the bottom, so a note that appears after the
+  // reveal is scrolled into view (as in the revoke sheet; scroll-mt keeps it clear of the sticky title).
+  const scrollIntoViewOnMount = useCallback(
+    (node: HTMLParagraphElement | null) => node?.scrollIntoView?.({ block: 'nearest' }),
+    [],
+  );
   const button = 'min-h-[52px] rounded-md px-4 text-base font-semibold focus-visible:outline focus-visible:outline-2';
 
   function confirm(index: number, value: boolean): void {
@@ -88,7 +88,7 @@ export default function PasskeyWordsSheet({
   return (
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
       {note && (
-        <p ref={noteRef} role="alert" className="my-3 scroll-mt-[68px] text-dfxRed-150">
+        <p ref={scrollIntoViewOnMount} role="alert" className="my-3 scroll-mt-[68px] text-dfxRed-150">
           {t(note)}
         </p>
       )}

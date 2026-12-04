@@ -14,10 +14,13 @@ export const EMERGENCY_SERVICE_DOWN =
 export const EMERGENCY_ADDRESS_HEADING = 'First receive address';
 export const EMERGENCY_ADDRESS_COMPARE =
   'Compare this address with the receive address of your wallet. If it is different, these words belong to another passkey.';
-export const EMERGENCY_ADDRESS_CHECKED = 'This is the first receive address of the wallet last opened on this device.';
+// The SDK checks the seed only against the cache entry of the passkey that was used (`seedChecked`); these texts
+// say exactly that and nothing about other wallets of this device.
+export const EMERGENCY_ADDRESS_CHECKED =
+  'This passkey opened this wallet on this device before. This is its first receive address.';
 export const EMERGENCY_DISMISSED = 'The passkey prompt was closed. No words were shown.';
 export const EMERGENCY_SEED_MISMATCH =
-  'This passkey does not match the wallet last opened on this device. No words were shown.';
+  'This passkey no longer matches the wallet it opened on this device. No words were shown.';
 export const EMERGENCY_FAILED = 'The words could not be shown. Please try again.';
 
 // Every text this screen shows; a test keeps each one translated in German, French and Italian.

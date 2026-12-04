@@ -131,6 +131,18 @@ describe('ConnectPasskey emergency words', () => {
     expect(screen.getByTestId('emergency-words')).toHaveTextContent('calm');
   });
 
+  it('drops the highlight when a retry fails for another reason, such as a passkey without PRF', async () => {
+    mockLogin.mockRejectedValueOnce(networkError(0));
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByTestId('emergency-words')).toHaveTextContent('highlighted');
+
+    mockLogin.mockRejectedValueOnce(Object.assign(new Error('no prf'), { code: 'prf-unavailable' }));
+    await click('Try again');
+    expect(screen.getByRole('alert')).toHaveTextContent('This passkey cannot hold a wallet on this device.');
+    expect(screen.getByTestId('emergency-words')).toHaveTextContent('calm');
+  });
+
   it('does not offer the words after a failed registration, which has no wallet yet', async () => {
     mockLogin.mockRejectedValueOnce(Object.assign(new Error('closed'), { name: 'NotAllowedError' }));
     await renderReady();

@@ -203,7 +203,6 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setView('error');
       return;
     }
-    setServiceDown(passkeyServiceUnreachable(caught));
     setSheetError(PASSKEY_GENERIC_ERROR);
     setView('error');
   }
@@ -219,6 +218,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setEntry(nextEntry);
     setNotice(undefined);
     setSheetError(undefined);
+    setServiceDown(false);
     try {
       await action(initialSession);
       if (abandonedRef.current) return;
@@ -226,6 +226,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setView('idle');
     } catch (caught) {
       if (abandonedRef.current) return;
+      setServiceDown(passkeyServiceUnreachable(caught));
       applyCeremonyError(nextEntry, caught);
     } finally {
       busyRef.current = false;
