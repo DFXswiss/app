@@ -1,4 +1,4 @@
-// called while Main.lib is imported, before any statement of this file runs: a jest.fn of the factory
+// called while Main.lib is imported: a jest.fn of the factory, read from the module registry in the test
 jest.mock('../util/client-error', () => ({
   markEmbedded: jest.fn(),
 }));
@@ -26,7 +26,6 @@ jest.mock('react-router-dom', () => ({
 import { render, screen } from '@testing-library/react';
 import { createMemoryRouter } from 'react-router-dom';
 import MainLib from '../Main.lib';
-import { markEmbedded } from '../util/client-error';
 
 describe('MainLib', () => {
   beforeEach(() => {
@@ -35,7 +34,16 @@ describe('MainLib', () => {
   });
 
   it('marks the build as embedded when it is imported', () => {
-    expect(markEmbedded).toHaveBeenCalledTimes(1);
+    // mocks are reset before each test, so import a fresh copy here instead of counting the import above
+    let isolatedMarkEmbedded: jest.Mock | undefined;
+    jest.isolateModules(() => {
+      /* eslint-disable @typescript-eslint/no-var-requires */
+      require('../Main.lib');
+      isolatedMarkEmbedded = require('../util/client-error').markEmbedded;
+      /* eslint-enable @typescript-eslint/no-var-requires */
+    });
+
+    expect(isolatedMarkEmbedded).toHaveBeenCalledTimes(1);
   });
 
   it('renders App with a memory router and the props as widget params, and keeps the font link', () => {

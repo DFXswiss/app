@@ -1,3 +1,8 @@
+// safe-storage reports failures through client-error, whose imports Jest cannot load here
+jest.mock('../util/client-error', () => ({
+  reportClientError: jest.fn(),
+}));
+
 import { renderHook } from '@testing-library/react';
 import { clearWidgetSessionStorage, useWidgetSessionReset, WIDGET_SESSION_KEYS } from '../hooks/widget-session.hook';
 
