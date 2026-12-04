@@ -2,7 +2,9 @@
 jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 
 import {
+  checkLinkSession,
   getPendingUrlLogin,
+  installLinkSessionCheck,
   keepCurrentLogin,
   prepareUrlLogin,
   switchToUrlLogin,
@@ -229,5 +231,139 @@ describe('the decision of the visitor', () => {
 
     expect(localStorage.getItem(SESSION_KEY)).toBe(CURRENT);
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe('the check of a same-account link session by the API', () => {
+  // A token with the visitor's account claim; the browser cannot tell whether the API signed it.
+  const LINK = jwt({ account: 1, address: '0xAbC0000000000000000000000000000000000001', exp: NOW / 1000 + 3600 });
+  const USER_URL = 'https://api.example/v2/user';
+  const originalFetch = window.fetch;
+  const mockRestore = jest.fn();
+  let mockFetch: jest.Mock;
+  let session: string | undefined;
+  let uninstall: () => void;
+
+  function answer(status: number): Response {
+    return { status, ok: status >= 200 && status < 300 } as Response;
+  }
+
+  function send(token?: string): Promise<Response> {
+    const init = token ? { headers: { Authorization: `Bearer ${token}`, Accept: 'json' } } : undefined;
+    return window.fetch(USER_URL, init);
+  }
+
+  beforeEach(() => {
+    mockFetch = jest.fn();
+    window.fetch = mockFetch;
+    mockRestore.mockReset();
+    // The boot step cleared the visitor's session of account 1 for a link of the same account and kept it.
+    signIn();
+    openUrl(`?session=${LINK}`);
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    session = LINK;
+    uninstall = installLinkSessionCheck(mockRestore, () => session);
+  });
+
+  afterEach(() => {
+    uninstall();
+    window.fetch = originalFetch;
+  });
+
+  it('passes every answer on while no link session is on trial', async () => {
+    mockFetch.mockResolvedValue(answer(401));
+
+    expect((await send(LINK)).status).toBe(401);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockRestore).not.toHaveBeenCalled();
+  });
+
+  it('puts no link session on trial when it replaced no session', async () => {
+    takeReplacedSession();
+    checkLinkSession(LINK);
+    mockFetch.mockResolvedValue(answer(401));
+
+    expect((await send(LINK)).status).toBe(401);
+    expect(mockRestore).not.toHaveBeenCalled();
+  });
+
+  it('restores the replaced session when the API rejects the link session and sends the request again with it', async () => {
+    checkLinkSession(LINK);
+    const retried = answer(200);
+    mockFetch.mockResolvedValueOnce(answer(401)).mockResolvedValueOnce(retried);
+
+    expect(await send(LINK)).toBe(retried);
+    expect(mockRestore).toHaveBeenCalledWith({ token: CURRENT, wallet: 'MetaMask' }, LINK);
+    expect(mockFetch).toHaveBeenLastCalledWith(USER_URL, {
+      headers: [
+        ['Accept', 'json'],
+        ['Authorization', `Bearer ${CURRENT}`],
+      ],
+    });
+  });
+
+  it('answers later requests with the rejected link session from the restored session without restoring twice', async () => {
+    checkLinkSession(LINK);
+    mockFetch.mockResolvedValue(answer(401));
+    await send(LINK);
+    session = CURRENT;
+    mockFetch.mockReset().mockResolvedValueOnce(answer(401)).mockResolvedValueOnce(answer(200));
+
+    expect((await send(LINK)).status).toBe(200);
+    expect(mockRestore).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    // A success of a rejected link session does not accept it.
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValueOnce(answer(200)).mockResolvedValueOnce(answer(401)).mockResolvedValueOnce(answer(200));
+    await send(LINK);
+    expect((await send(LINK)).status).toBe(200);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('accepts the link session with the first successful answer and drops the replaced session', async () => {
+    checkLinkSession(LINK);
+    mockFetch.mockResolvedValueOnce(answer(200)).mockResolvedValueOnce(answer(401));
+
+    expect((await send(LINK)).status).toBe(200);
+    expect((await send(LINK)).status).toBe(401);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the link session on trial after an answer that is neither a success nor a 401', async () => {
+    checkLinkSession(LINK);
+    mockFetch.mockResolvedValueOnce(answer(500)).mockResolvedValueOnce(answer(401)).mockResolvedValueOnce(answer(200));
+
+    expect((await send(LINK)).status).toBe(500);
+    expect((await send(LINK)).status).toBe(200);
+    expect(mockRestore).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on answers to requests without the link session', async () => {
+    checkLinkSession(LINK);
+    mockFetch.mockResolvedValue(answer(401));
+
+    expect((await send()).status).toBe(401);
+    expect((await send(CURRENT)).status).toBe(401);
+    expect((await window.fetch(USER_URL, { headers: [['Authorization', `Basic ${LINK}`]] })).status).toBe(401);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('passes on the 401 of a link session that another login has replaced already', async () => {
+    checkLinkSession(LINK);
+    session = 'another-login';
+    mockFetch.mockResolvedValue(answer(401));
+
+    expect((await send(LINK)).status).toBe(401);
+    expect(mockRestore).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the original fetch back when it is removed', () => {
+    uninstall();
+
+    expect(window.fetch).toBe(mockFetch);
   });
 });

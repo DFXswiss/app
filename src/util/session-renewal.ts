@@ -22,13 +22,13 @@ export const launchCredentials = {
   remove: () => storageRemove('sessionStorage', LAUNCH_CREDENTIALS_KEY),
 };
 
-function headerList(headers: HeadersInit = []): [string, string][] {
+export function headerList(headers: HeadersInit = []): [string, string][] {
   if (Array.isArray(headers)) return headers as [string, string][];
   if (typeof (headers as Headers).entries === 'function') return Array.from((headers as Headers).entries());
   return Object.entries(headers);
 }
 
-function isAuthorization([name]: [string, string]): boolean {
+export function isAuthorization([name]: [string, string]): boolean {
   return name.toLowerCase() === 'authorization';
 }
 

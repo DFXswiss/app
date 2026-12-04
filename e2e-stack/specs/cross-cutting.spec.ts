@@ -397,6 +397,50 @@ test.describe('Cross-cutting', () => {
         }
       });
 
+      test('a session link of the same account that the API rejects keeps the session', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-same-forged', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+        // The visitor's own claims (account and address, not expired) with a signature the API does not accept.
+        const [header, payload] = visitor.jwt.split('.');
+        const forged = `${header}.${payload}.${'A'.repeat(43)}`;
+        const signIns = recordSignIns(page);
+
+        await page.goto(`/buy?session=${encodeURIComponent(forged)}`);
+
+        await expectParamStripped(page, 'session');
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await expect
+          .poll(() => authToken(page), { message: 'the rejected link must give the session back', timeout: 15000 })
+          .toBe(visitor.jwt);
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(2000);
+        expect(await authToken(page), 'the visitor stays signed in on the buy screen').toBe(visitor.jwt);
+        expect(signIns, 'a session link sends no sign-in').toEqual([]);
+      });
+
+      test('a failing address link of the same account keeps the session on the buy screen', async ({ page }) => {
+        const visitor = await createUser({ tag: 'cc-link-same-bad-signature', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+        // A real signature of another wallet: well-formed, but not the visitor's.
+        const wrongSignature = await loginSignature(testWallet(41));
+        const signIns = recordSignIns(page);
+
+        await page.goto(
+          `/buy?address=${encodeURIComponent(visitor.address)}&signature=${encodeURIComponent(wrongSignature)}`,
+        );
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await expect.poll(() => signIns.length, { message: 'the link signs in once', timeout: 15000 }).toBe(1);
+        await expect
+          .poll(() => authToken(page), { message: 'the failed link must give the session back', timeout: 15000 })
+          .toBe(visitor.jwt);
+        // The buy screen changes its parameters (blockchain) after the restore; that must not try the link again.
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(2000);
+        expect(signIns, 'the failed link is not tried again').toHaveLength(1);
+        expect(await authToken(page), 'the visitor stays signed in on the buy screen').toBe(visitor.jwt);
+      });
+
       test('a session link of the same account signs in without asking', async ({ page }) => {
         const visitor = await createUser({ tag: 'cc-link-same', language: 'EN' });
         await gotoWithSession(page, '/', visitor.jwt);

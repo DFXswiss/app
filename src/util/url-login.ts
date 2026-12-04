@@ -1,12 +1,13 @@
 import { jwtDecode } from 'jwt-decode';
 import { clearLoginSessionStorage, storageGet } from './safe-storage';
-import { isSameAddress } from './session-renewal';
+import { headerList, isAuthorization, isSameAddress } from './session-renewal';
 
 // The SDK keeps the session it sends as the Bearer token under this key; the app keeps the active wallet next to it.
 const SESSION_KEY = 'dfx.authenticationToken';
 const ACTIVE_WALLET_KEY = 'dfx.srv.activeWallet';
 
-// A link that logs in to another account must not also hide where a purchase is paid out (SEC-074).
+// A confirmed switch to another account loads the link without hiding where a purchase is paid out. This is only the
+// switch: SEC-074 (the flag on a launch without a session, and its storage) stays open and is fixed separately.
 const PARAMS_DROPPED_ON_SWITCH = ['hide-target-selection'];
 
 /** The account a session belongs to, as far as the browser can tell from the token or the link. */
@@ -23,7 +24,7 @@ export interface PendingUrlLogin {
   switchUrl: string;
 }
 
-/** The session a same-account link login replaced; restored when the link's sign-in fails. */
+/** The session a same-account link login replaced; restored when the link's sign-in fails or is rejected. */
 export interface ReplacedSession {
   token: string;
   wallet?: string;
@@ -31,8 +32,16 @@ export interface ReplacedSession {
 
 export type UrlLoginDecision = 'none' | 'login' | 'ignored' | 'confirm';
 
+// A same-account link session the API has not answered yet, with the session it replaced.
+interface LinkSessionCheck {
+  token: string;
+  replaced: ReplacedSession;
+  rejected: boolean;
+}
+
 let pendingLogin: PendingUrlLogin | undefined;
 let replacedSession: ReplacedSession | undefined;
+let linkSessionCheck: LinkSessionCheck | undefined;
 
 interface SessionClaims {
   account?: unknown;
@@ -84,7 +93,7 @@ function switchUrl(): string {
  * - `none`: the URL brings no credentials.
  * - `login`: no usable session exists, or the credentials belong to the account of the current session: the stored
  *   login is cleared and the app signs in with the credentials. A replaced same-account session is kept in memory
- *   and restored when that sign-in fails.
+ *   and restored when that sign-in fails or the API rejects the link session.
  * - `ignored`: a session exists and the URL session is not a usable token: the link's parameters are removed and
  *   the current session stays.
  * - `confirm`: a session of another account exists: the link's parameters are removed, nothing is cleared, and the
@@ -93,6 +102,7 @@ function switchUrl(): string {
 export function prepareUrlLogin(now = Date.now()): UrlLoginDecision {
   pendingLogin = undefined;
   replacedSession = undefined;
+  linkSessionCheck = undefined;
 
   const params = new URLSearchParams(window.location.search);
   if (!(params.has('address') && params.has('signature')) && !params.has('session')) return 'none';
@@ -149,4 +159,57 @@ export function takeReplacedSession(): ReplacedSession | undefined {
   const replaced = replacedSession;
   replacedSession = undefined;
   return replaced;
+}
+
+/**
+ * A link session is installed without a check by the API. When it replaced a session of the same account, that
+ * session is kept until the API has answered a request with the link session (see {@link installLinkSessionCheck}).
+ */
+export function checkLinkSession(token: string): void {
+  const replaced = takeReplacedSession();
+  linkSessionCheck = replaced && { token, replaced, rejected: false };
+}
+
+function bearerToken(init: RequestInit | undefined): string | undefined {
+  const authorization = headerList(init?.headers).find(isAuthorization)?.[1];
+  return authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined;
+}
+
+/**
+ * Watches the requests sent with a same-account link session (checkLinkSession). The first successful answer accepts
+ * it and drops the kept session. A 401 rejects it: `restore` installs the kept session again and the request is sent
+ * once more with it, so the SDK never sees the 401 and does not log out; later requests that still carry the rejected
+ * link session are answered the same way. A 401 of a link session that another login has replaced already reaches the
+ * caller unchanged.
+ */
+export function installLinkSessionCheck(
+  restore: (replaced: ReplacedSession, rejectedToken: string) => void,
+  currentSession: () => string | undefined,
+): () => void {
+  const originalFetch = window.fetch;
+
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const response = await originalFetch(input, init);
+    const check = linkSessionCheck;
+    if (!check || bearerToken(init) !== check.token) return response;
+
+    if (response.status !== 401) {
+      if (response.ok && !check.rejected) linkSessionCheck = undefined;
+      return response;
+    }
+
+    if (!check.rejected) {
+      if (currentSession() !== check.token) return response;
+      check.rejected = true;
+      restore(check.replaced, check.token);
+    }
+
+    const headers = headerList(init?.headers).filter((header) => !isAuthorization(header));
+    headers.push(['Authorization', `Bearer ${check.replaced.token}`]);
+    return originalFetch(input, { ...init, headers });
+  };
+
+  return () => {
+    window.fetch = originalFetch;
+  };
 }

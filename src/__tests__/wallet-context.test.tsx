@@ -445,7 +445,26 @@ describe('WalletContextProvider param sessions', () => {
       expect(takeReplacedSession()).toBeUndefined();
     });
 
-    it('drops the replaced session when the link session is applied', async () => {
+    it('never tries the failed address and signature again when the parameters change later', async () => {
+      launchSameAccount('?address=address&signature=bad-signature');
+      mockAppParams = { address: 'address', signature: 'bad-signature' };
+      mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
+      const { rerender } = await ready();
+      expect(mockUpdateSession).toHaveBeenCalledWith('visitor-session');
+
+      // The buy screen sets the blockchain; the parameters still carry the link's address and signature.
+      mockAppParams = { address: 'address', signature: 'bad-signature', blockchain: 'Ethereum' };
+      rerender();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+      expect(mockUpdateSession).toHaveBeenCalledTimes(1);
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('hands the replaced session to the check of the link session by the API', async () => {
       launchSameAccount('?session=jwt.same-account');
       mockAppParams = { session: 'jwt.same-account' };
       await ready();
@@ -453,6 +472,69 @@ describe('WalletContextProvider param sessions', () => {
       expect(mockUpdateSession).toHaveBeenCalledTimes(1);
       expect(mockUpdateSession).toHaveBeenCalledWith('jwt.same-account');
       expect(takeReplacedSession()).toBeUndefined();
+    });
+
+    describe('when the API answers the link session', () => {
+      const USER_URL = 'https://api.example/v2/user';
+      const originalFetch = window.fetch;
+      let mockFetch: jest.Mock;
+
+      beforeEach(() => {
+        mockFetch = jest.fn();
+        window.fetch = mockFetch;
+      });
+
+      afterEach(() => {
+        cleanup();
+        window.fetch = originalFetch;
+      });
+
+      async function sendWithLinkSession(): Promise<Response | undefined> {
+        let response: Response | undefined;
+        await act(async () => {
+          response = await window.fetch(USER_URL, { headers: { Authorization: 'Bearer jwt.same-account' } });
+        });
+        return response;
+      }
+
+      it('restores the replaced session and never applies the link session again when the API rejects it', async () => {
+        launchSameAccount('?session=jwt.same-account');
+        mockAppParams = { session: 'jwt.same-account' };
+        const { rerender } = await ready();
+        // The SDK stored the link session and sends it with its first request.
+        localStorage.setItem(SESSION_KEY, 'jwt.same-account');
+        const retried = { status: 200, ok: true } as Response;
+        mockFetch.mockResolvedValueOnce({ status: 401, ok: false } as Response).mockResolvedValueOnce(retried);
+
+        expect(await sendWithLinkSession()).toBe(retried);
+        expect(mockUpdateSession).toHaveBeenLastCalledWith('visitor-session');
+        expect(mockStoredWalletSet).toHaveBeenLastCalledWith(WalletType.META_MASK);
+        expect(mockFetch).toHaveBeenLastCalledWith(USER_URL, {
+          headers: [['Authorization', 'Bearer visitor-session']],
+        });
+
+        mockAppParams = { session: 'jwt.same-account', blockchain: 'Ethereum' };
+        rerender();
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(mockUpdateSession).toHaveBeenCalledTimes(2);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('keeps the link session when the API accepts it', async () => {
+        launchSameAccount('?session=jwt.same-account');
+        mockAppParams = { session: 'jwt.same-account' };
+        await ready();
+        localStorage.setItem(SESSION_KEY, 'jwt.same-account');
+        mockFetch.mockResolvedValue({ status: 200, ok: true } as Response);
+
+        await sendWithLinkSession();
+
+        expect(mockUpdateSession).toHaveBeenCalledTimes(1);
+        expect(mockUpdateSession).toHaveBeenCalledWith('jwt.same-account');
+      });
     });
   });
 

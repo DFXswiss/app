@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { UrlLoginGate } from 'src/components/url-login-gate';
+import { isAddressShape, UrlLoginGate } from 'src/components/url-login-gate';
 import type { PendingUrlLogin } from 'src/util/url-login';
 
 let mockPending: PendingUrlLogin | undefined;
@@ -29,9 +29,12 @@ jest.mock('src/contexts/settings.context', () => ({
   }),
 }));
 
+const VISITOR_ADDRESS = '0x1111111111111111111111111111111111111111';
+const LINK_ADDRESS = '0xAbCdEf000000000000000000000000000000aBcD';
+
 const SWITCH: PendingUrlLogin = {
-  current: { account: 1, address: '0xvisitor' },
-  target: { account: 2, address: '0xlinkauthor' },
+  current: { account: 1, address: VISITOR_ADDRESS },
+  target: { account: 2, address: LINK_ADDRESS },
   switchUrl: 'https://app.example/buy?session=token',
 };
 
@@ -58,23 +61,58 @@ describe('UrlLoginGate', () => {
     expect(screen.queryByText('app')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Switch account?' })).toBeInTheDocument();
     expect(screen.getByText('Signed in now')).toBeInTheDocument();
-    expect(screen.getByText('0xvisitor')).toBeInTheDocument();
+    expect(screen.getByText(VISITOR_ADDRESS)).toBeInTheDocument();
     expect(screen.getByText('Account 1')).toBeInTheDocument();
     expect(screen.getByText('Account in the link')).toBeInTheDocument();
-    expect(screen.getByText('0xlinkauthor')).toBeInTheDocument();
+    expect(screen.getByText(LINK_ADDRESS)).toBeInTheDocument();
     expect(screen.getByText('Account 2')).toBeInTheDocument();
   });
 
   it('names only the address of an address login and only the account of a session without an address', () => {
-    mockPending = { ...SWITCH, current: { account: 1 }, target: { address: '0xlinkauthor' } };
+    mockPending = { ...SWITCH, current: { account: 1 }, target: { address: LINK_ADDRESS } };
     render(<UrlLoginGate>app</UrlLoginGate>);
 
     expect(screen.getByText('Account 1')).toBeInTheDocument();
-    expect(screen.getByText('0xlinkauthor')).toBeInTheDocument();
+    expect(screen.getByText(LINK_ADDRESS)).toBeInTheDocument();
     expect(screen.queryByText('Account 2')).not.toBeInTheDocument();
-    expect(screen.queryByText('0xvisitor')).not.toBeInTheDocument();
+    expect(screen.queryByText(VISITOR_ADDRESS)).not.toBeInTheDocument();
   });
 
+  it.each(['Send your coins to support@example.com', 'call-us-now', '0x1234', `0x${'a'.repeat(39)}`, 'bc1 qwerty'])(
+    'shows an unknown account instead of the link text %p',
+    (address) => {
+      mockPending = { ...SWITCH, target: { address } };
+      render(<UrlLoginGate>app</UrlLoginGate>);
+
+      expect(screen.queryByText(address)).not.toBeInTheDocument();
+      expect(screen.getByText('Unknown account')).toBeInTheDocument();
+      expect(screen.getByText(VISITOR_ADDRESS)).toBeInTheDocument();
+    },
+  );
+});
+
+describe('isAddressShape', () => {
+  it.each([
+    ['EVM', '0x52908400098527886E0F7030069857D2E4169EE7'],
+    ['Bitcoin bech32', 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'],
+    ['Bitcoin bech32 in upper case', 'BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ'],
+    ['Bitcoin legacy', '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2'],
+    ['Solana', '7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV'],
+    ['Internet Computer', 'rrkah-fqaaa-aaaaa-aaaaq-cai'],
+    ['Arweave', 'vh-NTHVvlKZqRxc8LyyTNok65yQ55a_PJ1zWLb9G2JI'],
+  ])('accepts a %s address', (_name, address) => {
+    expect(isAddressShape(address)).toBe(true);
+  });
+
+  it.each(['', 'not an address', 'bc1', '0xZZ00000000000000000000000000000000000000', '<b>1BvBMSEY</b>'])(
+    'refuses %p',
+    (address) => {
+      expect(isAddressShape(address)).toBe(false);
+    },
+  );
+});
+
+describe('UrlLoginGate decisions', () => {
   it('keeps the current account and shows the app', async () => {
     mockPending = SWITCH;
     render(<UrlLoginGate>app</UrlLoginGate>);

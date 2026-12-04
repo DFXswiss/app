@@ -1625,6 +1625,7 @@
     "Signed in now": "Connecté actuellement",
     "Account in the link": "Compte du lien",
     "Account {{account}}": "Compte {{account}}",
+    "Unknown account": "Compte inconnu",
     "Keep current account": "Garder le compte actuel",
     "Switch account": "Changer de compte"
   }

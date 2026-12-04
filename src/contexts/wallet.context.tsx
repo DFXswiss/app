@@ -10,7 +10,7 @@ import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { storageGet } from '../util/safe-storage';
 import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
-import { takeReplacedSession } from '../util/url-login';
+import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
@@ -204,16 +204,30 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   );
   const [activeBlockchain, setActiveBlockchain] = useState<Blockchain>();
   const lastAppliedCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
+  // Link credentials of the signed-in account that failed and gave the replaced session back; never tried again, also
+  // not after a logout, so a later change of the parameters cannot end the restored session.
+  const rejectedLinkCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
   const wasLoggedIn = useRef(false);
   const renewSession = useRef(createSession);
   renewSession.current = createSession;
+  const restoreSession = useRef(restoreReplacedSession);
+  restoreSession.current = restoreReplacedSession;
 
   useEffect(() => {
     if (isWidget) return;
-    return installSessionRenewal(
+    const currentSession = () => storageGet('localStorage', SESSION_KEY);
+    const removeRenewal = installSessionRenewal(
       ({ address, signature, pubkey }) => renewSession.current(address, signature, pubkey),
-      () => storageGet('localStorage', SESSION_KEY),
+      currentSession,
     );
+    const removeLinkSessionCheck = installLinkSessionCheck((replaced, rejectedToken) => {
+      rejectedLinkCredentials.current = { session: rejectedToken };
+      restoreSession.current(replaced);
+    }, currentSession);
+    return () => {
+      removeLinkSessionCheck();
+      removeRenewal();
+    };
   }, [isWidget]);
 
   // A DFX logout (the menu, an expired or rejected session) also locks the passkey wallet of this tab. Only the
@@ -252,11 +266,15 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
   async function handleParamSession(): Promise<boolean> {
     const lastCreds = lastAppliedCredentials.current;
+    const rejected = rejectedLinkCredentials.current;
 
     try {
       if (appParams.address && appParams.signature) {
-        // Skip if same credentials were already applied (prevent duplicate login)
-        if (lastCreds.address === appParams.address && lastCreds.signature === appParams.signature) {
+        // Skip if same credentials were already applied (prevent duplicate login) or failed for the signed-in account
+        if (
+          (lastCreds.address === appParams.address && lastCreds.signature === appParams.signature) ||
+          (rejected.address === appParams.address && rejected.signature === appParams.signature)
+        ) {
           return false;
         }
 
@@ -267,8 +285,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         takeReplacedSession();
         return true;
       } else if (appParams.session) {
-        // Skip if same session was already applied
-        if (lastCreds.session === appParams.session) {
+        // Skip if same session was already applied or the API rejected it for the signed-in account
+        if (lastCreds.session === appParams.session || rejected.session === appParams.session) {
           return false;
         }
 
@@ -281,25 +299,32 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         authenticatedCustomerIdentity(appParams.session);
         // A start with a session is not the launch login: it ends the renewal by an earlier launch in this tab.
         launchCredentials.remove();
-        takeReplacedSession();
+        // A session that replaced one of the same account stays on trial until the API has answered it (url-login.ts).
+        checkLinkSession(appParams.session);
         updateSession(appParams.session);
         return true;
       }
     } catch (e) {
-      // Reset on error to allow retry
-      lastAppliedCredentials.current = {};
       launchCredentials.remove();
-      // A failed link login of the account that was already signed in keeps that session (url-login.ts).
+      // A failed link login of the account that was already signed in keeps that session (url-login.ts) and is not
+      // tried again.
       const replaced = takeReplacedSession();
       if (replaced) {
-        updateSession(replaced.token);
-        setWallet(knownWalletType(replaced.wallet));
+        rejectedLinkCredentials.current = lastAppliedCredentials.current;
+        restoreReplacedSession(replaced);
       } else {
         logout();
       }
+      // Reset on error to allow retry
+      lastAppliedCredentials.current = {};
     }
 
     return false;
+  }
+
+  function restoreReplacedSession(replaced: ReplacedSession): void {
+    updateSession(replaced.token);
+    setWallet(knownWalletType(replaced.wallet));
   }
 
   function authenticatedCustomerIdentity(token: string): number {

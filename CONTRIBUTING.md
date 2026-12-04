@@ -262,9 +262,13 @@ redirect target and keeps the session.
   confirmation. With such a session, the load clears nothing, removes the
   link's parameters from the URL and asks to keep the current account or to
   switch; switching clears the stored login and loads the link again (SEC-083).
-- A malformed or expired `session` never clears an existing session, and a
-  failed sign-in of a link of the same account restores the session it
-  replaced.
+- A malformed or expired `session` never clears an existing session. A link of
+  the same account keeps the session it replaced until the API has accepted
+  the link: a failed sign-in or a `session` the API answers with 401 restores
+  it, and that link is never tried again in the page.
+- A visitor without a session is still signed in by a link without a
+  question; binding a link to the party that started the login needs the
+  backend (SEC-083).
 
 - A redirect target never outlives the launch it came with. A target that
   survives into a later launch hands that launch's order to the wrong wallet
