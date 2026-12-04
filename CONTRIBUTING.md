@@ -530,7 +530,11 @@ clock (`page.clock`) at an instant, so the result depends neither on the
 runner's time zone nor on the hour of the run. `e2e/visual/screenshot.css` is
 applied to every screenshot: it hides what differs between runner machines
 although the page is the same (the moving arc of the loading spinner, frozen as
-a dot of a few pixels), each rule with its reason.
+a dot of a few pixels), each rule with its reason. Before its screenshot a gate
+spec waits for the last part of the page to appear (a text or field of the
+loaded page), never only for something that already shows while the page loads
+(a banner, the URL, the header): on a busy runner the update run would otherwise
+commit the loading page as the baseline.
 
 #### What runs where
 
