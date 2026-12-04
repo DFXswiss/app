@@ -1402,6 +1402,35 @@ describe('BuyScreen cleared amount protection', () => {
     expect(mockSwitchBlockchain).toHaveBeenCalled();
   });
 
+  // SEC-074: an embedding partner may hide the address selection, but never the address that receives the asset
+  it('shows the receiving address read-only when the address selection is hidden', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockSession = { address: '0xabc0000000000000000000000000000000000def' };
+    mockUseAppParams.mockReturnValue(
+      baseAppParams({
+        hideTargetSelection: 'true',
+        availableBlockchains: ['Ethereum'],
+        blockchain: 'Ethereum',
+      }),
+    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    render(<BuyScreen />);
+    await settle(() => expect(screen.getByTestId('receiving-address')).toBeInTheDocument());
+    expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+    expect(screen.getByTestId('receiving-address')).toHaveTextContent('Receiving address');
+    expect(screen.getByTestId('receiving-address')).toHaveTextContent('0xabc0000000000000000000000000000000000def');
+  });
+
+  it('shows no receiving address while no address of the customer is known', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: 'true' }));
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    render(<BuyScreen />);
+    await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    expect(screen.queryByTestId('receiving-address')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+  });
+
   it('confirms a final quote from form submit', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
