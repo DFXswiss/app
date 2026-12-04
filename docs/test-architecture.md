@@ -295,6 +295,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `createTransaction` (state `completed_buy`) and sets its `eventDate` by SQL. A green run proves that the three
   exports write that stored name as a text cell, not that an identification or an AML listing produces such a
   row, and not that normal processing creates that transaction.
+- **The Kundengelder CSV export test writes a bank row itself.** `e2e-stack/specs/dashboard-financial.spec.ts`
+  (`/dashboard/financial/kundengelder: CSV export writes a formula-like account name as text`) inserts a `bank` row
+  with a formula-like `name`, an e2e IBAN and `receive`, `send` and `amlEnabled` off by SQL, and deletes it again,
+  because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
+  and keeps the sum numeric, not that a real bank account carries such a name.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
