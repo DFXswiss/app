@@ -17,20 +17,28 @@
 # (resolve job, at most 8 minutes); it never starts a run.
 #
 # Pull-request events arrive without pull_request_target (GitHub restricts it
-# on public repositories): the permission-less e2e-paired-pr-event.yml runs on
-# pull_request, and its completion starts this workflow on workflow_run. The
-# pull request is resolved through the API from that run's head branch and
-# head commit; the run's pull_requests list and artifacts are never used.
+# on public repositories) through two permission-less signals whose completion
+# starts this workflow on workflow_run: e2e-paired-pr-event.yml (pull_request
+# opened, reopened, closed) and e2e-paired-push-event.yml (push to any branch
+# but develop and main). `cli.mjs resolve-event` resolves the pull request
+# through the API from the signal run's head branch and head commit; the run's
+# pull_requests list and artifacts are never used. GitHub runs no pull_request
+# workflow while a pull request has a merge conflict, but it runs the push
+# signal, so a push to a conflicting pull request still invalidates. An open,
+# reopen or close of a conflicting pull request starts no signal: only the
+# scheduled reconcile (every 30 minutes) repairs the companion's statuses then.
 
 name: Paired full-stack E2E
 run-name: Paired full-stack E2E
 
 on:
   workflow_run:
-    # e2e-paired-pr-event.yml: pull_request into develop (opened, synchronize,
-    # reopened, closed). Never list this workflow itself.
+    # e2e-paired-pr-event.yml: pull_request into develop (opened, reopened,
+    # closed); e2e-paired-push-event.yml: push to any branch but develop and
+    # main. Never list this workflow itself.
     workflows:
       - e2e paired pr event
+      - e2e paired push event
     types: [completed]
   schedule:
     - cron: '*/30 * * * *'
@@ -55,9 +63,9 @@ jobs:
     # A pull-request event of a fork pull request never reaches this job, so no run of a fork
     # pull request mints the App token from E2E_PAIR_APP_PRIVATE_KEY. A fork app head cannot be
     # paired anyway (the run job refuses it), so it has no attestation to invalidate.
-    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository))
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
-    # A workflow_run (pull-request event) run only invalidates and must end
+    # A workflow_run (pull-request or push event) run only invalidates and must end
     # within 8 minutes, so that together with the 1-minute signal run it stays
     # under 10: it never polls, reruns completed local runs and cancels a
     # companion's local run still in progress. Reruns and cancels use the
@@ -139,66 +147,11 @@ jobs:
           # A merge with an open companion needs a new shared run at the merge
           # commit, which a maintainer starts by workflow_dispatch.
           if [ "$EVENT_NAME" = 'workflow_run' ]; then
-            # The job condition already admits only pull_request runs of this
-            # repository's own branches; check it again before any API call.
-            if [ "$RUN_EVENT" != 'pull_request' ] || [ "$RUN_HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
-              close
-            fi
-            if [ -z "${RUN_HEAD_BRANCH:-}" ] || ! [[ "${RUN_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
-              echo '::error::the pull-request event names no head branch and head commit.'
-              exit 1
-            fi
-            # Resolve the pull request through the API from the head branch and
-            # head commit; workflow_run.pull_requests and the signal run's
-            # artifacts are never trusted.
-            matches="$(
-              gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
-                -f state=all -f "head=${GITHUB_REPOSITORY_OWNER}:${RUN_HEAD_BRANCH}" -f base=develop -f per_page=100 \
-                --jq ".[] | select(.head.sha == \"${RUN_HEAD_SHA}\" and .head.repo.full_name == \"${GITHUB_REPOSITORY}\") | [.number, .state, (.merged_at != null)] | @tsv"
-            )"
-            # An open pull request wins over closed ones of the same branch and
-            # commit; more than one candidate is ambiguous and invalidates nothing
-            # (the scheduled reconcile repairs the statuses).
-            open="$(printf '%s\n' "$matches" | awk -F '\t' '$2 == "open"')"
-            if [ -n "$open" ]; then
-              matches="$open"
-            fi
-            if [ -z "$matches" ] || [ "$(printf '%s\n' "$matches" | wc -l)" -ne 1 ]; then
-              echo "::warning::no single develop pull request has head ${RUN_HEAD_BRANCH}@${RUN_HEAD_SHA}; nothing to invalidate."
-              close
-            fi
-            IFS=$'\t' read -r number state merged <<< "$matches"
-            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
-              echo '::error::the resolved pull request number is invalid.'
-              exit 1
-            fi
-            # The signal run's name ends with the previous head of a push. It is a
-            # lookup hint only and is passed on as an exact 40-hex commit or not at all.
-            previous="${RUN_TITLE##* }"
-            {
-              if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && [ "$previous" != "$RUN_HEAD_SHA" ]; then
-                echo "previous_sha=$previous"
-              fi
-              echo "start_repo=DFXswiss/app"
-              echo "start_pr=$number"
-              echo "run=false"
-              if [ "$state" = 'closed' ]; then
-                echo "action=closed"
-                echo "closed=true"
-                echo "merged=$merged"
-              else
-                echo "action=synchronize"
-                echo "closed=false"
-                echo "merged=false"
-              fi
-              if [ "$state" = 'closed' ] && [ "$merged" = 'true' ]; then
-                echo "invalidate=false"
-              else
-                # A push, open or reopen invalidates the previous result; a close
-                # without merge fails the open mutual companion.
-                echo "invalidate=true"
-              fi
-            } >> "$GITHUB_OUTPUT"
+            # The trusted tooling resolves the signal run (refuses fork and other
+            # runs, reads the pull request from the API by head branch and head
+            # commit) and writes start_repo, start_pr, action, closed, merged,
+            # previous_sha, run=false and invalidate (cli.mjs resolve-event).
+            node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs resolve-event
             exit 0
           fi
           if [ "$EVENT_NAME" = 'repository_dispatch' ]; then
@@ -255,8 +208,6 @@ jobs:
         env:
           START_REPO: ${{ steps.side.outputs.start_repo }}
           START_PR: ${{ steps.side.outputs.start_pr }}
-          EVENT_NAME: ${{ github.event_name }}
-          ACTION: ${{ steps.side.outputs.action }}
           PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
           CLOSED: ${{ steps.side.outputs.closed == 'true' }}
           MERGED: ${{ steps.side.outputs.merged == 'true' }}

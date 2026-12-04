@@ -3,21 +3,23 @@
 # It runs on pull_request with no permissions, checks out nothing, reads no
 # secret and runs no pull-request code. Its completion starts the coordinator
 # on workflow_run, which runs the default-branch definition, resolves the pull
-# request through the API from this run's head branch and head commit, and
-# only invalidates a previous attestation; it never starts a shared run.
+# request through the API from this run's head branch and head commit
+# (cli.mjs resolve-event), and only invalidates a previous attestation; it
+# never starts a shared run.
 #
-# The run name carries the previous head of a push. The coordinator uses it
-# only as a lookup hint for a previous companion (an exact 40-hex commit, or
-# nothing); a wrong hint can at most post `pending`, never an attestation.
+# A push is signalled by e2e-paired-push-event.yml, which GitHub also runs
+# while a pull request has a merge conflict (this workflow then does not run).
+# An open, reopen or close of a conflicting pull request is left to the
+# coordinator's scheduled reconcile.
 
 name: e2e paired pr event
-run-name: e2e paired pr event ${{ github.event.pull_request.number }} ${{ github.event.action }} ${{ github.event.before }}
+run-name: e2e paired pr event ${{ github.event.pull_request.number }} ${{ github.event.action }}
 
 on:
   pull_request:
     branches:
       - develop
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, reopened, closed]
 
 permissions: {}
 

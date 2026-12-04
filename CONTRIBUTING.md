@@ -836,15 +836,24 @@ Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
 schedule only reconciles. A pull-request event or a comment never starts one,
 because no run started by a pull request may take 10 minutes or more. No
 workflow uses `pull_request_target`, which GitHub restricts on public
-repositories. An app pull request into `develop` that is opened, pushed,
-reopened or closed runs
+repositories. Two signals with no permissions, no secret, no checkout and one
+`echo` start the coordinator on `workflow_run` with the default-branch
+definition: an app pull request into `develop` that is opened, reopened or
+closed runs
 [`.github/workflows/e2e-paired-pr-event.yml`](.github/workflows/e2e-paired-pr-event.yml)
-on `pull_request`: no permissions, no secret, no checkout, one `echo`. Its
-completion starts the coordinator on `workflow_run` with the default-branch
-definition. The coordinator resolves the pull request through the API from that
-run's head branch and head commit, never from the run's `pull_requests` list or
-its artifacts. It takes the previous head of a push from the run name only as a
-lookup hint, which can at most post `pending`. A fork pull request never
+on `pull_request`, and a push to any branch but `develop` and `main` runs the
+push signal
+[`.github/workflows/e2e-paired-push-event.yml`](.github/workflows/e2e-paired-push-event.yml).
+GitHub runs no `pull_request` workflow while a pull request has a merge
+conflict, but it runs the push signal, so a push to a conflicting pull request
+still invalidates. An open, reopen or close of a conflicting pull request
+starts no signal: only the scheduled reconcile (every 30 minutes) repairs the
+companion's statuses then, so a companion's green `Full-stack E2E` can stay
+for up to 30 minutes after such a close. The coordinator (`cli.mjs
+resolve-event`) resolves the pull request through the API from the signal
+run's head branch and head commit, never from the run's `pull_requests` list
+or its artifacts. It takes the previous head of a push from the run name only
+as a lookup hint, which can at most post `pending`. A fork pull request never
 reaches the job that holds the App token. The event of a pull request from this
 repository only invalidates (the signal at most 1 minute, the coordinator's
 resolve job at most 8), and it does not wait: it posts every

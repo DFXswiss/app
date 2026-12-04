@@ -75,6 +75,11 @@
       "reason": "Permission-less pull_request signal that starts the paired-E2E coordinator on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
     },
     {
+      "workflow": ".github/workflows/e2e-paired-push-event.yml",
+      "job": "event",
+      "reason": "Permission-less push signal that starts the paired-E2E coordinator on workflow_run, also while a pull request has a merge conflict. One echo step, no checkout. Not a code or test suite."
+    },
+    {
       "workflow": ".github/workflows/e2e-images.yml",
       "job": "publish",
       "reason": "Publishes SHA-tagged E2E accelerator images to GHCR. The workflow is explicitly not a merge gate."

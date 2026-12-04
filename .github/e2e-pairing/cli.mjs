@@ -1830,6 +1830,71 @@ async function verifyAttestationCommand(client, env, deps) {
   }
 }
 
+const SIGNAL_EVENTS = new Set(['pull_request', 'push']);
+const NULL_SHA_RE = /^0{40}$/;
+
+// The coordinator's workflow_run of a permission-less signal run (e2e paired
+// pr event on pull_request, e2e paired push event on push) is resolved here,
+// in the trusted default-branch tooling. Only runs of this repository's own
+// branches count. The pull request is read from the API by head branch and
+// head commit; workflow_run.pull_requests and the signal run's artifacts are
+// never used. An open pull request of the branch wins; only a pull_request
+// signal (a close) falls back to a closed pull request whose head is exactly
+// the run's commit. No single candidate invalidates nothing; the scheduled
+// reconcile repairs the statuses. The previous head comes from the last word
+// of the signal run's name and is passed on only as an exact, non-null commit
+// id: a lookup hint that can at most post `pending`.
+async function resolveEventCommand(client, env, deps) {
+  const ignore = (reason) => {
+    deps.log(`Ignored: ${reason}`);
+    deps.writeOutputs({ invalidate: 'false', run: 'false' }, env);
+    return 0;
+  };
+  const repository = env.GITHUB_REPOSITORY || APP_REPO;
+  if (!SIGNAL_EVENTS.has(env.RUN_EVENT) || env.RUN_HEAD_REPOSITORY !== repository) {
+    return ignore('the signal run is not a pull_request or push run of this repository');
+  }
+  const branch = env.RUN_HEAD_BRANCH || '';
+  const head = env.RUN_HEAD_SHA || '';
+  if (!branch || !SHA_RE.test(head)) {
+    throw new PairingError('the signal run names no head branch and head commit');
+  }
+  const owner = repository.split('/')[0];
+  const pulls = await client.paginate(
+    `/repos/${repository}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&base=develop&per_page=100`,
+  );
+  const own = pulls.filter((pull) => isPullObject(pull) && pull.head?.repo?.full_name === repository);
+  const open = own.filter((pull) => pull.state === 'open');
+  const closed =
+    env.RUN_EVENT === 'pull_request' ? own.filter((pull) => pull.state === 'closed' && pullHeadSha(pull) === head) : [];
+  const candidates = open.length > 0 ? open : closed;
+  if (candidates.length !== 1) {
+    return ignore(`no single develop pull request has head ${branch}@${head}`);
+  }
+  const pull = candidates[0];
+  const number = requirePositiveInteger(pull.number, 'resolved pull request number');
+  const isClosed = pull.state === 'closed';
+  const isMerged = isClosed && Boolean(pull.merged_at);
+  const outputs = {
+    start_repo: APP_REPO,
+    start_pr: number,
+    action: isClosed ? 'closed' : 'synchronize',
+    closed: isClosed ? 'true' : 'false',
+    merged: isMerged ? 'true' : 'false',
+    run: 'false',
+    // A push, open or reopen invalidates the previous result; a close without
+    // merge fails the open mutual companion; a merge invalidates nothing.
+    invalidate: isMerged ? 'false' : 'true',
+  };
+  const previous = String(env.RUN_TITLE || '').split(' ').pop();
+  if (SHA_RE.test(previous) && !NULL_SHA_RE.test(previous) && previous !== head) {
+    outputs.previous_sha = previous;
+  }
+  deps.writeOutputs(outputs, env);
+  deps.log(`Resolved ${APP_REPO}#${number} (${outputs.action}) from ${branch}@${head}`);
+  return 0;
+}
+
 function commandHandler(command, client, env, deps) {
   const reviewGate = deps.reviewGate || defaultReviewGate({ env });
   switch (command) {
@@ -1837,6 +1902,8 @@ function commandHandler(command, client, env, deps) {
       return resolveCommand(client, env, deps, reviewGate);
     case 'publish':
       return publishCommand(client, env, deps, reviewGate);
+    case 'resolve-event':
+      return resolveEventCommand(client, env, deps);
     case 'invalidate':
       return invalidateCommand(client, env, deps);
     case 'fail-closed':

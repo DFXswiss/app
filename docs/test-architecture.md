@@ -171,6 +171,14 @@ waiting: it reruns the local required jobs whose runs have completed and
 cancels a companion's local run that is still in progress, so that check ends
 as cancelled instead of staying green (the pushed head's own run reads the new
 `pending` status); a maintainer then starts the new shared run by hand.
+The coordinator learns of an app push from the push signal
+(`e2e-paired-push-event.yml`) and of an open, reopen or close from the
+`pull_request` signal (`e2e-paired-pr-event.yml`), both without permissions.
+GitHub runs no `pull_request` workflow while a pull request has a merge
+conflict, but it runs the push signal, so a push to a conflicting pull request
+still invalidates. An open, reopen or close of a conflicting pull request
+starts no signal: only the scheduled reconcile (every 30 minutes) repairs the
+companion's statuses then.
 A backend `repository_dispatch` takes the same invalidation path: its `before`
 head is a hint used to find the previous companion at that SHA. The coordinator
 cancels a run only after the re-resolved heads prove that a head of the pair
