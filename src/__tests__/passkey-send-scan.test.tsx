@@ -451,6 +451,54 @@ describe('passkey send camera and paste', () => {
     }
   });
 
+  it('stops every camera track when the barcode detector cannot be built', async () => {
+    const previous = descriptors();
+    const tracks = [{ stop: jest.fn() }, { stop: jest.fn() }];
+    let scanned = 0;
+    const assigned: unknown[] = [];
+    class Detector {
+      constructor() {
+        throw new Error('qr_code unsupported');
+      }
+      detect(): Promise<{ rawValue: string }[]> {
+        scanned += 1;
+        return Promise.resolve([{ rawValue: 'bcrt1qnot-scanned' }]);
+      }
+    }
+    const frames = jest.fn(() => 11);
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => tracks }) },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+      configurable: true,
+      get: () => null,
+      set: (value: unknown) => {
+        assigned.push(value);
+      },
+    });
+    window.requestAnimationFrame = frames;
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
+      expect(screen.queryByText('bcrt1qnot-scanned')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeEnabled();
+      expect(tracks[0]?.stop).toHaveBeenCalledTimes(1);
+      expect(tracks[1]?.stop).toHaveBeenCalledTimes(1);
+      expect(scanned).toBe(0);
+      expect(frames).not.toHaveBeenCalled();
+      expect(assigned.some((value) => value !== null)).toBe(false);
+    } finally {
+      restore(previous);
+    }
+  });
+
   it('preserves the camera screen on missing or rejected clipboard access', async () => {
     const previous = descriptors();
     Reflect.deleteProperty(navigator, 'clipboard');
