@@ -7,6 +7,7 @@ const mockAuth = {
   exportMnemonic: jest.fn(),
 };
 const mockDiagnostics = jest.fn();
+const mockLogout = jest.fn();
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
@@ -44,7 +45,7 @@ jest.mock('@dfx.swiss/core', () => ({
     return http;
   },
   WalletApi: function WalletApi(http: unknown) {
-    const api = { diagnostics: mockDiagnostics };
+    const api = { diagnostics: mockDiagnostics, logout: mockLogout };
     mockWalletApiCreated(http, api);
     return api;
   },
@@ -275,6 +276,15 @@ describe('createWalletClient', () => {
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(credentialBytes('AQID'));
     await client.diagnostics(session, { stage: 'Capability' } as never);
     expect(mockDiagnostics).toHaveBeenCalledWith({ stage: 'Capability' }, 'wallet-token');
+  });
+
+  it('signs out with the wallet token through the wallet-api client', async () => {
+    mockLogout.mockResolvedValue(undefined);
+    const client = createWalletClient();
+    await expect(
+      client.logout({ token: 'wallet-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' }),
+    ).resolves.toBeUndefined();
+    expect(mockLogout).toHaveBeenCalledWith('wallet-token');
   });
 
   it('creates BitcoinSend on the same wallet api with the session token and ring', () => {

@@ -50,6 +50,19 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ login: () => mockLogin(), register: (name: string) => mockRegister(name) }),
 }));
 
+// The guards of an open wallet (idle lock, one tab): passkey-guard.test.ts covers them; here the screen only
+// starts and stops them and shows what they report.
+const mockGuardStarts: ((state: 'held' | 'elsewhere') => void)[] = [];
+const mockGuardStop = jest.fn();
+const mockTakeOver = jest.fn();
+jest.mock('../components/home/wallet/passkey-guard', () => ({
+  WALLET_IDLE_MINUTES: 15,
+  startWalletGuards: (onTab: (state: 'held' | 'elsewhere') => void) => {
+    mockGuardStarts.push(onTab);
+    return { stop: () => mockGuardStop(), takeOver: () => mockTakeOver() };
+  },
+}));
+
 jest.mock('../components/home/wallet/passkey-desk', () => ({
   __esModule: true,
   default: (props: {
@@ -112,6 +125,7 @@ import {
   passkeyUnknownCredential,
   walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
+import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { appOrigin } from '../util/app-origin';
 
@@ -176,8 +190,51 @@ describe('ConnectPasskey', () => {
     jest.clearAllMocks();
     mockParams = {};
     mockFramed = false;
+    mockGuardStarts.length = 0;
     setOpenPasskey(undefined);
+    setWalletLockReason(undefined);
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  describe('lock, sign-out and one tab (M-07)', () => {
+    it('starts the guards for each open session and stops them when the wallet closes', async () => {
+      await renderReady();
+      expect(mockGuardStarts).toHaveLength(0);
+      act(() => setOpenPasskey(session()));
+      expect(mockGuardStarts).toHaveLength(1);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+      act(() => setOpenPasskey({ ...session(), token: 'next-token' }));
+      expect(mockGuardStop).toHaveBeenCalledTimes(1);
+      expect(mockGuardStarts).toHaveLength(2);
+      act(() => setOpenPasskey(undefined));
+      expect(mockGuardStop).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows Use here while another tab holds the wallet, and the desk after it', async () => {
+      setOpenPasskey(session());
+      await renderReady();
+      act(() => mockGuardStarts[0]('elsewhere'));
+      expect(screen.getByRole('status')).toHaveTextContent('Your wallet is open in another tab.');
+      expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+      await click('Use here');
+      expect(mockTakeOver).toHaveBeenCalledTimes(1);
+      act(() => mockGuardStarts[0]('held'));
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['idle', 'Your wallet was locked after 15 minutes without activity.', 'Unlock'],
+      ['other-tab', 'Your wallet was opened in another tab.', 'Unlock'],
+      ['signed-out', 'You signed out of your wallet.', 'Log in'],
+    ] as const)('says why the wallet is closed (%s) and logs in again', async (reason, text, button) => {
+      setWalletLockReason(reason);
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      expect(screen.getByRole('status')).toHaveTextContent(text);
+      await click(button);
+      expect(getWalletLockReason()).toBeUndefined();
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
   });
 
   describe('embedded in another site (a frame or the widget)', () => {
@@ -216,6 +273,7 @@ describe('ConnectPasskey', () => {
       await act(async () => undefined);
       expectOnlyFrameNote();
       expect(mockDeskProps).not.toHaveBeenCalled();
+      expect(mockGuardStarts).toHaveLength(0);
 
       mockParams = { txid: 'abc' };
       renderPasskey();

@@ -252,6 +252,7 @@ async function installDeskRoutes(page: Page, options: { prepareError?: Record<st
     }
     if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
+    if (method === 'POST' && path.endsWith('/wallet/logout')) return route.fulfill({ status: 204 });
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
     }
@@ -716,6 +717,54 @@ test.describe('Passkey login', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-another.png', { fullPage: true });
+  });
+
+  // M-07, decision E-07: 15 minutes without activity lock the wallet. The page clock runs the 30-second
+  // check of the idle lock forward; the login form then says why and offers Unlock.
+  test('locks the wallet after 15 minutes without activity and offers Unlock', async ({ page }) => {
+    await page.clock.install();
+    await registerUnlockedDesk(page);
+    const logout = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith('/wallet/logout'),
+    );
+    await page.clock.runFor('15:30');
+    await logout;
+    await expect(
+      page.getByText('Your wallet was locked after 15 minutes without activity.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Unlock' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-locked-idle.png', { fullPage: true });
+  });
+
+  test('signs out from the settings', async ({ page }) => {
+    await registerUnlockedDesk(page);
+    await openSettings(page);
+    const logout = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith('/wallet/logout'),
+    );
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await logout;
+    await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-signed-out.png', { fullPage: true });
+  });
+
+  // One open wallet per browser: a second tab that opens the wallet offers "Use here"; taking it over locks
+  // the first tab, which says so.
+  test('keeps the wallet open in one tab only', async ({ page, context }) => {
+    await registerUnlockedDesk(page);
+    const second = await context.newPage();
+    await openDesk(second, 'unlocked');
+    await second.getByRole('button', { name: 'Log in' }).click();
+    await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible();
+    await expect(second).toHaveScreenshot('passkey-login-elsewhere.png', { fullPage: true });
+    await second.getByRole('button', { name: 'Use here' }).click();
+    await expect(second.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await page.bringToFront();
+    await expect(page.getByText('Your wallet was opened in another tab.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Unlock' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-locked-other-tab.png', { fullPage: true });
   });
 
   test('shows the revoked sentence after revoking with the passkey', async ({ page }) => {

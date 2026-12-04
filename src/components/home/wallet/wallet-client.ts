@@ -91,6 +91,8 @@ export function createWalletClient() {
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
+    // Signs out: wallet-api ends this session, so its token is refused from then on.
+    logout: (session: OpenPasskey) => api.logout(session.token),
   };
 }
 
