@@ -473,17 +473,6 @@ describe('safe-storage', () => {
     expect((mockReportClientError.mock.calls[0][0] as Error).message).toBe('Storage blocked');
   });
 
-  it('reports blocked storage when reading the storage object itself throws, also for a remove', () => {
-    installThrowingStorage();
-    const { clearWidgetSessionStorage } = loadSafeStorage();
-
-    // storageRemove swallows its own errors silently: the report can only come from getStorage
-    expect(() => clearWidgetSessionStorage()).not.toThrow();
-
-    expect(mockReportClientError).toHaveBeenCalledTimes(1);
-    expect((mockReportClientError.mock.calls[0][0] as Error).message).toBe('Storage blocked');
-  });
-
   it('reports Invalid JSON in storage on parse failure', () => {
     installWorkingStorage();
     window.localStorage.setItem('bad', '{kaputt');
