@@ -930,8 +930,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `records prf false, omits a missing os and reads client capabilities` installs an object whose `getClientCapabilities` resolves, then an empty object without that method. A green run does not prove a real browser report.
 - **`e2e/passkey-login.spec.ts`: geolocation and bootstrap fixtures.**
   `e2e/passkey-login.spec.ts` answers geolocation with `CH`, bootstrap GETs with fixtures and every `/v2/**` call with 401; a green run does not prove the real geolocation, API payloads or DFX session.
-- **`e2e/passkey-login.spec.ts`: public wallet background.**
-  The wallet background comes from the public image host; a green run does not prove that image is served or unchanged.
+- **`e2e/passkey-login.spec.ts`: wallet background from a copy.**
+  The wallet background (`berge.jpg` from dfx.swiss) comes from its copy in `e2e/fixtures/external/`; a green run does not prove what the image host serves today.
 - **`e2e/passkey-login.spec.ts`: local EUR selection.**
   The EUR shot selects the wallet currency in the wallet settings without a DFX user and keeps it in `localStorage`; a green run does not prove the service saves an account currency.
 - **`e2e/passkey-login.spec.ts`: settings language group without a DFX user.**
@@ -1283,10 +1283,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   flag gate).
 - **The sitemap visual spec answers the bootstrap itself and plants an admin token.**
   `e2e/sitemap.spec.ts` fulfils geolocation-db, the bootstrap GETs and `/v2/**`, and stores
-  a synthetic Admin JWT. The shell may load pictures from the public image host. A green
-  run proves the sitemap renders the Passkey login (`/wallet`) link from that fixture. It
-  does not prove a real admin session, a real API, or that the image host keeps serving the
-  same bytes.
+  a synthetic Admin JWT. The shell's pictures from dfx.swiss come from their copies in
+  `e2e/fixtures/external/`. A green run proves the sitemap renders the Passkey login
+  (`/wallet`) link from that fixture. It does not prove a real admin session, a real API, or
+  what the image host serves today.
 - **The connect-screen unit test replaces every wallet tile.**
   `src/__tests__/connect-wrapper.test.tsx` replaces `@dfx.swiss/react`, the other modules the wallet
   context imports, and each connect tile, including the passkey tile, with a stub. A green run proves

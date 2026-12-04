@@ -72,6 +72,12 @@ test('readShards refuses incomplete, inconsistent and foreign uploads', () => {
   assert.throws(() => readShards(shards([['../evil.png'], [], [], []])), /refused file name/);
   assert.throws(() => readShards(shards([[A], [A], [], []])), /rendered twice/);
   assert.throws(() => readShards(shards([[A], [], [], []], { bytes: { [A]: Buffer.from('nope') } })), /not a PNG/);
+  // A tall full-page capture is a valid PNG that is only large: the size has its own message.
+  assert.throws(() => readShards(shards([[A], [], [], []]), 4, 8), /too large \(\d+ bytes, at most 8\): a\.spec\.ts/);
+  assert.equal(
+    readShards(shards([[A], [], [], []], { bytes: { [A]: PNG('x'.repeat(16 * 1024 * 1024)) } })).rendered.size,
+    1,
+  );
   assert.throws(() => readShards(shards([[], [], [], []])), /rendered no screenshot/);
 });
 

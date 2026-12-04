@@ -13,7 +13,8 @@
 # a read-only token and no secrets (`pull_request`, never `pull_request_target`). A skipped shard
 # counts as passed on GitHub, so the required check is the summary job: it runs always, also after a
 # cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
-# or cancelled run) is reported as such, not as a visual difference, and still fails the check.
+# or cancelled run), and a shard that failed before it compared anything (checkout, install), are
+# reported as such, not as a visual difference, and still fail the check.
 #
 # Baselines are updated by .github/workflows/visual-update.yml (see CONTRIBUTING.md).
 
@@ -66,15 +67,23 @@ jobs:
           key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install packages
-        run: npm ci --no-audit --no-fund
+        # No install scripts: the image has no compiler for the native modules that ship no arm64 build
+        # (bufferutil, utf-8-validate), and the dev server needs none (as in e2e-stack/images).
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Compare screenshots
+        id: compare
         env:
           CI: 'true'
         run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/4 --update-snapshots=none
 
+      # A failure before the comparison (checkout, install) is no visual difference: say so.
+      - name: Name a failure before the comparison
+        if: failure() && steps.compare.outcome != 'failure'
+        run: echo "::error::Shard ${{ matrix.shard }} failed before it compared anything (see the failed step above). This is no visual difference."
+
       - name: Upload diff images
-        if: failure()
+        if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: visual-diff-${{ matrix.shard }}
@@ -106,6 +115,6 @@ jobs:
             # Not a test result: a shard ran out of time or the run was cancelled. It still never passes.
             echo "::error::A shard was cancelled (timeout or cancelled run). This is no visual difference; run the check again."
           else
-            echo "::error::The visual comparison did not pass ($RESULT). Download the visual-diff-* artifacts of this run."
+            echo "::error::A shard failed ($RESULT). A shard whose 'Compare screenshots' step failed found differences or missing baselines and uploaded visual-diff-<shard>; a shard that failed before the comparison says so in its own log and is no visual difference."
           fi
           exit 1

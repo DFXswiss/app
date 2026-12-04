@@ -18,7 +18,8 @@ export const BASELINE_DIR = 'e2e/screenshots/baseline';
 export const LINUX = /^[A-Za-z0-9._-]+-chromium-linux\.png$/;
 export const DARWIN = /^[A-Za-z0-9._-]+-chromium-darwin\.png$/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-export const MAX_FILE = 8 * 1024 * 1024;
+// The tallest full-page capture of the gate (dashboard-financial-kundengelder, line view) is about 15 MB.
+export const MAX_FILE = 32 * 1024 * 1024;
 export const MAX_BATCH = 24 * 1024 * 1024;
 
 export const PROTECTED_BRANCHES = ['main', 'develop', 'staging'];
@@ -45,7 +46,7 @@ export function specOf(name) {
 }
 
 /** Reads and checks the shards' uploads. Returns the rendered commit, branch and files. */
-export function readShards(artifactsDir, shards = SHARDS) {
+export function readShards(artifactsDir, shards = SHARDS, maxFile = MAX_FILE) {
   const dirs = fs
     .readdirSync(artifactsDir)
     .filter((name) => name.startsWith('visual-baselines-'))
@@ -63,7 +64,8 @@ export function readShards(artifactsDir, shards = SHARDS) {
       if (!LINUX.test(name)) throw new Error(`refused file name: ${name}`);
       if (rendered.has(name)) throw new Error(`rendered twice: ${name}`);
       const bytes = fs.readFileSync(path.join(artifactsDir, dir, 'files', name));
-      if (bytes.length > MAX_FILE || !bytes.subarray(0, 8).equals(PNG)) throw new Error(`not a PNG: ${name}`);
+      if (bytes.length > maxFile) throw new Error(`too large (${bytes.length} bytes, at most ${maxFile}): ${name}`);
+      if (!bytes.subarray(0, 8).equals(PNG)) throw new Error(`not a PNG: ${name}`);
       rendered.set(name, bytes);
     }
   }

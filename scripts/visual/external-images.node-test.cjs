@@ -53,8 +53,10 @@ test('a copy is found only inside the folder of its host', () => {
 });
 
 function fakeContext() {
-  const context = { routes: [], fulfilled: [] };
+  const context = { routes: [], fulfilled: [], listeners: {} };
   context.route = async (match, handler) => context.routes.push({ match, handler });
+  context.on = (event, listener) => (context.listeners[event] = listener);
+  context.fail = (href) => context.listeners.requestfailed({ url: () => href });
   context.open = async (href) => {
     const url = new URL(href);
     const entry = context.routes.find((route) => route.match(url));
@@ -82,6 +84,15 @@ test('answers copies with their type and records missing pictures', async () => 
     ],
   );
   assert.deepEqual(missing, ['https://dfx.swiss/images/app/gone.png']);
+});
+
+test('a failed picture request to another host counts as missing, other failed requests do not', async () => {
+  const context = fakeContext();
+  const missing = await answerExternalImages(context, { dir: copies(), record: '' });
+  context.fail('https://dfx.swiss/images/app/logo-dark.svg');
+  context.fail('https://explorer-api.walletconnect.com/v3/wallets');
+  context.fail('http://localhost:3001/images/wallet.jpg');
+  assert.deepEqual(missing, ['https://dfx.swiss/images/app/logo-dark.svg']);
 });
 
 test('records missing pictures to a file instead of failing', async () => {

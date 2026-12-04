@@ -72,7 +72,11 @@ async function overrideAccount(page: Page, answer?: (route: Route) => Promise<vo
 }
 
 const failAccount = (route: Route) =>
-  fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'The Bitcoin node did not answer.' }, 502);
+  fulfillJson(
+    route,
+    { statusCode: 502, code: 'OutboundRequestFailed', message: 'The Bitcoin node did not answer.' },
+    502,
+  );
 
 function historyRows(count: number): DeskHistoryRow[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -195,7 +199,9 @@ test.describe('Passkey wallet page states', () => {
   test('shows the receive page with several families before and after a choice', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: true, evm: true, spark: false } } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await region(page, 'Receive').getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
+    await region(page, 'Receive')
+      .getByRole('button', { name: /Receive Bitcoin to my address/ })
+      .click();
     const receive = region(page, 'Receive Bitcoin to my address');
     await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
@@ -208,7 +214,9 @@ test.describe('Passkey wallet page states', () => {
   test('shows the reused-address hint on the receive page', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await region(page, 'Receive').getByRole('button', { name: /Receive Bitcoin to my address/ }).click();
+    await region(page, 'Receive')
+      .getByRole('button', { name: /Receive Bitcoin to my address/ })
+      .click();
     await expect(page.getByTestId('passkey-receive-reuse')).toBeVisible();
     await shot(page, 'passkey-receive-reuse.png');
   });
@@ -222,7 +230,9 @@ test.describe('Passkey wallet page states', () => {
       await fulfillJson(route, { statusCode: 503, message: 'The DFX API is not available.' }, 503);
     });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await region(page, 'Receive').getByRole('button', { name: /Buy with a bank transfer/ }).click();
+    await region(page, 'Receive')
+      .getByRole('button', { name: /Buy with a bank transfer/ })
+      .click();
     await expect(page.getByText('Connecting to your DFX account…', { exact: true })).toBeVisible();
     await shot(page, 'passkey-handoff-buy-pending.png');
     release();
@@ -421,7 +431,10 @@ test.describe('Passkey transaction page', () => {
 
   test('shows an unconfirmed transaction', async ({ page }) => {
     await openWallet(page, { account: { history: [DESK_UNCONFIRMED, DESK_RECEIVED] } });
-    await page.getByRole('button', { name: /Unconfirmed/ }).first().click();
+    await page
+      .getByRole('button', { name: /Unconfirmed/ })
+      .first()
+      .click();
     await expect(page.getByText('Not yet in a block', { exact: true })).toBeVisible();
     await shot(page, 'passkey-tx-unconfirmed.png');
   });
@@ -445,7 +458,9 @@ test.describe('Passkey transaction page', () => {
   test('shows a transaction that is not in this wallet', async ({ page }) => {
     await openLoadedWallet(page);
     await navigateInApp(page, `/wallet/tx/${'0'.repeat(64)}?feature=Passkey`);
-    await expect(page.getByText('This transaction is not in the history of this wallet.', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('This transaction is not in the history of this wallet.', { exact: true }),
+    ).toBeVisible();
     await shot(page, 'passkey-tx-missing.png');
   });
 

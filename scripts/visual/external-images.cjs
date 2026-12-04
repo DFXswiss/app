@@ -45,12 +45,20 @@ function externalCopy(url, dir = EXTERNAL_DIR) {
  */
 async function answerExternalImages(context, { dir = EXTERNAL_DIR, record = process.env.VISUAL_RECORD_EXTERNAL } = {}) {
   const missing = [];
+  const note = (href) => {
+    if (record) fs.appendFileSync(record, `${href}\n`);
+    else missing.push(href);
+  };
+  // A page route of a spec can take a picture request before this context route sees it; a picture that
+  // then fails (the gate's proxy refuses every other host) is reported as missing as well.
+  context.on('requestfailed', (request) => {
+    if (isExternalImage(new URL(request.url()))) note(request.url());
+  });
   await context.route(isExternalImage, async (route) => {
     const url = new URL(route.request().url());
     const file = externalCopy(url, dir);
     if (!file) {
-      if (record) fs.appendFileSync(record, `${url.href}\n`);
-      else missing.push(url.href);
+      note(url.href);
       await route.fulfill({ status: 404, body: '' });
       return;
     }

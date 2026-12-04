@@ -25,7 +25,8 @@ async function routeSyntheticApi(page: Page): Promise<void> {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== '127.0.0.1' || url.port !== '9') {
-      await route.continue();
+      // fallback, not continue: the gate fixture answers pictures of other hosts from their copies.
+      await route.fallback();
       return;
     }
 

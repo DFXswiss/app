@@ -5,7 +5,30 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { LIVE_BACKEND_FILE, gateSpecs, liveBackendSpecs } = require('./gate.cjs');
+const { LIVE_BACKEND_FILE, gateSpecs, liveBackendSpecs, screenshotOptions, setsTolerance } = require('./gate.cjs');
+
+test('a threshold counts only where it sets how a screenshot is compared', () => {
+  // Fixture data may have a `threshold` field; a screenshot option may not.
+  const data =
+    "const ALERT = { threshold: 0.2 };\nconst shot = { fullPage: true };\nexpect(page).toHaveScreenshot('a.png', shot);";
+  assert.equal(setsTolerance(data), false);
+  assert.equal(setsTolerance("expect(page).toHaveScreenshot('a.png', { threshold: 1 });"), true);
+  assert.equal(setsTolerance("const shot = { 'threshold': 1 };\nexpect(page).toHaveScreenshot('a.png', shot);"), true);
+  assert.equal(setsTolerance("let $o = { threshold: 0 };\nexpect(el).toMatchSnapshot('a.png', $o);"), true);
+  assert.equal(setsTolerance("test.use({ expect: { toHaveScreenshot: { animations: 'allow' } } });"), true);
+  assert.equal(setsTolerance('const o = { "maxDiffPixels": 1 };'), true);
+  assert.equal(setsTolerance("expect(page).toHaveScreenshot('only-a-name.png');"), false);
+});
+
+test('screenshotOptions reads nested and unclosed calls', () => {
+  assert.equal(screenshotOptions("expect(p).toHaveScreenshot('a.png', { clip: f(1) });"), "'a.png', { clip: f(1) }");
+  assert.equal(screenshotOptions('const o = { a: { b: 1 } };\nexpect(p).toHaveScreenshot(o)'), 'o\n a: { b: 1 } ');
+  assert.equal(screenshotOptions('expect(p).toHaveScreenshot(o, { x: 1'), 'o, { x: 1');
+  assert.equal(
+    screenshotOptions('const o = { open\nexpect(p).toHaveScreenshot(o)'),
+    'o\n open\nexpect(p).toHaveScreenshot(o)',
+  );
+});
 
 function specDir(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-gate-'));
@@ -37,7 +60,7 @@ test('a gate spec that takes test from @playwright/test is refused', () => {
 });
 
 test('a gate spec that sets a screenshot tolerance is refused', () => {
-  for (const option of ['maxDiffPixels: 1000', 'maxDiffPixelRatio: 0.01']) {
+  for (const option of ['maxDiffPixels: 1000', 'maxDiffPixelRatio: 0.01', 'threshold: 1']) {
     const dir = specDir({ 'loose.spec.ts': `${GATE}\nawait expect(page).toHaveScreenshot('b.png', { ${option} });` });
     assert.throws(() => gateSpecs(dir, []), /set no screenshot tolerance .*: loose\.spec\.ts$/);
   }

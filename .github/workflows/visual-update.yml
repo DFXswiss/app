@@ -135,14 +135,17 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
 
-      - name: Cache npm
-        uses: actions/cache@v4
+      # Restore only: this job runs the branch's code, and a dispatch from the default branch would save
+      # its cache where the gate and later updates restore it (cache poisoning). Only visual.yml saves.
+      - name: Restore the npm cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.npm
           key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install packages
-        run: npm ci --no-audit --no-fund
+        # No install scripts, as in visual.yml (no compiler in the image for the arm64 native modules).
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Render every screenshot of this shard
         env:

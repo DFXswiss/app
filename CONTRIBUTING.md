@@ -505,7 +505,11 @@ macOS or in another image has no baselines to compare with; do not commit
 screenshots from your machine. `node scripts/checks/visual-image.mjs` (lint
 job) keeps both workflows on the same pinned image of the lock file. A new
 Playwright version changes the image and every baseline in the same pull
-request.
+request. The digest names a multi-architecture image; the runner uses its
+`linux/arm64` variant, so a run to reproduce CI uses that variant too
+(`docker run --platform linux/arm64 …`). The workflows install with
+`npm ci --ignore-scripts`: the image has no compiler for the native modules
+without an arm64 build, and the dev server needs none of their install scripts.
 
 `playwright.config.ts` fixes everything else a screenshot depends on: viewport
 1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light
@@ -529,9 +533,14 @@ result does not depend on the runner's time zone.
   `e2e/visual/live-backend-specs.json`. Four shards run side by side, each with
   `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
   passes only when every shard passed. A cancelled shard (timeout or cancelled
-  run) is reported as such and still fails the check. A gate spec sets no
-  tolerance (`maxDiffPixels`, `maxDiffPixelRatio`): the gate fails
-  on any difference, and the lint job refuses a gate spec that sets one.
+  run) is reported as such and still fails the check. The only tolerance is
+  Playwright's per-pixel colour threshold of 0.2 (written out in
+  `playwright.config.ts`), which absorbs anti-aliasing noise: one pixel beyond
+  it fails the check. A gate spec sets no tolerance of its own (`maxDiffPixels`,
+  `maxDiffPixelRatio`, `threshold`, or its own `toHaveScreenshot`
+  configuration), and the lint job refuses a gate spec that does. A colour
+  change smaller than that threshold can pass, so check colours in the updated
+  images as well.
 - **Live backend** (project `local`, not in CI): the specs listed in
   `e2e/visual/live-backend-specs.json`, each with its reason. They sign in
   against a running DFX API or read its database, so they cannot be
