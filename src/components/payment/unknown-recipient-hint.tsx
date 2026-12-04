@@ -12,9 +12,9 @@ function RecipientName({ name }: { name: string; children?: React.ReactNode }): 
 }
 
 // The recipient is what the visitor typed or what a shared link put into the address bar. It never
-// goes through i18next: Trans parses the translation for its own <strong> and <link> tags and then
-// interpolates the text again, so a name in the values would lose tags, `{{…}}` placeholders and
-// `$t(…)` nesting. The name is rendered by its own component and stays exactly what was typed.
+// goes through i18next: Trans interpolates the text again after it parsed its <strong> and <link>
+// tags, so a name passed in the values that reads `{{supportLink}}` was replaced by that (empty) value.
+// The name is rendered by its own component and stays exactly what was typed.
 export function UnknownRecipientHint({ recipient }: UnknownRecipientHintProps): JSX.Element {
   return (
     <p className="text-dfxGray-800 text-sm">
