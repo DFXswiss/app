@@ -85,6 +85,12 @@ describe('ErrorScreen message', () => {
     expect(await screen.findByText('Job job-uid failed, contact support if this persists.')).toBeInTheDocument();
   });
 
+  it('shows the generic text when the router state carries an empty message', async () => {
+    renderAt({ pathname: '/error', state: { msg: '' } });
+
+    expect(await screen.findByText(GENERIC)).toBeInTheDocument();
+  });
+
   it('prefers the router state over a message in the URL', async () => {
     renderAt({
       pathname: '/error',
