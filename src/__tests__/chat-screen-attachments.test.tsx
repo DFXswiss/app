@@ -194,6 +194,6 @@ describe('ChatScreen attachments', () => {
     expect(await screen.findByText(FILE_TYPE_ERROR)).toBeInTheDocument();
 
     await act(async () => send('hello'));
-    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', [], undefined);
+    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', []);
   });
 });

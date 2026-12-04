@@ -288,7 +288,8 @@ test.describe('Support (customer)', () => {
     expect((await messageRow(textOnly)).fileUrl).toBeFalsy();
 
     // A real PNG is added whatever type it declares, and is sent as the PNG it is.
-    const pngName = `e2e-chat-${Date.now()}.png`;
+    // The composer shortens names longer than 20 characters.
+    const pngName = 'chat-photo.png';
     await fileInput.setInputFiles({
       name: pngName,
       mimeType: 'application/pdf',

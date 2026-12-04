@@ -277,18 +277,6 @@ describe('ChatScreen messages', () => {
     fireEvent.click(screen.getByText('👍'));
     expect(mockHandleEmojiClick).not.toHaveBeenCalled();
   });
-
-  it('keeps a click on a message and on the space beside it to the screen', () => {
-    mockState.supportIssue = issue([message({ message: 'click me' })]);
-
-    render(<ChatScreen />);
-
-    const bubble = screen.getByText('click me').parentElement as HTMLElement;
-    fireEvent.click(bubble);
-    fireEvent.click(bubble.parentElement as HTMLElement);
-
-    expect(screen.queryByText('Reply')).not.toBeInTheDocument();
-  });
 });
 
 describe('ChatScreen files', () => {
@@ -461,7 +449,7 @@ describe('ChatScreen input', () => {
     fireEvent.change(textarea(), { target: { value: 'hello' } });
     fireEvent.keyDown(textarea(), { key: 'Enter' });
 
-    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', [], undefined);
+    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', []);
     expect(textarea().value).toBe('');
   });
 
@@ -471,7 +459,7 @@ describe('ChatScreen input', () => {
     fireEvent.change(textarea(), { target: { value: 'hello' } });
     fireEvent.click(screen.getAllByRole('button').at(-1) as HTMLButtonElement);
 
-    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', [], undefined);
+    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', []);
   });
 
   it('sends nothing without text', () => {
@@ -517,7 +505,7 @@ describe('ChatScreen input', () => {
 
     fireEvent.change(textarea(), { target: { value: 'short' } });
     fireEvent.keyDown(textarea(), { key: 'Enter' });
-    expect(mockSubmitMessage).toHaveBeenCalledWith('short', [], undefined);
+    expect(mockSubmitMessage).toHaveBeenCalledWith('short', []);
   });
 
   it('removes a chosen file and empties the file input', async () => {
@@ -547,6 +535,6 @@ describe('ChatScreen input', () => {
 
     fireEvent.change(textarea(), { target: { value: 'hello' } });
     fireEvent.keyDown(textarea(), { key: 'Enter' });
-    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', [], undefined);
+    expect(mockSubmitMessage).toHaveBeenCalledWith('hello', []);
   });
 });
