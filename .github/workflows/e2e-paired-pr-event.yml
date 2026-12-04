@@ -12,7 +12,8 @@
 # (e2e-paired-push-event.yml) or whose head branch the push signal ignores
 # (main), as long as the pull request merges cleanly. A synchronize whose head
 # carries the push signal is reported by that push signal as well; both
-# invalidate, and the second invalidation is harmless. GitHub runs no
+# invalidate, and the second invalidation never posts a false green (at most
+# a cancelled companion check, see e2e-paired.yml). GitHub runs no
 # pull_request workflow while a pull request has a merge conflict.
 #
 # The run name ends with the previous head of a push. The coordinator uses it

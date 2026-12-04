@@ -196,7 +196,7 @@ test('a push reported by both signals resolves to the same invalidation twice, n
   // The pull_request signal reports a push as synchronize (also for a head branch such as
   // main, which the push signal ignores); the push signal reports it too when the branch
   // carries it. Both invalidate the same pull request with the same hint; a second
-  // invalidation of the same heads is harmless (cli.test.mjs).
+  // invalidation of the same heads never posts a false green (cli.test.mjs).
   for (const branch of [BRANCH, 'main']) {
     const list = `GET /repos/${REPO}/pulls?state=all&head=${encodeURIComponent(`DFXswiss:${branch}`)}&base=develop&per_page=100`;
     const synchronize = await run({

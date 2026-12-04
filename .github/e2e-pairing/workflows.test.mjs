@@ -559,10 +559,10 @@ test('the coordinator resolves a signal run with the tested CLI, never from the 
   assert.match(
     pr,
     /\nrun-name: e2e paired pr event \$\{\{ github\.event\.pull_request\.number \}\} \$\{\{ github\.event\.action \}\} \$\{\{ github\.event\.before \}\}\n/,
-    'resolve-event reads the action from the sixth word and the previous head from the last',
+    'the run name ends with the previous head; the action in it is informational',
   );
   // A push reported by both signals is never skipped: both invalidate, and a second
-  // invalidation is harmless (resolve-event.test.mjs, cli.test.mjs).
+  // invalidation never posts a false green (resolve-event.test.mjs, cli.test.mjs).
   assert.doesNotMatch(read('.github/e2e-pairing/cli.mjs'), /e2e-paired-push-event\.yml/);
   const push = read('.github/workflows/e2e-paired-push-event.yml');
   assert.match(push, /\nname: e2e paired push event\n/);
@@ -595,8 +595,12 @@ test('docs name what a merge conflict leaves to the 30-minute reconcile', () => 
     assert.match(flat, /no `?pull_request`? workflow while a pull request has a merge conflict/, relativePath);
     assert.match(flat, /takes its definition from the merge commit with the base/, relativePath);
     assert.match(flat, /takes its definition from the pushed commit/, relativePath);
-    assert.match(flat, /A push that both signals report invalidates twice, which is harmless/, relativePath);
-    assert.doesNotMatch(flat, /invalidates once|skips the `?synchronize`?/, relativePath);
+    assert.match(
+      flat,
+      /A push that both signals report invalidates twice\. That never produces a false green: the second invalidation posts the same `?pending`? statuses again, and at most it cancels a companion's local run that the first one restarted, so that check ends cancelled until the next run or the reconcile repairs it\./,
+      relativePath,
+    );
+    assert.doesNotMatch(flat, /invalidates once|skips the `?synchronize`?|harmless/, relativePath);
     assert.match(
       flat,
       /Every push or event GitHub starts no workflow for, for example a pull request with a merge conflict whose branch lacks the push signal, a commit with a skip instruction such as `?\[skip ci\]`?, or a push made with `?GITHUB_TOKEN`?, waits for the 30-minute reconcile/,

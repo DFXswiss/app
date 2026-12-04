@@ -3883,7 +3883,10 @@ test('invalidate on a push marks the open pair pending and reruns both heads', a
   assert.equal(fake.reruns().length, 2);
 });
 
-test('a push reported by both signals is harmless: the second invalidation repeats the first', async () => {
+// In a live run the second invalidation can cancel a companion's local run that the first
+// one restarted (that check then ends cancelled, never green); with the completed runs of
+// this fixture it repeats the first invalidation exactly.
+test('a push reported by both signals never yields a false green: the second invalidation repeats the first', async () => {
   const fake = new FakeGitHub({
     ...openPairWithLocalRuns(),
     [`POST /repos/DFXswiss/app/statuses/${APP_SHA}`]: { id: 1 },

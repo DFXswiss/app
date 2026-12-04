@@ -1842,7 +1842,9 @@ const NULL_SHA_RE = /^0{40}$/;
 // signal's synchronize (from the merge commit's definition, which also covers
 // a branch that does not carry the push signal, and a head branch such as main
 // that the push signal ignores). Both invalidate: a second invalidation of the
-// same heads posts the same `pending` statuses again and never an attestation.
+// same heads posts the same `pending` statuses again and never an attestation;
+// at most it cancels a companion's local run that the first one restarted, so
+// that check ends cancelled until the next run or the reconcile repairs it.
 async function resolveEventCommand(client, env, deps) {
   const ignore = (reason) => {
     deps.log(`Ignored: ${reason}`);

@@ -849,8 +849,11 @@ existed. The push signal
 (a push to any branch but `develop` and `main`) takes its definition from the
 pushed commit, so it covers a push to a branch that carries it, also during a
 merge conflict. GitHub runs no `pull_request` workflow while a pull request has
-a merge conflict. A push that both signals report invalidates twice, which is
-harmless: the second invalidation posts the same `pending` statuses again. A
+a merge conflict. A push that both signals report invalidates twice. That never
+produces a false green: the second invalidation posts the same `pending`
+statuses again, and at most it cancels a companion's local run that the first
+one restarted, so that check ends cancelled until the next run or the
+reconcile repairs it. A
 push to a head branch the push signal ignores (`main`) is reported by the
 `pull_request` signal alone. Every push or event GitHub starts no workflow for,
 for example a pull request with a merge conflict whose branch lacks the push
