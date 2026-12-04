@@ -20,7 +20,7 @@ const mockTokensSeenBySdk: (string | null)[] = [];
 
 jest.mock('@dfx.swiss/react', () => ({
   DfxContextProvider: ({ children }: any) => {
-    mockTokensSeenBySdk.push(window.localStorage.getItem('dfx.authenticationToken'));
+    mockTokensSeenBySdk.push(globalThis.localStorage.getItem('dfx.authenticationToken'));
     return children;
   },
   PaymentRoutesContextProvider: ({ children }: any) => children,
