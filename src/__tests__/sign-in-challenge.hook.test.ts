@@ -9,7 +9,7 @@ jest.mock('@dfx.swiss/react', () => ({
 
 import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { renderHook } from '@testing-library/react';
-import { useSignInChallenge } from '../hooks/sign-in-challenge.hook';
+import { signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 
 const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 const METAMASK = 'MetaMask' as AuthWalletType;
@@ -108,4 +108,21 @@ describe('useSignInChallenge', () => {
     await expect(signIn('Partner')).rejects.toBe(expired);
     expect(mockCall).toHaveBeenCalledTimes(1);
   });
+});
+
+// The API checks a custodial Lightning login against its stored signature over the static message (backend#6214).
+describe('signsStaticMessage', () => {
+  it.each(['LNURL1DP68GURN8GHJ7', 'lnurl1dp68gurn8ghj7', 'LNDHUB1ABCDEF', 'alice@example.com'])(
+    'signs the static message for the custodial Lightning address %s',
+    (address) => {
+      expect(signsStaticMessage(address)).toBe(true);
+    },
+  );
+
+  it.each([`LNNID${'A'.repeat(66)}`, 'bc1qaddress', '0xaddress', 'alice@example'])(
+    'signs the challenge for %s',
+    (address) => {
+      expect(signsStaticMessage(address)).toBe(false);
+    },
+  );
 });

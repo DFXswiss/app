@@ -110,6 +110,7 @@ jest.mock('../contexts/balance.context', () => ({
 }));
 
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
   useSignInChallenge: () => ({ getSignInfo: mockGetSignInfo, authenticate: mockAuthenticateWithChallenge }),
 }));
 
@@ -628,6 +629,42 @@ describe('WalletContextProvider public API', () => {
     expect(onSignMessage).toHaveBeenCalledWith('bc1q-login', 'sign this');
     expect(mockAuthenticate.mock.calls[0][1]).toBe('passkey-signature');
     expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+  });
+
+  // The API compares a custodial Lightning signature with the stored one, made over the static message.
+  it.each(['LNURL1DP68GURN8GHJ7', 'LNDHUB1ABCDEF'])(
+    'signs the static message for the custodial Lightning address %s and sends no challenge',
+    async (address) => {
+      mockLoggedIn = true;
+      mockGetSignInfo.mockResolvedValue({ message: 'sign this', challenge: CHALLENGE });
+      const { result } = await ready();
+      const onSignMessage = jest.fn().mockResolvedValue('stored-signature');
+
+      await act(async () => {
+        await result.current.login(WalletType.CLI_LN, address, Blockchain.LIGHTNING, onSignMessage);
+      });
+
+      expect(onSignMessage).toHaveBeenCalledWith(address, 'sign this');
+      expect(mockAuthenticate.mock.calls[0][0]).toBe(address);
+      expect(mockAuthenticate.mock.calls[0][1]).toBe('stored-signature');
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('signs the challenge for a Lightning node id', async () => {
+    mockLoggedIn = true;
+    mockGetSignInfo.mockResolvedValue({ message: 'sign this', challenge: CHALLENGE });
+    const { result } = await ready();
+    const address = `LNNID${'A'.repeat(66)}`;
+    const onSignMessage = jest.fn().mockResolvedValue('node-signature');
+
+    await act(async () => {
+      await result.current.login(WalletType.CLI_LN, address, Blockchain.LIGHTNING, onSignMessage);
+    });
+
+    expect(onSignMessage).toHaveBeenCalledWith(address, CHALLENGE);
+    expect(mockAuthenticateWithChallenge.mock.calls[0][9]).toBe(CHALLENGE);
+    expect(mockAuthenticate).not.toHaveBeenCalled();
   });
 
   it('switches the blockchain', async () => {

@@ -5,7 +5,7 @@ import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
-import { SignInfo, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
+import { SignInfo, signsStaticMessage, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { storageGet } from '../util/safe-storage';
@@ -306,8 +306,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
       // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
       // (@dfx.swiss/wallet) signs only the static login text, so it keeps that text until the wallet package accepts
-      // the challenge.
-      const challenge = wallet === WalletType.PASSKEY ? undefined : info.challenge;
+      // the challenge. A custodial Lightning address is checked against its stored signature over the static message,
+      // so it signs that message and sends no challenge either.
+      const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await onSignMessage(address, challenge ?? info.message);
       await createSession(address, signature, key, wallet, challenge);
     } catch (e) {

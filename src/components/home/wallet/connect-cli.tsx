@@ -10,14 +10,14 @@ import {
   StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { useAppParams } from '../../../hooks/app-params.hook';
 import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { useClipboard } from '../../../hooks/clipboard.hook';
-import { SignInfo, useSignInChallenge } from '../../../hooks/sign-in-challenge.hook';
+import { SignInfo, signsStaticMessage, useSignInChallenge } from '../../../hooks/sign-in-challenge.hook';
 import { Lnurl } from '../../../util/lnurl';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
@@ -76,6 +76,9 @@ const signatureRegex: { [wallet in WalletType]?: RegExp } = {
   [WalletType.CLI_ZANO]: signatureFormat('[a-fA-F0-9]{128}'),
   [WalletType.CLI_ICP]: signatureFormat('[a-fA-F0-9]{128,144}'),
 };
+
+// the longest delay setTimeout keeps; a longer one would fire at once
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 function encodeAddress(address: string): string {
   return /^\S+@\S+\.\S+$/.test(address) ? Lnurl.addressToLnurl(address) : address;
@@ -164,7 +167,11 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
   const { setParams } = useAppParams();
 
   const [signMessage, setSignMessage] = useState<string>();
+  const [signInfoError, setSignInfoError] = useState<string>();
   const [isLoading, setIsLoading] = useState(false);
+  // raised to load a new sign info for the same address: at the challenge's expiry and after a failed sign-in
+  const [refresh, setRefresh] = useState(0);
+  const signMessageRef = useRef<string>();
 
   const requiresKey = [Blockchain.CARDANO, Blockchain.ARWEAVE, Blockchain.INTERNET_COMPUTER].includes(blockchain);
   const hasKey = !requiresKey || key;
@@ -177,20 +184,62 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
     }
   }, [blockchain]);
 
+  function showSignMessage(text?: string, info?: SignInfo) {
+    // a signature made for another text cannot sign in, so a new text clears the signature field
+    if (text !== signMessageRef.current) form.resetField('signature');
+    signMessageRef.current = text;
+    setSignMessage(text);
+    form.setValue('signInfo', info);
+  }
+
   useEffect(() => {
     address && hasKey && trigger();
 
-    if (addressValid && hasKey) {
-      setIsLoading(true);
-      getSignInfo(encodeAddress(address))
-        .then((info) => {
-          // the single-use challenge when the API issues one, otherwise the static message
-          setSignMessage(info.challenge ?? info.message);
-          form.setValue('signInfo', info);
-        })
-        .finally(() => setIsLoading(false));
+    // an answer that arrives after the address, wallet or key changed, or after a newer request, is ignored
+    let isSuperseded = false;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    setSignInfoError(undefined);
+    if (!addressValid || !hasKey) {
+      setIsLoading(false);
+      return;
     }
-  }, [address, wallet, hasKey]);
+
+    setIsLoading(true);
+    getSignInfo(encodeAddress(address))
+      .then((info) => {
+        if (isSuperseded) return;
+
+        // A custodial Lightning address signs the static message (its stored signature was made over it); every
+        // other address signs the single-use challenge when the API issues one, otherwise the static message.
+        const challenge = signsStaticMessage(address) ? undefined : info.challenge;
+        showSignMessage(challenge ?? info.message, challenge ? info : { message: info.message });
+
+        // The challenge is valid until its expiry only: then a new one replaces it. A challenge that looks expired
+        // already means a clock that runs ahead of the API's; reloading it would only repeat, so it stays until a
+        // failed sign-in replaces it.
+        const validMs = challenge && info.challengeExpiryDate ? Date.parse(info.challengeExpiryDate) - Date.now() : 0;
+        if (validMs > 0) expiryTimer = setTimeout(() => setRefresh((r) => r + 1), Math.min(validMs, MAX_TIMER_MS));
+      })
+      .catch((e?: Error) => {
+        if (isSuperseded) return;
+        showSignMessage(undefined, undefined);
+        setSignInfoError(e?.message || 'Unknown error');
+      })
+      .finally(() => {
+        if (!isSuperseded) setIsLoading(false);
+      });
+
+    return () => {
+      isSuperseded = true;
+      clearTimeout(expiryTimer);
+    };
+  }, [address, wallet, hasKey, refresh]);
+
+  // A failed sign-in may have spent the challenge, so the next attempt signs a new one.
+  useEffect(() => {
+    if (error && form.getValues('signInfo')?.challenge) setRefresh((r) => r + 1);
+  }, [error]);
 
   const rules = Utils.createRules({
     blockchain: Validations.Required,
@@ -259,6 +308,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
         )}
 
         {error && <ConnectError error={error} />}
+        {signInfoError && <ConnectError error={signInfoError} />}
 
         <StyledButton
           type="submit"

@@ -267,9 +267,15 @@ the session.
   signs in fresh (SEC-084; this replaces the renewal of #1700).
 - A wallet login signs the single-use challenge `GET auth/signMessage` returns
   and sends it back unchanged with the signature; only an API that issues no
-  challenge gets the static message signed (SEC-084). The passkey wallet signs
-  the static text until `LoginAutoSigner` of `@dfx.swiss/wallet` accepts the
-  challenge.
+  challenge gets the static message signed (SEC-084). Two exceptions sign the
+  static message and send no challenge: the passkey wallet, until
+  `LoginAutoSigner` of `@dfx.swiss/wallet` accepts the challenge, and a
+  custodial Lightning address (LNURL, LNDHUB or a Lightning address, not a
+  node id LNNID), whose signature the API compares with the one stored at
+  sign-up, made over the static message (`signsStaticMessage`).
+- The command-line login loads a new challenge at the expiry of the shown one
+  and after a failed sign-in, clears the signature field when the text
+  changes, and ignores the answer of a superseded sign-message request.
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
 

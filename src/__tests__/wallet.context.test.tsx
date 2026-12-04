@@ -132,6 +132,7 @@ jest.mock('../contexts/balance.context', () => ({
 
 // The sign info of an API without the single-use challenge: the static message only.
 jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
   useSignInChallenge: () => ({
     getSignInfo: (address: string) => mockGetSignMessage(address).then((message: string) => ({ message })),
     authenticate: jest.fn(),

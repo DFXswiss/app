@@ -12,6 +12,16 @@ export interface SignInfo {
   challengeExpiryDate?: string;
 }
 
+/**
+ * A custodial Lightning login (LNURL, LNDHUB or a Lightning address) proves the account with the signature it stored
+ * at sign-up: the API compares the pasted signature with that stored one, which was made over the static message
+ * (DFXswiss/backend#6214, `isLightningSharedSecret`). Such an address signs the static message and sends no challenge.
+ * A Lightning node id (LNNID) signs cryptographically and takes the challenge like every other address.
+ */
+export function signsStaticMessage(address: string): boolean {
+  return /^(LNURL|LNDHUB)/i.test(address) || /^\S+@\S+\.\S+$/.test(address);
+}
+
 interface SignInRequest {
   address: string;
   signature: string;
