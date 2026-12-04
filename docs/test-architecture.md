@@ -1038,7 +1038,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-desk-authenticator.ts`: forced user activation and optional PRF.**
   The init script sets `navigator.userActivation` so `isActive` and `hasBeenActive` are true. When the authenticator is started without PRF, `getClientExtensionResults` returns `{}`. A green run does not prove a real user activation or a real authenticator without PRF.
 - **`e2e/passkey-login.spec.ts`: fixture coverage.**
-  The shots render the idle, preparing, choice, welcome, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
+  The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
   `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/pay`, `/wallet/sell`) signed out with the
@@ -1046,8 +1046,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`lang` is stripped by the app after start-up, so it is not checked). A green run does not
   prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
   stack does not start wallet-api.
-- **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
-  The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone.
+- **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
+  The welcome and creating shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone.
+- **`e2e/passkey-login.spec.ts`: create screen.**
+  The creating shots open the welcome step and press Create wallet while `navigator.credentials.create` returns a promise that never settles. A green run does not prove a real passkey prompt or a real authenticator.
 - **No full-stack case runs the passkey ceremony.**
   The passkey wallet runs against DFXswiss/wallet-api, which the stack does not start, so
   `e2e-stack/specs/auth.spec.ts` has no case that registers or unlocks a passkey. A green
@@ -1323,7 +1325,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   context imports, the settings context, the component stack, and each connect tile, including the passkey tile, with a stub. The app-handling context is replaced and its `isEmbedded` flag is set by the test. A green run proves
   the wrapper renders the stub named by every value of the real `WalletType` with the wallet,
   blockchain and connect flag it was given, passes the cancel handler through, and renders nothing for
-  an unknown type or the removed Alby wallet. When that flag is set, the passkey case renders the frame note (its two texts and the link to `/wallet` in a new tab) and not the passkey stub. It does not prove the real tiles, a real session, a real translation, the published stack, or the real embedding detection.
+  an unknown type or the removed Alby wallet. When that flag is set, every wallet type except the
+  passkey renders its own connector and no "Open in its own tab" link, and the passkey case renders
+  the frame note (its two texts and the link to `/wallet` in a new tab) and not the passkey stub. It
+  does not prove the real tiles, a real session, a real translation, the published stack, or the real
+  embedding detection.
 - **The wallet-context unit test replaces the SDK hooks.**
   `src/__tests__/wallet.context.test.tsx` replaces `@dfx.swiss/react` auth, session and user hooks with
   in-memory stubs. A green run proves the context calls those stubs for login, logout and storage.

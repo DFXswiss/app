@@ -10,6 +10,9 @@ export const PASSKEY_WELCOME_SECURE = 'You log in to your wallet only with this 
 export const PASSKEY_WALLET_NAME_LABEL = 'Wallet name';
 export const PASSKEY_WALLET_NAME_HINT = '1 to {{max}} characters.';
 export const PASSKEY_CREATE_WALLET = 'Create wallet';
+export const PASSKEY_CREATING_HEADING = 'Creating your wallet';
+export const PASSKEY_CREATING_STATUS =
+  'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.';
 
 interface PasskeyWelcomeProps {
   name: string;
@@ -116,6 +119,46 @@ export default function PasskeyWelcome({
             {t(shownError, { max })}
           </p>
         ) : null}
+      </div>
+    </PasskeyFlowFrame>
+  );
+}
+
+export function PasskeyCreating({ name, onCancel }: { name: string; onCancel: () => void }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // The screen replaces the step under it; focus moves to the heading so a screen reader announces it.
+  useEffect(() => {
+    (headingRef.current as HTMLHeadingElement).focus();
+  }, []);
+
+  return (
+    <PasskeyFlowFrame
+      variant="signup"
+      actions={<PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={onCancel} />}
+    >
+      <PasskeyMiniCard
+        testId="passkey-creating-card"
+        idPrefix="dfxcreating"
+        walletLabel={translate('screens/home', 'Wallet')}
+        name={name}
+      />
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2"
+      >
+        {translate('screens/home', PASSKEY_CREATING_HEADING)}
+      </h2>
+      <div className="grid w-full justify-items-center gap-4 text-center">
+        <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+          <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
+          <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
+        </picture>
+        <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
+          {translate('screens/home', PASSKEY_CREATING_STATUS)}
+        </p>
       </div>
     </PasskeyFlowFrame>
   );

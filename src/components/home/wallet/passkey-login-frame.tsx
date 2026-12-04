@@ -2,22 +2,17 @@ import type { ReactNode } from 'react';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 
-// The host layout already adds 20px and a 56px bar. Pulling the column back by that padding, and
-// keeping it at least the viewport under the bar, puts the prototype's 20px gutters and bottom
-// buttons on the phone. min-height (not a fixed height) lets the on-screen keyboard scroll the
-// field and the buttons instead of cropping them. From 640px the column is content-sized, 560px
-// at most, so the buttons sit under the copy the way the desktop prototype does.
-const SHELL =
-  '-mt-5 flex w-[calc(100%+2.5rem)] min-h-[calc(100dvh-3.5rem)] flex-1 flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none';
+// The host layout already adds 20px and a 56px bar. Pulling the column back by that padding keeps
+// the 20px gutters. Below 640px the column is only as tall as its content, and the buttons sit 24px
+// under that content. From 640px the column stays content-sized, 560px at most, with the desktop spacing.
+const SHELL = '-mt-5 flex w-[calc(100%+2.5rem)] flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none';
 const COLUMN =
-  'mx-auto flex w-full min-w-0 max-w-[560px] flex-1 flex-col [font-family:var(--passkey-font)] [will-change:opacity] sm:flex-none';
-const BOTTOM =
-  'grid w-full gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] px-5 pt-4 sm:bg-none sm:pt-5';
+  'mx-auto flex w-full min-w-0 max-w-[560px] flex-col [font-family:var(--passkey-font)] [will-change:opacity] sm:flex-none';
+const BOTTOM = 'grid w-full gap-2 px-5 pt-6 sm:pt-5';
 const GROW = {
-  start: 'grid flex-1 content-start gap-6 px-5 pb-8 pt-6 sm:flex-none sm:pb-0',
-  signup: 'grid flex-1 content-start gap-5 px-5 pb-8 pt-5 sm:flex-none sm:pb-0',
-  preparing:
-    'grid flex-1 content-center justify-items-center gap-4 px-5 pb-8 pt-8 sm:flex-none sm:content-start sm:pb-0',
+  start: 'grid content-start gap-6 px-5 pt-6 sm:flex-none',
+  signup: 'grid content-start gap-5 px-5 pt-5 sm:flex-none',
+  preparing: 'grid content-start justify-items-center gap-4 px-5 pt-8 sm:flex-none sm:content-start',
 };
 
 const PRIMARY_BUTTON =

@@ -14,7 +14,7 @@ import {
   PASSKEY_WALLET_NAME_REJECTED,
   passkeyWalletNameRejected,
 } from './passkey-wallet-name';
-import PasskeyWelcome from './passkey-welcome';
+import PasskeyWelcome, { PasskeyCreating } from './passkey-welcome';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
@@ -322,6 +322,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     );
   }
 
+  // A new wallet shows the create screen. Login, authenticate and the platform check stay on preparing().
+  if (busy && entry === 'register') {
+    return <PasskeyCreating name={registerNameRef.current} onCancel={onCancel} />;
+  }
+
   if (busy) return preparing();
 
   const osValue = report === undefined ? undefined : (report as { os?: unknown }).os;
@@ -402,6 +407,12 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           </>
         }
       >
+        <PasskeyMiniCard
+          testId="passkey-choice-card"
+          idPrefix="dfxchoice"
+          walletLabel={translate('screens/home', 'Wallet')}
+          name=""
+        />
         <p className={FLOW_TITLE}>{translate('screens/home', PASSKEY_CHOICE_HEADING)}</p>
       </PasskeyFlowFrame>
     );

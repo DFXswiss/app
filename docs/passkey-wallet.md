@@ -6,8 +6,9 @@ Wähle beim DFX-Login **Passkey** und entsperre die Wallet über die Passkey-Anm
 
 ![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-darwin.png)
 
-Für eine neue Wallet wählst du **Open a new account**, gibst einen Namen ein und bestätigst **Create wallet**.
-Anschließend fragt dein Browser nach dem neuen Passkey.
+Lehnst du die Passkey-Anfrage ab, zeigt die Kontenwahl oben dieselbe Wallet-Karte ohne Namen und fragt, ob du schon
+ein Konto hast. Für eine neue Wallet wählst du dort **Open a new account**, gibst einen Namen ein und bestätigst
+**Create wallet**.
 
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
 
@@ -23,7 +24,12 @@ Passkey keine Wallet speichern kann.
 
 ![Hinweis auf einen Passkey, der keine Wallet speichern kann](../screenshots/baseline/passkey-login.spec.ts-passkey-login-prf-chromium-darwin.png)
 
-Während der Vorbereitung der Passkey-Anmeldung siehst du die DFX-Ladeanimation. Mit **Close** kannst du abbrechen.
+Während der neue Passkey entsteht, zeigt zuerst die Wallet-Karte den gewählten Namen, darunter steht **Creating your wallet**.
+Dein Browser bittet, den Passkey zu speichern. Mit **Cancel** brichst du ab.
+
+![Creating your wallet mit der Wallet-Karte, dem Hinweis zum Speichern des Passkeys und der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-creating-chromium-darwin.png)
+
+Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation. Mit **Close** kannst du abbrechen.
 
 ![DFX-Ladeanimation mit Status der Passkey-Anmeldung und der Schaltfläche Close](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-darwin.png)
 

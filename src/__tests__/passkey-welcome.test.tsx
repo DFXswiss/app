@@ -12,7 +12,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { PASSKEY_CARD_BACKGROUND } from '../components/home/wallet/passkey-wallet-card';
-import PasskeyWelcome from '../components/home/wallet/passkey-welcome';
+import PasskeyWelcome, { PasskeyCreating } from '../components/home/wallet/passkey-welcome';
 
 const onCreate = jest.fn();
 const onBack = jest.fn();
@@ -152,5 +152,34 @@ describe('PasskeyWelcome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PasskeyCreating', () => {
+  it('shows the chosen name, asks the browser to save the passkey and cancels', () => {
+    const onCancel = jest.fn();
+    render(<PasskeyCreating name="DFX Wallet 2026-11-28 09:05" onCancel={onCancel} />);
+    const heading = screen.getByRole('heading', { name: 'Creating your wallet' });
+    expect(heading).toHaveFocus();
+    expect(heading.tagName).toBe('H2');
+    expect(heading).toHaveClass('text-center');
+    expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'signup');
+    const card = screen.getByTestId('passkey-creating-card');
+    expect(card).toHaveTextContent('Wallet');
+    expect(card).toHaveTextContent('DFX Wallet 2026-11-28 09:05');
+    expect(card.querySelector('#dfxcreating_p0')).not.toBeNull();
+    const spinner = screen.getByTestId('passkey-dfx-spinner');
+    expect(spinner.querySelector('source')).toHaveAttribute('media', '(prefers-reduced-motion: reduce)');
+    expect(spinner.querySelector('source')).toHaveAttribute('srcset', '/images/passkey-loader-still.svg');
+    expect(spinner.querySelector('img')).toHaveAttribute('src', '/images/passkey-loader.svg');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(
+      'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+    );
+    expect(status).toHaveClass('text-center');
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveClass('border-dfxGray-500', 'bg-white');
+    fireEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -653,6 +653,8 @@
     "Wallet name": "Nom du wallet",
     "1 to {{max}} characters.": "De 1 à {{max}} caractères.",
     "Create wallet": "Créer le wallet",
+    "Creating your wallet": "Création de votre wallet",
+    "Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.": "Votre navigateur vous demande maintenant d’enregistrer la clé d’accès. Confirmez-la avec votre empreinte, votre visage ou le code PIN de votre appareil.",
     "Please enter a wallet name.": "Veuillez saisir un nom pour le wallet.",
     "The wallet name can have at most {{max}} characters.": "Le nom du wallet peut comporter au maximum {{max}} caractères.",
     "The wallet name cannot contain control characters.": "Le nom du wallet ne peut pas contenir de caractères de contrôle.",

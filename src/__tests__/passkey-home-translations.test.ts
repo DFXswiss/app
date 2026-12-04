@@ -23,6 +23,8 @@ const addedHomeKeys = [
   'This browser has no passkey support',
   'Log in with your passkey',
   'Preparing your login…',
+  'Creating your wallet',
+  'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
   'Do you already have an account?',
   'Log in with existing account',
   'Open a new account',

@@ -435,6 +435,20 @@ async function repaintVisibleStage(stage: Locator): Promise<void> {
   });
 }
 
+// On a phone the buttons follow the content. The gap from the bottom of the last element inside
+// the content block to the top of the first button is the button area's pt-6 (24px), at most 32px.
+// Pinning the buttons to the bottom of the screen leaves the empty height of the screen there.
+async function expectButtonsFollowContent(page: Page): Promise<void> {
+  const gap = await page.locator('[data-testid=passkey-flow]').evaluate((flow) => {
+    const lastContent = flow.firstElementChild?.lastElementChild ?? null;
+    const button = flow.children[1]?.querySelector('button') ?? null;
+    if (lastContent === null || button === null) return null;
+    return button.getBoundingClientRect().top - lastContent.getBoundingClientRect().bottom;
+  });
+  if (gap === null) throw new Error('passkey flow content or first button has no bounding box');
+  expect(gap).toBeLessThanOrEqual(32);
+}
+
 // wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
 // name; its "Create wallet" button starts the passkey ceremony.
 async function registerThroughGuidance(page: Page): Promise<void> {
@@ -856,6 +870,7 @@ test.describe('Passkey login', () => {
     await openDesk(page, 'unlocked', true);
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
   });
 
@@ -864,6 +879,7 @@ test.describe('Passkey login', () => {
     await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
@@ -896,12 +912,46 @@ test.describe('Passkey login', () => {
     await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await expectButtonsFollowContent(page);
     await expect(page).toHaveScreenshot('passkey-login-choice-phone.png');
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await expectButtonsFollowContent(page);
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-welcome-phone.png');
+  });
+
+  test('shows the create screen while the new passkey is being saved', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openDesk(page, 'unlocked', true);
+    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await page.evaluate(() => {
+      const credentials = navigator.credentials;
+      if (!credentials) throw new Error('navigator.credentials is missing');
+      credentials.create = (() => new Promise(() => undefined)) as CredentialsContainer['create'];
+    });
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Creating your wallet' })).toBeVisible();
+    await expect(page.getByTestId('passkey-creating-card')).toContainText('DFX Wallet 2026-11-28 09:05');
+    await expect(page.getByRole('status')).toHaveText(
+      'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+    );
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-creating.png', { fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-creating-phone.png');
   });
 
   test('shows the unknown passkey card when authenticate finish is unknown', async ({ page }) => {

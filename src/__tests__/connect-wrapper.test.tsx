@@ -181,6 +181,19 @@ describe('ConnectWrapper', () => {
     },
   );
 
+  it.each(
+    (Object.values(WalletType) as WalletType[])
+      .filter((wallet) => wallet !== WalletType.PASSKEY)
+      .map((wallet) => [wallet, CONNECTOR[wallet]]),
+  )('renders the %s connector and no Open in its own tab link when the app is embedded', async (wallet, name) => {
+    mockIsEmbedded = true;
+    renderConnect(wallet);
+
+    expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
+    expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
+    expect(screen.queryByRole('link', { name: 'Open in its own tab' })).not.toBeInTheDocument();
+  });
+
   it('renders the frame note instead of the passkey connector when the app is embedded', async () => {
     mockIsEmbedded = true;
     renderConnect(WalletType.PASSKEY);

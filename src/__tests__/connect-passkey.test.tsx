@@ -368,6 +368,8 @@ describe('ConnectPasskey', () => {
     mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     await renderReady();
     await click('Log in');
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.queryByTestId('passkey-creating-card')).not.toBeInTheDocument();
     const other = { ...session(), token: 'other' };
     await act(async () => {
       setOpenPasskey(other);
@@ -404,6 +406,11 @@ describe('ConnectPasskey', () => {
     await renderReady();
     await click('Log in');
     expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
+    const choiceCard = screen.getByTestId('passkey-choice-card');
+    expect(choiceCard).toHaveAttribute('aria-hidden', 'true');
+    expect(choiceCard).toHaveTextContent('Wallet');
+    expect(choiceCard.querySelector('.truncate')?.textContent).toBe('');
+    expect(choiceCard.querySelector('#dfxchoice_p0')).not.toBeNull();
     expect(screen.queryByLabelText('Email address')).not.toBeInTheDocument();
 
     mockLogin.mockRejectedValueOnce(namedError('AbortError'));
@@ -443,13 +450,21 @@ describe('ConnectPasskey', () => {
     await click('Open a new account');
     const field = screen.getByLabelText('Wallet name');
     const create = screen.getByRole('button', { name: 'Create wallet' });
-    // Both events land in one act scope, so React has not yet swapped the welcome step for the preparing card.
+    const chosen = (field as HTMLInputElement).value;
+    // Both events land in one act scope, so React has not yet swapped the welcome step for the create screen.
     await act(async () => {
       fireEvent.click(create);
       fireEvent.keyDown(field, { key: 'Enter' });
     });
     expect(mockRegister).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(screen.getByRole('heading', { name: 'Creating your wallet' })).toHaveFocus();
+    expect(screen.getByTestId('passkey-creating-card')).toHaveTextContent(chosen);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+    );
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
 
     const opened = session();
     await act(async () => finish(opened));
