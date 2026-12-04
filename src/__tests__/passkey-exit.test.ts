@@ -9,7 +9,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { EVM_EXIT_PATH, exitDetails, exitGuideUrl } from '../components/home/wallet/passkey-exit';
+import { EVM_EXIT_PATH, exitDetails } from '../components/home/wallet/passkey-exit';
 
 const XPUB =
   'xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
@@ -61,19 +61,5 @@ describe('exitDetails', () => {
 
   it('names the MetaMask EVM path', () => {
     expect(EVM_EXIT_PATH).toBe("m/44'/60'/0'/0/i");
-  });
-});
-
-describe('exitGuideUrl', () => {
-  it('opens the guide in the app language when docs.dfx.swiss has it', () => {
-    expect(exitGuideUrl('DE')).toBe('https://docs.dfx.swiss/de/wallet-exit.html');
-    expect(exitGuideUrl('FR')).toBe('https://docs.dfx.swiss/fr/wallet-exit.html');
-    expect(exitGuideUrl('IT')).toBe('https://docs.dfx.swiss/it/wallet-exit.html');
-    expect(exitGuideUrl('en')).toBe('https://docs.dfx.swiss/en/wallet-exit.html');
-  });
-
-  it('falls back to English for another or no language', () => {
-    expect(exitGuideUrl('ES')).toBe('https://docs.dfx.swiss/en/wallet-exit.html');
-    expect(exitGuideUrl(undefined)).toBe('https://docs.dfx.swiss/en/wallet-exit.html');
   });
 });

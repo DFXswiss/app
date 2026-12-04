@@ -1248,6 +1248,27 @@ test.describe('Passkey wallet design', () => {
     await qr.scrollIntoViewIfNeeded();
     await expect(qr).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-wallet-exit-qr.png');
+    // The change descriptor and the SegWit account key, then the QR code after choosing that key.
+    const segwit = dialog.getByTestId('passkey-exit-zpub');
+    await segwit.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(segwit).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-segwit.png');
+    const segwitLabel = 'SegWit account public key (Electrum, BlueWallet)';
+    await dialog.getByRole('button', { name: `Show QR code: ${segwitLabel}` }).click();
+    await expect(dialog.getByText(`QR code: ${segwitLabel}`)).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-qr-segwit.png');
+  });
+
+  test('shows the copied toast over the wallet-outside-DFX sheet', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    await dialog.getByRole('button', { name: 'Copy: First receive address' }).click();
+    await expect(page.getByRole('status')).toHaveText('Copied');
+    await expect(page).toHaveScreenshot('passkey-wallet-exit-copied.png');
   });
 
   test('shows the MetaMask path on the wallet-outside-DFX sheet while EVM is enabled', async ({ page }) => {

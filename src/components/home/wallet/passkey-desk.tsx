@@ -27,8 +27,9 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
-import { exitDetails, exitGuideUrl, type ExitDetails } from './passkey-exit';
+import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
+import { passkeyExitGuideUrl } from './passkey-help-links';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
@@ -888,7 +889,7 @@ export default function PasskeyDesk({
         <PasskeyExitSheet
           details={exit as ExitDetails}
           showEvm={shownFamilies.includes('evm')}
-          guideUrl={exitGuideUrl(language?.symbol)}
+          guideUrl={passkeyExitGuideUrl(language?.symbol)}
           returnFocus={sheetOrigin.current}
           onCopy={(value) => void copyText(value, 'Copied')}
           onClose={requestCloseSheet}

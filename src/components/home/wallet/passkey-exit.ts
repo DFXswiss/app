@@ -29,13 +29,3 @@ export function exitDetails(keys: KeyRing): ExitDetails {
 
 // The EVM path MetaMask uses as well; KeyRing.evm(index) derives the same accounts.
 export const EVM_EXIT_PATH = "m/44'/60'/0'/0/i";
-
-// The public guide on docs.dfx.swiss (DFXswiss/docs, src/<lang>/wallet-exit.md), in the app language when the
-// guide exists in it, otherwise in English.
-const GUIDE_LANGUAGES = ['en', 'de', 'fr', 'it'];
-
-export function exitGuideUrl(languageSymbol?: string): string {
-  const language = languageSymbol?.toLowerCase();
-  const shown = language !== undefined && GUIDE_LANGUAGES.includes(language) ? language : 'en';
-  return `https://docs.dfx.swiss/${shown}/wallet-exit.html`;
-}

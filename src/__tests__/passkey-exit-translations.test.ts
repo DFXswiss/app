@@ -35,11 +35,12 @@ const exitKeys = [
   WATCH_HINT,
 ];
 
-// Product and standard names read the same; German keeps "Passphrase" and "Descriptor", Italian "Passphrase".
+// Product and standard names read the same: "Native SegWit (BIP84)" is the term the other wallets show, so a user
+// finds it there. German keeps "Passphrase" and "Descriptor", Italian "Passphrase".
 const unchanged: Record<string, string[]> = {
   de: ['Native SegWit (BIP84)', 'Ethereum & EVM (MetaMask)', 'Passphrase', 'Descriptor'],
-  fr: ['Ethereum & EVM (MetaMask)'],
-  it: ['Ethereum & EVM (MetaMask)', 'Passphrase'],
+  fr: ['Native SegWit (BIP84)', 'Ethereum & EVM (MetaMask)'],
+  it: ['Native SegWit (BIP84)', 'Ethereum & EVM (MetaMask)', 'Passphrase'],
 };
 
 const catalogs = [
@@ -61,6 +62,12 @@ it('translates every text of the exit sheet in German, French and Italian', () =
     expect(messages['QR code: {{label}}']).toContain('{{label}}');
     expect(messages[WATCH_HINT]).toContain('<0;1>');
     expect(messages[WATCH_HINT]).toContain('Electrum');
+  }
+});
+
+it('keeps the wallet type as the other wallets name it', () => {
+  for (const [, catalog] of catalogs) {
+    expect((catalog as Record<string, string>)['Native SegWit (BIP84)']).toBe('Native SegWit (BIP84)');
   }
 });
 
