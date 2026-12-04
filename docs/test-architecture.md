@@ -598,6 +598,19 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `e2e-stack/specs/compliance.spec.ts` inserts a `kyc_step` named `Recommendation` in status
   `InternalReview`, on a synthetic account at KYC level 30 with completed personal data. A green run
   does **not** prove that the customer KYC flow creates that open step.
+- **Full-stack file-opening specs SQL-insert the open upload step (SEC-073).**
+  `e2e-stack/specs/kyc.spec.ts` (`uploadRealAdditionalDocument`, used by the `/file/:id` tests) and
+  `e2e-stack/specs/compliance.spec.ts` (`uploadPngAndSvg`, used by the SEC-073 file preview tests)
+  insert a `kyc_step` named `AdditionalDocuments` or `ResidencePermit` in status `InProgress` by SQL,
+  so that the real upload endpoint accepts the customer's file. A green run does **not** prove that
+  the customer KYC flow creates that open step.
+- **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
+  `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
+  inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
+  KYC level 30. When the stack holds no user with a numeric ref yet, it also sets ref `000-000` on a
+  separate synthetic user by SQL, because completing the step derives the customer's ref from the
+  highest existing one. A green run does **not** prove that the KYC flow brings an account to that step,
+  nor how the first ref of a database is assigned.
 - **Full-stack compliance case specs SQL-insert a Statutes step on an account without account type.**
   `e2e-stack/specs/compliance-cases.spec.ts` inserts a `kyc_step` named `Statutes` in status
   `ManualReview` on a synthetic account at KYC level 0 whose `accountType` stays null. A green run
@@ -1116,6 +1129,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   hardware authenticator, the production relying party, a real user activation, authenticator
   PRF output, or that the email field appears on the stack hostname or when the browser
   reports `extension:prf` as false.
+- **The Add to Home Screen full-stack case launches its own Chromium.**
+  In `e2e-stack/specs/auth.spec.ts`, the test
+  `Add to Home Screen on a wallet page installs an app that launches at /wallet` opens its own Chromium
+  with `channel: 'chromium'`, isolated from external hosts, and loads the wallet page `/wallet/send`. It reads the HTML the
+  server sends for that address (it carries the wallet manifest link), then calls
+  `Page.getAppManifest`, `PWA.install` and `PWA.launch`, and waits for a new page target at `/wallet`. A
+  green run does not prove iPhone Safari's "Add to Home Screen", which has no automation API, any WebKit
+  or Firefox, the screen the launched app finally shows, or production Cloudflare routing, since the
+  harness serves `wallet.html` through `e2e-stack/images/frontend/nginx.conf`.
 - **`src/__tests__/connect-passkey.test.tsx`: wallet-package substitute.**
   `src/__tests__/connect-passkey.test.tsx` replaces `@dfx.swiss/wallet`. `passkeyDiagnostic` is a stub that returns `stage`, `outcome`, `prf`, `os` and `clientCapabilities` from its input. A green diagnostic test does not prove the wallet package sanitizes that record. A green diagnostic test does not prove a real platform report. `RP_IDS` is a hand-written table that already lists the new test hosts `dev-app.dfx.swiss` and `stg-app.dfx.swiss`; the host-mapping cases also rewrite it to the retired hosts and drop its `stg` entry. A green run does not prove which RP IDs the installed or published wallet package lists. A green run does not prove the rest of the real wallet package.
 - **`src/__tests__/connect-passkey.test.tsx`: SDK substitute.**
