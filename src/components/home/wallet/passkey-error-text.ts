@@ -257,12 +257,13 @@ const DEFERRING_CODES = ['submit-refused', 'provider-unavailable'];
 const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response'];
 const MAX_WRAP_DEPTH = 3;
 
-// An answer of @dfx.swiss/core without a code: status 0 is a network failure, the gateway statuses mean wallet-api
-// itself did not answer (section 9.2 of the gap analysis), and 429 a rate limit. A 401 without a code is not
+// An answer of @dfx.swiss/core without a code: status 0 is a network failure, 408 and the gateway statuses mean
+// wallet-api itself did not answer (section 9.2 of the gap analysis), and 429 a rate limit. A 401 without a code is not
 // wallet-api's (its 401s carry SessionRequired, SessionInvalid or PasskeyCredentialRevoked) but, for example, the
 // DFX API's during a buy or sell, so it gets no session text.
 const STATUS_TEXTS: Readonly<Record<number, string>> = {
   0: PASSKEY_ERROR_UNREACHABLE,
+  408: PASSKEY_ERROR_UNREACHABLE,
   429: PASSKEY_ERROR_RATE_LIMITED,
   502: PASSKEY_ERROR_UNREACHABLE,
   503: PASSKEY_ERROR_UNREACHABLE,

@@ -156,6 +156,7 @@ describe('wallet package codes', () => {
 describe('errors without a code', () => {
   it.each([
     [0, PASSKEY_ERROR_UNREACHABLE],
+    [408, PASSKEY_ERROR_UNREACHABLE],
     [429, PASSKEY_ERROR_RATE_LIMITED],
     [502, PASSKEY_ERROR_UNREACHABLE],
     [503, PASSKEY_ERROR_UNREACHABLE],
