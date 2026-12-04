@@ -107,8 +107,6 @@ test('the default known orphans are the six of the base branch, and nothing else
   assert.deepEqual(KNOWN_ORPHANS, [
     'compliance-bank-tx-return',
     'compliance-pending-merges',
-    'home-wallet-tile',
-    'login-wallets',
     'support-kyc-file-transfer',
     'test-simulation',
   ]);
