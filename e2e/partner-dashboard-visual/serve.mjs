@@ -12,7 +12,31 @@ const root = resolve(harnessDir, '../..');
 const fixturePath = join(harnessDir, 'fixture-responses.json');
 const logoPath = join(root, 'src/static/assets/logo-dark.svg');
 const indexCssPath = join(root, 'src/index.css');
+const standInDir = join(harnessDir, 'stand-ins');
 const tailwindConfigPath = join(root, 'tailwind.config.js');
+
+const previewStandIns = new Map([
+  [join(root, 'src/App'), 'app.ts'],
+  [join(root, 'src/components/service-notice-banner'), 'service-notice-banner.tsx'],
+  [join(root, 'src/contexts/app-handling.context'), 'app-handling-context.ts'],
+  [join(root, 'src/hooks/app-params.hook'), 'app-params-hook.ts'],
+  [join(root, 'src/hooks/navigation.hook'), 'navigation-hook.ts'],
+]);
+
+export function createPreviewStandInPlugin() {
+  return {
+    name: 'partner-dashboard-preview-stand-ins',
+    setup(build) {
+      build.onResolve({ filter: /^(?:\.{1,2}\/|src\/)/ }, (args) => {
+        const sourcePath = args.path.startsWith('src/')
+          ? resolve(root, args.path)
+          : resolve(args.resolveDir, args.path);
+        const standIn = previewStandIns.get(sourcePath);
+        return standIn ? { path: join(standInDir, standIn) } : undefined;
+      });
+    },
+  };
+}
 
 async function loadTailwindBuilder() {
   const [{ default: postcss }, { default: tailwindcss }, { default: autoprefixer }] = await Promise.all([
@@ -83,6 +107,7 @@ export async function startPreview({
           entryPoints: { entry: join(harnessDir, 'entry.tsx') },
           outdir: directory,
           bundle: true,
+          define: { 'process.env': '{}' },
           format: 'iife',
           platform: 'browser',
           target: ['chrome120'],
@@ -91,6 +116,7 @@ export async function startPreview({
           tsconfig: join(root, 'tsconfig.json'),
           loader: { '.svg': 'file', '.png': 'file', '.woff': 'file', '.woff2': 'file' },
           logLevel: 'info',
+          plugins: [createPreviewStandInPlugin()],
         });
         if (lifecycle.shutdownRequested) return directory;
         const tailwindOutputPath = join(directory, 'tailwind.css');

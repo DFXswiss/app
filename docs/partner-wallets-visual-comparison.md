@@ -3,7 +3,7 @@
 Die ursprüngliche Designvorlage und das neue Frontend zeigen die Partnerstatistik auf Deutsch in CHF. Die Zahlen der
 Designvorlage sind historisch; das Frontend berechnet seine Zahlen aus dem aktuellen Zahlungs-Fixture und zeigt daher
 andere Werte. Die Frontend-Aufnahmen zeigen den sichtbaren Ausschnitt des direkt gerenderten, angemeldeten Dashboards
-mit Abmelden und Sprachwahl im Kopf;
+im echten App-Layout mit Navigationsleiste sowie mit Abmelden und Sprachwahl im Dashboard-Kopf;
 die echte Route zeigt beim Öffnen zuerst die Anmeldung mit der Firmen-Wallet.
 
 ## Desktop (1440 × 1000 Pixel)

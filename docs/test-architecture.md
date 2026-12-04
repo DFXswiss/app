@@ -242,13 +242,17 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   - **Status:** Payment data, wallet answers and company-auth SDK answers are synthetic.
   - **Mechanism:** `e2e/partner-dashboard-visual/fixture.ts` returns the committed payments and supplies the wallet,
     challenge, sign-in and payment functions to the real `PartnerDashboardController`; Playwright does not intercept
-    those SDK calls. The dashboard loading state deliberately leaves the payment promise pending; the signing-in
-    state resolves the account and challenge and leaves the wallet signature promise pending.
+    those SDK calls. The preview renders the real `Layout` and `Navigation`. Its esbuild plugin replaces only `App`,
+    `navigation.hook`, `app-params.hook`, `service-notice-banner` and `app-handling.context` with preview stand-ins so
+    those components do not require the whole app or SDK-backed session contexts. The preview defines `process.env`
+    as an empty object, so every environment variable reads as unset and the build ID falls back to `DEV`. The
+    dashboard loading state deliberately leaves the payment promise pending; the signing-in state resolves the
+    account and challenge and leaves the wallet signature promise pending.
   - **Production:** A browser-wallet extension and `@dfx.swiss/react` call the deployed API, whose company session
     authorizes the partner wallet's customer payments.
   - **Does NOT prove:** A green run does not prove wallet-extension behavior, authentication, an API or database
-    response, session expiry timing, or any website function; it proves only that the fixture states match the
-    committed baselines.
+    response, session expiry timing, navigation-menu contents, embedded or headless modes, or any website function;
+    it proves only that the fixture states match the committed baselines.
 - **The Partner Wallets full-stack spec SQL-seeds the company wallet, payment starting rows and session denylist.**
   - **Component:** `e2e-stack/specs/partner-dashboard.spec.ts`.
   - **Status:** The frontend, API, company signature verification and Postgres are real; the wallet extension and

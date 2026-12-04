@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { createPreviewLifecycle } from './preview-lifecycle.mjs';
-import { startPreview } from './serve.mjs';
+import { createPreviewStandInPlugin, startPreview } from './serve.mjs';
 
 class ProcessHarness extends EventEmitter {
   exitCodes = [];
@@ -28,6 +28,37 @@ function createEvidenceScope(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
+
+test('the esbuild plugin resolves only the five preview stand-ins', () => {
+  const appRoot = join(import.meta.dirname, '../..');
+  let onResolveOptions;
+  let resolveModule;
+  const plugin = createPreviewStandInPlugin();
+  plugin.setup({
+    onResolve: (options, callback) => {
+      onResolveOptions = options;
+      resolveModule = callback;
+    },
+  });
+
+  assert.equal(plugin.name, 'partner-dashboard-preview-stand-ins');
+  assert.equal(onResolveOptions.filter.test('../App'), true);
+  for (const [path, resolveDir, standIn] of [
+    ['../App', join(appRoot, 'src/components'), 'app.ts'],
+    ['./service-notice-banner', join(appRoot, 'src/components'), 'service-notice-banner.tsx'],
+    ['../contexts/app-handling.context', join(appRoot, 'src/components'), 'app-handling-context.ts'],
+    ['src/hooks/app-params.hook', join(appRoot, 'src/components'), 'app-params-hook.ts'],
+    ['../hooks/navigation.hook', join(appRoot, 'src/components'), 'navigation-hook.ts'],
+  ]) {
+    assert.deepEqual(resolveModule({ path, resolveDir }), {
+      path: join(import.meta.dirname, 'stand-ins', standIn),
+    });
+  }
+  assert.equal(
+    resolveModule({ path: '../contexts/layout.context', resolveDir: join(appRoot, 'src/components') }),
+    undefined,
+  );
+});
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');

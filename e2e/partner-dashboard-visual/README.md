@@ -1,8 +1,8 @@
 # Partner Dashboard visual harness
 
-This localhost-only harness renders `PartnerDashboard` and the real partner sign-in screen controller with committed
-synthetic fixtures. It does not exercise a product route, real authentication, an API, a database or any website
-function.
+This localhost-only harness renders `PartnerDashboard` and the real partner sign-in screen controller inside the
+app's real `Layout` and `Navigation`, with committed synthetic fixtures. It does not exercise a product route, real
+authentication, an API, a database or any website function.
 
 The repository's two general Playwright configs deliberately ignore `partner-dashboard-handbook.spec.ts`; this
 directory's dedicated config is its only collector. The orchestrator can prove collection without starting either web
@@ -34,7 +34,11 @@ preview does not trigger sign-in automatically. The preview server accepts only 
 The preview builds `src/index.css` with the repository's installed PostCSS, Tailwind and Autoprefixer packages and
 `tailwind.config.js`, then loads that Tailwind layer before the component bundle's stylesheet. The bundle also carries
 the repository's local `@fontsource-variable/inter` files. This matches the app's global CSS and font setup without a
-network font request; startup fails if the Tailwind layer is not produced.
+network font request; startup fails if the Tailwind layer is not produced. An esbuild plugin replaces only `src/App`,
+`src/hooks/navigation.hook`, `src/hooks/app-params.hook`, `src/components/service-notice-banner` and
+`src/contexts/app-handling.context` with preview stand-ins, so the real layout and navigation can render without the
+whole app or SDK-backed session contexts. The preview defines `process.env` as an empty object, so every environment
+variable reads as unset and the build ID falls back to `DEV`.
 
 Its request handler and path guards have dependency-free source tests:
 
@@ -57,13 +61,13 @@ separately by starting `node e2e/partner-dashboard-visual/serve.mjs` and request
 
 ## Handbook baselines
 
-The handbook spec uses the dashboard component, the real sign-in screen controller, official assets and synthetic
-fixtures. It writes 56 full-page and two viewport-sized Playwright baselines to `e2e/screenshots/baseline/` at 1440
-and 390 CSS pixels. Both widths show the German CHF default; English, French and Italian; EUR and USD; all nine period
-and group combinations; both chart metrics; both expanded data tables; loading, an empty dashboard, an empty chart
-with figures, and a data error with retry. Seven more cases show the signed-out screen, the flow waiting for the browser
-wallet to approve the signature, no wallet, an unregistered address, a rejected signature, a failed sign-in and an
-expired session.
+The handbook spec uses the dashboard component, the real sign-in screen controller, the real app layout and navigation,
+official assets and synthetic fixtures. It writes 56 full-page and two viewport-sized Playwright baselines to
+`e2e/screenshots/baseline/` at 1440 and 390 CSS pixels. Both widths show the German CHF default; English, French and
+Italian; EUR and USD; all nine period and group combinations; both chart metrics; both expanded data tables; loading,
+an empty dashboard, an empty chart with figures, and a data error with retry. Seven more cases show the signed-out
+screen, the flow waiting for the browser wallet to approve the signature, no wallet, an unregistered address, a
+rejected signature, a failed sign-in and an expired session.
 
 The empty dashboard has all-zero metrics and no rows. The empty-chart fixture contains a completed swap, so the
 transaction figures and breakdown remain visible while the volume chart is empty. The local `presentation` query keeps

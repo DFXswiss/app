@@ -1,5 +1,12 @@
-import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
+import { type ReactNode, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { Layout } from '../../src/components/layout';
+import { LayoutConfigProvider } from '../../src/contexts/layout-config.context';
+import { LayoutContextProvider } from '../../src/contexts/layout.context';
+import { useLayoutOptions } from '../../src/hooks/layout-config.hook';
+import { dashboardCopy } from '../../src/partner-wallets/copy';
 import { setupLanguages } from '../../src/translations';
 import { PartnerDashboardController } from '../../src/partner-wallets/partner-dashboard-controller';
 import { PartnerDashboard } from '../../src/partner-wallets/partner-dashboard';
@@ -23,6 +30,27 @@ function pendingUntilAbort(signal: AbortSignal): Promise<never> {
   });
 }
 
+function PreviewPage({ children, language }: { children: ReactNode; language: Language }): JSX.Element {
+  useLayoutOptions({ title: dashboardCopy(language).title, noMaxWidth: true });
+  return <Layout>{children}</Layout>;
+}
+
+function PreviewApp({ children, language }: { children: ReactNode; language: Language }): JSX.Element {
+  const modalRootRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  return (
+    <MemoryRouter initialEntries={['/partner-dashboard']}>
+      <LayoutConfigProvider>
+        <LayoutContextProvider modalRootRef={modalRootRef} scrollRef={scrollRef} rootRef={rootRef}>
+          <PreviewPage language={language}>{children}</PreviewPage>
+        </LayoutContextProvider>
+      </LayoutConfigProvider>
+    </MemoryRouter>
+  );
+}
+
 async function main(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view') ?? 'dashboard';
@@ -32,7 +60,8 @@ async function main(): Promise<void> {
   if (!response.ok) throw new Error(`Unable to load fixture responses: HTTP ${response.status}`);
   const fixtureData = (await response.json()) as FixtureData;
 
-  document.documentElement.lang = language(params.get('language'));
+  const previewLanguage = language(params.get('language'));
+  document.documentElement.lang = previewLanguage;
   const mount = document.getElementById('partner-dashboard-preview');
   if (!mount) throw new Error('Preview mount is missing');
 
@@ -43,7 +72,7 @@ async function main(): Promise<void> {
     const fixture = createSignInFixture(fixtureData, state);
     content = (
       <PartnerDashboardController
-        language={language(params.get('language'))}
+        language={previewLanguage}
         getCompanyChallenge={fixture.getCompanyChallenge}
         getPayments={fixture.getPayments}
         signInCompany={fixture.signInCompany}
@@ -63,29 +92,13 @@ async function main(): Promise<void> {
     content = (
       <PartnerDashboard
         loadPayments={loadPayments}
-        initialLanguage={language(params.get('language'))}
+        initialLanguage={previewLanguage}
         onSignOut={() => undefined}
       />
     );
   }
 
-  createRoot(mount).render(
-    <>
-      <header className="partner-preview-chrome" data-testid="partner-preview-chrome">
-        <img src="/logo.svg" width="74" height="23" alt="DFX" />
-        <span className="partner-preview-menu" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" focusable="false">
-            <path d="M3 18h18v-2H3v2Zm0-5h18v-2H3v2Zm0-7v2h18V6H3Z" />
-          </svg>
-        </span>
-      </header>
-      <div className="partner-preview-scroll" data-testid="partner-preview-scroll">
-        <div className="partner-preview-content">
-          <div className="partner-preview-column">{content}</div>
-        </div>
-      </div>
-    </>,
-  );
+  createRoot(mount).render(<PreviewApp language={previewLanguage}>{content}</PreviewApp>);
 }
 
 void main().catch((error: unknown) => {

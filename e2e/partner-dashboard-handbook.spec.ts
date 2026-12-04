@@ -267,12 +267,12 @@ async function openSignInCase(page: Page, viewport: PreviewViewport, state: Sign
 async function exposeWholeDocument(page: Page): Promise<void> {
   await page.addStyleTag({
     content: `
-      html, body, #partner-dashboard-preview {
+      html, body, #partner-dashboard-preview, #app-root {
         height: auto !important;
         min-height: 100% !important;
         overflow: visible !important;
       }
-      .partner-preview-scroll {
+      #app-root > .overflow-auto {
         flex: none !important;
         min-height: 0 !important;
         overflow: visible !important;
@@ -282,7 +282,7 @@ async function exposeWholeDocument(page: Page): Promise<void> {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.scrollTo(0, 0);
-    document.querySelector<HTMLElement>('[data-testid="partner-preview-scroll"]')?.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('#app-root > .overflow-auto')?.scrollTo(0, 0);
   });
 }
 

@@ -361,8 +361,6 @@ export interface CreateTransactionOptions {
   buyId?: number;
   /** Sell route id for buy_fiat linkage. Created if missing for sell states. */
   sellId?: number;
-  /** Crypto route id for buy_crypto linkage. A SQL-seeded Crypto route is created if missing for swap states. */
-  swapId?: number;
   /** Crypto-input asset name for a completed swap. Defaults to ETH. */
   swapInputAsset?: string;
   /** Crypto-input blockchain for a completed swap. Defaults to Ethereum. */
@@ -1062,7 +1060,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
   let jwt = options.jwt;
   let buyId = options.buyId;
   let sellId = options.sellId;
-  let swapId = options.swapId;
+  let swapId: number | undefined;
 
   if (!userId || !userDataId) {
     // waiting_for_payment_buy creates its own KYC-50 user below. A caller-supplied user is not raised.
@@ -1150,7 +1148,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
     ? await resolveCryptoInputAsset(options.swapInputAsset, options.swapInputBlockchain)
     : undefined;
   const swapOutputAsset = isSwap ? await resolveBuyableAsset() : undefined;
-  if (isSwap && !swapId) {
+  if (isSwap) {
     if (!userId) throw new Error('createTransaction: userId required to create swap route');
     if (!swapInputAsset) throw new Error('createTransaction: completed swap has no crypto input asset');
     if (!swapOutputAsset) throw new Error('createTransaction: completed swap has no crypto output asset');
