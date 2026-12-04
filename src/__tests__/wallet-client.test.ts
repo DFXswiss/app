@@ -251,8 +251,8 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
     const withoutId: OpenPasskey = { token: 'wallet-token', keys, bitcoinNetwork: 'regtest' };
 
-    await expect(client.revoke(withoutId)).resolves.toBe('revoked');
-    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', undefined);
+    await expect(client.revoke(withoutId, { confirmLast: true })).resolves.toBe('revoked');
+    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', undefined, { confirmLast: true });
     await expect(client.exportMnemonic(withoutId)).resolves.toEqual(['word']);
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(undefined);
   });
@@ -267,8 +267,8 @@ describe('createWalletClient', () => {
 
     await expect(client.syncAddresses(session, keys)).resolves.toBe('synced');
     expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys);
-    await expect(client.revoke(session)).resolves.toBe('revoked');
-    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'));
+    await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
+    expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
     expect(mockAuth.credentials).toHaveBeenCalledWith('wallet-token');
     await expect(client.exportMnemonic(session)).resolves.toEqual(['word']);

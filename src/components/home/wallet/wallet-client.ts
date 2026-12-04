@@ -85,7 +85,9 @@ export function createWalletClient() {
     register: async (walletName: string): Promise<OpenPasskey> => open(await auth.register({ walletName })),
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
-    revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),
+    // confirmLast only after the sheet showed that this is the last passkey; wallet-api refuses it otherwise.
+    revoke: (session: OpenPasskey, options: { confirmLast: boolean }) =>
+      auth.revoke(session.token, credentialBytesOf(session), options),
     credentials: (session: OpenPasskey) => auth.credentials(session.token),
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
