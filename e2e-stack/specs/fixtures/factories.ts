@@ -343,7 +343,13 @@ export interface CreateSwapResult {
 }
 
 export type TransactionState =
-  'completed_buy' | 'pending_buy' | 'waiting_for_payment_buy' | 'completed_sell' | 'pending_sell' | 'bank_tx_only';
+  | 'completed_buy'
+  | 'pending_buy'
+  | 'waiting_for_payment_buy'
+  | 'completed_sell'
+  | 'pending_sell'
+  | 'completed_swap'
+  | 'bank_tx_only';
 
 export interface CreateTransactionOptions {
   tag?: string;
@@ -355,6 +361,12 @@ export interface CreateTransactionOptions {
   buyId?: number;
   /** Sell route id for buy_fiat linkage. Created if missing for sell states. */
   sellId?: number;
+  /** Crypto route id for buy_crypto linkage. A SQL-seeded Crypto route is created if missing for swap states. */
+  swapId?: number;
+  /** Crypto-input asset name for a completed swap. Defaults to ETH. */
+  swapInputAsset?: string;
+  /** Crypto-input blockchain for a completed swap. Defaults to Ethereum. */
+  swapInputBlockchain?: string;
   /** Fiat output asset persisted for a completed sell. Omitted to preserve the existing sparse seed. */
   sellOutputFiat?: string;
   amount?: number;
@@ -373,6 +385,7 @@ export interface CreateTransactionResult {
   cryptoInputId?: number;
   buyId?: number;
   sellId?: number;
+  swapId?: number;
   userId?: number;
   userDataId?: number;
   /**
@@ -651,6 +664,22 @@ async function resolveBuyableAsset(
   );
   if (!any) throw new Error('No buyable asset found in seed data (GET /asset / asset table)');
   return any;
+}
+
+async function resolveCryptoInputAsset(
+  name = 'ETH',
+  blockchain = 'Ethereum',
+): Promise<{ id: number; name: string; blockchain: string }> {
+  const asset = await queryOne<{ id: number; name: string; blockchain: string }>(
+    `SELECT id, name, blockchain
+     FROM asset
+     WHERE name = $1 AND blockchain = $2
+     ORDER BY id ASC
+     LIMIT 1`,
+    [name, blockchain],
+  );
+  if (!asset) throw new Error(`Crypto input asset "${name}" on "${blockchain}" not found in seed data`);
+  return asset;
 }
 
 /** Resolve a sellable fiat id (default CHF). */
@@ -952,6 +981,42 @@ export async function createSwap(jwt: string, options: CreateSwapOptions = {}): 
   return { swapId, assetId: asset.id };
 }
 
+async function createSeededSwapRoute(userId: number, assetId: number, blockchain: string): Promise<number> {
+  const deposit = await queryOne<{ id: number }>(
+    `SELECT d.id
+     FROM deposit d
+     LEFT JOIN deposit_route r ON r."depositId" = d.id
+     WHERE r.id IS NULL
+       AND d.blockchains LIKE $1
+     ORDER BY d.id ASC
+     LIMIT 1`,
+    [`%${blockchain}%`],
+  );
+  if (!deposit) {
+    throw new Error(`No unused deposit address for completed swap input blockchain "${blockchain}"`);
+  }
+
+  const targetAssetColumn = (await hasColumn('deposit_route', 'targetAssetId'))
+    ? 'targetAssetId'
+    : (await hasColumn('deposit_route', 'assetId'))
+      ? 'assetId'
+      : undefined;
+  return insertReturningId(
+    'deposit_route',
+    [
+      'type',
+      'active',
+      'volume',
+      'depositId',
+      'userId',
+      'annualVolume',
+      'monthlyVolume',
+      ...(targetAssetColumn ? [targetAssetColumn] : []),
+    ],
+    ['Crypto', true, 0, deposit.id, userId, 0, 0, ...(targetAssetColumn ? [assetId] : [])],
+  );
+}
+
 async function userFromJwt(jwt: string): Promise<{ id: number; userDataId: number; address: string }> {
   // Decode JWT payload without verifying (test-only) to get user/account ids.
   const part = jwt.split('.')[1];
@@ -997,6 +1062,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
   let jwt = options.jwt;
   let buyId = options.buyId;
   let sellId = options.sellId;
+  let swapId = options.swapId;
 
   if (!userId || !userDataId) {
     // waiting_for_payment_buy creates its own KYC-50 user below. A caller-supplied user is not raised.
@@ -1078,10 +1144,21 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
 
   const isBuy = state === 'completed_buy' || state === 'pending_buy';
   const isSell = state === 'completed_sell' || state === 'pending_sell';
-  const isComplete = state === 'completed_buy' || state === 'completed_sell';
+  const isSwap = state === 'completed_swap';
+  const isComplete = state === 'completed_buy' || state === 'completed_sell' || isSwap;
+  const swapInputAsset = isSwap
+    ? await resolveCryptoInputAsset(options.swapInputAsset, options.swapInputBlockchain)
+    : undefined;
+  const swapOutputAsset = isSwap ? await resolveBuyableAsset() : undefined;
+  if (isSwap && !swapId) {
+    if (!userId) throw new Error('createTransaction: userId required to create swap route');
+    if (!swapInputAsset) throw new Error('createTransaction: completed swap has no crypto input asset');
+    if (!swapOutputAsset) throw new Error('createTransaction: completed swap has no crypto output asset');
+    swapId = await createSeededSwapRoute(userId, swapOutputAsset.id, swapInputAsset.blockchain);
+  }
 
-  const sourceType = isSell ? 'CryptoInput' : 'BankTx';
-  const type = isBuy ? 'BuyCrypto' : isSell ? 'BuyFiat' : undefined;
+  const sourceType = isSell || isSwap ? 'CryptoInput' : 'BankTx';
+  const type = isBuy || isSwap ? 'BuyCrypto' : isSell ? 'BuyFiat' : undefined;
   const txUid = uid('T', tag);
 
   // transaction: NOT NULL sourceType, uid (transaction.entity.ts)
@@ -1104,7 +1181,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
       type ?? null,
       txUid,
       amount,
-      options.inputAsset ?? (isBuy ? 'CHF' : 'ETH'),
+      isSwap ? swapInputAsset?.name : options.inputAsset ?? (isBuy ? 'CHF' : 'ETH'),
       options.amlCheck ?? (isComplete ? 'Pass' : 'Pending'),
       userId,
       userDataId,
@@ -1150,15 +1227,48 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
     );
   }
 
-  if (isBuy) {
+  if (isSwap && swapInputAsset) {
+    cryptoInputId = await insertReturningId(
+      'crypto_input',
+      [
+        'inTxId',
+        'amount',
+        'isConfirmed',
+        'addressAddress',
+        'addressBlockchain',
+        'destinationAddressAddress',
+        'destinationAddressBlockchain',
+        'assetId',
+        'status',
+        'purpose',
+        'transactionId',
+      ],
+      [
+        `e2e-intx-${tag}`,
+        amount,
+        true,
+        `0xfrom${tag}`.slice(0, 42).padEnd(42, '0'),
+        swapInputAsset.blockchain,
+        `0xto${tag}`.slice(0, 42).padEnd(42, '0'),
+        swapInputAsset.blockchain,
+        swapInputAsset.id,
+        'Completed',
+        'BuyCrypto',
+        transactionId,
+      ],
+    );
+  }
+
+  if (isBuy || isSwap) {
     // buy_crypto: NOT NULL transactionId (JoinColumn), version; defaults for status/isComplete/amlPostProcessed
-    const asset = await resolveBuyableAsset();
+    const asset = swapOutputAsset ?? (await resolveBuyableAsset());
     buyCryptoId = await insertReturningId(
       'buy_crypto',
       [
         'transactionId',
         'bankTxId',
         'buyId',
+        ...(isSwap ? ['cryptoInputId', 'cryptoRouteId'] : []),
         'version',
         'status',
         'isComplete',
@@ -1181,7 +1291,8 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
       [
         transactionId,
         bankTxId ?? null,
-        buyId ?? null,
+        isSwap ? null : buyId ?? null,
+        ...(isSwap ? [cryptoInputId, swapId] : []),
         1,
         isComplete ? 'Complete' : 'Created',
         isComplete,
@@ -1189,9 +1300,9 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
         options.amlCheck ?? (isComplete ? 'Pass' : 'Pending'),
         options.amlReason ?? null,
         amount,
-        options.inputAsset ?? 'CHF',
+        isSwap ? swapInputAsset?.name : options.inputAsset ?? 'CHF',
         amount,
-        options.inputAsset ?? 'CHF',
+        isSwap ? swapInputAsset?.name : options.inputAsset ?? 'CHF',
         amount,
         amount,
         isComplete ? amount * 0.001 : null,
@@ -1291,6 +1402,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
     cryptoInputId,
     buyId,
     sellId,
+    swapId,
     userId,
     userDataId,
   };

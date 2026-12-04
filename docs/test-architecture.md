@@ -260,18 +260,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
     company wallet with its own customer and distinctive payment verifies that the API and dashboard keep the tenant
     boundary. Two completed buys are moved to opposite sides of an ISO-week boundary to prove weekly grouping, and a
     mismatched injected signing key makes the real sign-in endpoint reject the company login. Further dedicated
-    wallets cover the `KycClientCompany` role, a 1,001-payment data set inserted with one
-    `generate_series` statement per payment table, and a completed `buy_crypto` row whose unknown `inputAsset` makes
-    the real payments endpoint fail until the spec repairs it to `CHF` and clicks Retry. For session expiry it
+    wallets cover the `KycClientCompany` role, and one dedicated wallet has a completed crypto-to-crypto swap whose
+    Crypto route, `crypto_input` and completed `buy_crypto` are SQL-written by `createTransaction`. A 1,001-payment
+    data set is inserted with one `generate_series` statement per payment table, and a completed `buy_crypto` row
+    whose unknown `inputAsset` makes the real payments endpoint fail until the spec repairs it to `CHF` and clicks
+    Retry. For session expiry it
     temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API cron to reload
     it. Every prior customer association and setting value is restored and all dedicated wallets, bulk rows and
     tracked factory data are removed afterwards.
   - **Production:** A real browser extension signs the company challenge, partner onboarding owns the wallet address
     and customer association, and bank/chain processing jobs create completed transactions.
   - **Does NOT prove:** A green run does not prove a real extension, partner onboarding, transaction arrival or
-    processing, the migration chain, natural JWT expiry, a network-failure retry, or a completed swap because the
-    expired-session, payment, paging, retry and weekly-grouping paths begin from SQL-written starting state and the
-    available swap factory creates only a route, not a completed payment.
+    processing, the migration chain, natural JWT expiry, or a network-failure retry; the completed buy, sell and swap
+    rows and the expired-session, paging, retry and weekly-grouping paths begin from SQL-written starting state.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes

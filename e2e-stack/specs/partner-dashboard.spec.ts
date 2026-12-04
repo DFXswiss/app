@@ -23,6 +23,7 @@ const otherPartnerWallet = testWallet(902);
 const pagingPartnerWallet = testWallet(903);
 const recoverableErrorPartnerWallet = testWallet(904);
 const kycClientPartnerWallet = testWallet(905);
+const completedSwapPartnerWallet = testWallet(907);
 let partnerWalletId: number | undefined;
 let otherPartnerWalletId: number | undefined;
 let seededCustomers: Array<{ id: number; walletId: number | null }> = [];
@@ -654,6 +655,121 @@ test.describe('Partner Wallets dashboard', () => {
       await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*246\.00 CHF/u);
       await expect(page.getByTestId('kpi-volume')).not.toContainText('1,250');
       await expect(page.getByTestId('kpi-volume')).not.toContainText('7,777');
+    } finally {
+      await cleanupDedicatedPartner(partner);
+    }
+  });
+
+  test('counts a completed swap without adding it to fiat volume', async ({ page }) => {
+    const partner = await createDedicatedPartner(completedSwapPartnerWallet, 'partner-dashboard-completed-swap');
+
+    try {
+      const completedBuy = await createTransaction({
+        tag: 'partner-dashboard-swap-buy',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: 100,
+        inputAsset: 'CHF',
+      });
+      if (completedBuy.buyCryptoId === undefined) throw new Error('completed buy_crypto row was not inserted');
+      const buyOutput = await queryOne<{ name: string; blockchain: string }>(
+        `SELECT asset.name, asset.blockchain
+         FROM buy_crypto
+         JOIN asset ON asset.id = buy_crypto."outputAssetId"
+         WHERE buy_crypto.id = $1`,
+        [completedBuy.buyCryptoId],
+      );
+      if (!buyOutput) throw new Error('completed buy output asset was not found');
+      const swapInput = await queryOne<{ name: string; blockchain: string }>(
+        `SELECT asset.name, asset.blockchain
+         FROM asset
+         WHERE asset.blockchain IS NOT NULL
+           AND asset.blockchain <> $1
+           AND EXISTS (
+             SELECT 1
+             FROM deposit
+             LEFT JOIN deposit_route ON deposit_route."depositId" = deposit.id
+             WHERE deposit_route.id IS NULL
+               AND deposit.blockchains LIKE '%' || asset.blockchain || '%'
+           )
+         ORDER BY asset.id ASC
+         LIMIT 1`,
+        [buyOutput.blockchain],
+      );
+      if (!swapInput) throw new Error(`no swap input asset differs from buy blockchain ${buyOutput.blockchain}`);
+      await createTransaction({
+        tag: 'partner-dashboard-completed-swap',
+        state: 'completed_swap',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: 1,
+        swapInputAsset: swapInput.name,
+        swapInputBlockchain: swapInput.blockchain,
+      });
+
+      const paymentsResponse = page.waitForResponse(
+        (response) => response.status() === 200 && new URL(response.url()).pathname === '/v2/kyc/client/payments',
+      );
+      await signIn(page, partner.wallet);
+      const apiPayments = (await (await paymentsResponse).json()) as Array<{
+        inputAsset?: unknown;
+        inputBlockchain?: unknown;
+        outputAsset?: unknown;
+        outputBlockchain?: unknown;
+        type?: unknown;
+      }>;
+      expect(apiPayments).toHaveLength(2);
+      const swapPayments = apiPayments.filter(({ type }) => type === 'Swap');
+      expect(swapPayments).toHaveLength(1);
+      expect(swapPayments[0]).toMatchObject({
+        inputAsset: swapInput.name,
+        inputBlockchain: swapInput.blockchain,
+      });
+      const buyPayment = apiPayments.find(({ type }) => type === 'Buy');
+      if (!buyPayment) throw new Error('completed buy was not returned by the payments API');
+      const buyAssetLabel = `${String(buyPayment.outputAsset)} (${String(buyPayment.outputBlockchain)})`;
+      const swapAssetLabel = `${swapInput.name} (${swapInput.blockchain})`;
+      expect(swapAssetLabel).not.toBe(buyAssetLabel);
+
+      await page.getByTestId('lang-en').click();
+      await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*2/u);
+      await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*100\.00 CHF/u);
+      await expect(page.getByTestId('kpi-avg')).toHaveText(/Average transaction volume\s*100\.00 CHF/u);
+      expect(await breakdownRows(page, 'bars-assets')).toEqual([
+        [buyAssetLabel, '100.00 CHF', '(1)'],
+        [swapAssetLabel, '0.00 CHF', '(1)'],
+      ]);
+      expect(await breakdownRows(page, 'bars-blockchains')).toEqual([
+        [String(buyPayment.outputBlockchain), '100.00 CHF', '(1)'],
+        [swapInput.blockchain, '0.00 CHF', '(1)'],
+      ]);
+      expect(await breakdownRows(page, 'bars-payment-methods')).toEqual([
+        ['Bank transfer', '100.00 CHF', '(1)'],
+        ['On-chain', '0.00 CHF', '(1)'],
+      ]);
+      expect(await breakdownRows(page, 'bars-fiat')).toEqual([['CHF', '100.00 CHF', '(1)']]);
+
+      const chart = page.getByTestId('partner-metric-chart');
+      await chart.getByRole('tab', { name: 'Transactions' }).click();
+      await chart.getByRole('button', { name: 'Show as table' }).click();
+      const table = chart.getByRole('table', { name: 'Transaction history' });
+      await expect(table).toBeVisible();
+      const headers = await table
+        .locator('thead th')
+        .evaluateAll((cells) => cells.map((cell) => cell.textContent?.trim() ?? ''));
+      expect(headers).toEqual(['Date', 'Buy', 'Sell', 'Swap', 'Total']);
+      const columns = await table
+        .locator('tbody tr')
+        .evaluateAll((rows) =>
+          rows.map((row) => Array.from(row.querySelectorAll('td'), (cell) => Number(cell.textContent?.trim() ?? '0'))),
+        );
+      const swapColumn = headers.indexOf('Swap') - 1;
+      const totalColumn = headers.indexOf('Total') - 1;
+      expect(columns.reduce((sum, row) => sum + row[swapColumn], 0)).toBe(1);
+      expect(columns.reduce((sum, row) => sum + row[totalColumn], 0)).toBe(2);
     } finally {
       await cleanupDedicatedPartner(partner);
     }
