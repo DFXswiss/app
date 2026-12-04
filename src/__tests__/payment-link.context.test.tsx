@@ -10,11 +10,23 @@ const mockCloseServices = jest.fn();
 const mockStartTimer = jest.fn();
 const mockPaymentPolling = { init: jest.fn(), stop: jest.fn() };
 const mockWaitPolling = { init: jest.fn(), stop: jest.fn() };
+const mockMetaMask = {
+  isInstalled: jest.fn(),
+  getWalletType: jest.fn(),
+  requestAccount: jest.fn(),
+  requestBlockchain: jest.fn(),
+  createTransaction: jest.fn(),
+  readBalance: jest.fn(),
+};
 const mockLnurlDecode = jest.fn();
+const mockEvmDecodeUri = jest.fn();
 let mockSearchParams = new URLSearchParams();
 let mockRedirectUri: string | undefined;
+let mockAssets = new Map<string, unknown[]>();
+let mockAssetsLoading = false;
 
 jest.mock('@dfx.swiss/react', () => ({
+  AssetType: { COIN: 'Coin', TOKEN: 'Token' },
   Blockchain: { ETHEREUM: 'Ethereum', POLYGON: 'Polygon', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: {
     PENDING: 'Pending',
@@ -27,6 +39,7 @@ jest.mock('@dfx.swiss/react', () => ({
     LIGHTNING_BOLT11: 'LightningBolt11',
     PAY_TO_ADDRESS: 'PayToAddress',
   },
+  useAssetContext: () => ({ assets: mockAssets, assetsLoading: mockAssetsLoading }),
   usePaymentRoutes: () => ({
     assignPaymentLink: mockAssignPaymentLink,
     getPaymentMerchantInfo: mockGetPaymentMerchantInfo,
@@ -63,6 +76,13 @@ jest.mock('src/hooks/countdown.hook', () => ({
 
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
+jest.mock('src/hooks/wallets/metamask.hook', () => ({
+  WalletType: { IN_APP_BROWSER: 'InAppBrowser', META_MASK: 'MetaMask' },
+  useMetaMask: () => mockMetaMask,
+}));
+
+jest.mock('src/util/evm', () => ({ Evm: { decodeUri: (uri: string) => mockEvmDecodeUri(uri) } }));
+
 jest.mock('src/util/lnurl', () => ({
   Lnurl: {
     decode: (value: string) => mockLnurlDecode(value),
@@ -97,6 +117,11 @@ const merchantInfo = {
 
 const ocpStandard = { id: 'OpenCryptoPay', label: 'OCP', description: 'ocp' };
 const p2aStandard = { id: 'PayToAddress', label: 'P2A', description: 'p2a' };
+
+const ethAsset = { name: 'ETH', blockchain: 'Ethereum', type: 'Coin' };
+const usdtAsset = { name: 'USDT', blockchain: 'Ethereum', type: 'Token' };
+const deuroAsset = { name: 'dEURO', blockchain: 'Ethereum', type: 'Token' };
+const zchfAsset = { name: 'ZCHF', blockchain: 'Ethereum', type: 'Token' };
 
 function quoted(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -190,7 +215,11 @@ describe('PaymentLinkProvider', () => {
     requestedUrls = [];
     mockSearchParams = new URLSearchParams();
     mockRedirectUri = undefined;
+    mockAssets = new Map();
+    mockAssetsLoading = false;
     mockStoreGet.mockReturnValue(undefined);
+    mockMetaMask.isInstalled.mockReturnValue(false);
+    mockMetaMask.getWalletType.mockReturnValue(undefined);
     mockStandards([]);
   });
 
@@ -688,16 +717,190 @@ describe('PaymentLinkProvider', () => {
     });
   });
 
-  // The backend accepts an EVM payment only as a signed transaction it broadcasts itself (DFXswiss/backend#6454).
-  // The provider has no in-app wallet payment any more, so it never posts to /lnurlp/tx/.
-  describe('EVM quote', () => {
-    it('offers no in-app payment and sends no /lnurlp/tx/ request', async () => {
+  describe('MetaMask in-app browser', () => {
+    function inAppBrowser(blockchain = 'Ethereum'): void {
+      mockMetaMask.isInstalled.mockReturnValue(true);
+      mockMetaMask.getWalletType.mockReturnValue('InAppBrowser');
+      mockMetaMask.requestAccount.mockResolvedValue('0xabc');
+      mockMetaMask.requestBlockchain.mockResolvedValue(blockchain);
+    }
+
+    const ethereumAmounts = [
+      {
+        method: 'Ethereum',
+        minFee: 7,
+        assets: [
+          { asset: 'ZCHF' },
+          { asset: 'dEURO', amount: 3 },
+          { asset: 'USDT', amount: 5 },
+          { asset: 'XYZ', amount: 1 },
+        ],
+      },
+    ];
+
+    it.each([
+      ['not installed', () => mockMetaMask.isInstalled.mockReturnValue(false)],
+      ['another wallet type', () => mockMetaMask.getWalletType.mockReturnValue('MetaMask')],
+      ['assets still loading', () => (mockAssetsLoading = true)],
+    ])('does not load MetaMask info when %s', async (_case, setup) => {
+      inAppBrowser();
+      setup();
+
+      const context = await renderWithPayRequest(quoted());
+
+      expect(mockMetaMask.requestAccount).not.toHaveBeenCalled();
+      expect(context.current().metaMaskInfo).toBeUndefined();
+    });
+
+    it('picks the first asset with enough balance, dEURO first', async () => {
+      inAppBrowser();
+      mockAssets = new Map([['Ethereum', [usdtAsset, deuroAsset, zchfAsset]]]);
+      mockMetaMask.readBalance.mockImplementation(async (asset: { name: string }) => ({
+        amount: asset.name === 'USDT' ? 10 : 1,
+      }));
+
+      const context = await renderWithPayRequest(quoted({ transferAmounts: ethereumAmounts }));
+
+      await waitFor(() =>
+        expect(context.current().metaMaskInfo).toEqual({
+          accountAddress: '0xabc',
+          transferAsset: usdtAsset,
+          transferAmount: 5,
+          minFee: 7,
+        }),
+      );
+      expect(mockMetaMask.readBalance.mock.calls.map(([asset]) => asset.name)).toEqual(['dEURO', 'ZCHF', 'USDT']);
+      expect(context.current().isLoadingMetaMask).toBe(false);
+    });
+
+    it.each([
+      ['no account', () => mockMetaMask.requestAccount.mockResolvedValue(undefined), 'Failed to get account'],
+      ['no blockchain', () => mockMetaMask.requestBlockchain.mockResolvedValue(undefined), 'Failed to get account'],
+      [
+        'a blockchain the request does not offer',
+        () => mockMetaMask.requestBlockchain.mockResolvedValue('Base'),
+        'Selected blockchain is not supported',
+      ],
+    ])('reports %s', async (_case, setup, message) => {
+      inAppBrowser();
+      setup();
+
+      const context = await renderWithPayRequest(quoted());
+
+      await waitFor(() => expect(context.current().metaMaskError).toBe(message));
+      expect(context.current().metaMaskInfo).toBeUndefined();
+    });
+
+    it('rejects Ethereum when the quote expires within a minute', async () => {
+      inAppBrowser();
+      const quote = { id: 'quote-1', expiration: new Date(Date.now() + 30 * 1000).toISOString(), payment: 'pay-1' };
+
+      const context = await renderWithPayRequest(quoted({ quote }));
+
+      await waitFor(() => expect(context.current().metaMaskError).toBe('Selected blockchain is not supported'));
+    });
+
+    it('reports that no asset has enough balance', async () => {
+      inAppBrowser('Polygon');
+      mockAssets = new Map([['Ethereum', [usdtAsset]]]);
+
       const context = await renderWithPayRequest(
-        quoted({ transferAmounts: [{ method: 'Ethereum', minFee: 7, assets: [{ asset: 'USDT', amount: 5 }] }] }),
+        quoted({
+          transferAmounts: [
+            {
+              method: 'Polygon',
+              minFee: 0,
+              assets: [
+                { asset: 'USDT', amount: 5 },
+                { asset: 'XYZ', amount: 1 },
+              ],
+            },
+          ],
+        }),
       );
 
-      expect(context.current()).not.toHaveProperty('payWithMetaMask');
-      expect(fetchJsonUrls().some((value) => value.includes('/lnurlp/tx/'))).toBe(false);
+      await waitFor(() =>
+        expect(context.current().metaMaskError).toBe(
+          'InApp Browser Payment is not yet activated. This function is still under development.',
+        ),
+      );
+      expect(mockMetaMask.readBalance).not.toHaveBeenCalled();
+    });
+
+    describe('payWithMetaMask', () => {
+      async function readyToPay(asset: { name: string }, callbackAnswer: unknown) {
+        inAppBrowser();
+        mockAssets = new Map([['Ethereum', [asset]]]);
+        mockMetaMask.readBalance.mockResolvedValue({ amount: 100 });
+        const context = await renderWithPayRequest(
+          quoted({ transferAmounts: [{ method: 'Ethereum', minFee: 7, assets: [{ asset: asset.name, amount: 2 }] }] }),
+          [
+            ['/lnurlp/cb/', callbackAnswer],
+            ['/lnurlp/tx/', {}],
+          ],
+        );
+        await waitFor(() => expect(context.current().metaMaskInfo).toBeDefined());
+        return context;
+      }
+
+      it('does nothing without MetaMask info', async () => {
+        const context = await renderWithPayRequest(quoted());
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
+      });
+
+      it('does nothing without a quote', async () => {
+        const context = await renderWithPayRequest({ id: 'pl-1' });
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
+      });
+
+      it('sends a coin to the address of the payment URI and reports the transaction', async () => {
+        const context = await readyToPay(ethAsset, { uri: 'ethereum:coin' });
+        mockEvmDecodeUri.mockReturnValue({ address: '0xshop', amount: '2000' });
+        mockMetaMask.createTransaction.mockResolvedValue('0xtx');
+
+        await act(async () => context.current().payWithMetaMask());
+
+        const [amount, asset, from, to, options] = mockMetaMask.createTransaction.mock.calls[0];
+        expect(amount.toString()).toBe('2000');
+        expect([asset, from, to, options]).toEqual([ethAsset, '0xabc', '0xshop', { isWeiAmount: true, gasPrice: 7 }]);
+        expect(mockEvmDecodeUri).toHaveBeenCalledWith('ethereum:coin');
+        expect(fetchJsonUrls()).toContain(
+          'https://api.example.com/v1/lnurlp/tx/pl_1/?quote=quote-1&method=Ethereum&tx=0xtx',
+        );
+        expect(context.current().isMetaMaskPaying).toBe(false);
+        expect(context.current().metaMaskError).toBeUndefined();
+      });
+
+      it('sends a token to its contract address', async () => {
+        const context = await readyToPay(usdtAsset, { uri: 'ethereum:token' });
+        mockEvmDecodeUri.mockReturnValue({ address: '0xshop', tokenContractAddress: '0xusdt', amount: '5' });
+        mockMetaMask.createTransaction.mockResolvedValue('0xtx');
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(mockMetaMask.createTransaction.mock.calls[0][3]).toBe('0xusdt');
+      });
+
+      it.each([
+        ['no payment URI', { statusCode: 409 }, undefined],
+        ['an undecodable payment URI', { uri: 'ethereum:bad' }, undefined],
+        ['a payment URI without amount', { uri: 'ethereum:bad' }, { address: '0xshop' }],
+      ])('reports %s', async (_case, callbackAnswer, decoded) => {
+        const context = await readyToPay(ethAsset, callbackAnswer);
+        mockEvmDecodeUri.mockReturnValue(decoded);
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBe('Failed to get payment information');
+        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
+        expect(context.current().isMetaMaskPaying).toBe(false);
+      });
     });
   });
 

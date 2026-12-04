@@ -462,19 +462,6 @@ test.describe('Payment links / routes / invoice', () => {
     expect(seen.some((url) => url.includes('/map/places?shopName=SPAR&country=CH'))).toBe(true);
   });
 
-  test.fixme('/pl: an EVM quote in a wallet browser offers no Pay button, sends no /lnurlp/tx/', async () => {
-    // Open gap, not a harness limitation that a stub may paper over. The API accepts an EVM
-    // payment-link payment only as a signed transaction it broadcasts itself (DFXswiss/backend#6454),
-    // and the page no longer offers an in-app wallet payment (DFXswiss/app#1744). Proving that here
-    // needs the local API to quote an EVM method, and it quotes none: under ENVIRONMENT=loc
-    // PaymentLinkFeeService.getMinFee answers `undefined` for every chain (api
-    // payment-link-fee.service.ts, the `Environment.LOC` guard), so createTransferAmount adds no
-    // asset and createPayRequest ends in `404 No BTC transfer amount found` -- the same gap the /pl
-    // cases above run into. Closing it needs a minimum-fee mock in the API's loc mode; then this case
-    // seeds an EVM payment link, opens it with a MetaMask in-app user agent and the injected wallet,
-    // and checks the scan hint, no `Pay` button, no `/lnurlp/tx/` request and no wallet call.
-  });
-
   // =========================================================================
   // /pl/assign
   // =========================================================================

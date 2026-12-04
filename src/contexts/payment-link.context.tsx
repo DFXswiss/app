@@ -1,11 +1,15 @@
 import {
   ApiError,
+  AssetType,
   Blockchain,
   PaymentLinkMerchantInfo,
   PaymentLinkPaymentStatus,
   PaymentStandardType,
+  useAssetContext,
   usePaymentRoutes,
 } from '@dfx.swiss/react';
+import BigNumber from 'bignumber.js';
+import { addMinutes } from 'date-fns';
 import {
   createContext,
   MutableRefObject,
@@ -19,8 +23,11 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import { Api } from 'src/config/api';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
+import { AssetBalance } from 'src/contexts/balance.context';
 import {
+  Amount,
   ExtendedPaymentLinkStatus,
+  MetaMaskInfo,
   NoPaymentLinkPaymentStatus,
   PaymentLinkPayRequest,
   PaymentLinkPayTerminal,
@@ -28,11 +35,13 @@ import {
 } from 'src/dto/payment-link.dto';
 import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
+import { Evm } from 'src/util/evm';
 import { Lnurl } from 'src/util/lnurl';
 import { fetchJson, url } from 'src/util/utils';
 import { useAppParams } from '../hooks/app-params.hook';
 import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
 
 async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
   const apiUrl = url({
@@ -61,6 +70,10 @@ interface PaymentLinkInterface {
   paymentIdentifier: string | undefined;
   isLoadingPaymentIdentifier: boolean;
   paymentStatus: ExtendedPaymentLinkStatus;
+  isLoadingMetaMask: boolean;
+  metaMaskInfo: MetaMaskInfo | undefined;
+  metaMaskError: string | undefined;
+  isMetaMaskPaying: boolean;
   paymentHasQuote: (request?: PaymentLinkPayTerminal | PaymentLinkPayRequest) => request is PaymentLinkPayRequest;
   setPaymentIdentifier: (id: string | undefined) => void;
   setSessionApiUrl: (url?: string) => void;
@@ -70,6 +83,7 @@ interface PaymentLinkInterface {
     selectedPaymentMethod?: Blockchain,
     selectedAsset?: string,
   ) => Promise<void>;
+  payWithMetaMask: () => Promise<void>;
   assignLink: (externalId: string, publicName: string) => Promise<void>;
 }
 
@@ -81,11 +95,15 @@ export function usePaymentLinkContext(): PaymentLinkInterface {
 
 export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const { navigate } = useNavigation();
+  const { assets, assetsLoading } = useAssetContext();
   const { timer, startTimer } = useCountdown();
   const { closeServices } = useAppHandlingContext();
   const { paymentLinkApiUrlStore } = useSessionStore();
   const { redirectUri } = useAppParams();
   const { assignPaymentLink, getPaymentMerchantInfo } = usePaymentRoutes();
+
+  const { isInstalled, getWalletType, requestAccount, requestBlockchain, createTransaction, readBalance } =
+    useMetaMask();
 
   const { init: initPaymentPolling, stop: stopPaymentPolling } = usePolling();
   const { init: initWaitPolling, stop: stopWaitPolling } = usePolling({ timeInterval: 2000 });
@@ -103,6 +121,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
 
   const [paymentIdentifier, setPaymentIdentifier] = useState<string>();
   const [isLoadingPaymentIdentifier, setIsLoadingPaymentIdentifier] = useState(false);
+
+  const [isLoadingMetaMask, setIsLoadingMetaMask] = useState(false);
+  const [metaMaskInfo, setMetaMaskInfo] = useState<MetaMaskInfo>();
+  const [isMetaMaskPaying, setIsMetaMaskPaying] = useState(false);
+  const [metaMaskError, setMetaMaskError] = useState<string>();
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
 
@@ -206,6 +229,15 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       isCurrent = false;
     };
   }, [merchantUrlParam]);
+
+  // MetaMask in-app browser
+  useEffect(() => {
+    if (hasQuote(payRequest) && isInstalled() && getWalletType() === WalletType.IN_APP_BROWSER && !assetsLoading) {
+      loadMetaMaskInfo(payRequest);
+    } else {
+      setMetaMaskInfo(undefined);
+    }
+  }, [payRequest, isInstalled, getWalletType, assetsLoading]);
 
   async function fetchPayRequest(url: string): Promise<void> {
     setError(undefined);
@@ -396,6 +428,104 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     return `${urlObj.origin}${newPath}?${newParams.toString()}`;
   }
 
+  // --- META MASK IN-APP BROWSER --- //
+  async function loadMetaMaskInfo(payRequest: PaymentLinkPayRequest) {
+    setIsLoadingMetaMask(true);
+
+    try {
+      const address = await requestAccount();
+      const blockchain = await requestBlockchain();
+      if (!address || !blockchain) throw new Error('Failed to get account');
+
+      const hasShortExpiration = new Date(payRequest.quote.expiration) < addMinutes(new Date(), 1);
+
+      const matchingTransferAmount = payRequest.transferAmounts.find((item) => item.method === blockchain);
+      if (!matchingTransferAmount || (hasShortExpiration && blockchain === Blockchain.ETHEREUM))
+        throw new Error('Selected blockchain is not supported');
+
+      const transferAsset = await findAssetWithBalance(
+        address,
+        blockchain as Blockchain,
+        matchingTransferAmount.assets,
+      );
+      if (!transferAsset)
+        throw new Error('InApp Browser Payment is not yet activated. This function is still under development.');
+
+      setMetaMaskInfo({
+        accountAddress: address,
+        transferAsset: transferAsset.asset,
+        transferAmount: transferAsset.amount,
+        minFee: matchingTransferAmount.minFee,
+      });
+    } catch (e) {
+      const error = e as Error;
+      setMetaMaskError(error.message);
+    } finally {
+      setIsLoadingMetaMask(false);
+    }
+  }
+
+  async function findAssetWithBalance(
+    address: string,
+    blockchain: Blockchain,
+    transferAmounts: Amount[],
+  ): Promise<AssetBalance | undefined> {
+    transferAmounts.sort((a, b) => (a.asset === 'dEURO' ? -1 : b.asset === 'dEURO' ? 1 : 0));
+
+    for (const transferAmount of transferAmounts) {
+      const asset = assets.get(blockchain)?.find((a) => a.name === transferAmount.asset);
+      if (!asset) continue;
+
+      const balance = await readBalance(asset, address, true);
+      if (transferAmount.amount && balance.amount >= transferAmount.amount)
+        return { asset: asset, amount: transferAmount.amount };
+    }
+  }
+
+  async function payWithMetaMask() {
+    if (!hasQuote(payRequest) || !metaMaskInfo) return;
+
+    setIsMetaMaskPaying(true);
+
+    try {
+      const asset = metaMaskInfo.transferAsset;
+
+      const paymentUri = await invokeCallback(
+        url({
+          base: payRequest.callback,
+          params: new URLSearchParams({
+            quote: payRequest.quote.id,
+            method: asset.blockchain,
+            asset: asset.name,
+          }),
+        }),
+      );
+      if (!paymentUri) throw new Error('Failed to get payment information');
+
+      const paymentData = Evm.decodeUri(paymentUri);
+
+      const address = asset.type === AssetType.COIN ? paymentData?.address : paymentData?.tokenContractAddress;
+      const amount = paymentData?.amount;
+      if (!address || !amount) throw new Error('Failed to get payment information');
+
+      const tx = await createTransaction(new BigNumber(amount), asset, metaMaskInfo.accountAddress, address, {
+        isWeiAmount: true,
+        gasPrice: metaMaskInfo.minFee,
+      });
+      await fetchJson(
+        url({
+          base: payRequest.callback.replace('/cb', '/tx'),
+          params: new URLSearchParams({ quote: payRequest.quote.id, method: asset.blockchain, tx }),
+        }),
+      );
+    } catch (e) {
+      const error = e as Error;
+      setMetaMaskError(error.message);
+    } finally {
+      setIsMetaMaskPaying(false);
+    }
+  }
+
   async function assignLink(externalId: string, publicName: string): Promise<void> {
     await assignPaymentLink({ publicName }, undefined, externalId);
     await fetchPayRequest(sessionApiUrl.current);
@@ -417,11 +547,16 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       paymentIdentifier,
       isLoadingPaymentIdentifier,
       paymentStatus,
+      isLoadingMetaMask,
+      metaMaskInfo,
+      metaMaskError,
+      isMetaMaskPaying,
       paymentHasQuote: hasQuote,
       setPaymentIdentifier,
       setSessionApiUrl,
       fetchPayRequest,
       fetchPaymentIdentifier,
+      payWithMetaMask,
       assignLink,
     }),
     [
@@ -434,6 +569,10 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       paymentIdentifier,
       isLoadingPaymentIdentifier,
       paymentStatus,
+      isLoadingMetaMask,
+      metaMaskInfo,
+      metaMaskError,
+      isMetaMaskPaying,
       showAssets,
       showMap,
     ],

@@ -102,6 +102,13 @@ export interface WalletInfo {
   active?: boolean;
 }
 
+export interface MetaMaskInfo {
+  accountAddress: string;
+  transferAsset: Asset;
+  transferAmount: number;
+  minFee: number;
+}
+
 export interface PaymentLinkHistory extends PaymentLinkPayRequest {
   payments: PaymentLinkHistoryPayment[];
   totalCompletedAmount: number;

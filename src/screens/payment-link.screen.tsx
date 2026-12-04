@@ -95,6 +95,10 @@ export default function PaymentLinkScreen(): JSX.Element {
     paymentIdentifier,
     isLoadingPaymentIdentifier,
     paymentStatus,
+    isLoadingMetaMask,
+    metaMaskInfo,
+    metaMaskError,
+    isMetaMaskPaying,
     isMerchantMode,
     showAssets,
     showMap,
@@ -103,6 +107,7 @@ export default function PaymentLinkScreen(): JSX.Element {
     setPaymentIdentifier,
     fetchPayRequest,
     fetchPaymentIdentifier,
+    payWithMetaMask,
   } = usePaymentLinkContext();
 
   const {
@@ -275,7 +280,7 @@ export default function PaymentLinkScreen(): JSX.Element {
     <>
       {errorToDisplay ? (
         <p className="text-dfxGray-800 text-sm mt-4">{errorToDisplay}</p>
-      ) : !pageInfo || isLoadingWallets ? (
+      ) : !pageInfo || isLoadingMetaMask || isLoadingWallets ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : (
         <StyledVerticalStack full gap={4} center className="pt-8">
@@ -341,7 +346,8 @@ export default function PaymentLinkScreen(): JSX.Element {
                     {paymentStatus === PaymentLinkPaymentStatus.PENDING &&
                       paymentHasQuote(payRequest) &&
                       paymentStandards &&
-                      paymentStandards.length > 0 && (
+                      paymentStandards.length > 0 &&
+                      !(metaMaskInfo || metaMaskError) && (
                         <Form control={control} errors={errors}>
                           <StyledVerticalStack full gap={4} center>
                             <StyledDropdown<PaymentStandard>
@@ -605,129 +611,159 @@ export default function PaymentLinkScreen(): JSX.Element {
                   />
                 </StyledCollapsible>
               )}
-              {(!selectedPaymentStandard ||
-                PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
-                <StyledVerticalStack full gap={8} center>
-                  {paymentHasQuote(payRequest) ? (
-                    <div className="flex flex-col w-full items-center justify-center">
-                      {payRequest.displayQr && (
-                        <div className="w-48 my-3">
-                          <QrBasic
-                            data={OpenCryptoPayUtils.getOcpUrlByUniqueId(payRequest.id)}
-                            isLoading={isLoadingPaymentIdentifier}
-                          />
-                        </div>
-                      )}
+              {metaMaskError ? (
+                <>
+                  <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
+                </>
+              ) : metaMaskInfo ? (
+                <>
+                  <p className="text-base pt-3 text-dfxGray-700">
+                    {translate(
+                      'screens/payment',
+                      'Complete this payment using {{amount}} {{asset}} on {{blockchain}}.',
+                      {
+                        amount: metaMaskInfo.transferAmount,
+                        asset: metaMaskInfo.transferAsset.name,
+                        blockchain: metaMaskInfo.transferAsset.blockchain,
+                      },
+                    )}
+                  </p>
+                  <StyledButton
+                    label={translate('screens/payment', 'Pay')}
+                    onClick={payWithMetaMask}
+                    color={StyledButtonColor.RED}
+                    className="mb-5"
+                    isLoading={isMetaMaskPaying}
+                  />
+                </>
+              ) : (
+                (!selectedPaymentStandard ||
+                  PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
+                  <StyledVerticalStack full gap={8} center>
+                    {paymentHasQuote(payRequest) ? (
+                      <div className="flex flex-col w-full items-center justify-center">
+                        {payRequest.displayQr && (
+                          <div className="w-48 my-3">
+                            <QrBasic
+                              data={OpenCryptoPayUtils.getOcpUrlByUniqueId(payRequest.id)}
+                              isLoading={isLoadingPaymentIdentifier}
+                            />
+                          </div>
+                        )}
+                        <p className="text-base pt-3 text-dfxGray-700">
+                          {translate(
+                            'screens/payment',
+                            'Scan the QR-Code with a compatible app to complete the payment.',
+                          )}
+                        </p>
+                      </div>
+                    ) : pageInfo.mode === PaymentLinkMode.PUBLIC ? (
+                      <p className="text-base pt-3 text-dfxGray-700" />
+                    ) : (
                       <p className="text-base pt-3 text-dfxGray-700">
                         {translate(
                           'screens/payment',
-                          'Scan the QR-Code with a compatible app to complete the payment.',
+                          'Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.',
                         )}
                       </p>
-                    </div>
-                  ) : pageInfo.mode === PaymentLinkMode.PUBLIC ? (
-                    <p className="text-base pt-3 text-dfxGray-700" />
-                  ) : (
-                    <p className="text-base pt-3 text-dfxGray-700">
-                      {translate(
-                        'screens/payment',
-                        'Tell the cashier that you want to pay with crypto and then scan the QR-Code with a compatible app to complete the payment.',
-                      )}
-                    </p>
-                  )}
-                  {walletData ? (
-                    <StyledVerticalStack full gap={4} center>
-                      <div className="relative flex flex-col items-center w-full gap-6">
-                        <DividerWithHeader header={walletData.name} />
-                        <button
-                          className="absolute top-[88px] left-14 bg-dfxGray-400 w-9 h-9 pl-1.5 rounded-full flex items-center justify-center"
-                          onClick={handleBackButton}
-                        >
-                          <DfxIcon icon={IconVariant.BACK} size={IconSize.SM} color={IconColor.BLUE} />
-                        </button>
-                        <WalletLogo wallet={walletData} size={128} />
+                    )}
+                    {walletData ? (
+                      <StyledVerticalStack full gap={4} center>
+                        <div className="relative flex flex-col items-center w-full gap-6">
+                          <DividerWithHeader header={walletData.name} />
+                          <button
+                            className="absolute top-[88px] left-14 bg-dfxGray-400 w-9 h-9 pl-1.5 rounded-full flex items-center justify-center"
+                            onClick={handleBackButton}
+                          >
+                            <DfxIcon icon={IconVariant.BACK} size={IconSize.SM} color={IconColor.BLUE} />
+                          </button>
+                          <WalletLogo wallet={walletData} size={128} />
 
-                        <StyledVerticalStack full gap={3} center className="pt-2 px-4">
-                          {('transferAmounts' in pageInfo || isMerchantMode) && (
-                            <StyledDataTable alignContent={AlignContent.RIGHT} showBorder minWidth={false}>
-                              <StyledCollapsible
-                                full
-                                isExpanded={true}
-                                titleContent={
-                                  <div className="flex flex-col items-start gap-1.5 text-left -my-1">
-                                    <div className="flex flex-col items-start text-left">
-                                      <div className="font-semibold leading-none">
-                                        {translate('screens/payment', 'Payment Methods')}
+                          <StyledVerticalStack full gap={3} center className="pt-2 px-4">
+                            {('transferAmounts' in pageInfo || isMerchantMode) && (
+                              <StyledDataTable alignContent={AlignContent.RIGHT} showBorder minWidth={false}>
+                                <StyledCollapsible
+                                  full
+                                  isExpanded={true}
+                                  titleContent={
+                                    <div className="flex flex-col items-start gap-1.5 text-left -my-1">
+                                      <div className="flex flex-col items-start text-left">
+                                        <div className="font-semibold leading-none">
+                                          {translate('screens/payment', 'Payment Methods')}
+                                        </div>
+                                      </div>
+                                      <div className="leading-none text-dfxGray-800 text-xs">
+                                        {translate('screens/payment', 'Supported cryptocurrencies and blockchains')}
                                       </div>
                                     </div>
-                                    <div className="leading-none text-dfxGray-800 text-xs">
-                                      {translate('screens/payment', 'Supported cryptocurrencies and blockchains')}
-                                    </div>
-                                  </div>
+                                  }
+                                >
+                                  <TransferMethodsContent
+                                    transferAmounts={pageInfo.transferAmounts}
+                                    walletData={walletData}
+                                  />
+                                </StyledCollapsible>
+                              </StyledDataTable>
+                            )}
+                            {isLoadingDeeplink && walletData.active ? (
+                              <StyledLoadingSpinner variant={SpinnerVariant.LIGHT_MODE} size={SpinnerSize.MD} />
+                            ) : (
+                              <StyledButton
+                                label={translate(
+                                  'screens/home',
+                                  walletData.hasActionDeepLink ? 'Pay in app' : 'Open app and scan QR code again',
+                                )}
+                                onClick={() => window.open(walletData.deepLink, '_blank')}
+                                color={StyledButtonColor.GREEN}
+                                size={StyledButtonSize.DOUBLE}
+                                width={StyledButtonWidth.FULL}
+                                hidden={
+                                  !walletData.deepLink ||
+                                  !paymentIdentifier ||
+                                  !paymentHasQuote(payRequest) ||
+                                  !walletData.active
                                 }
-                              >
-                                <TransferMethodsContent
-                                  transferAmounts={pageInfo.transferAmounts}
-                                  walletData={walletData}
-                                />
-                              </StyledCollapsible>
-                            </StyledDataTable>
-                          )}
-                          {isLoadingDeeplink && walletData.active ? (
-                            <StyledLoadingSpinner variant={SpinnerVariant.LIGHT_MODE} size={SpinnerSize.MD} />
-                          ) : (
+                              />
+                            )}
                             <StyledButton
-                              label={translate(
-                                'screens/home',
-                                walletData.hasActionDeepLink ? 'Pay in app' : 'Open app and scan QR code again',
-                              )}
-                              onClick={() => window.open(walletData.deepLink, '_blank')}
-                              color={StyledButtonColor.GREEN}
-                              size={StyledButtonSize.DOUBLE}
+                              label={translate('screens/home', 'Open website')}
+                              onClick={() => window.open(walletData.websiteUrl, '_blank')}
+                              color={StyledButtonColor.STURDY_WHITE}
                               width={StyledButtonWidth.FULL}
-                              hidden={
-                                !walletData.deepLink ||
-                                !paymentIdentifier ||
-                                !paymentHasQuote(payRequest) ||
-                                !walletData.active
-                              }
+                              hidden={!walletData.websiteUrl || pageInfo.mode === PaymentLinkMode.PUBLIC}
                             />
-                          )}
-                          <StyledButton
-                            label={translate('screens/home', 'Open website')}
-                            onClick={() => window.open(walletData.websiteUrl, '_blank')}
-                            color={StyledButtonColor.STURDY_WHITE}
-                            width={StyledButtonWidth.FULL}
-                            hidden={!walletData.websiteUrl || pageInfo.mode === PaymentLinkMode.PUBLIC}
-                          />
-                          <div
-                            className="flex flex-row gap-3 w-full justify-center pt-5 pb-2"
-                            hidden={!walletData.playStoreUrl && !walletData.appStoreUrl}
-                          >
-                            <AppStoreBadge type={BadgeType.PLAY_STORE} url={walletData.playStoreUrl} />
-                            <AppStoreBadge type={BadgeType.APP_STORE} url={walletData.appStoreUrl} />
-                          </div>
-                        </StyledVerticalStack>
-                      </div>
-                    </StyledVerticalStack>
-                  ) : (
-                    <>
-                      {(pageInfo.mode !== PaymentLinkMode.PUBLIC || paymentHasQuote(payRequest)) && (
-                        <>
-                          <WalletGrid
-                            wallets={recommendedWallets}
-                            header={translate('screens/payment', 'Recommended apps')}
-                          />
-                          <WalletGrid wallets={otherWallets} header={translate('screens/payment', 'Compatible apps')} />
-                          <WalletGrid
-                            wallets={semiCompatibleWallets}
-                            header={translate('screens/payment', 'Semi compatible apps')}
-                          />
-                        </>
-                      )}
-                    </>
-                  )}
-                </StyledVerticalStack>
+                            <div
+                              className="flex flex-row gap-3 w-full justify-center pt-5 pb-2"
+                              hidden={!walletData.playStoreUrl && !walletData.appStoreUrl}
+                            >
+                              <AppStoreBadge type={BadgeType.PLAY_STORE} url={walletData.playStoreUrl} />
+                              <AppStoreBadge type={BadgeType.APP_STORE} url={walletData.appStoreUrl} />
+                            </div>
+                          </StyledVerticalStack>
+                        </div>
+                      </StyledVerticalStack>
+                    ) : (
+                      <>
+                        {(pageInfo.mode !== PaymentLinkMode.PUBLIC || paymentHasQuote(payRequest)) && (
+                          <>
+                            <WalletGrid
+                              wallets={recommendedWallets}
+                              header={translate('screens/payment', 'Recommended apps')}
+                            />
+                            <WalletGrid
+                              wallets={otherWallets}
+                              header={translate('screens/payment', 'Compatible apps')}
+                            />
+                            <WalletGrid
+                              wallets={semiCompatibleWallets}
+                              header={translate('screens/payment', 'Semi compatible apps')}
+                            />
+                          </>
+                        )}
+                      </>
+                    )}
+                  </StyledVerticalStack>
+                )
               )}
             </>
           )}
