@@ -287,11 +287,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `user_data.verifiedName` by SQL before the search, because no identification runs in the stack. A green
   run proves that the search lists the stored name next to the transaction, not that an identification
   sets it.
-- **The CSV export test writes the KYC file, the verified name and the AML list dates itself.**
-  `e2e-stack/specs/compliance.spec.ts` (`compliance CSV exports write a formula-like customer name as text`)
-  sets `user_data.kycFileId`, `verifiedName`, `amlListAddedDate` and `amlListExpiredDate` by SQL, because no
-  identification or AML listing runs in the stack. A green run proves that the three exports write that stored
-  name as a text cell, not that an identification or an AML listing produces such a row.
+- **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
+  itself.** `e2e-stack/specs/compliance.spec.ts`
+  (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,
+  `verifiedName`, `amlListAddedDate` and `amlListExpiredDate` by SQL, because no identification or AML listing
+  runs in the stack. It also writes a completed buy transaction through
+  `createTransaction` (state `completed_buy`) and sets its `eventDate` by SQL. A green run proves that the three
+  exports write that stored name as a text cell, not that an identification or an AML listing produces such a
+  row, and not that normal processing creates that transaction.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
