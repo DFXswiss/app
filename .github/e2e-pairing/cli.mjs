@@ -449,23 +449,19 @@ export async function pairEvaluationSkipped(client, result, env) {
   return runIsActive(client, env.GITHUB_REPOSITORY || APP_REPO, runId);
 }
 
-// Only a pushed head supersedes an in-progress run: an app synchronize event or
-// a backend dispatch whose before head differs from the backend PR's current
-// head. Comments and manual dispatches never cancel. GitHub's cancellation then
-// replaces exactly that run, never a sibling or an unrelated run.
+// Only a pushed head supersedes an in-progress run: a backend dispatch whose
+// before head differs from the backend PR's current head (the only resolution
+// that follows a push; an app push only invalidates, through resolve-event and
+// invalidate). Comments and manual dispatches never cancel. GitHub's
+// cancellation then replaces exactly that run, never a sibling or an unrelated
+// run.
 async function cancelSupersededRuns(client, result, env) {
   if (!result.valid) {
     return;
   }
-  const appPush = env.EVENT_NAME === 'pull_request_target' && env.EVENT_ACTION === 'synchronize';
-  const backendPush = env.EVENT_NAME === 'repository_dispatch';
-  if (!appPush && !backendPush) {
-    return;
-  }
   const before = previousSha(env);
-  const changedRepo = backendPush ? BACKEND_REPO : APP_REPO;
-  const changedPull = backendPush ? result.backend_pull : result.app_pull;
-  const changedCurrentSha = pullHeadSha(changedPull);
+  const changedRepo = BACKEND_REPO;
+  const changedCurrentSha = pullHeadSha(result.backend_pull);
   if (!before || before === changedCurrentSha) {
     return;
   }
@@ -488,7 +484,7 @@ async function cancelSupersededRuns(client, result, env) {
     } catch {
       continue;
     }
-    const changedSha = backendPush ? running.backend_sha : running.app_sha;
+    const changedSha = running.backend_sha;
     if (running.app_pr !== Number(result.app_pr) || running.backend_pr !== Number(result.backend_pr)) {
       continue;
     }
@@ -832,7 +828,15 @@ async function invalidateOpenPair(client, result, env, { rerun = true } = {}) {
 // as the newest status. Best-effort cleanup reports what can still be proven
 // from fresh reads. Without the App slug the cleanup cannot match its own
 // statuses; otherwise the original error is rethrown so the job fails.
-export async function failClosedAfterError(client, env, deps, startRepo, startPr, error) {
+export async function failClosedAfterError(
+  client,
+  env,
+  deps,
+  startRepo,
+  startPr,
+  error,
+  { waitForRuns = true } = {},
+) {
   const slug = env.E2E_PAIR_APP_SLUG || '';
   if (!slug) {
     throw new PairingError('pairing app slug unavailable');
@@ -931,7 +935,10 @@ export async function failClosedAfterError(client, env, deps, startRepo, startPr
   }
   for (const head of failedHeads) {
     try {
-      await rerunLocalWorkflow(client, head.repo, head.sha);
+      await rerunLocalWorkflow(client, head.repo, head.sha, {
+        wait: waitForRuns,
+        cancelInProgress: !waitForRuns && head.repo !== startRepo,
+      });
     } catch (lookupError) {
       deps.error(`::error::fail-closed cleanup failed: ${String(lookupError)}`);
     }
@@ -1048,6 +1055,19 @@ function newestRun(runs) {
   })[0];
 }
 
+// The invalidate command runs on an app pull-request or push event (workflow_run
+// of a signal) and must end well within its 8-minute job limit. While it posts statuses, reruns are only recorded
+// here; once every status is posted they run with `wait: false`, which never
+// polls. A completed local run gets its Full-stack E2E job rerun at once. A
+// local run that has not completed is cancelled when `cancelInProgress` is set
+// (heads in the companion's repository), so its unfinished Full-stack E2E job
+// ends as cancelled instead of staying green on an invalidated pair; the
+// scheduled reconcile does not touch a fresh pending status, so nothing else
+// would. The start pull request's own run is not cancelled: it belongs to the
+// push that triggered this event, and its Full-stack E2E job has not run yet
+// and will read the new pending status.
+let deferredReruns = null;
+
 export async function rerunLocalWorkflow(
   client,
   repo,
@@ -1058,9 +1078,15 @@ export async function rerunLocalWorkflow(
     pollIntervalMs = RERUN_POLL_INTERVAL_MS,
     pollTimeoutMs = RERUN_POLL_TIMEOUT_MS,
     warn = console.warn,
+    wait = true,
+    cancelInProgress = false,
   } = {},
 ) {
   if (!sha) {
+    return false;
+  }
+  if (deferredReruns !== null) {
+    deferredReruns.push({ repo, sha });
     return false;
   }
   const expectedPath = repo === APP_REPO ? '.github/workflows/pr.yml' : '.github/workflows/api-pr.yaml';
@@ -1080,7 +1106,23 @@ export async function rerunLocalWorkflow(
   if (!run) {
     return false;
   }
-  if (run.status !== 'completed') {
+  if (run.status !== 'completed' && !wait) {
+    if (!cancelInProgress) {
+      warn(`warning: ${repo} run ${run.id} is still ${run.status}; not waiting, its Full-stack E2E job reads the new status`);
+      return false;
+    }
+    try {
+      await client.cancelRun(repo, run.id);
+      warn(`warning: cancelled ${repo} run ${run.id} (${run.status}) so its Full-stack E2E check cannot stay green`);
+      return false;
+    } catch (error) {
+      // The run may have completed between the lookup and the cancel; then its
+      // Full-stack E2E job can be rerun at once below. Anything else fails.
+      if ((await workflowRunStatus(client, repo, run.id)) !== 'completed') {
+        throw error;
+      }
+    }
+  } else if (run.status !== 'completed') {
     const deadline = now() + pollTimeoutMs;
     const maxPolls = Math.ceil(pollTimeoutMs / pollIntervalMs);
     for (let poll = 0; ; poll += 1) {
@@ -1101,6 +1143,18 @@ export async function rerunLocalWorkflow(
       }
       await sleep(Math.min(pollIntervalMs, remaining));
     }
+  }
+  // Only a successful run gets its single Full-stack E2E job rerun. Any other
+  // run is rerun as a whole: rerunning Full-stack E2E alone would be skipped
+  // behind a cancelled or failed Build and test (`needs: [build]`), and a
+  // skipped check counts as passing; rerunning only the failed and cancelled
+  // jobs would keep a Full-stack E2E result that already succeeded when, for
+  // example, only the lint job failed. A run seen in progress above is read
+  // again for its conclusion.
+  const completed = run.status === 'completed' ? run : await client.getJson(`/repos/${repo}/actions/runs/${run.id}`);
+  if (completed.conclusion !== 'success') {
+    await client.rerunRun(repo, run.id);
+    return true;
   }
   const jobs = await client.paginateList(
     `/repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
@@ -1268,6 +1322,9 @@ async function failClosedCommand(client, env, deps) {
   const startRepo = env.START_REPO;
   const startPr = requirePositiveInteger(env.START_PR, 'START_PR');
   otherRepository(startRepo);
+  // A cleanup step inside the resolve job, which has an 8-minute limit on an
+  // app pull-request event (workflow_run): it never polls. It reruns completed local runs and
+  // cancels a companion's local run that is still in progress.
   return failClosedAfterError(
     client,
     env,
@@ -1275,6 +1332,7 @@ async function failClosedCommand(client, env, deps) {
     startRepo,
     startPr,
     new PairingError('resolve job failed before the pair was evaluated'),
+    { waitForRuns: false },
   );
 }
 
@@ -1303,7 +1361,7 @@ async function resolveValidatedCommand(client, env, deps, reviewGate, startRepo,
     await failInactiveStartCompanion(client, env, deps, result, failedInactiveHeads);
     await failInactiveCompanionSide(client, env, deps, result, failedInactiveHeads);
   }
-  if (env.EVENT_NAME === 'repository_dispatch' || env.EVENT_NAME === 'pull_request_target') {
+  if (env.EVENT_NAME === 'repository_dispatch') {
     await cancelSupersededRuns(client, result, env);
   }
   if (closedCompanionFailed) {
@@ -1320,10 +1378,6 @@ async function resolveValidatedCommand(client, env, deps, reviewGate, startRepo,
       await invalidateOpenPair(client, result, env);
       openPairInvalidated = true;
     }
-  }
-  if (env.EVENT_NAME === 'pull_request_target' && env.EVENT_ACTION === 'closed' && result.valid) {
-    await invalidateOpenPair(client, result, env);
-    openPairInvalidated = true;
   }
   if (env.EVENT_NAME === 'repository_dispatch') {
     await evaluateChattyTrigger(client, result, env, deps);
@@ -1412,40 +1466,53 @@ async function publishCommand(client, env, deps, reviewGate) {
   return 0;
 }
 
+async function invalidateStatuses(client, env, deps, startRepo, startPr) {
+  if (boolValue(env.CLOSED)) {
+    if (boolValue(env.MERGED)) {
+      otherRepository(startRepo);
+      const mergedPull = await getPullOrNull(client, startRepo, startPr);
+      if (
+        mergedPull?.state === 'closed' &&
+        mergedPull.merged === true &&
+        mergedPull.base?.ref === 'develop'
+      ) {
+        deps.log('closed companion merged: no invalidation');
+        return;
+      }
+      await failOpenCompanion(client, env, deps, startRepo, startPr, {
+        allowMergedElsewhere: mergedPull?.merged === true,
+      });
+      return;
+    }
+    otherRepository(startRepo);
+    await failOpenCompanion(client, env, deps, startRepo, startPr);
+    return;
+  }
+
+  const current = await inspectPair({ client, startRepo, startPr });
+  await failInactiveStartCompanion(client, env, deps, current);
+  await failInactiveCompanionSide(client, env, deps, current);
+  await invalidateOpenPair(client, current, env);
+  await invalidatePreviousCompanion(client, env, deps, startRepo, startPr, current);
+}
+
+// Every status of this event (including a previous companion's) is posted
+// before any rerun, and no rerun waits for a local run that is still going.
 async function invalidateCommand(client, env, deps) {
   const startRepo = env.START_REPO;
   const startPr = requirePositiveInteger(env.START_PR, 'START_PR');
+  deferredReruns = [];
   try {
-    if (boolValue(env.CLOSED)) {
-      if (boolValue(env.MERGED)) {
-        otherRepository(startRepo);
-        const mergedPull = await getPullOrNull(client, startRepo, startPr);
-        if (
-          mergedPull?.state === 'closed' &&
-          mergedPull.merged === true &&
-          mergedPull.base?.ref === 'develop'
-        ) {
-          deps.log('closed companion merged: no invalidation');
-          return 0;
-        }
-        await failOpenCompanion(client, env, deps, startRepo, startPr, {
-          allowMergedElsewhere: mergedPull?.merged === true,
-        });
-        return 0;
-      }
-      otherRepository(startRepo);
-      await failOpenCompanion(client, env, deps, startRepo, startPr);
-      return 0;
+    await invalidateStatuses(client, env, deps, startRepo, startPr);
+    const heads = deferredReruns;
+    deferredReruns = null;
+    for (const head of heads) {
+      await rerunLocalWorkflow(client, head.repo, head.sha, { wait: false, cancelInProgress: head.repo !== startRepo });
     }
-
-    const current = await inspectPair({ client, startRepo, startPr });
-    await failInactiveStartCompanion(client, env, deps, current);
-    await failInactiveCompanionSide(client, env, deps, current);
-    await invalidateOpenPair(client, current, env);
-    await invalidatePreviousCompanion(client, env, deps, startRepo, startPr, current);
     return 0;
   } catch (error) {
-    return failClosedAfterError(client, env, deps, startRepo, startPr, error);
+    deferredReruns = null;
+    return failClosedAfterError(client, env, deps, startRepo, startPr, error, { waitForRuns: false });
   }
 }
 
@@ -1755,6 +1822,80 @@ async function verifyAttestationCommand(client, env, deps) {
   }
 }
 
+const SIGNAL_EVENTS = new Set(['pull_request', 'push']);
+const NULL_SHA_RE = /^0{40}$/;
+
+// The coordinator's workflow_run of a permission-less signal run (e2e paired
+// pr event on pull_request, e2e paired push event on push) is resolved here,
+// in the trusted default-branch tooling. Only runs of this repository's own
+// branches count. The pull request is read from the API by head branch and
+// head commit; workflow_run.pull_requests and the signal run's artifacts are
+// never used. An open pull request of the branch wins; only a pull_request
+// signal (a close) falls back to a closed pull request whose head is exactly
+// the run's commit. No single candidate invalidates nothing; the scheduled
+// reconcile repairs the statuses. The previous head comes from the last word
+// of the signal run's name and is passed on only as an exact, non-null commit
+// id: a lookup hint that can at most post `pending`.
+//
+// A push to the branch of an open pull request can arrive twice: as the push
+// signal (from the pushed commit's own definition) and as the pull_request
+// signal's synchronize (from the merge commit's definition, which also covers
+// a branch that does not carry the push signal, and a head branch such as main
+// that the push signal ignores). Both invalidate: a second invalidation of the
+// same heads posts the same `pending` statuses again and never an attestation;
+// at most it cancels a companion's local run that the first one restarted, so
+// that check ends cancelled until the next run or the reconcile repairs it.
+async function resolveEventCommand(client, env, deps) {
+  const ignore = (reason) => {
+    deps.log(`Ignored: ${reason}`);
+    deps.writeOutputs({ invalidate: 'false', run: 'false' }, env);
+    return 0;
+  };
+  const repository = env.GITHUB_REPOSITORY || APP_REPO;
+  if (!SIGNAL_EVENTS.has(env.RUN_EVENT) || env.RUN_HEAD_REPOSITORY !== repository) {
+    return ignore('the signal run is not a pull_request or push run of this repository');
+  }
+  const branch = env.RUN_HEAD_BRANCH || '';
+  const head = env.RUN_HEAD_SHA || '';
+  if (!branch || !SHA_RE.test(head)) {
+    throw new PairingError('the signal run names no head branch and head commit');
+  }
+  const owner = repository.split('/')[0];
+  const pulls = await client.paginate(
+    `/repos/${repository}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&base=develop&per_page=100`,
+  );
+  const own = pulls.filter((pull) => isPullObject(pull) && pull.head?.repo?.full_name === repository);
+  const open = own.filter((pull) => pull.state === 'open');
+  const closed =
+    env.RUN_EVENT === 'pull_request' ? own.filter((pull) => pull.state === 'closed' && pullHeadSha(pull) === head) : [];
+  const candidates = open.length > 0 ? open : closed;
+  if (candidates.length !== 1) {
+    return ignore(`no single develop pull request has head ${branch}@${head}`);
+  }
+  const pull = candidates[0];
+  const number = requirePositiveInteger(pull.number, 'resolved pull request number');
+  const isClosed = pull.state === 'closed';
+  const isMerged = isClosed && Boolean(pull.merged_at);
+  const outputs = {
+    start_repo: APP_REPO,
+    start_pr: number,
+    action: isClosed ? 'closed' : 'synchronize',
+    closed: isClosed ? 'true' : 'false',
+    merged: isMerged ? 'true' : 'false',
+    run: 'false',
+    // A push, open or reopen invalidates the previous result; a close without
+    // merge fails the open mutual companion; a merge invalidates nothing.
+    invalidate: isMerged ? 'false' : 'true',
+  };
+  const previous = String(env.RUN_TITLE || '').split(' ').pop();
+  if (SHA_RE.test(previous) && !NULL_SHA_RE.test(previous) && previous !== head) {
+    outputs.previous_sha = previous;
+  }
+  deps.writeOutputs(outputs, env);
+  deps.log(`Resolved ${APP_REPO}#${number} (${outputs.action}) from ${branch}@${head}`);
+  return 0;
+}
+
 function commandHandler(command, client, env, deps) {
   const reviewGate = deps.reviewGate || defaultReviewGate({ env });
   switch (command) {
@@ -1762,6 +1903,8 @@ function commandHandler(command, client, env, deps) {
       return resolveCommand(client, env, deps, reviewGate);
     case 'publish':
       return publishCommand(client, env, deps, reviewGate);
+    case 'resolve-event':
+      return resolveEventCommand(client, env, deps);
     case 'invalidate':
       return invalidateCommand(client, env, deps);
     case 'fail-closed':

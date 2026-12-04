@@ -58,6 +58,9 @@ jobs:
   lint:
     name: Lint and Markdown format
     runs-on: ubuntu-latest
+    # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
+    # started by a pull request may take 10 minutes or more.
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -122,6 +125,10 @@ jobs:
   build:
     name: Build and test
     runs-on: ubuntu-latest
+    # Guard, not a target: a full run (npm ci, the whole Jest suite, build:dev, widget:dev) takes
+    # about 5 minutes on a 4-vCPU GitHub-hosted runner. Full-stack E2E runs after this job, so the
+    # two share 9 minutes: 7 here, 2 there.
+    timeout-minutes: 7
     steps:
       # Full history (fetch-depth: 0): the scope step below diffs against the merge base
       # with the PR's base branch (`origin/BASE...HEAD`), which a shallow single-commit
@@ -307,7 +314,11 @@ jobs:
         run: npm run widget:dev
 
   # After Build and test so E2E cannot start (and occupy a runner) while unit
-  # tests are still queued. Develop without ci:full is an in-job no-op.
+  # tests are still queued. A pull request never brings the stack up (that
+  # would take far more than 10 minutes): the job records mode=none or
+  # verifies a paired attestation. Only a manual run of this workflow without
+  # base_ref (or with base_ref main) asks for the full stack; the stack also
+  # runs by hand and nightly through e2e-stack.yml itself.
   e2e:
     name: Full-stack E2E
     needs: [build]
@@ -320,5 +331,9 @@ jobs:
       called: true
       pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
       base_ref: ${{ github.base_ref || inputs.base_ref }}
-      full: ${{ (github.event_name == 'pull_request' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full'))) || (github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'main')) }}
-    secrets: inherit
+      full: ${{ github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'main') }}
+    # Only the one secret the callee uses, and only for a pull request from this repository or a
+    # manual run. GitHub withholds secrets from fork pull requests anyway; the explicit guard keeps
+    # it that way if that setting ever changes. Without the key the callee records mode=none.
+    secrets:
+      E2E_API_CHECKOUT_KEY: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.E2E_API_CHECKOUT_KEY || '' }}

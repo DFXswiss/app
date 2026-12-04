@@ -8,17 +8,24 @@ on:
 permissions:
   contents: read
 
+# Newest push wins: a push to staging cancels the run of an older push instead of queueing
+# behind it, so no run waits. A Pages deployment only exists once its upload completed, so a
+# cancelled run leaves the previous deployment live until the newer run deploys.
 concurrency:
   group: deploy-stg
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   NODE_VERSION: '24.x'
 
+# Two stages that share 9 minutes: lint and test, the app build and the widget build run in
+# parallel (limit 5 each, about 2-3 minutes), then the deploy job (limit 4) publishes both builds
+# and runs the smoke test (at most 2 minutes).
 jobs:
-  build:
-    name: Build and deploy to STG
+  verify:
+    name: Lint and test
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,26 +39,108 @@ jobs:
       - name: Install packages
         run: npm ci
 
-      - name: Read version
-        id: package_version
-        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
-
       - name: Run linter
         run: npm run lint
 
       - name: Run tests
         run: npm run test
 
+  build-app:
+    name: Build app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install packages
+        run: npm ci
+
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build:stg
+
+      - name: Upload app build
+        uses: actions/upload-artifact@v4
+        with:
+          name: stg-app
+          path: build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  build-widget:
+    name: Build widget
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install packages
+        run: npm ci
 
       - name: Build widget
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: |
           npm run widget:stg
+
+      - name: Upload widget build
+        uses: actions/upload-artifact@v4
+        with:
+          name: stg-widget
+          path: widget
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to STG
+    needs: [verify, build-app, build-widget]
+    runs-on: ubuntu-latest
+    # Download, wrangler and the upload take about 1.5 minutes; the smoke test waits at most
+    # about 2 minutes (up to 90 s for the deploy marker to propagate, then at most 3 attempts of
+    # 10 s for the 404 check).
+    timeout-minutes: 4
+    steps:
+      # functions/ (the Pages Functions) is deployed from the checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download app build
+        uses: actions/download-artifact@v4
+        with:
+          name: stg-app
+          path: build
+
+      - name: Download widget build
+        uses: actions/download-artifact@v4
+        with:
+          name: stg-widget
+          path: widget
+
+      - name: Read version
+        id: package_version
+        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
 
       - name: Copy widget
         run: |
@@ -112,29 +201,33 @@ jobs:
 
           expected_deploy_id='${{ github.run_id }}-${{ github.run_attempt }}'
           marker_url='https://stg-app.dfx.swiss/deploy-id.txt'
-          max_attempts=12
+          # Budget inside the deploy job's 4 minutes: the marker may take up to 90 s to appear
+          # (propagation), then the 404 check gets 3 attempts (at most 30 s).
+          marker_budget_seconds=90
+          marker_deadline=$(( $(date +%s) + marker_budget_seconds ))
+          max_attempts=3
           sleep_seconds=5
           attempt=1
           marker_body=''
           last_error=''
 
-          while [ "$attempt" -le "$max_attempts" ]; do
+          while :; do
             cb="$(date +%s)-${attempt}"
-            if marker_body=$(curl -s --max-time 10 "${marker_url}?cb=${cb}"); then
+            if marker_body=$(curl -s --max-time 5 "${marker_url}?cb=${cb}"); then
               last_error=''
               marker_body=$(printf '%s' "$marker_body" | tr -d '\r\n')
               if [ "$marker_body" = "$expected_deploy_id" ]; then
                 echo "OK: deploy marker matches $expected_deploy_id (attempt $attempt)"
                 break
               fi
-              echo "Attempt $attempt/$max_attempts: deploy-id.txt body='$marker_body' expected='$expected_deploy_id' (no matching marker observed yet, retrying)"
+              echo "Marker attempt $attempt: deploy-id.txt body='$marker_body' expected='$expected_deploy_id' (no matching marker observed yet, retrying)"
             else
               marker_body=''
               last_error='transport failure (curl could not complete the request)'
-              echo "Attempt $attempt/$max_attempts: curl failed fetching deploy-id.txt (no marker observed this attempt, retrying)"
+              echo "Marker attempt $attempt: curl failed fetching deploy-id.txt (no marker observed this attempt, retrying)"
             fi
-            if [ "$attempt" -eq "$max_attempts" ]; then
-              echo "FAIL: no marker matching this run was observed at the custom domain within $max_attempts attempts."
+            if [ "$(date +%s)" -ge "$marker_deadline" ]; then
+              echo "FAIL: no marker matching this run was observed at the custom domain within ${marker_budget_seconds} s ($attempt attempts)."
               echo "  url: ${marker_url}"
               if [ -n "$last_error" ]; then
                 echo "  last error: $last_error"
@@ -169,7 +262,7 @@ jobs:
           any_response_received=false
 
           while [ "$attempt" -le "$max_attempts" ]; do
-            if raw=$(curl -s -D - -o /dev/null --max-time 10 -w 'HTTP_STATUS:%{http_code}\n' "$url"); then
+            if raw=$(curl -s -D - -o /dev/null --max-time 5 -w 'HTTP_STATUS:%{http_code}\n' "$url"); then
               last_error=''
               any_response_received=true
               status=$(printf '%s\n' "$raw" | sed -n 's/^HTTP_STATUS://p')

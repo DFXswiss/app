@@ -70,6 +70,16 @@
       "reason": "Scheduled reconciliation of stale pair attestations. Housekeeping, not a code or test suite."
     },
     {
+      "workflow": ".github/workflows/e2e-paired-pr-event.yml",
+      "job": "event",
+      "reason": "Permission-less pull_request signal that starts the paired-E2E coordinator on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/e2e-paired-push-event.yml",
+      "job": "event",
+      "reason": "Permission-less push signal that starts the paired-E2E coordinator on workflow_run, also while a pull request has a merge conflict. One echo step, no checkout. Not a code or test suite."
+    },
+    {
       "workflow": ".github/workflows/e2e-images.yml",
       "job": "publish",
       "reason": "Publishes SHA-tagged E2E accelerator images to GHCR. The workflow is explicitly not a merge gate."
@@ -106,12 +116,42 @@
     },
     {
       "workflow": ".github/workflows/stg.yml",
-      "job": "build",
+      "job": "verify",
+      "reason": "Lint and Jest before the STG deploy, on push to staging. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "build-app",
+      "reason": "STG app build for the deploy, on push to staging. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "build-widget",
+      "reason": "STG widget build for the deploy, on push to staging. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "deploy",
       "reason": "Deploy to STG (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {
       "workflow": ".github/workflows/prd.yml",
-      "job": "build",
+      "job": "verify",
+      "reason": "Lint and Jest before the PRD deploy, on push to main. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/prd.yml",
+      "job": "build-app",
+      "reason": "PRD app build for the deploy, on push to main. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/prd.yml",
+      "job": "build-widget",
+      "reason": "PRD widget build for the deploy, on push to main. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/prd.yml",
+      "job": "deploy",
       "reason": "Deploy to PRD (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {
@@ -128,6 +168,11 @@
       "workflow": ".github/workflows/a38-guard.yml",
       "job": "guard",
       "reason": "A38 report guard bot itself (trusted base audit of the author report). Not part of the measured local suite."
+    },
+    {
+      "workflow": ".github/workflows/a38-pr-event.yml",
+      "job": "event",
+      "reason": "Permission-less pull_request signal that starts the A38 guard on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
     }
   ]
 }

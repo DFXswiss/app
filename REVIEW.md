@@ -21,8 +21,9 @@ Reject the pull request when any of these is true:
   has no real test of that function.
 - The real test did not run. A job that records `mode=none`, or a suite that
   does not run in CI, is not a run of the real test. On a pull request into
-  `develop`, the full-stack harness has to have run, which means the `ci:full`
-  label, a run that brings the stack up, or `mode=paired-attested` after the job
+  `develop`, the full-stack harness has to have run, which means a full
+  `e2e-stack.yml` run started by hand on the pull request's head and linked in
+  the pull request (PR CI never brings the stack up), or `mode=paired-attested` after the job
   verified the newest `Full-stack E2E (paired)` status from the pairing App for
   this exact pair. The app-side `verify-attestation` runs in
   the app's `pull_request` workflow without a token for the private backend

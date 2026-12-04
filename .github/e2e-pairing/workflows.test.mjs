@@ -94,7 +94,7 @@ test('paired resolve receives the action and previous head, and privileged jobs 
   assert.match(resolveStep, /EVENT_ACTION: \$\{\{ steps\.side\.outputs\.action \}\}/);
   assert.match(
     resolveStep,
-    /PREVIOUS_SHA: \$\{\{ github\.event\.before \|\| github\.event\.client_payload\.before \|\| '' \}\}/,
+    /PREVIOUS_SHA: \$\{\{ steps\.side\.outputs\.previous_sha \|\| github\.event\.client_payload\.before \|\| '' \}\}/,
   );
   for (const name of ['resolve', 'publish']) {
     const jobText = job(workflow, name);
@@ -103,8 +103,16 @@ test('paired resolve receives the action and previous head, and privileged jobs 
   }
   assert.match(job(workflow, 'resolve'), /private-key: \$\{\{ secrets\.E2E_PAIR_APP_PRIVATE_KEY \}\}/);
   assert.match(job(workflow, 'publish'), /private-key: \$\{\{ secrets\.E2E_PAIR_APP_PRIVATE_KEY \}\}/);
-  for (const name of ['publish', 'reconcile']) {
-    const timeout = Number(job(workflow, name).match(/timeout-minutes: (\d+)/)?.[1]);
+  // resolve waits for local runs on its dispatched path; its pull-request event
+  // path (workflow_run, never waiting) has its own 8-minute limit, checked in a
+  // separate test.
+  const resolveTimeout = job(workflow, 'resolve').match(
+    /timeout-minutes: \$\{\{ github\.event_name == 'workflow_run' && 8 \|\| (\d+) \}\}/,
+  )?.[1];
+  assert.ok(resolveTimeout, 'resolve has a dispatched-path limit');
+  for (const name of ['resolve', 'publish', 'reconcile']) {
+    const timeout =
+      name === 'resolve' ? Number(resolveTimeout) : Number(job(workflow, name).match(/timeout-minutes: (\d+)/)?.[1]);
     assert.ok(
       timeout > 2 * RERUN_POLL_TIMEOUT_MINUTES,
       `${name} timeout (${timeout} minutes) must exceed twice the ${RERUN_POLL_TIMEOUT_MINUTES}-minute rerun poll timeout`,
@@ -182,7 +190,7 @@ test('the resolve job fails closed after an earlier step failed', () => {
   assert.match(cleanup, /START_PR: \$\{\{ steps\.side\.outputs\.start_pr \}\}/);
   assert.match(
     cleanup,
-    /PREVIOUS_SHA: \$\{\{ github\.event\.before \|\| github\.event\.client_payload\.before \|\| '' \}\}/,
+    /PREVIOUS_SHA: \$\{\{ steps\.side\.outputs\.previous_sha \|\| github\.event\.client_payload\.before \|\| '' \}\}/,
   );
   assert.match(cleanup, /E2E_PAIR_APP_SLUG: \$\{\{ vars\.E2E_PAIR_APP_SLUG \}\}/);
   assert.match(cleanup, /GH_TOKEN: \$\{\{ steps\.app-token\.outputs\.token \}\}/);
@@ -468,16 +476,307 @@ test('a schedule reconciles paired pull requests without running the paired stac
   }
 });
 
-test('review-comment deletion and marker removal re-evaluate the pair from event env', () => {
+test('no pull-request or comment event starts a shared paired run', () => {
   const workflow = read('.github/workflows/e2e-paired.yml');
-  assert.match(workflow, /issue_comment:\n    types: \[created, edited, deleted\]/);
+  const triggers = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /issue_comment:/, 'comments do not trigger the coordinator');
+  assert.doesNotMatch(triggers, /\n  pull_request:/, 'no pull_request trigger');
+  assert.doesNotMatch(triggers, /\n  push:/, 'no push trigger');
+  for (const trigger of ['workflow_run:', 'schedule:', 'repository_dispatch:', 'workflow_dispatch:']) {
+    assert.ok(triggers.includes(`\n  ${trigger}`), `${trigger} stays`);
+  }
+  assert.match(
+    triggers,
+    /\n  workflow_run:\n(?: {4}#.*\n)*    workflows:\n      - e2e paired pr event\n      - e2e paired push event\n    types: \[completed\]\n/,
+    'pull-request and push events arrive only through the two signals',
+  );
+
   const decide = step(workflow, 'Decide the starting side');
-  assert.match(decide, /COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
-  assert.match(decide, /PREVIOUS_COMMENT_BODY: \$\{\{ github\.event\.changes\.body\.from \}\}/);
-  assert.match(decide, /if \[ "\$EVENT_ACTION" = 'deleted' \]; then/);
-  assert.match(decide, /\[\[ "\$COMMENT_BODY" != \*'<!-- A38-REVIEW:v1 -->'\* \]\]/);
-  assert.match(decide, /\[\[ "\$\{PREVIOUS_COMMENT_BODY:-\}" != \*'<!-- A38-REVIEW:v1 -->'\* \]\]/);
-  assert.doesNotMatch(decide, /\$\{\{ github\.event\.comment\.body \}\}.*A38-REVIEW/);
+  assert.doesNotMatch(decide, /COMMENT_BODY|issue_comment/, 'no comment handling is left');
+  const prBranch = signalBranch(decide);
+  assert.doesNotMatch(prBranch, /run=true/, 'a pull-request event never resolves a run');
+
+  for (const name of ['run', 'publish']) {
+    assert.match(
+      job(workflow, name),
+      /github\.event_name != 'workflow_run'/,
+      `${name} never runs on a pull-request event`,
+    );
+  }
+  assert.match(job(workflow, 'reconcile'), /if: github\.event_name == 'schedule'/);
+  assert.match(
+    job(workflow, 'resolve'),
+    /timeout-minutes: \$\{\{ github\.event_name == 'workflow_run' && 8 \|\| 130 \}\}/,
+    'a pull-request resolve ends within 8 minutes (plus the 1-minute signal); a dispatched one may wait for local runs',
+  );
+});
+
+function signalBranch(decide) {
+  const start = decide.indexOf(`if [ "$EVENT_NAME" = 'workflow_run' ]; then`);
+  assert.notEqual(start, -1, 'the signal event is decided explicitly');
+  return decide.slice(start, decide.indexOf('\n          fi\n          if [ "$EVENT_NAME" = ', start));
+}
+
+test('the coordinator resolves a signal run with the tested CLI, never from the signal run itself', () => {
+  const workflow = read('.github/workflows/e2e-paired.yml');
+  const decide = step(workflow, 'Decide the starting side');
+  // The resolution (fork and event refusal, API lookup, open before closed, the
+  // previous-head hint, the state mapping) lives in cli.mjs resolve-event and is
+  // unit-tested in resolve-event.test.mjs; the workflow only calls it.
+  assert.equal(
+    withoutComments(signalBranch(decide)),
+    [
+      `if [ "$EVENT_NAME" = 'workflow_run' ]; then`,
+      '            node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs resolve-event',
+      '            exit 0',
+    ].join('\n'),
+  );
+  for (const name of ['RUN_EVENT', 'RUN_HEAD_REPOSITORY', 'RUN_HEAD_BRANCH', 'RUN_HEAD_SHA', 'RUN_TITLE']) {
+    assert.match(decide, new RegExp(`\\n {10}${name}: \\$\\{\\{ github\\.event\\.workflow_run\\.`), `${name} is passed`);
+  }
+  assert.match(decide, /\n {10}GH_TOKEN: \$\{\{ steps\.app-token\.outputs\.token \}\}\n/);
+  assert.match(
+    job(workflow, 'resolve'),
+    /\n {4}if: github\.event_name != 'schedule' && \(github\.event_name != 'workflow_run' \|\| \(\(github\.event\.workflow_run\.event == 'pull_request' \|\| github\.event\.workflow_run\.event == 'push'\) && github\.event\.workflow_run\.head_repository\.full_name == github\.repository\)\)\n/,
+  );
+  const code = withoutComments(workflow);
+  assert.doesNotMatch(code, /workflow_run\.pull_requests/, 'workflow_run.pull_requests is never read');
+  assert.doesNotMatch(code, /download-artifact|actions\/artifacts/, 'no artifact of the signal run is read');
+  assert.doesNotMatch(code, /gh api [^\n]*\/pulls"/, 'no pull request lookup is left in the workflow');
+  const invalidate = step(workflow, 'Invalidate stale attestations');
+  assert.match(invalidate, /CLOSED: \$\{\{ steps\.side\.outputs\.closed == 'true' \}\}/);
+  assert.match(invalidate, /MERGED: \$\{\{ steps\.side\.outputs\.merged == 'true' \}\}/);
+  assert.doesNotMatch(invalidate, /\n {10}(ACTION|EVENT_NAME):/, 'the invalidate step reads no unused event env');
+  assert.doesNotMatch(workflow, /github\.event\.(before|action|pull_request)\b/, 'no pull_request payload is read');
+
+  const pr = read('.github/workflows/e2e-paired-pr-event.yml');
+  assert.match(pr, /\nname: e2e paired pr event\n/);
+  assert.match(
+    pr,
+    /\non:\n  pull_request:\n    branches:\n      - develop\n    types: \[opened, synchronize, reopened, closed\]\n/,
+    'the pull_request signal also reports pushes of branches without the push signal',
+  );
+  assert.match(
+    pr,
+    /\nrun-name: e2e paired pr event \$\{\{ github\.event\.pull_request\.number \}\} \$\{\{ github\.event\.action \}\} \$\{\{ github\.event\.before \}\}\n/,
+    'the run name ends with the previous head; the action in it is informational',
+  );
+  // A push reported by both signals is never skipped: both invalidate, and a second
+  // invalidation never posts a false green (resolve-event.test.mjs, cli.test.mjs).
+  assert.doesNotMatch(read('.github/e2e-pairing/cli.mjs'), /e2e-paired-push-event\.yml/);
+  const push = read('.github/workflows/e2e-paired-push-event.yml');
+  assert.match(push, /\nname: e2e paired push event\n/);
+  assert.match(push, /\non:\n  push:\n    branches-ignore:\n      - develop\n      - main\n\npermissions/);
+  assert.match(
+    push,
+    /\nrun-name: e2e paired push event \$\{\{ github\.ref_name \}\} \$\{\{ github\.event\.before \}\}\n/,
+    'the run name ends with the previous head',
+  );
+  for (const signal of [pr, push]) {
+    assert.match(signal, /\npermissions: \{\}\n/);
+    assert.match(signal, /\n    timeout-minutes: 1\n/);
+    assert.doesNotMatch(signal, /secrets\.|actions\/checkout|uses:/, 'the signal reads no secret and runs no action');
+  }
+});
+
+test('docs name what a merge conflict leaves to the 30-minute reconcile', () => {
+  const coordinator = read('.github/workflows/e2e-paired.yml')
+    .split('\n')
+    .filter((line) => line.startsWith('#'))
+    .map((line) => line.replace(/^# ?/, ''))
+    .join(' ');
+  for (const [relativePath, text] of [
+    ['CONTRIBUTING.md', read('CONTRIBUTING.md')],
+    ['docs/test-architecture.md', read('docs/test-architecture.md')],
+    ['e2e-stack/README.md', read('e2e-stack/README.md')],
+    ['.github/workflows/e2e-paired.yml', coordinator],
+  ]) {
+    const flat = text.replace(/\s+/g, ' ');
+    assert.match(flat, /no `?pull_request`? workflow while a pull request has a merge conflict/, relativePath);
+    assert.match(flat, /takes its definition from the merge commit with the base/, relativePath);
+    assert.match(flat, /takes its definition from the pushed commit/, relativePath);
+    assert.match(
+      flat,
+      /A push that both signals report invalidates twice\. That never produces a false green: the second invalidation posts the same `?pending`? statuses again, and at most it cancels a companion's local run that the first one restarted, so that check ends cancelled until the next run or the reconcile repairs it\./,
+      relativePath,
+    );
+    assert.doesNotMatch(flat, /invalidates once|skips the `?synchronize`?|harmless/, relativePath);
+    assert.match(
+      flat,
+      /Every push or event GitHub starts no workflow for, for example a pull request with a merge conflict whose branch lacks the push signal, a commit with a skip instruction such as `?\[skip ci\]`?, or a push made with `?GITHUB_TOKEN`?, waits for the 30-minute reconcile/,
+      relativePath,
+    );
+  }
+});
+
+test('a signal run of a fork pull request or of another event never reaches the job that mints the App token', () => {
+  // Only pull_request and push signal runs of this repository's own branches reach the
+  // resolve job; a fork pull request's signal run is skipped before the App token is minted.
+  const workflow = read('.github/workflows/e2e-paired.yml');
+  const resolve = job(workflow, 'resolve');
+  const condition = resolve.split('\n').find((line) => line.startsWith('    if: '));
+  assert.equal(
+    condition,
+    "    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_repository.full_name == github.repository))",
+  );
+  assert.equal((resolve.match(/private-key:/g) || []).length, 1, 'resolve mints exactly one App token');
+  assert.ok(
+    resolve.indexOf(condition) < resolve.indexOf('private-key:'),
+    'the job condition guards the step that reads the private key',
+  );
+  // No other job of the coordinator reads the key on a signal run (workflow_run).
+  for (const name of ['run', 'publish', 'reconcile']) {
+    const text = job(workflow, name);
+    if (/E2E_PAIR_APP_PRIVATE_KEY/.test(text)) {
+      assert.match(
+        text,
+        /github\.event_name != 'workflow_run'|github\.event_name == 'schedule'/,
+        `${name} reads the key only outside a signal run`,
+      );
+    }
+  }
+});
+
+test('every deploy cancels an older run of its branch instead of running beside it or queueing', () => {
+  const deploys = {
+    'dev.yml': 'deploy-dev',
+    'stg.yml': 'deploy-stg',
+    'prd.yml': 'deploy-prd',
+    'handbook-deploy.yaml': 'handbook-deploy',
+  };
+  for (const [file, group] of Object.entries(deploys)) {
+    const workflow = read(`.github/workflows/${file}`);
+    const blocks = workflow.match(/^concurrency:\n(?: {2}.*\n)+/gm) || [];
+    assert.equal(blocks.length, 1, `${file} has one workflow-level concurrency block`);
+    assert.match(blocks[0], new RegExp(`\\n  group: ${group}\\n`), `${file} uses group ${group}`);
+    assert.match(blocks[0], /\n  cancel-in-progress: true\n/, `${file} cancels the older run`);
+  }
+});
+
+test('dfx pr guard separates event runs per head from the all-open sweep', () => {
+  const workflow = read('.github/workflows/a38-guard.yml');
+  assert.doesNotMatch(workflow, /^concurrency:/m, 'no workflow-level group shared by events and the sweep');
+  const guard = job(workflow, 'guard');
+  const sweep =
+    "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))";
+  const group = guard.match(/\n      group: \$\{\{ (.*) \}\}\n/)?.[1];
+  assert.ok(group, 'the guard job has a job-level group');
+  assert.ok(group.startsWith(`${sweep} && format('a38-pr-guard-sweep-{0}', github.repository) || `), group);
+  assert.match(
+    group,
+    /format\('a38-pr-guard-event-\{0\}-\{1\}', github\.repository, github\.event\.workflow_run\.head_sha \|\| github\.event\.issue\.number/,
+  );
+  assert.match(guard, /\n      cancel-in-progress: false\n/);
+  assert.ok(
+    guard.includes(`\n    timeout-minutes: \${{ ${sweep} && 45 || 4 }}\n`),
+    'event runs: 4 minutes waiting plus 4 running; the sweep: 45',
+  );
+});
+
+function workflowNames() {
+  const directory = fileURLToPath(new URL('.github/workflows/', root));
+  return fs
+    .readdirSync(directory)
+    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    .sort();
+}
+
+function withoutComments(text) {
+  return text
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n');
+}
+
+test('no workflow uses pull_request_target', () => {
+  // GitHub restricts pull_request_target on public repositories: a workflow on it fails at
+  // start. Pull-request events reach privileged workflows only through the workflow_run of a
+  // permission-less pull_request signal (a38-pr-event.yml, e2e-paired-pr-event.yml).
+  const names = workflowNames();
+  assert.ok(names.includes('a38-guard.yml') && names.includes('e2e-paired.yml'), 'the workflows are read');
+  for (const name of names) {
+    assert.doesNotMatch(
+      withoutComments(read(`.github/workflows/${name}`)),
+      /pull_request_target/,
+      `${name} uses pull_request_target`,
+    );
+  }
+});
+
+const SIGNAL_WORKFLOWS = [
+  ['a38-pr-event.yml', 'a38 pr event', 'pull_request'],
+  ['e2e-paired-pr-event.yml', 'e2e paired pr event', 'pull_request'],
+  ['e2e-paired-push-event.yml', 'e2e paired push event', 'push'],
+];
+
+test('every pull_request or push signal has no permissions; privileged ones run on workflow_run', () => {
+  for (const [file, name, trigger] of SIGNAL_WORKFLOWS) {
+    const signal = read(`.github/workflows/${file}`);
+    assert.match(signal, new RegExp(`\\nname: ${name}\\n`), `${file} is named ${name}`);
+    assert.match(signal, new RegExp(`\\non:\\n  ${trigger}:\\n`), `${file} runs on ${trigger}`);
+    assert.match(signal, /\npermissions: \{\}\n/, `${file} has no permissions`);
+    assert.doesNotMatch(
+      withoutComments(signal),
+      /secrets\.|uses:|permissions:\s*\n\s+\w/,
+      `${file} runs no action and no secret`,
+    );
+    assert.equal((signal.match(/\n {6}- name: /g) || []).length, 1, `${file} has one step`);
+    assert.match(signal, /\n {8}run: echo /, `${file} only echoes`);
+    assert.match(signal, /\n {4}timeout-minutes: 1\n/, `${file} ends within 1 minute`);
+  }
+
+  const a38 = read('.github/workflows/a38-pr-event.yml');
+  assert.match(
+    a38,
+    /\n  pull_request:\n    types: \[opened, reopened, synchronize, edited, ready_for_review\]\n\npermissions/,
+  );
+
+  const guard = read('.github/workflows/a38-guard.yml');
+  const triggers = guard.slice(guard.indexOf('\non:\n'), guard.indexOf('\npermissions:'));
+  assert.match(triggers, /\n    workflows:\n      - a38 pr event\n      - PR CI\n    types: \[completed\]\n/);
+  assert.doesNotMatch(triggers, /\n  (pull_request|push):/, 'the guard runs on no pull-request or push event');
+  assert.doesNotMatch(guard, /github\.event\.pull_request\b/, 'the guard reads no pull_request payload');
+  assert.match(
+    guard,
+    /uses: DFXswiss\/agent\/\.github\/actions\/a38-guard@3528240c62d72e8f50f8ec5ddda0c4d213f0f04a\n/,
+    'the guard keeps its pinned action',
+  );
+
+  const signalPaths = SIGNAL_WORKFLOWS.map(([file]) => `.github/workflows/${file}`);
+  const policy = JSON.parse(read('.github/a38.json'));
+  for (const workflow of signalPaths) {
+    const entries = policy.exclusions.filter((entry) => entry.workflow === workflow && entry.job === 'event');
+    assert.equal(entries.length, 1, `${workflow} / event is excluded once`);
+    assert.notEqual(entries[0].reason.trim(), '', `${workflow} / event has a reason`);
+  }
+  const guardConfig = JSON.parse(read('.github/pr-guard.json'));
+  for (const workflow of signalPaths) {
+    assert.ok(
+      guardConfig.lifecycle.ignored_workflows.includes(workflow),
+      `${workflow} is an ignored lifecycle workflow`,
+    );
+  }
+});
+
+test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
+  const pr = read('.github/workflows/pr.yml');
+  const e2eCall = job(pr, 'e2e');
+  assert.match(
+    e2eCall,
+    /full: \$\{\{ github\.event_name != 'pull_request' && \(inputs\.base_ref == '' \|\| inputs\.base_ref == 'main'\) \}\}/,
+  );
+  assert.doesNotMatch(e2eCall, /ci:full/);
+  const minutes = (name) => Number(job(pr, name).match(/\n    timeout-minutes: (\d+)\n/)?.[1]);
+  assert.ok(minutes('lint') <= 9, 'lint ends within 9 minutes');
+  const stack = read('.github/workflows/e2e-stack.yml');
+  const called = Number(
+    job(stack, 'e2e').match(/timeout-minutes: \$\{\{ \(inputs\.called && !inputs\.full\) && (\d+) \|\| 45 \}\}/)?.[1],
+  );
+  assert.ok(called > 0, 'the called path has its own limit');
+  assert.ok(minutes('build') + called <= 9, 'Build and test and Full-stack E2E together end within 9 minutes');
+  assert.match(stack, /\n  schedule:\n    - cron: '0 2 \* \* \*'\n/, 'the stack runs nightly');
+  const triggers = stack.slice(stack.indexOf('\non:\n'), stack.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /\n  (pull_request|pull_request_target|push|issue_comment):/);
 });
 
 test('paired docs describe reconcile reruns and stale running markers', () => {
@@ -499,7 +798,10 @@ test('paired docs describe reconcile reruns and stale running markers', () => {
 
 test('docs exclude paired PRs from the standard CI time target and keep the E2E table exact', () => {
   const contributing = read('CONTRIBUTING.md').replace(/\s+/g, ' ');
-  assert.match(contributing, /A standard PR into `develop` \(no `ci:full` and no active pair\) must finish CI in under 10 minutes wall-clock/);
+  assert.match(
+    contributing,
+    /A standard PR into `develop` \(no `ci:full` and no active pair\) must finish CI in under 10 minutes wall-clock/,
+  );
 
   const architecture = read('docs/test-architecture.md');
   assert.match(architecture, /every process-gated job except Scorechain is off during the run/);
