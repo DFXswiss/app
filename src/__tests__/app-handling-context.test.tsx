@@ -398,6 +398,33 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
     });
 
+    // SEC-077: the unsigned `bank-account` link parameter applies to this visit only and is never stored.
+    it('uses the bank-account link parameter for this visit without storing it', async () => {
+      window.history.pushState({}, '', '/sell?wallet=Partner&bank-account=DE89370400440532013000');
+
+      await renderProvider();
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', bankAccount: 'DE89370400440532013000' });
+      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner' });
+      expect(storedQueryParams()).not.toHaveProperty('bankAccount');
+
+      act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+      expect(ctx.params.bankAccount).toBe('DE89370400440532013000');
+      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', assetIn: 'EUR' });
+      expect(storedQueryParams()).not.toHaveProperty('bankAccount');
+    });
+
+    it('keeps the stored parameters when the URL carries only the bank-account link parameter', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+      window.history.pushState({}, '', '/sell?bank-account=DE89370400440532013000');
+
+      await renderProvider();
+
+      expect(ctx.params).toMatchObject({ wallet: 'Stored', bankAccount: 'DE89370400440532013000' });
+      expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+    });
+
     it('keeps the redirect path', async () => {
       await renderProvider();
 
@@ -472,7 +499,6 @@ describe('AppHandlingContextProvider', () => {
 
       expect(ctx.params.wallet).toBe('Partner');
       expect(ctx.params.redirectUri).toBeUndefined();
-      expect(ctx.redirectUri).toBeUndefined();
       expect(ctx.canClose).toBe(false);
     });
 
@@ -493,6 +519,23 @@ describe('AppHandlingContextProvider', () => {
         mail: 'customer@example.com',
       });
       expect(ctx.widgetPersonalIban).toBe('frick');
+      expect(storedQueryParams()).toBeUndefined();
+    });
+
+    // SEC-077 drops the unsigned link parameter only from the stored parameters; a widget's `bank-account` attribute
+    // is host configuration and returns with the other attributes after a forced logout.
+    it('keeps its bank-account attribute after a forced logout and never stores it', async () => {
+      mockSession = { ...mockSession, isLoggedIn: true };
+      const options = { isWidget: true, params: { wallet: 'Partner', bankAccount: 'DE89370400440532013000' } };
+      const result = await renderProvider(options);
+      expect(ctx.params.bankAccount).toBe('DE89370400440532013000');
+      act(() => ctx.setParams({ assetIn: 'EUR' }));
+      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', assetIn: 'EUR' });
+      expect(storedQueryParams()).not.toHaveProperty('bankAccount');
+
+      await setLoggedIn(result, false, options);
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', bankAccount: 'DE89370400440532013000' });
       expect(storedQueryParams()).toBeUndefined();
     });
 

@@ -22,6 +22,15 @@ describe('removeNonStorageParams', () => {
     expect(result.autoStart).toBeUndefined();
   });
 
+  // The widget rebuilds its parameters with this function after a forced logout; its `bank-account` attribute is host
+  // configuration and stays. The storage paths drop the parameter themselves (SEC-077, app-handling-context.test.tsx).
+  it('keeps the bank-account parameter for the widget attributes', () => {
+    const params: AppParams = { assetIn: 'ETH', bankAccount: 'DE89370400440532013000' };
+    const result = removeNonStorageParams(params);
+    expect(result.bankAccount).toBe('DE89370400440532013000');
+    expect(result.assetIn).toBe('ETH');
+  });
+
   it('leaves legitimately storable params untouched', () => {
     const params: AppParams = { assetIn: 'EUR', blockchain: 'Ethereum' };
     const result = removeNonStorageParams(params);

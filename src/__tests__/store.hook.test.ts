@@ -236,6 +236,16 @@ describe('useStore', () => {
       expect(result.current.queryParams.get()).toEqual(params);
     });
 
+    it('does not return a bank-account parameter an older version stored (SEC-077)', () => {
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ mode: 'sell', bankAccount: 'DE89370400440532013000' }),
+      );
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.queryParams.get()).toEqual({ mode: 'sell' });
+    });
+
     it('should remove queryParams', () => {
       const { result } = renderHook(() => useStore());
 
