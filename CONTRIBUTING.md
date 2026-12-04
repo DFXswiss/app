@@ -849,13 +849,15 @@ existed. The push signal
 (a push to any branch but `develop` and `main`) takes its definition from the
 pushed commit, so it covers a push to a branch that carries it, also during a
 merge conflict. GitHub runs no `pull_request` workflow while a pull request has
-a merge conflict. A push that both signals report invalidates once: the
-coordinator skips the `synchronize` when the head carries the trusted push
-signal. What neither signal reports waits for the scheduled reconcile (every 30
-minutes), which repairs the companion's statuses: a push to a conflicting pull
-request whose branch does not carry the push signal, and an open, reopen or
-close of a conflicting pull request. Until then a companion's green
-`Full-stack E2E (paired)` status can stay. The coordinator (`cli.mjs
+a merge conflict. A push that both signals report invalidates twice, which is
+harmless: the second invalidation posts the same `pending` statuses again. A
+push to a head branch the push signal ignores (`main`) is reported by the
+`pull_request` signal alone. Every push or event GitHub starts no workflow for,
+for example a pull request with a merge conflict whose branch lacks the push
+signal, a commit with a skip instruction such as `[skip ci]`, or a push made
+with `GITHUB_TOKEN`, waits for the 30-minute reconcile, which then repairs the
+companion's statuses; until then a companion's green `Full-stack E2E (paired)`
+status can stay. The coordinator (`cli.mjs
 resolve-event`) resolves the pull request through the API from the signal
 run's head branch and head commit, never from the run's `pull_requests` list
 or its artifacts. It takes the previous head of a push from the run name only

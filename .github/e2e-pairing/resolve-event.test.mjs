@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 
 import { main } from './cli.mjs';
@@ -195,89 +192,42 @@ test('an invalid pull request number fails', async () => {
   }
 });
 
-const SIGNAL_PATH = '.github/workflows/e2e-paired-push-event.yml';
-const CONTENT = `GET /repos/${REPO}/contents/${encodeURIComponent(SIGNAL_PATH)}?ref=${HEAD}`;
-const SIGNAL_TEXT = 'name: e2e paired push event\n';
-
-function trustedSignalFile(text = SIGNAL_TEXT) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'push-signal-'));
-  const file = path.join(directory, 'e2e-paired-push-event.yml');
-  fs.writeFileSync(file, text);
-  return file;
-}
-
-function encoded(text) {
-  return { encoding: 'base64', content: Buffer.from(text, 'utf8').toString('base64') };
-}
-
-const SYNCHRONIZE = `e2e paired pr event 12 synchronize ${BEFORE}`;
-
-test('a synchronize signal whose head carries the trusted push signal is a duplicate and skipped', async () => {
-  const result = await run({
-    routes: { [LIST]: [pull(12)], [CONTENT]: encoded(SIGNAL_TEXT) },
-    env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile() },
-  });
-  assert.equal(result.code, 0);
-  assert.deepEqual(result.writes, [IGNORED]);
-  assert.deepEqual(result.calls, [LIST, CONTENT]);
-  assert.match(result.logs[0], /^Ignored: the push signal of feature\/pair@a{40} reports this push$/);
-});
-
-test('a synchronize signal invalidates when the head lacks or changed the push signal', async () => {
-  for (const [name, routes] of [
-    ['missing', {}],
-    ['changed', { [CONTENT]: encoded('name: something else\n') }],
-  ]) {
-    const result = await run({
-      routes: { [LIST]: [pull(12)], ...routes },
-      env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile() },
+test('a push reported by both signals resolves to the same invalidation twice, never skipped', async () => {
+  // The pull_request signal reports a push as synchronize (also for a head branch such as
+  // main, which the push signal ignores); the push signal reports it too when the branch
+  // carries it. Both invalidate the same pull request with the same hint; a second
+  // invalidation of the same heads is harmless (cli.test.mjs).
+  for (const branch of [BRANCH, 'main']) {
+    const list = `GET /repos/${REPO}/pulls?state=all&head=${encodeURIComponent(`DFXswiss:${branch}`)}&base=develop&per_page=100`;
+    const synchronize = await run({
+      routes: { [list]: [pull(12)] },
+      env: { RUN_HEAD_BRANCH: branch, RUN_TITLE: `e2e paired pr event 12 synchronize ${BEFORE}` },
     });
-    assert.equal(result.code, 0, name);
-    assert.equal(result.writes[0].invalidate, 'true', name);
-    assert.equal(result.writes[0].previous_sha, BEFORE, name);
-    assert.deepEqual(result.calls, [LIST, CONTENT], name);
+    const push = await run({
+      routes: { [list]: [pull(12)] },
+      env: { RUN_EVENT: 'push', RUN_HEAD_BRANCH: branch, RUN_TITLE: `e2e paired push event ${branch} ${BEFORE}` },
+    });
+    for (const result of [synchronize, push]) {
+      assert.equal(result.code, 0, branch);
+      assert.deepEqual(result.calls, [list], branch);
+      assert.deepEqual(
+        result.writes,
+        [
+          {
+            start_repo: REPO,
+            start_pr: 12,
+            action: 'synchronize',
+            closed: 'false',
+            merged: 'false',
+            run: 'false',
+            invalidate: 'true',
+            previous_sha: BEFORE,
+          },
+        ],
+        branch,
+      );
+    }
   }
-});
-
-test('a synchronize signal compares with the push signal of the trusted tooling by default', async () => {
-  const result = await run({ routes: { [LIST]: [pull(12)] }, env: { RUN_TITLE: SYNCHRONIZE } });
-  assert.equal(result.code, 0);
-  assert.equal(result.writes[0].invalidate, 'true');
-  assert.deepEqual(result.calls, [LIST, CONTENT]);
-});
-
-test('without a readable trusted push signal a synchronize signal invalidates without a lookup', async () => {
-  const result = await run({
-    routes: { [LIST]: [pull(12)], [CONTENT]: encoded(SIGNAL_TEXT) },
-    env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: path.join(os.tmpdir(), 'missing-push-signal', 'none.yml') },
-  });
-  assert.equal(result.code, 0);
-  assert.equal(result.writes[0].invalidate, 'true');
-  assert.deepEqual(result.calls, [LIST]);
-});
-
-test('a push signal is never skipped as a duplicate', async () => {
-  const result = await run({
-    routes: { [LIST]: [pull(12)], [CONTENT]: encoded(SIGNAL_TEXT) },
-    env: {
-      RUN_EVENT: 'push',
-      RUN_TITLE: `e2e paired push event ${BRANCH} ${BEFORE}`,
-      TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile(),
-    },
-  });
-  assert.equal(result.code, 0);
-  assert.equal(result.writes[0].invalidate, 'true');
-  assert.deepEqual(result.calls, [LIST]);
-});
-
-test('a closed pull request is never skipped as a duplicate', async () => {
-  const result = await run({
-    routes: { [LIST]: [pull(12, { state: 'closed' })], [CONTENT]: encoded(SIGNAL_TEXT) },
-    env: { RUN_TITLE: SYNCHRONIZE, TRUSTED_PUSH_SIGNAL_PATH: trustedSignalFile() },
-  });
-  assert.equal(result.writes[0].closed, 'true');
-  assert.equal(result.writes[0].invalidate, 'true');
-  assert.deepEqual(result.calls, [LIST]);
 });
 
 test('an API failure fails', async () => {

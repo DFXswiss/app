@@ -1824,17 +1824,6 @@ async function verifyAttestationCommand(client, env, deps) {
 
 const SIGNAL_EVENTS = new Set(['pull_request', 'push']);
 const NULL_SHA_RE = /^0{40}$/;
-const PUSH_SIGNAL_PATH = '.github/workflows/e2e-paired-push-event.yml';
-const TRUSTED_PUSH_SIGNAL = new URL('../workflows/e2e-paired-push-event.yml', import.meta.url);
-
-// The push signal as the trusted default-branch tooling carries it, or null.
-function trustedPushSignal(env) {
-  try {
-    return fs.readFileSync(env.TRUSTED_PUSH_SIGNAL_PATH || TRUSTED_PUSH_SIGNAL, 'utf8');
-  } catch {
-    return null;
-  }
-}
 
 // The coordinator's workflow_run of a permission-less signal run (e2e paired
 // pr event on pull_request, e2e paired push event on push) is resolved here,
@@ -1851,9 +1840,9 @@ function trustedPushSignal(env) {
 // A push to the branch of an open pull request can arrive twice: as the push
 // signal (from the pushed commit's own definition) and as the pull_request
 // signal's synchronize (from the merge commit's definition, which also covers
-// a branch that does not carry the push signal). The synchronize signal is
-// skipped when the head commit carries exactly the trusted push signal, because
-// that commit's push signal reports the same push; otherwise it invalidates.
+// a branch that does not carry the push signal, and a head branch such as main
+// that the push signal ignores). Both invalidate: a second invalidation of the
+// same heads posts the same `pending` statuses again and never an attestation.
 async function resolveEventCommand(client, env, deps) {
   const ignore = (reason) => {
     deps.log(`Ignored: ${reason}`);
@@ -1885,15 +1874,6 @@ async function resolveEventCommand(client, env, deps) {
   const number = requirePositiveInteger(pull.number, 'resolved pull request number');
   const isClosed = pull.state === 'closed';
   const isMerged = isClosed && Boolean(pull.merged_at);
-  const words = String(env.RUN_TITLE || '').split(' ');
-  // e2e paired pr event <number> <action> <previous head>
-  const signalAction = env.RUN_EVENT === 'pull_request' ? words[5] || '' : 'push';
-  if (!isClosed && signalAction === 'synchronize') {
-    const trusted = trustedPushSignal(env);
-    if (trusted !== null && (await client.getContentJson(repository, PUSH_SIGNAL_PATH, head)) === trusted) {
-      return ignore(`the push signal of ${branch}@${head} reports this push`);
-    }
-  }
   const outputs = {
     start_repo: APP_REPO,
     start_pr: number,
@@ -1905,7 +1885,7 @@ async function resolveEventCommand(client, env, deps) {
     // merge fails the open mutual companion; a merge invalidates nothing.
     invalidate: isMerged ? 'false' : 'true',
   };
-  const previous = words.at(-1);
+  const previous = String(env.RUN_TITLE || '').split(' ').pop();
   if (SHA_RE.test(previous) && !NULL_SHA_RE.test(previous) && previous !== head) {
     outputs.previous_sha = previous;
   }

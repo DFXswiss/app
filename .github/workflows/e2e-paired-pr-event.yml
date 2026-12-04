@@ -9,9 +9,10 @@
 #
 # pull_request takes this definition from the merge commit with the base, so
 # it also signals a push to a branch that does not carry the push signal
-# (e2e-paired-push-event.yml), as long as the pull request merges cleanly. A
-# synchronize whose head carries the push signal is reported by that push
-# signal as well; the coordinator then skips this duplicate. GitHub runs no
+# (e2e-paired-push-event.yml) or whose head branch the push signal ignores
+# (main), as long as the pull request merges cleanly. A synchronize whose head
+# carries the push signal is reported by that push signal as well; both
+# invalidate, and the second invalidation is harmless. GitHub runs no
 # pull_request workflow while a pull request has a merge conflict.
 #
 # The run name ends with the previous head of a push. The coordinator uses it

@@ -3883,6 +3883,32 @@ test('invalidate on a push marks the open pair pending and reruns both heads', a
   assert.equal(fake.reruns().length, 2);
 });
 
+test('a push reported by both signals is harmless: the second invalidation repeats the first', async () => {
+  const fake = new FakeGitHub({
+    ...openPairWithLocalRuns(),
+    [`POST /repos/DFXswiss/app/statuses/${APP_SHA}`]: { id: 1 },
+    [`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`]: { id: 2 },
+  });
+  const { deps: injected } = deps(fake);
+  const env = { ...injected.env, START_REPO: APP_REPO, START_PR: '12', PREVIOUS_SHA, RUN_URL };
+  const posts = () => fake.statusPosts().map((post) => `${post.key} ${post.body.state} ${post.body.description}`);
+  assert.equal(await main(['invalidate'], { ...injected, env }), 0);
+  const first = posts();
+  const firstReruns = fake.reruns().map((call) => call.key);
+  assert.equal(await main(['invalidate'], { ...injected, env }), 0);
+  assert.deepEqual(posts(), [...first, ...first], 'the second invalidation posts the same statuses again');
+  assert.deepEqual(
+    fake.reruns().map((call) => call.key),
+    [...firstReruns, ...firstReruns],
+    'and reruns the same local jobs',
+  );
+  assert.ok(
+    posts().every((post) => post.endsWith(' pending pair re-evaluation pending')),
+    'neither invalidation posts an attestation or a failure',
+  );
+  assert.equal(fake.cancels().length, 0);
+});
+
 test('invalidate on a push skips current invalidation for an unpaired result', async () => {
   const fake = new FakeGitHub({});
   const { deps: injected } = deps(fake);
