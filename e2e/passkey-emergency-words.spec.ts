@@ -40,19 +40,16 @@ async function installRoutes(page: Page): Promise<void> {
 
 /** A seed check address this device remembers for the fixed passkey (written before the visit). */
 async function rememberSeedCheck(page: Page, seedCheckAddress: string): Promise<void> {
-  await page.addInitScript(
-    ({ key, entry }) => window.localStorage.setItem(key, JSON.stringify([entry])),
-    {
-      key: CACHE_KEY,
-      entry: {
-        credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES),
-        rpId: 'localhost',
-        state: 'active',
-        seedCheckAddress,
-        createdAt: 1764849600000,
-      },
+  await page.addInitScript(({ key, entry }) => window.localStorage.setItem(key, JSON.stringify([entry])), {
+    key: CACHE_KEY,
+    entry: {
+      credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES),
+      rpId: 'localhost',
+      state: 'active',
+      seedCheckAddress,
+      createdAt: 1764849600000,
     },
-  );
+  });
 }
 
 /** An authenticator that answers the passkey prompt with nothing (an unexpected failure of the export). */
@@ -146,6 +143,7 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await openWarnings(page);
     await confirmAndReveal(page);
     await expect(page.getByRole('alert')).toHaveText('The passkey prompt was closed. No words were shown.');
+    await expect(page.getByRole('alert')).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-emergency-dismissed.png', { fullPage: true });
   });
 
@@ -155,6 +153,7 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await openWarnings(page);
     await confirmAndReveal(page);
     await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.');
+    await expect(page.getByRole('alert')).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-emergency-prf.png', { fullPage: true });
   });
 
@@ -167,6 +166,7 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await expect(page.getByRole('alert')).toHaveText(
       'This passkey does not match the wallet last opened on this device. No words were shown.',
     );
+    await expect(page.getByRole('alert')).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-emergency-seed-mismatch.png', { fullPage: true });
   });
 
@@ -177,6 +177,7 @@ test.describe('Passkey wallet: recovery words without wallet-api', () => {
     await openWarnings(page);
     await confirmAndReveal(page);
     await expect(page.getByRole('alert')).toHaveText('The words could not be shown. Please try again.');
+    await expect(page.getByRole('alert')).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-emergency-failed.png', { fullPage: true });
   });
 });

@@ -132,6 +132,7 @@ describe('PasskeyEmergencyWords', () => {
     await reveal();
 
     expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('alert')).toHaveClass('scroll-mt-[68px]');
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     expect(screen.queryByText('boom')).not.toBeInTheDocument();
 
@@ -139,6 +140,22 @@ describe('PasskeyEmergencyWords', () => {
     await reveal();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-recovery-words')).toBeInTheDocument();
+  });
+
+  it('scrolls a message that arrives after the reveal into view', async () => {
+    const scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      mockExportRecovery.mockRejectedValueOnce(new Error('boom'));
+      render(<PasskeyEmergencyWords highlighted={false} />);
+      await openAndConfirm();
+      await reveal();
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrollIntoView.mock.instances[0]).toBe(screen.getByRole('alert'));
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('keeps the sheet busy while the passkey prompt is open', async () => {
