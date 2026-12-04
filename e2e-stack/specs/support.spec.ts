@@ -7,8 +7,11 @@
  */
 
 import type { Page } from '@playwright/test';
-import { expect, gotoWithSession, normPath, openScreen, queryOne, test, waitForRow } from './fixtures';
+import { decryptPii, expect, gotoWithSession, normPath, openScreen, queryOne, test, waitForRow } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser } from './fixtures/factories';
+
+const MINIMAL_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /**
  * Open a StyledDropdown by its field label, then pick an option by visible label text.
@@ -237,6 +240,69 @@ test.describe('Support (customer)', () => {
       })
       .toBe('/support/issue');
     await expect(page.getByText(seededMessage)).toHaveCount(0);
+  });
+
+  test('/support/chat accepts an attachment by its content', async ({ page }) => {
+    const user = await createUser({ tag: 'sup-chat-file', language: 'EN' });
+    const seededMessage = 'E2E seeded attachment chat message';
+
+    const issue = await createSupportIssue(user.jwt, {
+      tag: 'sup-chat-file-seed',
+      type: 'GenericIssue',
+      name: 'Chat attachment ticket',
+      message: seededMessage,
+    });
+    const issueId =
+      issue.supportIssueId ??
+      (await queryOne<{ id: number }>(`SELECT id FROM support_issue WHERE uid = $1`, [issue.uid]))?.id;
+    expect(issueId, 'seeded support_issue must have a numeric id').toBeTruthy();
+
+    await gotoWithSession(page, `/support/chat/${issue.uid}`, user.jwt);
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText(seededMessage)).toBeVisible({ timeout: 15000 });
+
+    const fileInput = page.locator('input[type="file"]');
+    const fileTypeError = page.getByText('Allowed formats: PDF, JPG, JPEG, PNG', { exact: true });
+    const messageRow = (text: string) =>
+      waitForRow<{ message: string; fileUrl: string | null }>(
+        `SELECT message, "fileUrl" AS "fileUrl"
+         FROM support_message
+         WHERE "issueId" = $1 AND message = $2
+         LIMIT 1`,
+        [issueId, text],
+        20000,
+      );
+
+    // An HTML document that claims to be a PNG is not added.
+    await fileInput.setInputFiles({
+      name: 'x.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('<!DOCTYPE html><html><body>x</body></html>'),
+    });
+    await expect(fileTypeError).toBeVisible();
+    await expect(page.getByText('x.png', { exact: true })).toHaveCount(0);
+
+    const textOnly = `E2E chat text without attachment ${Date.now()}`;
+    await page.locator('#message').fill(textOnly);
+    await page.locator('#message').press('Enter');
+    expect((await messageRow(textOnly)).fileUrl).toBeFalsy();
+
+    // A real PNG is added whatever type it declares, and is sent as the PNG it is.
+    const pngName = `e2e-chat-${Date.now()}.png`;
+    await fileInput.setInputFiles({
+      name: pngName,
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
+    });
+    await expect(page.getByText(pngName, { exact: true })).toBeVisible();
+    await expect(fileTypeError).toHaveCount(0);
+
+    const withFile = `E2E chat text with attachment ${Date.now()}`;
+    await page.locator('#message').fill(withFile);
+    await page.locator('#message').press('Enter');
+
+    await expect(page.getByAltText(pngName)).toBeVisible({ timeout: 15000 });
+    expect(decryptPii((await messageRow(withFile)).fileUrl)).toContain(pngName);
   });
 
   test('customer B does not see customer A ticket in their own ticket list', async ({ page }) => {

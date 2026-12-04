@@ -31,6 +31,7 @@ import { IssueTypeLabels, toPaymentStateLabel } from 'src/config/labels';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSessionStore } from 'src/hooks/session-store.hook';
+import { toAttachment } from 'src/util/attachment-type';
 import { blankedAddress, formatBytes, formatSwissTime } from 'src/util/utils';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { TxInfo } from './transaction.screen';
@@ -253,6 +254,7 @@ function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentPro
   const [inputValue, setInputValue] = useState<string>();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [error, setError] = useState<string>();
+  const [fileError, setFileError] = useState<string>();
 
   function handleSend() {
     if (!inputValue || error) return;
@@ -265,11 +267,19 @@ function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentPro
     return;
   }
 
+  async function addFiles(files: File[]) {
+    const attachments = await Promise.all(files.map(toAttachment));
+    const accepted = attachments.filter((file): file is File => !!file);
+
+    setFileError(accepted.length < files.length ? translateError('file_type') : undefined);
+    setSelectedFiles((prevFiles) => [...prevFiles, ...accepted]);
+  }
+
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files as FileList;
 
     if (files && files.length > 0) {
-      setSelectedFiles((prevFiles) => [...prevFiles, ...files]);
+      addFiles(Array.from(files));
       setTimeout(() => (e.target.value = ''), 100);
     }
   }
@@ -345,6 +355,7 @@ function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentPro
           ))}
         </div>
       )}
+      {fileError && <p className="text-dfxRed-150 text-xs px-3.5 text-left">{fileError}</p>}
       <div className="flex flex-row items-center space-x-2">
         <label className="flex items-center p-2 cursor-pointer">
           <HiOutlinePaperClip className="text-2xl text-dfxGray-800" />
