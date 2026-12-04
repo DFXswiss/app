@@ -92,7 +92,13 @@ import { useWalletContext } from '../contexts/wallet.context';
 import { useGeoLocation } from '../hooks/geo-location.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
-import { kycPrefillAddresses, useKycPrefill, useMailPrefill } from '../hooks/kyc-prefill.hook';
+import {
+  EMPTY_KYC_ADDRESS,
+  kycPrefillForAccountType,
+  showsOrganization,
+  useKycPrefill,
+  useMailPrefill,
+} from '../hooks/kyc-prefill.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { createKeyedSerial } from '../util/single-flight';
@@ -990,6 +996,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
     control,
     handleSubmit,
     getValues,
+    setValue,
     reset,
     formState: { isValid, errors },
   } = useForm<KycPersonalData>({
@@ -998,21 +1005,37 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
   });
 
   const selectedAccountType = useWatch({ control, name: 'accountType' });
+  const ipCountry = allowedCountries.find((c) => c.symbol === countryCode);
 
+  // the values of the link for the chosen account type, applied only when the account type changes
   useEffect(() => {
     if (!selectedAccountType) return;
-
-    const ipCountry = allowedCountries.find((c) => c.symbol === countryCode);
 
     reset({
       ...getValues(),
       accountType: selectedAccountType,
-      ...kycPrefillAddresses(prefill, selectedAccountType, ipCountry),
+      ...kycPrefillForAccountType(prefill, selectedAccountType, ipCountry),
     });
-  }, [selectedAccountType, countryCode, allowedCountries]);
+  }, [selectedAccountType]);
+
+  // a late location or country list only fills an empty country; it never resets what the customer entered
+  useEffect(() => {
+    if (!selectedAccountType) return;
+
+    const { address, organizationAddress } = kycPrefillForAccountType(prefill, selectedAccountType, ipCountry);
+    fillEmptyCountry('address.country', address.country);
+    fillEmptyCountry('organizationAddress.country', organizationAddress.country);
+  }, [countryCode, allowedCountries, allowedOrganizationCountries]);
+
+  function fillEmptyCountry(name: 'address.country' | 'organizationAddress.country', country?: Country) {
+    if (country && !getValues(name)) setValue(name, country, { shouldValidate: true });
+  }
 
   function onSubmit(data: KycPersonalData) {
     if (!step.session) return;
+
+    // the organization fields are not shown for this account type, so nothing of them is sent
+    const organization = showsOrganization(data.accountType);
 
     setIsUpdating(true);
     setError(undefined);
@@ -1021,8 +1044,10 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
       firstName: normalizeApostrophes(data.firstName),
       lastName: normalizeApostrophes(data.lastName),
       address: normalizeAddressApostrophes(data.address),
-      organizationName: normalizeApostrophes(data.organizationName),
-      organizationAddress: normalizeAddressApostrophes(data.organizationAddress),
+      organizationName: organization ? normalizeApostrophes(data.organizationName) : undefined,
+      organizationAddress: organization
+        ? normalizeAddressApostrophes(data.organizationAddress)
+        : { ...EMPTY_KYC_ADDRESS },
     })
       .then(() => (mode === Mode.KYC ? onDone() : onBack()))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))

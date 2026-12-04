@@ -73,7 +73,6 @@ const mockSettings = {
     values ? Object.entries(values).reduce((result, [key, value]) => result.replace(`{{${key}}}`, value), text) : text,
   translateError: (key: string) => key,
   changeLanguage: jest.fn(),
-  processingKycData: false,
   language: { symbol: 'EN' },
   allowedCountries: [COUNTRY],
   allowedOrganizationCountries: [COUNTRY],
@@ -400,7 +399,6 @@ beforeEach(() => {
   mockApp.params = {};
   mockParams.lang = 'EN';
   mockDevice.isMobile = false;
-  mockSettings.processingKycData = false;
   mockSettings.language = { symbol: 'EN' };
   mockIsStepDone.mockImplementation((value: any) => value?.status === 'Completed');
   mockDelay.mockResolvedValue(undefined);

@@ -207,6 +207,10 @@
     "title": "Startseite: Wallet-Kachel",
     "description": "Die Toolbox der Startseite zeigt ohne ?feature=Passkey nur Kaufen, Verkaufen und Swap. Mit ?feature=Passkey steht nach Swap eine vierte Kachel «Wallet»; sie zeigt das eigene Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Geräte-Anmeldung. Auf /wallet selbst und in einem Iframe einer anderen Website erscheint die Kachel nicht. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar."
   },
+  "special-code-confirmation": {
+    "title": "Spezialcode aus einem Link",
+    "description": "Öffnet eine angemeldete Kundin einen Link mit ?special-code=…, erscheint über dem Bildschirm die Bestätigung «Special code» mit dem Hinweis, den Code nur bei vertrauenswürdigem Absender hinzuzufügen, und dem Code selbst. Erst «Add special code» fügt ihn dem Konto hinzu; während des Hinzufügens lädt die Schaltfläche, nach einer Ablehnung steht der Fehler der API in der Bestätigung. «Dismiss» verwirft den Code, ohne etwas zu senden. Der Code wird nie gespeichert und beim Login nicht mitgesendet."
+  },
   "login-wallets": {
     "title": "Login: Wallet-Auswahl",
     "description": "Die Wallet-Auswahl (/login/wallet, auch über «Krypto-Wallet» auf /login) beginnt mit der Kachel «DFX Wallet» an der Stelle der früheren DFX-Bitcoin-App; danach folgen MetaMask • Rabby Wallet und Hardware Wallets. Die Kachel zeigt das Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Geräte-Anmeldung, die Query bleibt erhalten. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey; ohne Query öffnet sie /wallet ohne Query. In einem Iframe einer anderen Website erscheint sie nie, ebenso wenig die Passkey-Kachel auf /login. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar. Alby wird nicht mehr angeboten."

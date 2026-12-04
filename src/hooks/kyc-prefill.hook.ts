@@ -13,6 +13,7 @@ export interface KycPrefill {
   /** Values that do not depend on the account type: names and phone number. */
   personalData: Partial<KycPersonalData>;
   address: Partial<KycAddress>;
+  organizationName?: string;
   organizationAddress: Partial<KycAddress>;
 }
 
@@ -27,7 +28,6 @@ export function kycPrefill(params: AppParams, countries: Country[], organization
       firstName: params.firstName,
       lastName: params.lastName,
       phone: params.phone,
-      organizationName: params.organizationName,
     },
     address: {
       street: params.street,
@@ -36,6 +36,7 @@ export function kycPrefill(params: AppParams, countries: Country[], organization
       city: params.city,
       country: findCountry(countries, params.country),
     },
+    organizationName: params.organizationName,
     organizationAddress: {
       street: params.organizationStreet,
       houseNumber: params.organizationHouseNumber,
@@ -46,14 +47,33 @@ export function kycPrefill(params: AppParams, countries: Country[], organization
   };
 }
 
-/** The addresses of the personal-data form for the account type the customer chose. */
-export function kycPrefillAddresses(
+/** An organization address without any value: what the personal-data form holds where it shows none. */
+export const EMPTY_KYC_ADDRESS = {
+  street: undefined,
+  houseNumber: undefined,
+  zip: undefined,
+  city: undefined,
+  country: undefined,
+} as unknown as KycAddress;
+
+/** Whether the personal-data form shows the organization fields for this account type. */
+export function showsOrganization(accountType?: AccountType): boolean {
+  return accountType != null && accountType !== AccountType.PERSONAL;
+}
+
+/**
+ * The values of the personal-data form that depend on the account type the customer chose: the address and, only
+ * for an account type that shows them, the organization name and address. A value the form does not show is
+ * never filled, so it cannot be submitted unseen.
+ */
+export function kycPrefillForAccountType(
   prefill: KycPrefill,
   accountType: AccountType,
   ipCountry?: Country,
-): Pick<KycPersonalData, 'address' | 'organizationAddress'> {
+): Pick<KycPersonalData, 'address' | 'organizationName'> & { organizationAddress: KycAddress } {
   // a link that names another account type describes another customer, so its addresses do not apply
   const applies = !prefill.accountType || prefill.accountType === accountType;
+  const organization = applies && showsOrganization(accountType);
 
   return {
     address: {
@@ -63,13 +83,16 @@ export function kycPrefillAddresses(
       city: applies ? prefill.address.city : undefined,
       country: (applies && prefill.address.country) || ipCountry,
     } as KycAddress,
-    organizationAddress: {
-      street: applies ? prefill.organizationAddress.street : undefined,
-      houseNumber: applies ? prefill.organizationAddress.houseNumber : undefined,
-      zip: applies ? prefill.organizationAddress.zip : undefined,
-      city: applies ? prefill.organizationAddress.city : undefined,
-      country: applies ? prefill.organizationAddress.country : undefined,
-    } as KycAddress,
+    organizationName: organization ? prefill.organizationName : undefined,
+    organizationAddress: organization
+      ? ({
+          street: prefill.organizationAddress.street,
+          houseNumber: prefill.organizationAddress.houseNumber,
+          zip: prefill.organizationAddress.zip,
+          city: prefill.organizationAddress.city,
+          country: prefill.organizationAddress.country,
+        } as KycAddress)
+      : { ...EMPTY_KYC_ADDRESS },
   };
 }
 

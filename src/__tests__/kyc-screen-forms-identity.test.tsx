@@ -232,7 +232,6 @@ const mockSettings = {
   translate: (_namespace: string, text: string) => text,
   translateError: (key: string) => `error:${key}`,
   changeLanguage: jest.fn(),
-  processingKycData: false,
   allowedCountries: [COUNTRY_DE, COUNTRY_CH],
   allowedOrganizationCountries: [COUNTRY_DE, COUNTRY_CH],
   nationalityCountries: [COUNTRY_CH, COUNTRY_DE] as Array<typeof COUNTRY_CH> | undefined,
@@ -240,7 +239,26 @@ const mockSettings = {
 
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 jest.mock('../components/kyc-status', () => ({ KycStatusTable: () => null }));
-jest.mock('../hooks/geo-location.hook', () => ({ useGeoLocation: () => ({ countryCode: 'CH' }) }));
+// the location answers asynchronously; a test can let it arrive late with lateCountryCode()
+let mockInitialCountryCode: string | undefined = 'CH';
+const mockCountryCodeSetters = new Set<(code?: string) => void>();
+jest.mock('../hooks/geo-location.hook', () => {
+  // babel-plugin-jest-hoist runs this factory before file imports.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const React = require('react');
+  return {
+    useGeoLocation: () => {
+      const [countryCode, setCountryCode] = React.useState(mockInitialCountryCode);
+      React.useEffect(() => {
+        mockCountryCodeSetters.add(setCountryCode);
+        return () => {
+          mockCountryCodeSetters.delete(setCountryCode);
+        };
+      }, []);
+      return { countryCode };
+    },
+  };
+});
 jest.mock('../hooks/guard.hook', () => ({ useUserGuard: () => undefined }));
 
 jest.mock('../hooks/kyc-helper.hook', () => ({
@@ -324,6 +342,12 @@ async function pick(name: string, index: number) {
   });
 }
 
+async function lateCountryCode(code: string) {
+  await act(async () => {
+    mockCountryCodeSetters.forEach((setCountryCode) => setCountryCode(code));
+  });
+}
+
 async function upload(name = 'file') {
   await act(async () => {
     fireEvent.change(screen.getByTestId(name), { target: { files: [PROOF] } });
@@ -368,6 +392,7 @@ async function fillPersonalData(organization = false) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockAppParams = { lang: 'EN' };
+  mockInitialCountryCode = 'CH';
   activeStepName = 'ContactData';
   mockSettings.nationalityCountries = [COUNTRY_CH, COUNTRY_DE];
   mockSettings.allowedCountries = [COUNTRY_DE, COUNTRY_CH];
@@ -626,6 +651,126 @@ describe('KycScreen forms pre-filled from the link', () => {
     await waitFor(() => expect(screen.getByTestId('address.street')).toHaveValue(''), { timeout: 10000 });
     expect(screen.getByTestId('firstName')).toHaveValue('Linda');
     expect(screen.queryByTestId('organizationName')).not.toBeInTheDocument();
+
+    await typeField('address.street', 'Own Street');
+    await typeField('address.zip', '8000');
+    await typeField('address.city', 'Zürich');
+    await clickButton('Next');
+
+    // the organization of the link was shown before the switch, but a Personal submit carries none of it
+    expect(mockSetPersonalData).toHaveBeenCalledWith('kyc-code', 'step-url', {
+      accountType: 'Personal',
+      firstName: 'Linda',
+      lastName: 'Link',
+      phone: '+41790000000',
+      address: { street: 'Own Street', houseNumber: undefined, zip: '8000', city: 'Zürich', country: COUNTRY_CH },
+      organizationName: undefined,
+      organizationAddress: {
+        street: undefined,
+        houseNumber: undefined,
+        zip: undefined,
+        city: undefined,
+        country: undefined,
+      },
+    });
+    expect(JSON.stringify(mockSetPersonalData.mock.calls[0][2])).not.toMatch(/Link AG|Org Street/);
+  });
+
+  it('sends no organization value of a Personal link that names an organization', async () => {
+    mockAppParams = { ...LINK_DATA, accountType: 'Personal' };
+    await renderStep('PersonalData');
+
+    expect(await screen.findByTestId('firstName', undefined, { timeout: 10000 })).toHaveValue('Linda');
+    expect(screen.getByTestId('address.street')).toHaveValue('Link Street');
+    expect(screen.queryByTestId('organizationName')).not.toBeInTheDocument();
+
+    await clickButton('Next');
+
+    expect(mockSetPersonalData).toHaveBeenCalledWith('kyc-code', 'step-url', {
+      accountType: 'Personal',
+      firstName: 'Linda',
+      lastName: 'Link',
+      phone: '+41790000000',
+      address: { street: 'Link Street', houseNumber: '5', zip: '3000', city: 'Bern', country: COUNTRY_CH },
+      organizationName: undefined,
+      organizationAddress: {
+        street: undefined,
+        houseNumber: undefined,
+        zip: undefined,
+        city: undefined,
+        country: undefined,
+      },
+    });
+    expect(JSON.stringify(mockSetPersonalData.mock.calls[0][2])).not.toMatch(/Link AG|Org Street|10115/);
+  });
+
+  it('shows the organization of the link once the customer switches to that account type', async () => {
+    mockAppParams = { ...LINK_DATA, accountType: undefined };
+    await renderStep('PersonalData');
+
+    await pick('accountType', 0);
+    expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
+    expect(screen.queryByTestId('organizationName')).not.toBeInTheDocument();
+
+    await pick('accountType', 1);
+
+    expect(await screen.findByTestId('organizationName', undefined, { timeout: 10000 })).toHaveValue('Link AG');
+    expect(screen.getByTestId('organizationAddress.street')).toHaveValue('Org Street');
+  });
+
+  it('keeps the address the customer entered when the location arrives late', async () => {
+    mockInitialCountryCode = undefined;
+    mockAppParams = LINK_DATA;
+    await renderStep('PersonalData');
+    expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
+
+    await typeField('address.street', 'Own Street');
+    await typeField('address.city', 'Basel');
+    await pick('address.country', 0);
+    await typeField('organizationAddress.street', 'Own Org Street');
+
+    await lateCountryCode('CH');
+
+    expect(screen.getByTestId('address.street')).toHaveValue('Own Street');
+    expect(screen.getByTestId('address.city')).toHaveValue('Basel');
+    expect(screen.getByTestId('organizationAddress.street')).toHaveValue('Own Org Street');
+
+    await clickButton('Next');
+
+    expect(mockSetPersonalData).toHaveBeenCalledWith(
+      'kyc-code',
+      'step-url',
+      expect.objectContaining({
+        address: { street: 'Own Street', houseNumber: '5', zip: '3000', city: 'Basel', country: COUNTRY_DE },
+        organizationAddress: {
+          street: 'Own Org Street',
+          houseNumber: '6',
+          zip: '10115',
+          city: 'Berlin',
+          country: COUNTRY_DE,
+        },
+      }),
+    );
+  });
+
+  it('fills only an empty country when the location arrives late', async () => {
+    mockInitialCountryCode = undefined;
+    mockAppParams = { ...LINK_DATA, accountType: 'Personal', country: undefined };
+    await renderStep('PersonalData');
+    expect(await screen.findByTestId('address.street', undefined, { timeout: 10000 })).toHaveValue('Link Street');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    await lateCountryCode('CH');
+
+    expect(screen.getByTestId('address.street')).toHaveValue('Link Street');
+    await clickButton('Next');
+    expect(mockSetPersonalData).toHaveBeenCalledWith(
+      'kyc-code',
+      'step-url',
+      expect.objectContaining({
+        address: { street: 'Link Street', houseNumber: '5', zip: '3000', city: 'Bern', country: COUNTRY_CH },
+      }),
+    );
   });
 });
 

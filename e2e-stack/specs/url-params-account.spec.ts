@@ -115,6 +115,44 @@ test.describe('Account-changing link parameters (SEC-082, SEC-075)', () => {
     expect(sent.filter((request) => !/\/kyc\/data\//.test(request))).toEqual([]);
   });
 
+  test('the mail form after a purchase shows the mail of a link and sets it only after Finish and Confirm', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const user = await createUser({ tag: 'sec082-buy-mail', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    await clearMail(user.userDataId);
+    const linkMail = e2eMail('sec082-buy-link');
+    const sent = recordAccountChanges(page);
+
+    // The completion a purchase returns to (/buy/success without a card payment id renders BuyCompletion);
+    // an account without a mail gets the mail form there.
+    await gotoWithSession(page, '/', user.jwt);
+    await page.goto(`/buy/success?mail=${encodeURIComponent(linkMail)}`);
+
+    const mailInput = page.locator('input[name="email"]');
+    await expect(mailInput).toHaveValue(linkMail, { timeout: 25000 });
+    await settle(page);
+    // On develop the app sent PUT /v2/user/mail with the link's mail as soon as the page loaded.
+    expect(sent).toEqual([]);
+    expect(await mailOf(user.userDataId)).toBeNull();
+
+    await page.getByRole('button', { name: 'Finish' }).click();
+    await expect(page.getByText('Is this email address correct?')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(linkMail, { exact: true })).toBeVisible();
+    await settle(page);
+    expect(sent).toEqual([]);
+    expect(await mailOf(user.userDataId)).toBeNull();
+
+    const saved = page.waitForResponse(
+      (response) => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/user/mail'),
+    );
+    await page.getByRole('button', { name: 'Confirm' }).click();
+
+    expect((await saved).ok()).toBe(true);
+    await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND mail = $2`, [user.userDataId, linkMail], 20000);
+    expect(sent).toEqual([expect.stringMatching(/^PUT .*\/user\/mail$/)]);
+  });
+
   test('the KYC data of a link only pre-fill the personal-data form and are sent when the customer submits it', async ({
     page,
   }) => {
