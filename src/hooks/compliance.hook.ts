@@ -24,6 +24,7 @@ import { useMemo } from 'react';
 import { CreateMrosDto, MrosListEntry, UpdateMrosDto } from 'src/dto/mros.dto';
 import { CustodyOrderListEntry } from 'src/dto/order.dto';
 import { PendingChargebackEntry } from 'src/dto/chargeback.dto';
+import { PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
@@ -561,6 +562,7 @@ export interface TransactionInfo {
   buyCryptoHasChargeback?: boolean;
   buyCryptoReviewResetBlocked?: boolean;
   buyFiatId?: number;
+  buyFiatReviewResetBlocked?: boolean;
   bankDataId?: number;
   type?: string;
   sourceType: string;
@@ -1014,6 +1016,13 @@ export function useCompliance() {
   async function getPendingChargebacks(): Promise<PendingChargebackEntry[]> {
     return call<PendingChargebackEntry[]>({
       url: 'support/pending-chargebacks',
+      method: 'GET',
+    });
+  }
+
+  async function getPendingMerges(): Promise<PendingMergeEntry[]> {
+    return call<PendingMergeEntry[]>({
+      url: 'support/pending-merges',
       method: 'GET',
     });
   }
@@ -1632,6 +1641,7 @@ export function useCompliance() {
       updateMros,
       getRecalls,
       getPendingChargebacks,
+      getPendingMerges,
       createRecall,
       updateKycStep,
       updateUserData,

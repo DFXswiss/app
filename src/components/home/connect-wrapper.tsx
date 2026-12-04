@@ -2,7 +2,6 @@ import { lazy } from 'react';
 import { WalletType } from '../../contexts/wallet.context';
 import { ConnectProps } from './connect-shared';
 
-const ConnectAlby = lazy(() => import('./wallet/connect-alby'));
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
 const ConnectLedger = lazy(() => import('./wallet/connect-ledger'));
@@ -17,14 +16,12 @@ const ConnectTrustTrx = lazy(() => import('./wallet/connect-trust-trx'));
 const ConnectTronLinkTrx = lazy(() => import('./wallet/connect-tronlink-trx'));
 const ConnectMail = lazy(() => import('./wallet/connect-mail'));
 const ConnectAddress = lazy(() => import('./wallet/connect-address'));
+const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   switch (props.wallet) {
     case WalletType.META_MASK:
       return <ConnectMetaMask {...props} />;
-
-    case WalletType.ALBY:
-      return <ConnectAlby {...props} />;
 
     case WalletType.LEDGER_BTC:
     case WalletType.LEDGER_ETH:
@@ -80,5 +77,8 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
 
     case WalletType.ADDRESS:
       return <ConnectAddress {...props} />;
+
+    case WalletType.PASSKEY:
+      return <ConnectPasskey {...props} />;
   }
 }

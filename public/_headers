@@ -16,7 +16,7 @@
 # reaches the client as max-age=3600, exactly as written below — same rule, two
 # outcomes, depending only on whether that particular response gets cached.
 # Changing that is a CDN configuration matter; it cannot be fixed in this file.
-#
+
 # Fingerprinted build assets (content-hashed filenames) never change -> cache hard. The
 # max-age therefore stays at a year, but immutable is deliberately NOT set: immutable stops
 # a normal user-triggered reload from sending a conditional revalidation while max-age is
@@ -40,15 +40,102 @@
 # revalidation is answered 304 (unchanged) in the normal case, so this costs a conditional
 # round trip, but not a re-transfer of the content, for the common path — it only helps the
 # broken one. Verify with: curl -sI https://app.dfx.swiss/static/js/main.<hash>.js
+#
+# Security headers for every statically served response, which includes the app shell on every
+# route. A response built by functions/[[path]].js (the 404 for a missing asset) does not get
+# them: Pages does not apply this file to Function responses. The edge merges this rule with the
+# more specific ones below; apart from the /wallet rules, none of them sets these header names, so
+# nothing is duplicated (/widget/* detaches one, see there). Each security header is set in this one
+# /* rule alone, because a header that several matching rules set reaches the client with the values
+# joined by commas. The /wallet rules are the one exception: they detach Content-Security-Policy
+# before setting their own, so a wallet page still gets exactly one (see there).
+#
+# Strict-Transport-Security: the app is served over HTTPS only. No includeSubDomains and no
+# preload, so the policy stays limited to the host that sends it.
+#
+# Content-Security-Policy: deliberately restricted to directives that cannot block anything the
+# app loads today. There is no default-src/script-src/connect-src/frame-src/style-src/img-src:
+# wallet connectors, hardware-wallet bridges, KYC provider frames, blockchain RPC endpoints and
+# payment providers come from many origins, some chosen at runtime. There is also no
+# frame-ancestors and no X-Frame-Options here: README.md documents embedding the app in an iframe on
+# any third-party site as a supported integration, and either header would break it. The passkey
+# wallet under /wallet is not part of that integration and refuses framing (see the /wallet rules).
+# object-src keeps blob: because PDFs are previewed in an <embed> of a blob: URL (openPdfFromString in
+# src/util/utils.ts, the compliance file preview); plugin content from any other origin is refused.
+#
+# Content-Security-Policy-Report-Only: the stricter policy is not enforced. Browsers block nothing
+# and send what it would have refused to /csp-report (functions/csp-report.js, listed in
+# public/_routes.json), which logs one line per violation. Those logs are the inventory a stricter
+# enforced policy can be built from. Browsers with the Reporting API send to the
+# Reporting-Endpoints entry named by report-to and ignore report-uri; the others use report-uri.
+# Its frame-ancestors 'self' https: only reports: partners embed the app in iframes and no list of
+# their origins exists, so an allowlist has to come from the logged frame requests first.
+#
+# Permissions-Policy: switches off device and tracking features that neither the app nor the frames
+# it embeds use. Everything else stays at the browser default (self, plus frames the app delegates
+# a feature to with allow=), notably camera and microphone (KYC identification), hid (hardware
+# wallets), usb (left alone because the hardware-wallet bridge frame may need it), clipboard-write
+# (copy buttons) and fullscreen (KYC frame). WebAuthn (publickey-credentials-get/-create, used by
+# the passkey wallet) is allowed for app.dfx.swiss documents only; this app never delegates it into a
+# frame of its own. That does not stop a third-party page that frames the app: the framed document is
+# app.dfx.swiss, so a parent that sets allow="publickey-credentials-get" hands WebAuthn to it.
+#
+# X-Content-Type-Options and Referrer-Policy apply to every path; /widget/* detaches nosniff.
+# Verify with: curl -sI https://app.dfx.swiss/
+/*
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://dfx.swiss https://assets.website-files.com https://uploads-ssl.webflow.com https://explorer-api.walletconnect.com https://miro.medium.com https://logowik.com; font-src 'self'; connect-src 'self' https: wss:; frame-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https:; report-uri /csp-report; report-to csp-endpoint
+  Reporting-Endpoints: csp-endpoint="/csp-report"
+  Permissions-Policy: serial=(), bluetooth=(), midi=(), display-capture=(), browsing-topics=(), publickey-credentials-get=(self), publickey-credentials-create=(self)
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# The passkey wallet signs payments with real funds, so its pages may not be framed by another site
+# (clickjacking: a hidden wallet page under a decoy that makes the customer confirm a payment).
+# Content-Security-Policy frame-ancestors 'self' is the rule current browsers follow; X-Frame-Options:
+# DENY covers browsers without frame-ancestors (a browser that knows frame-ancestors ignores
+# X-Frame-Options). /wallet/* does not match /wallet itself, so both patterns are listed.
+#
+# These headers only apply when the browser loads a wallet URL as a document. The app is a single-page
+# app and every other route stays embeddable, so a framed page can still reach /wallet without a new
+# load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
+# wallet in any frame (useIframe().isUsedByIframe): HomeScreen does not open the passkey form there,
+# ConnectPasskey renders neither the ceremony nor the desk but only a link that opens /wallet in its
+# own tab, and the passkey tiles and the menu entry Wallet are hidden.
+#
+# Pages applies every matching rule in file order: per rule it first removes the detached headers,
+# then sets the listed ones, and a header an earlier rule already set gets the new value appended with
+# a comma. Adding only `frame-ancestors 'self'` here would therefore send two comma-joined policies,
+# and repeating the full policy without detaching would send the /* policy twice. So these rules detach
+# the Content-Security-Policy of /* and set it again: the /* policy unchanged plus frame-ancestors 'self'.
+# A wallet page gets exactly one enforced policy. Its first three directives must stay equal to the /*
+# policy; src/__tests__/security-headers.test.ts fails when they drift apart. The report-only policy
+# and every other header of /* stay as they are.
+/wallet
+  ! Content-Security-Policy
+  Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
+  X-Frame-Options: DENY
+/wallet/*
+  ! Content-Security-Policy
+  Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
+  X-Frame-Options: DENY
+
 /static/*
   Cache-Control: public, max-age=31536000
   Access-Control-Allow-Origin: *
 
 # The embeddable widget is loaded cross-origin from third-party sites -> needs CORS.
 # Versioned in the path; match the previous CDN's 1h cache.
+#
+# X-Content-Type-Options from /* is detached here: the widget script /widget/v1.0 has no file
+# extension and is served as application/octet-stream, and browsers refuse to run a script with
+# that type under nosniff -- every partner page that loads the widget would break. The header can
+# return here once that file is served with a JavaScript content type.
 /widget/*
   Cache-Control: public, max-age=3600
   Access-Control-Allow-Origin: *
+  ! X-Content-Type-Options
 
 # Entry points must always revalidate so a new deploy goes live immediately. / and
 # index.html ARE the SPA fallback that functions/[[path]].js exists to catch elsewhere in

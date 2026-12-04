@@ -22,7 +22,33 @@ Reject the pull request when any of these is true:
 - The real test did not run. A job that records `mode=none`, or a suite that
   does not run in CI, is not a run of the real test. On a pull request into
   `develop`, the full-stack harness has to have run, which means the `ci:full`
-  label or a run that brings the stack up.
+  label, a run that brings the stack up, or `mode=paired-attested` after the job
+  verified the newest `Full-stack E2E (paired)` status from the pairing App for
+  this exact pair. The app-side `verify-attestation` runs in
+  the app's `pull_request` workflow without a token for the private backend
+  repository: it binds the exact app head, the app pull request, the backend
+  pull request number, and the newest App status; it cannot read the backend
+  head. The backend side (DFXswiss/backend#6154, `scripts/e2e-pairing`
+  `verify-attestation`) binds both exact heads. When the backend head moves, the
+  backend notifier dispatches to the coordinator, which re-resolves and replaces
+  the App status on the app head (`pending` or `failure`), so the app-side check
+  then fails. The status description must name both full heads
+  (`pair app#<A>@<app head> backend#<B>@<backend head> run <run id>`); a
+  7-character prefix is not an attestation. Only a terminal `success` attests;
+  a `pending` running marker is not an attestation. The coordinator polls for up
+  to 60 minutes and then reruns that local `Full-stack E2E` job after it posts
+  the result. Each repository's review state is checked with its own guard pin
+  and the guard identity from `.github/e2e-pairing/guard-identities.json`; a
+  companion merged into `develop` is matched through its merge commit; a
+  companion closed without merge, or merged into `main` or any other base, is a
+  failure. The coordinator also reconciles every open paired pull request in
+  both repositories every 30 minutes, on any base, and repairs divergent and
+  stale pending statuses. It catches a retarget away from `develop` and any lost
+  notification. A stale review-gate pending stays only when every open head
+  carries it; otherwise reconcile invalidates and reruns the local jobs of the
+  open sides. A close-path inspection error and an internal review-gate error
+  are failures, never review-pending verdicts, and the resolve job fails closed
+  before the CLI runs, after setting up Node 24.
 - The test offered as coverage of the function replaces the screen, the
   visitor's action, the session, the router, the navigation, this service's
   API, or this service's database.
@@ -45,9 +71,27 @@ test, a handbook baseline, and a route that was only opened are not coverage
 either. A fake test that already exists does not count as the real test of a
 function this pull request changes.
 
+## Where the logic lives
+
+Wallet logic belongs in DFXswiss/wallet-api, as defined under
+[Where the logic lives](CONTRIBUTING.md#where-the-logic-lives). Reject a pull request that prepares Bitcoin or EVM
+balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
+that submits that payment from here. Reject a pull request that moves the seed or the private key off the device.
+Spark steps that need the seed or `WALLET_BREEZ_API_KEY` stay on the device. Buy, sell, swap, KYC, and banking stay
+on the DFX API. This rule does not move that work.
+
 ## What else the review still checks
 
 The other duties in CONTRIBUTING.md stay in force: the pull request is
 self-contained, files it touches meet the coverage bar, screens it changes
 have handbook baselines, and an API call the SDK already covers goes through
-the SDK. None of those duties replaces the real test of a website function.
+the SDK. A staff route for which the SDK has no hook family goes through
+`useGuardedApi`; do not raise that as an SDK finding. None of those duties
+replaces the real test of a website function.
+
+Check the rules that came from earlier corrections: a wallet-api or package
+contract with its optional fields, error codes and stored data, state that a
+launch brings and a later launch clears, an amount field that accepts the
+notation the screen shows, a test that settles a request only after it started,
+and a full-stack case that does not end at a paused answer (see
+[CONTRIBUTING.md](CONTRIBUTING.md)).

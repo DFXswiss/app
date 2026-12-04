@@ -13,7 +13,7 @@ export interface TestWallet {
  * Role values match the DB `role` column and JWT `role` claim 1:1.
  * Source: api/src/shared/auth/user-role.enum.ts lines 1–22
  *   User='User', Admin='Admin', Compliance='Compliance',
- *   Support='Support', Marketing='Marketing', RealUnit='RealUnit'.
+ *   Support='Support', Marketing='Marketing', RealUnit='RealUnit', Partner='Partner'.
  * Keys of ROLE_WALLET_INDEX keep this union in lockstep with test-data.ts.
  */
 export type TestRole = keyof typeof ROLE_WALLET_INDEX;
@@ -33,20 +33,23 @@ export function testWallet(index = 0): TestWallet {
   };
 }
 
-/** Full signature login: GET /v1/auth/signMessage -> sign with ethers v5 -> POST /v1/auth. Returns the JWT. */
-export async function signatureLogin(wallet: TestWallet): Promise<string> {
-  const base = apiBase();
-  const signRes = await fetch(`${base}/v1/auth/signMessage?address=${encodeURIComponent(wallet.address)}`);
+/** GET /v1/auth/signMessage -> sign with ethers v5. The signature a partner passes as `signature` with `address`. */
+export async function loginSignature(wallet: TestWallet): Promise<string> {
+  const signRes = await fetch(`${apiBase()}/v1/auth/signMessage?address=${encodeURIComponent(wallet.address)}`);
   if (!signRes.ok) {
     const body = await signRes.text();
     throw new Error(`signMessage failed: ${signRes.status} ${body}`);
   }
   const { message } = (await signRes.json()) as { message: string };
   // Always sign the server-returned message as-is (loc prefixes [loc]_ server-side).
-  const signer = new ethers.Wallet(wallet.privateKey);
-  const signature = await signer.signMessage(message);
+  return new ethers.Wallet(wallet.privateKey).signMessage(message);
+}
 
-  const authRes = await fetch(`${base}/v1/auth`, {
+/** Full signature login: GET /v1/auth/signMessage -> sign with ethers v5 -> POST /v1/auth. Returns the JWT. */
+export async function signatureLogin(wallet: TestWallet): Promise<string> {
+  const signature = await loginSignature(wallet);
+
+  const authRes = await fetch(`${apiBase()}/v1/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ address: wallet.address, signature }),
@@ -60,6 +63,10 @@ export async function signatureLogin(wallet: TestWallet): Promise<string> {
     throw new Error('POST /v1/auth returned no accessToken');
   }
   return accessToken;
+}
+
+export async function authToken(page: Page): Promise<string | null> {
+  return page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
 }
 
 /**
@@ -76,11 +83,9 @@ export async function gotoWithSession(page: Page, path: string, jwt: string): Pr
     // Compare against this call's token, not just "some token is set": a page that kept the
     // previous account's session would otherwise satisfy the wait, and the test would run as
     // whoever was logged in before — the kind of role mix-up these tests exist to catch.
-    await page.waitForFunction(
-      (expected) => window.localStorage.getItem('dfx.authenticationToken') === expected,
-      jwt,
-      { timeout: 15000 },
-    );
+    await page.waitForFunction((expected) => window.localStorage.getItem('dfx.authenticationToken') === expected, jwt, {
+      timeout: 15000,
+    });
   } catch {
     const actual = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
     throw new Error(
@@ -90,13 +95,13 @@ export async function gotoWithSession(page: Page, path: string, jwt: string): Pr
 }
 
 /** Decode the middle (payload) segment of a JWT without verifying the signature. */
-export function decodeJwtPayload(jwt: string): { role?: string; user?: number; address?: string } {
+export function decodeJwtPayload(jwt: string): { role?: string; user?: number; address?: string; account?: number } {
   const parts = jwt.split('.');
   if (parts.length !== 3) {
     throw new Error(`decodeJwtPayload: expected 3 JWT segments, got ${parts.length}`);
   }
   const json = Buffer.from(parts[1], 'base64url').toString('utf8');
-  return JSON.parse(json) as { role?: string; user?: number; address?: string };
+  return JSON.parse(json) as { role?: string; user?: number; address?: string; account?: number };
 }
 
 /**

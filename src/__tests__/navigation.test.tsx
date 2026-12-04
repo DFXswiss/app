@@ -13,7 +13,7 @@ jest.mock('src/util/web-component-mode', () => ({
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
-  UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support' },
+  UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support', PARTNER: 'Partner' },
   useAuthContext: () => ({ session: mockSession }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
   useUserContext: () => ({ hasCustody: mockHasCustody }),
@@ -49,8 +49,18 @@ jest.mock('src/hooks/navigation.hook', () => ({
 }));
 
 jest.mock('src/components/navigation-link', () => ({
-  NavigationLink: ({ label, url, onClose }: { label: string; url: string; onClose: () => void }) => (
-    <button type="button" data-testid="nav-link" data-url={url} onClick={onClose}>
+  NavigationLink: ({
+    icon,
+    label,
+    url,
+    onClose,
+  }: {
+    icon: string;
+    label: string;
+    url: string;
+    onClose: () => void;
+  }) => (
+    <button type="button" data-testid="nav-link" data-icon={icon} data-url={url} onClick={onClose}>
       {label}
     </button>
   ),
@@ -129,6 +139,8 @@ describe('Navigation', () => {
     mockLogout.mockReset().mockResolvedValue(undefined);
     mockNavigate.mockReset();
     mockCloseServices.mockReset();
+    // The real feature-flag hook reads window.location.search, not the MemoryRouter entry
+    window.history.replaceState({}, '', '/');
     rectSpy = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
@@ -353,14 +365,87 @@ describe('Navigation', () => {
       ['Compliance', ['Compliance', 'Support Dashboard', 'RealUnit']],
       ['Support', ['Support Dashboard']],
       ['RealUnit', ['RealUnit']],
+      ['Partner', ['Onboarding fee']],
       ['User', []],
     ])('shows the staff links for role %s', (role, expected) => {
       mockSession = { role };
       renderNavigation({ title: 'Login' });
       openMenu();
 
-      const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap'];
+      const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
       expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
+    });
+
+    it('links a Partner to the partner onboarding-fee screen', () => {
+      mockSession = { role: 'Partner' };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
+      expect(link).toHaveAttribute('data-url', '/partner/onboarding-fee');
+
+      fireEvent.click(link as HTMLElement);
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    describe('wallet link', () => {
+      function walletLink(): HTMLElement | undefined {
+        return screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Wallet');
+      }
+
+      // The standalone app; embedded (a frame or the widget) the entry never shows.
+      beforeEach(() => {
+        mockIsEmbedded = false;
+      });
+
+      it('is hidden without the passkey feature flag', () => {
+        window.history.replaceState({}, '', '/?feature=Other');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+      });
+
+      it.each(['?feature=Passkey', '?feature=passkey', '?wallet=x&feature=Other,%20PASSKEY'])(
+        'opens /wallet right after Swap with %s',
+        (search) => {
+          window.history.replaceState({}, '', `/${search}`);
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(linkLabels().slice(0, 5)).toEqual(['Buy', 'Sell', 'Swap', 'Wallet', 'Account']);
+          const link = walletLink();
+          expect(link).toHaveAttribute('data-url', '/wallet');
+          expect(link).toHaveAttribute('data-icon', 'wallet');
+        },
+      );
+
+      it('closes the menu when clicked', () => {
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        fireEvent.click(walletLink() as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is hidden in a frame or the widget of another site even with the flag', () => {
+        mockIsEmbedded = true;
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+        expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+      });
+
+      it('stays out of the small menu even with the flag', () => {
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login', small: true });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+      });
     });
 
     it('closes the menu from every link', () => {

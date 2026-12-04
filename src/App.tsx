@@ -58,7 +58,7 @@ const SupportScreen = lazyScreen(() => import('./screens/support.screen'));
 const ChatScreen = lazyScreen(() => import('./screens/chat.screen'));
 const TfaScreen = lazyScreen(() => import('./screens/tfa.screen'));
 const TransactionScreen = lazyScreen(() => import('./screens/transaction.screen'));
-const AccountMerge = lazyScreen(() => import('./screens/account-merge.screen'));
+const AccountMergeScreen = lazyScreen(() => import('./screens/account-merge.screen'));
 const MailLoginScreen = lazyScreen(() => import('./screens/mail-login.screen'));
 const SepaScreen = lazyScreen(() => import('./screens/sepa.screen'));
 const SepaManualScreen = lazyScreen(() => import('./screens/sepa-manual.screen'));
@@ -87,6 +87,7 @@ const ComplianceMrosCreateScreen = lazyScreen(() => import('./screens/compliance
 const ComplianceMrosDetailScreen = lazyScreen(() => import('./screens/compliance-mros-detail.screen'));
 const ComplianceRecallListScreen = lazyScreen(() => import('./screens/compliance-recall-list.screen'));
 const ComplianceChargebackListScreen = lazyScreen(() => import('./screens/compliance-chargeback-list.screen'));
+const CompliancePendingMergesScreen = lazyScreen(() => import('./screens/compliance-pending-merges.screen'));
 const ComplianceReviewScreen = lazyScreen(() => import('./screens/compliance-review.screen'));
 const ComplianceCallQueuesScreen = lazyScreen(() => import('./screens/compliance-call-queues.screen'));
 const ComplianceCallQueueScreen = lazyScreen(() => import('./screens/compliance-call-queue.screen'));
@@ -135,6 +136,7 @@ const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
   })),
 );
 const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
+const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 
 setupLanguages();
 
@@ -178,6 +180,44 @@ export const Routes = [
       },
       {
         path: 'login/wallet',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet',
+        element: <HomeScreen />,
+      },
+      // Passkey wallet pages (passkey-wallet-routes.ts); HomeScreen keeps the unlocked desk across them.
+      {
+        path: 'wallet/receive',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/receive/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/buy',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/pay',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/sell',
+        element: <HomeScreen />,
+      },
+      {
+        // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
+        path: 'wallet/tx/:txid',
         element: <HomeScreen />,
       },
       {
@@ -380,7 +420,7 @@ export const Routes = [
       },
       {
         path: 'account-merge',
-        element: withSuspense(<AccountMerge />),
+        element: withSuspense(<AccountMergeScreen />),
       },
       {
         path: 'sepa',
@@ -494,6 +534,10 @@ export const Routes = [
         element: withSuspense(<ComplianceChargebackListScreen />),
       },
       {
+        path: 'compliance/pending-merges',
+        element: withSuspense(<CompliancePendingMergesScreen />),
+      },
+      {
         path: 'compliance/user/:id/kyc',
         element: withSuspense(<ComplianceReviewScreen />),
       },
@@ -514,6 +558,10 @@ export const Routes = [
       {
         path: 'compliance/*',
         element: withSuspense(<ComplianceNotFoundScreen />),
+      },
+      {
+        path: 'partner/onboarding-fee',
+        element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
         path: 'sitemap',

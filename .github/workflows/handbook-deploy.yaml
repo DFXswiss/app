@@ -1,5 +1,5 @@
 # Build, push and deploy the DFX Services handbook on develop.
-# Image: dfxswiss/dfx-app-handbook:latest → handbook.app.dfx.swiss
+# Image: dfxswiss/dfx-app-handbook:latest → handbook-app.dfx.swiss
 #
 # Credentials for Basic Auth are NOT in this repo; the container receives
 # HANDBOOK_USER / HANDBOOK_PASSWORD from the deployment environment only.
@@ -34,7 +34,7 @@ concurrency:
 env:
   DOCKER_TAGS: dfxswiss/dfx-app-handbook:latest
   DEPLOY_SERVICE: dfx-app-handbook
-  SMOKE_URL: https://handbook.app.dfx.swiss/healthz
+  SMOKE_URL: https://handbook-app.dfx.swiss/healthz
 
 jobs:
   build-and-deploy:

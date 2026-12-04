@@ -8,203 +8,26 @@
  *   docker compose -p dfx-e2e-stack -f e2e-stack/compose.yml -f e2e-stack/compose.tests.yml \
  *     run --rm tests --grep @coverage-gate
  *
- * Current state: GREEN — all 100 routes in App.tsx are claimed by exactly one suite's registry
+ * The lint job of the PR workflow also runs this file on every pull request, without the stack and
+ * without a browser: `npx playwright test --project=coverage-gate --no-deps` in e2e-stack/, with
+ * E2E_FULL_RUN empty, so only route ownership is checked there. Keep both tests runnable that way:
+ * no page fixture, no database, no API.
+ *
+ * Current state: GREEN — all 116 routes in App.tsx are claimed by exactly one suite's registry
  * entry. Do not weaken or remove a claim just to keep this green; add real coverage instead.
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import * as ts from 'typescript';
 import { expect, test } from '@playwright/test';
 import type { RouteClaim } from './registry/types';
 import {
   evaluateClaimedRouteVisits,
+  extractAppRoutes,
   readVisitedRoutes,
+  resolveAppSourcePath,
   specClaimName,
   visitedRoutesPath,
 } from './fixtures/routes';
-
-const APP_SOURCE_PATH = '/work/app-source/App.tsx';
-
-/**
- * Format a source location as `App.tsx:123` (1-based line) for fail-loud parser errors.
- * Without line numbers, unsupported constructs would be hard to locate in a large Routes tree.
- */
-function formatNodeLocation(sourceFile: ts.SourceFile, node: ts.Node): string {
-  const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart());
-  return `${path.basename(sourceFile.fileName)}:${line + 1}`;
-}
-
-function propName(prop: ts.ObjectLiteralElementLike): string | undefined {
-  if (!ts.isPropertyAssignment(prop)) return undefined;
-  if (ts.isIdentifier(prop.name)) return prop.name.text;
-  if (ts.isStringLiteral(prop.name) || ts.isNoSubstitutionTemplateLiteral(prop.name)) {
-    return prop.name.text;
-  }
-  return undefined;
-}
-
-function joinRoutePath(parent: string, segment: string): string {
-  if (segment.startsWith('/')) return segment;
-  if (!parent || parent === '/') return `/${segment}`;
-  return `${parent.replace(/\/$/, '')}/${segment.replace(/^\//, '')}`;
-}
-
-/**
- * Visit every element of a routes/children array. Fail hard on any construct the static parser
- * cannot resolve (spreads, identifiers, non-literals) so the coverage set cannot silently shrink.
- */
-function collectPathsFromElements(
-  elements: ts.NodeArray<ts.Expression>,
-  parentPath: string,
-  paths: Set<string>,
-  sourceFile: ts.SourceFile,
-): void {
-  for (const el of elements) {
-    if (ts.isObjectLiteralExpression(el)) {
-      collectPaths(el, parentPath, paths, sourceFile);
-    } else if (ts.isSpreadElement(el)) {
-      throw new Error(
-        `Unsupported route construct: spread element in routes array at ${formatNodeLocation(sourceFile, el)}`,
-      );
-    } else if (ts.isIdentifier(el)) {
-      throw new Error(
-        `Unsupported route construct: route referenced by identifier instead of object literal at ${formatNodeLocation(sourceFile, el)}`,
-      );
-    } else {
-      throw new Error(
-        `Unsupported route construct: non-object-literal route element at ${formatNodeLocation(sourceFile, el)}`,
-      );
-    }
-  }
-}
-
-/**
- * Recursively collect full paths from a react-router route object-literal tree.
- * - Relative segments join under the parent.
- * - `index: true` without `path` claims the parent path (does not invent a new segment).
- * - Duplicate full paths (e.g. two `path: 'support'` siblings) collapse in the Set.
- *
- * Unsupported constructs (non-literal path/children, spreads, identifier refs) throw instead of
- * being skipped — silent skips would let routes disappear from the coverage set unnoticed.
- */
-function collectPaths(
-  node: ts.ObjectLiteralExpression,
-  parentPath: string,
-  paths: Set<string>,
-  sourceFile: ts.SourceFile,
-): void {
-  let segment: string | undefined;
-  let isIndex = false;
-  let children: ts.ArrayLiteralExpression | undefined;
-
-  for (const prop of node.properties) {
-    // Object-level spreads can inject path/children we never see — fail loud rather than miss them.
-    if (ts.isSpreadAssignment(prop)) {
-      throw new Error(
-        `Unsupported route construct: spread element in route object at ${formatNodeLocation(sourceFile, prop)}`,
-      );
-    }
-
-    // A shorthand property (`{ path }`) or a computed key carries a name this parser cannot read,
-    // so the route it belongs to would quietly leave the set that needs a claim. Refuse to read
-    // what cannot be read, the same way spreads and non-literal values are refused above.
-    if (ts.isShorthandPropertyAssignment(prop)) {
-      throw new Error(
-        `Unsupported route construct: shorthand property "${prop.name.text}" at ${formatNodeLocation(sourceFile, prop)}`,
-      );
-    }
-    if (!ts.isPropertyAssignment(prop)) {
-      throw new Error(
-        `Unsupported route construct: property is not a plain assignment at ${formatNodeLocation(sourceFile, prop)}`,
-      );
-    }
-    if (ts.isComputedPropertyName(prop.name)) {
-      throw new Error(
-        `Unsupported route construct: computed property name at ${formatNodeLocation(sourceFile, prop.name)}`,
-      );
-    }
-
-    const name = propName(prop);
-    if (!name) {
-      throw new Error(
-        `Unsupported route construct: unreadable property name at ${formatNodeLocation(sourceFile, prop.name)}`,
-      );
-    }
-
-    if (name === 'path') {
-      if (ts.isStringLiteral(prop.initializer) || ts.isNoSubstitutionTemplateLiteral(prop.initializer)) {
-        segment = prop.initializer.text;
-      } else {
-        // A variable/template/call path would leave `segment` undefined and drop the route entirely.
-        throw new Error(
-          `Unsupported route construct: non-literal \`path\` value at ${formatNodeLocation(sourceFile, prop.initializer)}`,
-        );
-      }
-    } else if (name === 'index') {
-      if (prop.initializer.kind === ts.SyntaxKind.TrueKeyword) {
-        isIndex = true;
-      }
-    } else if (name === 'children') {
-      if (ts.isArrayLiteralExpression(prop.initializer)) {
-        children = prop.initializer;
-      } else {
-        // Non-literal children (import, call) would leave the subtree unvisited.
-        throw new Error(
-          `Unsupported route construct: non-literal \`children\` value at ${formatNodeLocation(sourceFile, prop.initializer)}`,
-        );
-      }
-    }
-  }
-
-  let fullPath = parentPath;
-  if (segment !== undefined) {
-    fullPath = joinRoutePath(parentPath, segment);
-    paths.add(fullPath);
-  } else if (isIndex) {
-    if (parentPath) {
-      paths.add(parentPath);
-    }
-  }
-
-  if (children) {
-    collectPathsFromElements(children.elements, fullPath, paths, sourceFile);
-  }
-}
-
-function findRoutesArray(sourceFile: ts.SourceFile): ts.ArrayLiteralExpression | undefined {
-  let found: ts.ArrayLiteralExpression | undefined;
-
-  function visit(node: ts.Node): void {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === 'Routes' &&
-      node.initializer &&
-      ts.isArrayLiteralExpression(node.initializer)
-    ) {
-      found = node.initializer;
-      return;
-    }
-    ts.forEachChild(node, visit);
-  }
-
-  visit(sourceFile);
-  return found;
-}
-
-function extractAppRoutes(appTsxPath: string): Set<string> {
-  const text = fs.readFileSync(appTsxPath, 'utf8');
-  const sourceFile = ts.createSourceFile(appTsxPath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const routesArray = findRoutesArray(sourceFile);
-  if (!routesArray) {
-    throw new Error(`Could not find export const Routes = [...] in ${appTsxPath}`);
-  }
-
-  const paths = new Set<string>();
-  // Top-level Routes array uses the same fail-loud element walk as nested `children`.
-  collectPathsFromElements(routesArray.elements, '', paths, sourceFile);
-  return paths;
-}
 
 async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteClaim[]; byPath: Map<string, string> }> {
   const files = fs
@@ -272,21 +95,21 @@ test('a claimed route opened only by another suite is reported as wrong-suite co
     specsDir,
   );
 
-  expect(result.wrongSuite).toEqual([
-    '/synthetic/:id (claimed by owner.spec.ts, opened by: different.spec.ts)',
-  ]);
+  expect(result.wrongSuite).toEqual(['/synthetic/:id (claimed by owner.spec.ts, opened by: different.spec.ts)']);
   expect(result.neverOpened).toEqual([]);
   expect(result.correctlyOpened).toEqual([]);
 });
 
 test('every app route is claimed by exactly one registry entry @coverage-gate', async () => {
   const registryDir = path.join(__dirname, 'registry');
-  expect(fs.existsSync(APP_SOURCE_PATH), `App.tsx missing at ${APP_SOURCE_PATH}`).toBe(true);
+  // The tests image copies App.tsx to /work/app-source; from a repository checkout (the lint job
+  // of the PR workflow) the helper finds src/App.tsx instead. It throws when neither exists.
+  const appSourcePath = resolveAppSourcePath();
   expect(fs.existsSync(registryDir), `registry dir missing at ${registryDir}`).toBe(true);
 
   const { byPath, claims } = await loadRegistryClaims(registryDir);
   const claimed = new Set(byPath.keys());
-  const real = extractAppRoutes(APP_SOURCE_PATH);
+  const real = extractAppRoutes(appSourcePath);
 
   const unclaimed = [...real].filter((p) => !claimed.has(p)).sort();
   const orphaned = [...claimed].filter((p) => !real.has(p)).sort();
@@ -344,12 +167,7 @@ test('every app route is claimed by exactly one registry entry @coverage-gate', 
         claimByPath.set(claim.path, claim);
       }
 
-      const { neverOpened, wrongSuite } = evaluateClaimedRouteVisits(
-        real,
-        claimByPath,
-        visited,
-        __dirname,
-      );
+      const { neverOpened, wrongSuite } = evaluateClaimedRouteVisits(real, claimByPath, visited, __dirname);
 
       if (neverOpened.length > 0) {
         messages.push(

@@ -24,6 +24,8 @@ on:
     branches:
       - main
       - develop
+      # Staging is an enforced base, and this workflow is a required check there.
+      - staging
     types:
       - opened
       - synchronize
@@ -69,11 +71,53 @@ jobs:
       - name: Install packages
         run: npm ci
 
+      # Pure decision logic and the CLI's injected-fetch tests. No stack, no
+      # network: these protect the pairing contract that both repositories use.
+      - name: Run pairing unit tests
+        run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='.github/e2e-pairing/*.mjs' --test-coverage-exclude='.github/e2e-pairing/*.test.mjs' ".github/e2e-pairing/*.test.mjs"
+
+      - name: Install Python coverage
+        run: python3 -m pip install --user 'coverage==7.10.7'
+
+      - name: Run review-gate unit tests
+        run: python3 -m coverage run --branch --include='.github/e2e-pairing/review-gate.py' -m unittest discover -s .github/e2e-pairing -p 'test_*.py' && python3 -m coverage report -m --fail-under=100
+
       - name: Run linter
         run: npm run lint
 
+      # Every catalog carries the same texts with the same placeholders. Runs on every pull
+      # request: a text added in one language only is a mistake whichever file triggers it.
+      - name: Check translation catalogs
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
+          node scripts/checks/translation-catalogs.mjs
+
+      - name: Test the PRD deploy by hand
+        run: bash scripts/deploy-prd-by-hand.test.sh
+
+      # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
+      # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
+      # pull request that only adds a spec under e2e/.
+      - name: Check handbook metadata
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs
+          node scripts/handbook/metadata-check.js
+
       - name: Check Markdown formatting
         run: npm run format:md:check
+
+      # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
+      # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
+      # and every claim names an existing suite. It needs no stack and no browser, so it runs on
+      # every pull request; a full-stack run adds the check that each claimed route was opened.
+      - name: Check route ownership
+        working-directory: e2e-stack
+        env:
+          # Ownership only: with E2E_FULL_RUN=1 the gate would also require a navigation log.
+          E2E_FULL_RUN: ''
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright test --project=coverage-gate --no-deps --reporter=list
 
   build:
     name: Build and test
@@ -268,7 +312,12 @@ jobs:
     name: Full-stack E2E
     needs: [build]
     uses: ./.github/workflows/e2e-stack.yml
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: read
     with:
+      called: true
       pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
       base_ref: ${{ github.base_ref || inputs.base_ref }}
       full: ${{ (github.event_name == 'pull_request' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full'))) || (github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'main')) }}

@@ -58,7 +58,7 @@ jobs:
           cp ./widget/$version-chunks/*.chunk.css ./build/widget/$version-chunks
           cp ./widget/$version-chunks/*.wasm ./build/widget/$version-chunks
 
-          sed -i "s|main-widget.css|https://dev.app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
+          sed -i "s|main-widget.css|https://dev-app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
 
       - name: Install Wrangler
         run: npm install -g wrangler@4
