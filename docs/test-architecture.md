@@ -1656,6 +1656,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/payment-link-pos.context.test.tsx` renders the real `PaymentLinkPosContext` against a stubbed
   `useApi().call` and `fetchJson`. A green run proves which requests the context sends for a link, a key, a payment,
   a cancellation and the history, and that a foreign link is never loaded. It does not prove what the API answers.
+- **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
+  `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
+  in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
+  proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
+  does not prove what a wallet reports or that a payment is sent.
 
 ## Known gaps
 

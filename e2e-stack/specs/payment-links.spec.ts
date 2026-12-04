@@ -404,7 +404,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   // SEC-080: whoever sends a ?lightning= link chooses the address it decodes to. The page loads a
-  // pay request only from the API it is built against (or a dfx.swiss host), never from another one.
+  // pay request only from the origin of the API it is built against, never from another one.
   test('/pl: a lightning= link to a foreign host is refused without a request to that host', async ({ page }) => {
     const foreignRequests = await recordForeignRequests(page);
 
