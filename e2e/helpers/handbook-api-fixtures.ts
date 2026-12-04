@@ -268,9 +268,7 @@ export function quoteFixture(
     const price = assetPrice(asset);
     const rate = asset.name === 'ETH' ? 2998.5 : roundAmount(price * 1.034, 2);
     const fees = fixedStandaloneQuote ? FIAT_FEES : scaledFees(FIAT_FEES, amount, 2);
-    const estimatedAmount = fixedStandaloneQuote
-      ? 0.0667
-      : roundAmount((amount - fees.total) / rate, assetDecimals(asset));
+    const estimatedAmount = roundAmount((amount - fees.total) / rate, assetDecimals(asset));
     return {
       id: 731,
       uid: 'handbook-buy-quote',
@@ -317,9 +315,7 @@ export function quoteFixture(
     const fees = fixedStandaloneQuote
       ? CRYPTO_FEES
       : scaledFees(CRYPTO_FEES, amount, assetDecimals(asset));
-    const estimatedAmount = fixedStandaloneQuote
-      ? 283.8
-      : roundAmount(amount * displayedRate - feesTarget.total, 2);
+    const estimatedAmount = roundAmount(amount * displayedRate - feesTarget.total, 2);
     return {
       id: 731,
       uid: 'handbook-sell-quote',
@@ -362,9 +358,7 @@ export function quoteFixture(
   const fees = fixedStandaloneQuote
     ? CRYPTO_FEES
     : scaledFees(CRYPTO_FEES, amount, assetDecimals(sourceAsset));
-  const estimatedAmount = fixedStandaloneQuote
-    ? 288.4
-    : roundAmount((amount - fees.total) / rate, assetDecimals(targetAsset));
+  const estimatedAmount = roundAmount((amount - fees.total) / rate, assetDecimals(targetAsset));
   return {
     id: 731,
     uid: 'handbook-swap-quote',
@@ -464,6 +458,9 @@ export async function installHandbookApiFixtures(
     const path = url.pathname;
     const method = request.method();
 
+    // Serve fixture-owned catalogues so the photographed asset list matches the synthetic quotes.
+    // Those quotes use catalogue prices; the fixture also offers Sepolia ETH and USDT despite the
+    // seed's trade flags.
     if (options.trade && method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
     if (options.trade && method === 'GET' && path === '/v1/asset') return fulfillJson(route, ASSETS);
     if ((options.bankAccounts || options.trade === 'sell') && method === 'GET' && path === '/v1/bankAccount') {
@@ -502,6 +499,7 @@ export async function installHandbookApiFixtures(
       }
       if (method === 'GET' && path === '/v1/transaction/single') {
         const uid = url.searchParams.get('uid');
+        if (uid !== HANDBOOK_REFUND_UID && uid !== HANDBOOK_FAILED_REFUND_UID) return route.fallback();
         const failed = uid === HANDBOOK_FAILED_REFUND_UID;
         return fulfillJson(
           route,
@@ -522,6 +520,7 @@ export async function installHandbookApiFixtures(
 
     if (options.user && method === 'GET' && path === '/v2/user') {
       const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
       const current = (await response.json()) as Record<string, unknown>;
       if (options.user === 'no-email') return fulfillJson(route, { ...current, mail: null });
 

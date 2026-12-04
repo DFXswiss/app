@@ -403,7 +403,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;
   it does not prove real API pricing, payment
   information, authentication, provider access or any payment path.
-- **The handbook trade, refund, account and settings visuals answer missing local data themselves.**
+- **The handbook trade, refund, account and settings visuals replace catalogues and answer missing local data.**
   `e2e/buy-bitcoin.spec.ts`, `e2e/buy-ethereum-linked.spec.ts`, `e2e/buy-process.spec.ts`,
   `e2e/sell-bitcoin.spec.ts`, `e2e/sell-ethereum-linked.spec.ts`, `e2e/sell-process.spec.ts`,
   `e2e/sepolia-dual-wallet.spec.ts`, `e2e/swap-process.spec.ts`, `e2e/refund-flow.spec.ts`,
@@ -411,12 +411,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `GET /v1/fiat`, `GET /v1/asset`, `GET /v1/bankAccount`,
   `PUT /v1/bankAccount/{syntheticId}`, `PUT /v1/{buy,sell,swap}/paymentInfos`, transaction-list,
   transaction-detail and refund calls, or rewrite `GET /v2/user`, as required by each photographed
-  state. The bank-account write returns the synthetic account merged with the request body so the
-  Sell flow can continue. Unmatched requests fall through to the local stack, including login and
-  session creation. A green run proves those synthetic quotes, payment information, bank accounts,
-  transaction rows, refund states and user values render; it does not prove real pricing or payment
-  information, real bank accounts or transactions, that a bank-account update persists, or that a
-  submitted refund changes backend state.
+  state. The fiat and asset calls serve fixture-owned catalogues so the photographed asset list
+  matches synthetic quotes computed from their prices. They also let Sepolia screens offer ETH and
+  USDT despite the seed's trade flags.
+  The bank-account write returns the synthetic account merged with the request body so the Sell flow
+  can continue. Unmatched requests fall through to the local stack, including login and session
+  creation. A green run proves those synthetic quotes, payment information, bank accounts, transaction
+  rows, refund states and user values render; it does not prove the real fiat and asset catalogues,
+  real pricing or payment information, real bank accounts or transactions, that a bank-account update
+  persists, or that a submitted refund changes backend state.
 - **Two specs force KYC completeness.** Both collection-invoice cases — the refused QR and the
   stored-detail error — override `**/v2/user` so that `kyc.dataComplete` is read as `true`, because
   the invoice button is gated on that value. A green run therefore proves nothing about the gate for
