@@ -14,8 +14,9 @@ import { WALLET_ROUTES as WALLET_ROUTE_TEMPLATES } from '../components/home/wall
 // connections from many origins, so a framing restriction or a fetch directive in the enforced
 // policy would break those integrations without any test noticing. The passkey wallet under /wallet
 // is the exception: it signs payments and is not part of the iframe integration, so its pages refuse
-// framing. mergeHeaders() combines the matching rules for a path as Pages does, which pins that a
-// wallet page gets exactly one enforced policy.
+// framing, and so does a direct load of /settings, which offers irreversible account actions. mergeHeaders()
+// combines the matching rules for a path as Pages does, which pins that such a page gets exactly one enforced
+// policy.
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -90,6 +91,9 @@ function mergeHeaders(rules: Rule[], path: string): Map<string, string> {
 const effectiveHeaders = (path: string) => mergeHeaders(RULES, path);
 
 const WALLET_PATTERNS = ['/wallet', '/wallet/*'];
+// The settings offer irreversible account actions (SEC-090), so a direct load refuses framing like the wallet.
+const SETTINGS_PATTERNS = ['/settings', '/settings/*'];
+const FRAME_REFUSING_PATTERNS = [...WALLET_PATTERNS, ...SETTINGS_PATTERNS];
 const WALLET_ROUTES = WALLET_ROUTE_TEMPLATES.map((route) => route.replace(':txid', 'f00d'));
 
 function cspDirectives(policy: string): Record<string, string[]> {
@@ -229,13 +233,23 @@ describe('public/_headers security headers', () => {
     expect(header('/*', 'referrer-policy')).toBe('strict-origin-when-cross-origin');
   });
 
-  it('keeps the app outside the wallet embeddable on third-party sites', () => {
-    for (const path of ['/', '/buy', '/sell', '/login', '/login/wallet', '/widget/v1.0', '/walletconnect']) {
+  it('keeps the app outside the wallet and the settings embeddable on third-party sites', () => {
+    for (const path of [
+      '/',
+      '/buy',
+      '/sell',
+      '/login',
+      '/login/wallet',
+      '/widget/v1.0',
+      '/walletconnect',
+      '/account',
+      '/settingsx',
+    ]) {
       const headers = effectiveHeaders(path);
       expect({ path, frameOptions: headers.get('x-frame-options') }).toEqual({ path, frameOptions: undefined });
       expect(cspDirectives(headers.get('content-security-policy') ?? '')).not.toHaveProperty('frame-ancestors');
     }
-    // Only the two wallet rules restrict framing.
+    // Only the two wallet rules and the two settings rules restrict framing.
     const framing = RULES.filter(
       (rule) =>
         rule.headers.some(([name]) => name === 'x-frame-options') ||
@@ -243,11 +257,11 @@ describe('public/_headers security headers', () => {
           ([name, value]) => name === 'content-security-policy' && 'frame-ancestors' in cspDirectives(value),
         ),
     );
-    expect(framing.map((rule) => rule.pattern)).toEqual(WALLET_PATTERNS);
+    expect(framing.map((rule) => rule.pattern)).toEqual(FRAME_REFUSING_PATTERNS);
   });
 
-  it('refuses framing of every passkey wallet page with exactly one enforced policy', () => {
-    for (const path of [...WALLET_ROUTES, '/wallet/', '/wallet/tx/abc123']) {
+  it('refuses framing of every passkey wallet page and the settings with exactly one enforced policy', () => {
+    for (const path of [...WALLET_ROUTES, '/wallet/', '/wallet/tx/abc123', '/settings', '/settings/']) {
       const headers = effectiveHeaders(path);
       const policy = headers.get('content-security-policy') ?? '';
       // One policy: a comma would make the browser enforce two policies, a second copy of /* among them.
@@ -261,32 +275,34 @@ describe('public/_headers security headers', () => {
     }
   });
 
-  it('builds the wallet policy from the /* policy, so the two cannot drift apart', () => {
-    for (const pattern of WALLET_PATTERNS) {
+  it('builds the wallet and settings policy from the /* policy, so the two cannot drift apart', () => {
+    for (const pattern of FRAME_REFUSING_PATTERNS) {
       expect(header(pattern, 'content-security-policy')).toBe(`${csp}; frame-ancestors 'self'`);
     }
   });
 
   it('sets every security header in the /* rule once and nowhere else, so the edge never joins two values', () => {
-    // Pages joins the values of a header set by several matching rules with commas. The wallet rules
-    // set Content-Security-Policy again only after detaching the one of /*.
+    // Pages joins the values of a header set by several matching rules with commas. The wallet and settings
+    // rules set Content-Security-Policy again only after detaching the one of /*.
     for (const name of SECURITY_HEADERS) {
       const sources = RULES.flatMap((rule) => rule.headers.filter(([key]) => key === name).map(() => rule.pattern));
-      const expected = name === 'content-security-policy' ? ['/*', ...WALLET_PATTERNS] : ['/*'];
+      const expected = name === 'content-security-policy' ? ['/*', ...FRAME_REFUSING_PATTERNS] : ['/*'];
       expect({ name, sources }).toEqual({ name, sources: expected });
     }
   });
 
-  it('detaches nosniff from the widget script and the /* policy from the wallet pages only', () => {
+  it('detaches nosniff from the widget script and the /* policy from the wallet and settings pages only', () => {
     // The widget script is served without a JavaScript content type, so nosniff would block it.
     expect(RULES.filter((rule) => rule.detached.length > 0)).toEqual([
       expect.objectContaining({ pattern: '/wallet', detached: ['content-security-policy'] }),
       expect.objectContaining({ pattern: '/wallet/*', detached: ['content-security-policy'] }),
+      expect.objectContaining({ pattern: '/settings', detached: ['content-security-policy'] }),
+      expect.objectContaining({ pattern: '/settings/*', detached: ['content-security-policy'] }),
       expect.objectContaining({ pattern: '/widget/*', detached: ['x-content-type-options'] }),
     ]);
-    // The wallet rules come after /*, so their detachment removes its policy (Pages applies rules in order).
+    // These rules come after /*, so their detachment removes its policy (Pages applies rules in order).
     const position = (pattern: string) => RULES.findIndex((rule) => rule.pattern === pattern);
-    for (const pattern of WALLET_PATTERNS) expect(position(pattern)).toBeGreaterThan(position('/*'));
+    for (const pattern of FRAME_REFUSING_PATTERNS) expect(position(pattern)).toBeGreaterThan(position('/*'));
   });
 
   it('merges matching rules the way Pages does', () => {

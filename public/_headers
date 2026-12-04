@@ -44,11 +44,11 @@
 # Security headers for every statically served response, which includes the app shell on every
 # route. A response built by functions/[[path]].js (the 404 for a missing asset) does not get
 # them: Pages does not apply this file to Function responses. The edge merges this rule with the
-# more specific ones below; apart from the /wallet rules, none of them sets these header names, so
-# nothing is duplicated (/widget/* detaches one, see there). Each security header is set in this one
-# /* rule alone, because a header that several matching rules set reaches the client with the values
-# joined by commas. The /wallet rules are the one exception: they detach Content-Security-Policy
-# before setting their own, so a wallet page still gets exactly one (see there).
+# more specific ones below; apart from the /wallet and /settings rules, none of them sets these header
+# names, so nothing is duplicated (/widget/* detaches one, see there). Each security header is set in this
+# one /* rule alone, because a header that several matching rules set reaches the client with the values
+# joined by commas. The /wallet and /settings rules are the one exception: they detach
+# Content-Security-Policy before setting their own, so such a page still gets exactly one (see there).
 #
 # Strict-Transport-Security: the app is served over HTTPS only. No includeSubDomains and no
 # preload, so the policy stays limited to the host that sends it.
@@ -59,7 +59,8 @@
 # payment providers come from many origins, some chosen at runtime. There is also no
 # frame-ancestors and no X-Frame-Options here: README.md documents embedding the app in an iframe on
 # any third-party site as a supported integration, and either header would break it. The passkey
-# wallet under /wallet is not part of that integration and refuses framing (see the /wallet rules).
+# wallet under /wallet is not part of that integration and refuses framing (see the /wallet rules), and so
+# does a direct load of /settings (see the /settings rules).
 # object-src keeps blob: because PDFs are previewed in an <embed> of a blob: URL (openPdfFromString in
 # src/util/utils.ts, the compliance file preview); plugin content from any other origin is refused.
 #
@@ -98,8 +99,8 @@
 # X-Frame-Options). /wallet/* does not match /wallet itself, so both patterns are listed.
 #
 # These headers only apply when the browser loads a wallet URL as a document. The app is a single-page
-# app and every other route stays embeddable, so a framed page can still reach /wallet without a new
-# load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
+# app and every other route but /settings stays embeddable, so a framed page can still reach /wallet
+# without a new load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
 # wallet in any frame (useIframe().isUsedByIframe): HomeScreen does not open the passkey form there,
 # ConnectPasskey renders neither the ceremony nor the desk but only a link that opens /wallet in its
 # own tab, and the passkey tiles and the menu entry Wallet are hidden.
@@ -117,6 +118,20 @@
   Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
   X-Frame-Options: DENY
 /wallet/*
+  ! Content-Security-Policy
+  Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
+  X-Frame-Options: DENY
+
+# The settings offer irreversible account actions (delete the account, an address, a bank account), so a direct
+# load of /settings refuses framing the same way (clickjacking: a hidden settings page under a decoy that makes
+# the customer delete their account). Same construction as the /wallet rules above. A framed page still reaches
+# /settings by in-app navigation; there SettingsScreen (useAppHandlingContext().isEmbedded) offers none of these
+# actions, only a link that opens the settings in their own tab.
+/settings
+  ! Content-Security-Policy
+  Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
+  X-Frame-Options: DENY
+/settings/*
   ! Content-Security-Policy
   Content-Security-Policy: object-src 'self' blob:; base-uri 'self'; upgrade-insecure-requests; frame-ancestors 'self'
   X-Frame-Options: DENY
