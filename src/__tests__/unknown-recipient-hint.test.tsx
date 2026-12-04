@@ -49,8 +49,11 @@ const PUBLIC_URL = process.env.REACT_APP_PUBLIC_URL;
 
 beforeAll(() => {
   process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
-  // The app's own setting: values are not HTML-escaped by i18next.
-  return i18n.use(initReactI18next).init({ lng: 'en', resources: {}, interpolation: { escapeValue: false } });
+  // The app's own settings (src/translations/index.ts): values are not HTML-escaped by i18next, and
+  // namespaces are separated by '>'.
+  return i18n
+    .use(initReactI18next)
+    .init({ lng: 'en', resources: {}, interpolation: { escapeValue: false }, nsSeparator: '>' });
 });
 
 afterAll(() => {
@@ -82,6 +85,18 @@ describe.each([
     expect(screen.getByRole('link')).toHaveTextContent('app.dfx.swiss/support');
     expect(screen.queryByText('Pay here')).not.toBeInTheDocument();
   });
+
+  // i18next placeholders and nesting in the name must not be resolved: the name is shown as typed.
+  it.each(['{{supportLink}}', '{{recipient}}', '$t(general/errors.invoice)', '$t(supportLink)'])(
+    'renders a recipient named %j verbatim',
+    async (recipient) => {
+      renderWith(recipient);
+
+      const strong = await screen.findByText(recipient);
+      expect(strong.tagName).toBe('STRONG');
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+    },
+  );
 
   it('still names a plain recipient', async () => {
     renderWith(`Jane & O'Brien / "Söhne"`);
