@@ -1032,7 +1032,42 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   full-stack run does not prove passkey registration, login, the desk, the wallet-api routes or the
   DFX sign-in of the passkey address. The earlier case against the retired DFX API passkey routes
   (`/v1/auth/passkey/*`) was removed together with its harness configuration; starting wallet-api in
-  the stack is a declared follow-up.
+  the stack is a declared follow-up. The only passkey ceremony a full-stack case runs is the local recovery-word
+  export of `e2e-stack/specs/passkey-emergency-words.spec.ts` (next entry), which needs no wallet-api.
+- **The emergency recovery-word full-stack cases plant a passkey and refuse wallet-api.**
+  `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
+  the forwarder with the virtual authenticator of `e2e-stack/specs/passkey-virtual-authenticator.ts` (fixed PRF
+  bytes), creates a resident passkey with `navigator.credentials.create` in the page before the visitor's clicks
+  (the starting state: a passkey already on the device), and refuses every request to `/v1/wallet/*` with
+  `page.route` (`connectionrefused`), like a wallet-api that is down. A green run proves that the visitor reaches
+  the 12 words and a `bcrt1q` first receive address through the six confirmations and the passkey, that the same
+  passkey gives the same words again, that the export sends no request to wallet-api, and that a login without an
+  answer from wallet-api highlights the link. It does not prove the words a real authenticator's PRF output
+  derives, that a gateway in front of a real wallet-api answers an outage with one of the statuses the app treats
+  as no answer (0, 408, 502, 503, 504), or the confirmed-address and error messages (handbook shots and unit tests
+  only).
+- **`e2e/passkey-emergency-words.spec.ts`: fixtures, refused wallet-api and the fixed authenticator.**
+  The handbook shots of the emergency words answer bootstrap GETs with fixtures, `/v2/**` with 401 and refuse every
+  `/v1/wallet/*` request; the passkey is the in-page authenticator of `e2e/passkey-desk-authenticator.ts` (also
+  dismissing its first prompt, or without PRF), one shot replaces `navigator.credentials.get` with a stub that
+  answers nothing, and two shots write a credential-cache entry into `localStorage` before the visit (the seed check
+  address of the wallet last opened, or another wallet's). A green run does not prove a real API, a real
+  authenticator, a real cache written by a login, or a real wallet-api outage.
+- **`src/__tests__/passkey-emergency-words.test.tsx`: settings, wallet-package and wallet-client substitutes.**
+  `useSettingsContext` returns the key as its translation, `@dfx.swiss/wallet` is a hand-written `RP_IDS` table and
+  `createWalletClient().exportRecovery` is a `jest.fn` that resolves fixed words and a fixed address, rejects with
+  hand-made errors, or stays pending. A green run proves when the export is asked for, which text each outcome shows
+  and that late answers are dropped; it does not prove the real SDK export, a real passkey prompt or a real
+  translation at runtime (the catalogs are checked in the same file).
+- **`src/__tests__/connect-passkey-emergency.test.tsx`: login-screen substitutes.**
+  The settings, navigation, app-handling and router hooks, the component library, `@dfx.swiss/wallet`, the wallet
+  client (`login`, `register` as `jest.fn`), the desk, the transaction page and the emergency words component (a stub
+  that shows its `highlighted` flag) are replaced. A green run proves where the login screen offers the emergency
+  words and when it highlights them; it does not prove the real component, a real ceremony or a real network error.
+- **`src/__tests__/wallet-client-export-recovery.test.ts`: SDK substitutes.**
+  `WalletApiAuth`, `CredentialCache`, `PasskeyCeremonies`, `BitcoinSend`, `DfxHttpClient`, `WalletApi` and
+  `walletEnvForHost` are replaced. A green run proves that the client hands the emergency export to
+  `WalletApiAuth.exportRecovery` without a session or a credential; it does not prove the real SDK.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
