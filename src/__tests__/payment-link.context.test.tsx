@@ -1113,6 +1113,23 @@ describe('PaymentLinkProvider', () => {
         expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
       });
 
+      it('sends once the visitor switched the wallet to the network of the payment, without the old error', async () => {
+        const context = await readyToPay(ethAsset, { uri: 'ethereum:coin' });
+        mockMetaMask.requestBlockchain.mockResolvedValue('Polygon');
+        mockEvmDecodeUri.mockReturnValue({ address: '0xshop', amount: '2000', chainId: '1' });
+        mockMetaMask.createTransaction.mockResolvedValue('0xtx');
+
+        await act(async () => context.current().payWithMetaMask());
+        expect(context.current().metaMaskError).toBe('Switch your wallet to the network of this payment');
+
+        mockMetaMask.requestBlockchain.mockResolvedValue('Ethereum');
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(context.current().isMetaMaskSubmitted).toBe(true);
+        expect(mockMetaMask.createTransaction).toHaveBeenCalledTimes(1);
+      });
+
       it('reports a transfer the wallet did not send and keeps the payment open', async () => {
         const context = await readyToPay(ethAsset, { uri: 'ethereum:coin' });
         mockEvmDecodeUri.mockReturnValue({ address: '0xshop', amount: '2000', chainId: '1' });

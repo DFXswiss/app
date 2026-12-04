@@ -612,11 +612,11 @@ export default function PaymentLinkScreen(): JSX.Element {
                   />
                 </StyledCollapsible>
               )}
-              {metaMaskError ? (
-                <>
-                  <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
-                </>
-              ) : isMetaMaskSubmitted ? (
+              {metaMaskError && (
+                <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
+              )}
+              {/* a payment that failed keeps its Pay button, so the visitor can try again, for example on the right network */}
+              {isMetaMaskSubmitted ? (
                 <p className="text-base pt-3 pb-5 text-dfxGray-700">
                   {translate('screens/payment', 'Payment sent, waiting for its confirmation.')}
                 </p>
@@ -642,6 +642,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                   />
                 </>
               ) : (
+                !metaMaskError &&
                 (!selectedPaymentStandard ||
                   PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
                   <StyledVerticalStack full gap={8} center>

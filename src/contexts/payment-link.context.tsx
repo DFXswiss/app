@@ -504,6 +504,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   async function payWithMetaMask() {
     if (!hasQuote(payRequest) || !metaMaskInfo || isMetaMaskSubmitted) return;
 
+    setMetaMaskError(undefined);
     setIsMetaMaskPaying(true);
 
     const asset = metaMaskInfo.transferAsset;
