@@ -5,8 +5,6 @@
  * UI writes are proven with waitForRow against Postgres where applicable.
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { Locator, Page } from '@playwright/test';
 import {
   expect,
@@ -21,6 +19,7 @@ import {
   withDb,
 } from './fixtures';
 import { apiGet, apiPut } from './fixtures/api-client';
+import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -987,24 +986,12 @@ test.describe('Buy flow', () => {
     const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
     const user = await createUser({ tag: 'buy-hide-target-frame', kycLevel: 50, completePersonalData: true });
 
-    // The embedding partner: a page on another origin that frames the URL given in ?src. A real server on loopback,
-    // because Chromium's private network checks refuse a frame of the stack's private address inside a public page.
-    const server = createServer((request, response) => {
-      const src = new URL(request.url ?? '/', 'http://embedder').searchParams.get('src') ?? '';
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end(
-        `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" style="width:480px;height:1200px;border:0"></iframe></body></html>`,
-      );
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const embedder = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    page.once('close', () => server.close());
-
-    const src =
+    // The embedding partner: a page on another origin that frames the app (fixtures/embedder.ts).
+    const embedder = await startEmbedder(page);
+    const app = await embedder.frame(
       `${frontend}/buy?session=${encodeURIComponent(user.jwt)}&hide-target-selection=true` +
-      '&asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en';
-    await page.goto(`${embedder}/embed?src=${encodeURIComponent(src)}`);
-    const app = page.frameLocator('#app');
+        '&asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&lang=en',
+    );
 
     await expect(app.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 45000 });
 

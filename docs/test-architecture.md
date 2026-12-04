@@ -1044,16 +1044,17 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
-- **The hide-target-selection cases cover the link and the iframe, not the widget or swap (SEC-074).**
-  In `e2e-stack/specs/buy.spec.ts`, `/buy: a link with hide-target-selection opened as a page of its own …` opens
-  `/buy?session=…&hide-target-selection=true` as the top-level page, and
-  `/buy framed by a partner with hide-target-selection …` loads it into an iframe of the same loopback embedder as
-  the framing case above. A green
-  run proves that the link keeps the address selection with the session's address and stores nothing of the flag,
-  and that the framed page shows the whole receiving address read-only. It does not prove the widget attribute
-  (closed shadow root, see the widget entries; `src/__tests__/app-handling-context.test.tsx` keeps it in the real
-  context) or the swap screen, which the stack keeps off (`src/__tests__/swap-screen-cleared-amount.test.tsx` covers
-  its read-only line with the replaced SDK and contexts).
+- **The hide-target-selection cases cover the link and the iframe, not the widget (SEC-074).**
+  In `e2e-stack/specs/buy.spec.ts` and `e2e-stack/specs/sell-swap.spec.ts`, the cases
+  `… a link with hide-target-selection opened as a page of its own …` open `/buy` and `/swap` with
+  `?session=…&hide-target-selection=true` as the top-level page, and `… framed by a partner with hide-target-selection …`
+  load them into an iframe of a loopback embedder page (`e2e-stack/specs/fixtures/embedder.ts`, the same kind of
+  page as the framing case above). A green run proves that the link keeps the address selection with the session's
+  address and stores nothing of the flag, and that the framed page shows the whole receiving address read-only. On
+  `/buy` the cases reach Payment Information through the real quote. The swap form renders in the stack without a
+  quote, so the `/swap` cases prove the form and its address line only, not a swap quote or payment information. It
+  does not prove the widget attribute (closed shadow root, see the widget entries;
+  `src/__tests__/app-handling-context.test.tsx` keeps it in the real context).
 - **The embedded unit cases replace the embedding flag.**
   `src/__tests__/wallet-entry.test.tsx`, `connect-passkey.test.tsx` and `navigation.test.tsx` set `isEmbedded` of the
   replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
