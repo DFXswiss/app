@@ -213,6 +213,8 @@ export default function PasskeyDesk({
   const sheetSession = useRef<OpenPasskey>();
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
+  // The sheet generation whose passkey list may still change the last-passkey warning; cleared by a refusal.
+  const revokeList = useRef<number>();
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing>();
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -261,6 +263,7 @@ export default function PasskeyDesk({
     setWords(undefined);
     setRevokeAcknowledged(false);
     setRevokeLast(true);
+    revokeList.current = undefined;
     setNote(undefined);
   }
 
@@ -485,10 +488,12 @@ export default function PasskeyDesk({
     setRevokeLast(true);
     openSheet('revoke');
     const generation = sheetGeneration.current;
+    revokeList.current = generation;
     createWalletClient()
       .credentials(open)
       .then((rows) => {
-        if (generation !== sheetGeneration.current || !sameSession(getOpenPasskey(), open)) return;
+        // A refusal of wallet-api (409 LastCredential) is newer than this list and keeps the warning.
+        if (revokeList.current !== generation || !sameSession(getOpenPasskey(), open)) return;
         setRevokeLast(rows.filter((row) => !row.revokedAt).length <= 1);
       })
       .catch(() => undefined);
@@ -500,6 +505,7 @@ export default function PasskeyDesk({
       } catch (caught) {
         // Another passkey of the account was blocked since the sheet opened: show the warning and ask again.
         if (!passkeyLastCredential(caught) || !isCurrent()) throw caught;
+        revokeList.current = undefined;
         setRevokeLast(true);
         setRevokeAcknowledged(false);
         setNote(PASSKEY_NOW_ONLY_ONE);
@@ -917,6 +923,7 @@ export default function PasskeyDesk({
               ? () => {
                   if (busyRef.current) return;
                   setRevokeAcknowledged(false);
+                  revokeList.current = undefined;
                   openSheet('words');
                 }
               : undefined

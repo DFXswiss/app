@@ -1426,6 +1426,27 @@ describe('PasskeyDesk', () => {
       expect(onRevoked).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the warning when the passkey list answers only after a refusal', async () => {
+      open();
+      let answer: (rows: unknown[]) => void = () => undefined;
+      mockClient.credentials.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      mockClient.revoke.mockRejectedValueOnce(Object.assign(new Error('last'), { code: 'last-credential' }));
+      const dialog = await openBlockSheet();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'This is now your only passkey. Read the warning and confirm again.',
+      );
+      // The list was asked before the refusal and still names two active passkeys: it no longer counts.
+      await act(async () =>
+        answer([
+          { id: 'cred', revokedAt: null },
+          { id: 'other', revokedAt: null },
+        ]),
+      );
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toHaveTextContent(ONLY_ONE);
+    });
+
     it('drops a last-passkey refusal for a session that was replaced meanwhile', async () => {
       open();
       mockClient.revoke.mockImplementationOnce(async () => {

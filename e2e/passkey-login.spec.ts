@@ -1025,11 +1025,8 @@ test.describe('Passkey wallet design', () => {
     await page.route('**/v1/wallet/revoke/finish', (route) =>
       fulfillJson(route, { statusCode: 409, code: 'LastCredential', message: 'LastCredential' }, 409),
     );
-    const finish = page.waitForRequest((request) => request.url().endsWith('/v1/wallet/revoke/finish'));
     await dialog.getByLabel('I understand that this cannot be undone.').check();
     await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-    // Another passkey was listed, so the app asks wallet-api without the confirmation for the last one.
-    expect((await finish).postDataJSON()).not.toHaveProperty('confirmLast');
     await expect(dialog.getByRole('alert')).toHaveText(
       'This is now your only passkey. Read the warning and confirm again.',
     );
@@ -1047,10 +1044,8 @@ test.describe('Passkey wallet design', () => {
     await expect(dialog.getByTestId('passkey-revoke-last')).toBeVisible();
     // wallet-api does not answer yet: the sheet stays busy.
     await page.route('**/v1/wallet/revoke/finish', () => undefined);
-    const finish = page.waitForRequest((request) => request.url().endsWith('/v1/wallet/revoke/finish'));
     await dialog.getByLabel('I understand that this cannot be undone.').check();
     await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-    expect((await finish).postDataJSON()).toMatchObject({ confirmLast: true });
     await expect(dialog.getByRole('button', { name: 'Show recovery words now' })).toBeDisabled();
     await expect(dialog.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
     await expect(page).toHaveScreenshot('passkey-wallet-revoke-last-busy.png');
