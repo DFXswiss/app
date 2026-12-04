@@ -876,7 +876,7 @@ test.describe('Auth area e2e', () => {
     await ensurePasskeyPage();
     await withOwnChromium(async (page, browser) => {
       await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/send?lang=en&feature=Passkey`);
-      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
       await installAndLaunchAtWallet(page, browser);
     });
   });
