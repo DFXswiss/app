@@ -231,23 +231,6 @@ function scaledFees(template: FixtureFees, amount: number, decimals: number): Fi
     decimals,
   );
 
-  if (total >= amount) {
-    return {
-      ...template,
-      rate: 0,
-      fixed: 0,
-      min: 0,
-      dfx: 0,
-      platform: template.platform == null ? undefined : 0,
-      bank: template.bank == null ? undefined : 0,
-      bankFixed: template.bankFixed == null ? undefined : 0,
-      bankVariable: template.bankVariable == null ? undefined : 0,
-      network: 0,
-      networkStart: template.networkStart == null ? undefined : 0,
-      total: 0,
-    };
-  }
-
   return { ...template, dfx, total };
 }
 
@@ -257,7 +240,11 @@ export function quoteFixture(
   requestBody: Record<string, unknown> = {},
   payoutIban = HANDBOOK_PAYOUT_IBAN,
 ): Record<string, unknown> {
-  const verification = kycRequired ? { isValid: false, error: 'KycRequired' } : { isValid: true };
+  function verification(amountTooLow: boolean) {
+    if (amountTooLow) return { isValid: false, error: 'AmountTooLow' };
+    if (kycRequired) return { isValid: false, error: 'KycRequired' };
+    return { isValid: true };
+  }
   const blockchain = typeof requestBody.blockchain === 'string' ? requestBody.blockchain : undefined;
   const fixedStandaloneQuote = Object.keys(requestBody).length === 0;
 
@@ -267,6 +254,7 @@ export function quoteFixture(
     const amount = numericValue(requestBody.amount ?? requestBody.sourceAmount, 200);
     const price = assetPrice(asset);
     const rate = asset.name === 'ETH' ? 2998.5 : roundAmount(price * 1.034, 2);
+    const minVolume = 20;
     const fees = fixedStandaloneQuote ? FIAT_FEES : scaledFees(FIAT_FEES, amount, 2);
     const estimatedAmount = roundAmount((amount - fees.total) / rate, assetDecimals(asset));
     return {
@@ -276,12 +264,12 @@ export function quoteFixture(
       timestamp: '2026-12-02T10:00:00.000Z',
       priceSteps: [{ source: 'Handbook fixture', from: currency.name, to: asset.name, price }],
       exactPrice: true,
-      ...verification,
+      ...verification(amount < minVolume || fees.total >= amount),
       amount,
       estimatedAmount,
       exchangeRate: price,
       rate,
-      minVolume: 20,
+      minVolume,
       maxVolume: 250000,
       minVolumeTarget: fixedStandaloneQuote ? 0.0067 : roundAmount(20 / price, assetDecimals(asset)),
       maxVolumeTarget: fixedStandaloneQuote ? 83.3 : roundAmount(250000 / price, assetDecimals(asset)),
@@ -309,12 +297,40 @@ export function quoteFixture(
     const amount = numericValue(requestBody.amount ?? requestBody.sourceAmount, 0.1);
     const price = assetPrice(asset);
     const displayedRate = asset.name === 'ETH' ? 2880 : roundAmount(price * 0.993, 2);
+    const minVolume = asset.name === 'BTC' ? 0.0001 : 0.01;
     const feesTarget = fixedStandaloneQuote
       ? FIAT_FEES
       : scaledFees(FIAT_FEES, amount * displayedRate, 2);
     const fees = fixedStandaloneQuote
       ? CRYPTO_FEES
-      : scaledFees(CRYPTO_FEES, amount, assetDecimals(asset));
+      : {
+          rate: feesTarget.rate,
+          fixed: 0,
+          min: roundAmount(feesTarget.min / displayedRate, assetDecimals(asset)),
+          dfx: roundAmount(feesTarget.dfx / displayedRate, assetDecimals(asset)),
+          platform:
+            feesTarget.platform == null
+              ? undefined
+              : roundAmount(feesTarget.platform / displayedRate, assetDecimals(asset)),
+          bank:
+            feesTarget.bank == null
+              ? undefined
+              : roundAmount(feesTarget.bank / displayedRate, assetDecimals(asset)),
+          bankFixed:
+            feesTarget.bankFixed == null
+              ? undefined
+              : roundAmount(feesTarget.bankFixed / displayedRate, assetDecimals(asset)),
+          bankVariable:
+            feesTarget.bankVariable == null
+              ? undefined
+              : roundAmount(feesTarget.bankVariable / displayedRate, assetDecimals(asset)),
+          network: roundAmount(feesTarget.network / displayedRate, assetDecimals(asset)),
+          networkStart:
+            feesTarget.networkStart == null
+              ? undefined
+              : roundAmount(feesTarget.networkStart / displayedRate, assetDecimals(asset)),
+          total: roundAmount(feesTarget.total / displayedRate, assetDecimals(asset)),
+        };
     const estimatedAmount = roundAmount(amount * displayedRate - feesTarget.total, 2);
     return {
       id: 731,
@@ -323,12 +339,12 @@ export function quoteFixture(
       timestamp: '2026-12-02T10:00:00.000Z',
       priceSteps: [{ source: 'Handbook fixture', from: asset.name, to: currency.name, price }],
       exactPrice: true,
-      ...verification,
+      ...verification(amount < minVolume || feesTarget.total >= amount * displayedRate),
       amount,
       estimatedAmount,
       exchangeRate: 1 / price,
       rate: 1 / displayedRate,
-      minVolume: asset.name === 'BTC' ? 0.0001 : 0.01,
+      minVolume,
       maxVolume: 100,
       minVolumeTarget: 20,
       maxVolumeTarget: 250000,
@@ -350,6 +366,7 @@ export function quoteFixture(
   const amount = numericValue(requestBody.amount ?? requestBody.sourceAmount, 0.1);
   const sourcePrice = assetPrice(sourceAsset);
   const targetPrice = assetPrice(targetAsset);
+  const minVolume = 0.01;
   const fixedRate =
     sourceAsset.name === 'ETH' && targetAsset.name === 'USDC'
       ? 0.000346740638
@@ -366,7 +383,7 @@ export function quoteFixture(
     timestamp: '2026-12-02T10:00:00.000Z',
     priceSteps: [{ source: 'Handbook fixture', from: sourceAsset.name, to: targetAsset.name, price: sourcePrice }],
     exactPrice: true,
-    ...verification,
+    ...verification(amount < minVolume || fees.total >= amount),
     amount,
     estimatedAmount,
     exchangeRate: fixedStandaloneQuote
@@ -375,7 +392,7 @@ export function quoteFixture(
         : targetPrice / sourcePrice
       : roundAmount(targetPrice / sourcePrice, assetDecimals(sourceAsset)),
     rate,
-    minVolume: 0.01,
+    minVolume,
     maxVolume: 100,
     minVolumeTarget: 20,
     maxVolumeTarget: 250000,

@@ -88,7 +88,7 @@ test.describe('Wallet 1 - Sepolia Sell with Gas', () => {
     await installHandbookApiFixtures(page, { trade: 'sell' });
 
     // Navigate to sell page
-    await page.goto(`/sell?session=${token}&blockchain=Sepolia&asset-in=ETH&asset-out=CHF&amount-in=0.0001`);
+    await page.goto(`/sell?session=${token}&blockchain=Sepolia&asset-in=ETH&asset-out=CHF&amount-in=0.01`);
     await waitForPageReady(page);
 
     // Verify page loaded
@@ -102,7 +102,7 @@ test.describe('Wallet 1 - Sepolia Sell with Gas', () => {
     // Enter sell amount
     const amountInput = page.locator('input[type="number"], input[inputmode="decimal"]').first();
     if (await amountInput.isVisible()) {
-      await amountInput.fill('0.0001');
+      await amountInput.fill('0.01');
       await page.waitForTimeout(2000);
     }
 
@@ -190,7 +190,7 @@ test.describe('Wallet 2 - Sepolia Gasless USDT Sell', () => {
     test.setTimeout(60000);
     await installHandbookApiFixtures(page, { trade: 'sell' });
 
-    await page.goto(`/sell?session=${token}&blockchain=Sepolia&asset-in=ETH&asset-out=CHF&amount-in=0.0001`);
+    await page.goto(`/sell?session=${token}&blockchain=Sepolia&asset-in=ETH&asset-out=CHF&amount-in=0.01`);
     await waitForPageReady(page);
 
     // Verify page loaded

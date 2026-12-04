@@ -1173,7 +1173,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The history unit test replaces the scroll observer.**
   `src/__tests__/passkey-wallet-history.test.tsx` replaces `IntersectionObserver`; a green run does not prove a real scroll observer. Its settings-context stub is declared above.
 - **`src/__tests__/layout.test.tsx`: replaced shell modules.**
-  The file replaces `App` routes, `useNavigation`, `useAppParams`, `isWebComponent`, `isNode`, `InfoBannerComponent`, and `Navigation` (`forwardRef`). A green run does not prove those modules.
+  The file replaces `App` routes, `useNavigation`, `useAppParams`, `useAppHandlingContext`, `isWebComponent`, `isNode`,
+  `InfoBannerComponent`, and `Navigation` (`forwardRef`). The real app-handling context's session-store restoration is
+  covered by `src/__tests__/app-handling-context.test.tsx` ("keeps the redirect URI on a reload in the same session").
+  A green run does not prove the replaced modules.
 - **`src/__tests__/layout-redirect.test.tsx`: replaced shell modules.**
   The file replaces `App` routes, `@dfx.swiss/react`, `useAppHandlingContext`, `useAppParams`, `InfoBannerComponent`, and `Navigation` (`forwardRef`). A green run does not prove those modules.
 - **`e2e-stack/specs/cross-cutting.spec.ts`: injected transaction errors.**
@@ -1305,15 +1308,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  MetaMask and hardware-wallet images and the other wallet tiles load from the public image host
-  and are pinned in the baseline. A green run proves that the selection starts with a tile with
-  alt text `DFX Wallet` and the bundled `/images/wallet.jpg`, followed by MetaMask • Rabby Wallet
-  and Hardware Wallets, shows neither the DFX Bitcoin app nor Alby, and that clicking the tile opens
-  `/wallet` with the `feature` parameter kept and the idle passkey card. It does not prove the PRD
-  rule (no tile without `?feature=Passkey` on a production host; the unit test
-  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a
-  real browser passkey report, a passkey ceremony, or that the image host keeps serving the same
-  bytes.
+  MetaMask and hardware-wallet images and the other wallet tiles load from the public image host and are pinned in the
+  baseline. A green run proves that the first three buttons have the accessible names `DFX Bitcoin Wallet`,
+  `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`, that no `dfx-wallet` tile is
+  rendered, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
+  passkey card. It does not prove the PRD rule (no tile without `?feature=Passkey` on a production host; the unit test
+  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a real
+  browser passkey report, a passkey ceremony, or that the image host keeps serving the same bytes.
 - **The full-stack wallet selection case runs on the stack hostname.**
   In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
   `frontend.e2e.test`), which is not a test network host, so the DFX Wallet tile follows the PRD rule

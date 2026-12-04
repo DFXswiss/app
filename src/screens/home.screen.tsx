@@ -145,15 +145,16 @@ function HomeScreenContent(): JSX.Element {
   const passkeySession = activeWallet === WalletType.PASSKEY;
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
+  const isWalletChoice = (tile: Tile) => isWallet(tile) || tile.walletType != null;
   const isWalletChoicePage =
     unfilteredCurrentPage != null &&
-    unfilteredCurrentPage.tiles.some(isWallet) &&
+    unfilteredCurrentPage.tiles.some(isWalletChoice) &&
     unfilteredCurrentPage.tiles.every(
       (tile) =>
         tile.disabled ||
-        isWallet(tile) ||
+        isWalletChoice(tile) ||
         (tile.next != null &&
-          getPage(tile.next.page)?.tiles.every((nextTile) => nextTile.disabled || isWallet(nextTile)) === true),
+          getPage(tile.next.page)?.tiles.every((nextTile) => nextTile.disabled || isWalletChoice(nextTile)) === true),
     );
   const usesAuthSurface =
     walletDesign &&

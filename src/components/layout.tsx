@@ -31,7 +31,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const isRealunitWorkspace = /^\/realunit(?:\/|$)/i.test(pathname);
   const { clearParams } = useNavigation();
   const { borderless, headless, mode, wallet } = useAppParams();
-  const { isEmbedded } = useAppHandlingContext();
+  const { isEmbedded, canClose } = useAppHandlingContext();
   const webComponent = isWebComponent();
   const currentPath = normalizeRoute(pathname);
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
@@ -40,6 +40,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
     /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =
     !isEmbedded &&
+    !canClose &&
     !webComponent &&
     !isRealunitWorkspace &&
     !isPartnerWorkspace &&

@@ -5,6 +5,7 @@ const mockAppParams: Record<string, string | boolean | undefined> = {};
 let mockAttachNavRef = true;
 let mockWebComponent = false;
 let mockIsEmbedded = false;
+let mockCanClose = false;
 
 jest.mock('@dfx.swiss/react', () => ({ Blockchain: {} }));
 jest.mock('src/contexts/wallet.context', () => ({ WalletType: {} }));
@@ -30,7 +31,10 @@ jest.mock('src/hooks/app-params.hook', () => ({
 }));
 
 jest.mock('src/contexts/app-handling.context', () => ({
-  useAppHandlingContext: () => ({ isEmbedded: mockIsEmbedded }),
+  useAppHandlingContext: () => ({
+    isEmbedded: mockIsEmbedded,
+    canClose: mockCanClose,
+  }),
 }));
 
 jest.mock('src/util/web-component-mode', () => ({
@@ -172,6 +176,7 @@ describe('Layout', () => {
     mockAttachNavRef = true;
     mockWebComponent = false;
     mockIsEmbedded = false;
+    mockCanClose = false;
     mockIsNode.mockReset();
     mockIsNode.mockImplementation((e: EventTarget | null) => e != null && 'nodeType' in e);
     Routes[0].children = [...defaultRouteChildren];
@@ -402,6 +407,19 @@ describe('Layout', () => {
     },
   );
 
+  it('keeps a partner redirect launch out of the standalone shell and trade navigation', () => {
+    mockCanClose = true;
+    renderLayout({
+      path: '/sell?amount-in=300&redirect-uri=https%3A%2F%2Fpartner.example%2Fdone',
+      config: { title: 'Sell' },
+      children: <WalletDesignProbe />,
+    });
+
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+    expect(screen.queryByRole('navigation', { name: 'Buy, Sell, Swap' })).not.toBeInTheDocument();
+  });
+
   it('clears trade URL and stored AppParams on a tab change while preserving app context', () => {
     Object.assign(mockAppParams, {
       amountIn: '300',
@@ -446,7 +464,6 @@ describe('Layout', () => {
         'scope=orders',
         'ref=campaign',
         'client=Aktionariat',
-        'redirect-uri=https%3A%2F%2Fpartner.example%2Fdone',
       ].join('&');
     const { unmount } = renderLayout({ path, config: { title: 'Sell' } });
     const tradeNavigation = screen.getByRole('navigation', { name: 'Buy, Sell, Swap' });
@@ -462,7 +479,6 @@ describe('Layout', () => {
       ['scope', 'orders'],
       ['ref', 'campaign'],
       ['client', 'Aktionariat'],
-      ['redirect-uri', 'https://partner.example/done'],
       [TRADE_RESET.queryParam, TRADE_RESET.queryValue],
     ]);
 

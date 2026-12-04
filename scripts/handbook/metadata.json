@@ -196,8 +196,8 @@
     "description": "Swap-Flow mit Lightning-URL-Parameter."
   },
   "login-process": {
-    "title": "Login-Prozess",
-    "description": "Die eigenständige Anmeldung zeigt Krypto-Wallet und E-Mail als Auswahl. Je nach Konfiguration steht auch der Passkey-Einstieg zur Verfügung."
+    "title": "Startseite: DFX Services",
+    "description": "Die Startseite zeigt unter «Access all DFX SERVICES with this easy TOOLBOX» die Kacheln Buy, Sell und Swap."
   },
   "passkey-login": {
     "title": "Passkey-Login",

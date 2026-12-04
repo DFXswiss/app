@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
 
@@ -17,6 +18,9 @@ interface TestTile {
   disabled?: boolean;
   next?: { page: string; tiles?: string[]; options?: { service?: string } };
   wallet?: { type: string; blockchain?: string };
+  walletType?: string;
+  link?: string;
+  blockchains?: string[];
 }
 
 interface TestPage {
@@ -165,7 +169,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 jest.mock('../contexts/wallet.context', () => ({
-  WalletType: { ADDRESS: 'Address', MAIL: 'Mail', META_MASK: 'MetaMask' },
+  WalletType: { ADDRESS: 'Address', MAIL: 'Mail', META_MASK: 'MetaMask', PASSKEY: 'Passkey' },
   supportsBlockchain: (wallet: string, blockchain: string) => mockState.blocked !== `${wallet}|${blockchain}`,
   useWalletContext: () => ({ isInitialized: mockState.isInitialized, activeWallet: mockState.activeWallet }),
 }));
@@ -630,27 +634,26 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
   });
 
-  it('uses the shared auth surface for an ordinary root-entry wallet choice', () => {
-    mockState.pages.wallets.tiles = [
-      { id: 'metamask', img: 'mm.jpg', wallet: { type: 'MetaMask', blockchain: 'Bitcoin' } },
-      { id: 'hw-wallet', img: 'hardware.jpg', next: { page: 'hw-wallets' } },
-    ];
-    mockState.pages['hw-wallets'] = page('hw-wallets', {
-      tiles: [{ id: 'ledger', img: 'ledger.jpg', wallet: { type: 'LedgerBtc', blockchain: 'Bitcoin' } }],
-    });
+  it('uses the shared auth surface for the real wallets page with its passkey link tile', () => {
+    const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+    const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+    if (wallets == null || hardwareWallets == null) throw new Error('real wallet pages missing');
+    mockState.pages.wallets = wallets as unknown as TestPage;
+    mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
     mockState.appParams = { mode: 'wallets' };
 
     const root = setup('/', true);
 
     expect(root.container.querySelector('.dfx-wallet-auth')).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hardware wallet' })).toBeInTheDocument();
 
     const metaMaskChoice = screen.getByRole('button', { name: 'MetaMask or Rabby' });
-    const failedProviderImage = image(root.container, 'mm.jpg') as HTMLImageElement;
+    const failedProviderImage = image(root.container, 'metamaskrabby') as HTMLImageElement;
     fireEvent.error(failedProviderImage);
-    expect(image(root.container, 'mm.jpg')).toBeNull();
+    expect(image(root.container, 'metamaskrabby')).toBeNull();
     expect(metaMaskChoice.querySelector('[data-testid="icon-wallet"]')).not.toBeNull();
 
     fireEvent.click(metaMaskChoice);
@@ -658,6 +661,22 @@ describe('HomeScreen', () => {
     expect(root.container.querySelector('.dfx-wallet-auth-content')).toContainElement(
       screen.getByText('wallet:MetaMask'),
     );
+  });
+
+  it('keeps the legacy grid when a wallet page contains a non-wallet tile', () => {
+    mockState.pages.wallets = page('wallets', {
+      tiles: [
+        { id: 'dfx-passkey-wallet', img: '/images/wallet.jpg', walletType: 'Passkey', link: '/wallet' },
+        { id: 'metamask', img: 'mm.jpg', wallet: { type: 'MetaMask' } },
+        { id: 'promotion', img: 'promotion.jpg', link: '/promotion' },
+      ],
+    });
+    mockState.appParams = { mode: 'wallets' };
+
+    const legacy = setup('/', true);
+
+    expect(legacy.container.querySelector('.dfx-wallet-auth')).toBeNull();
+    expect(image(legacy.container, 'promotion.jpg')).not.toBeNull();
   });
 
   it('keeps mail and wallet provider states inside the shared auth surface', () => {
