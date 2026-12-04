@@ -511,6 +511,35 @@ test('docs exclude paired PRs from the standard CI time target and keep the E2E 
   assert.equal(new Set(table.map((line) => line.length)).size, 1);
 });
 
+test('every deploy job that reads a secret runs only on its branch and in its environment', () => {
+  const deploys = {
+    'dev.yml': { branch: 'develop', environment: 'development' },
+    'stg.yml': { branch: 'staging', environment: 'staging' },
+    'prd.yml': { branch: 'main', environment: 'production' },
+    'handbook-deploy.yaml': { branch: 'develop', environment: 'handbook' },
+  };
+  for (const [file, { branch, environment }] of Object.entries(deploys)) {
+    const workflow = read(`.github/workflows/${file}`);
+    const [head, jobs] = workflow.split('\njobs:\n');
+    assert.ok(jobs, `${file} has jobs`);
+    assert.doesNotMatch(head, /secrets\./, `${file} reads no secret outside a job`);
+    const names = [...`\n${jobs}`.matchAll(/\n {2}([a-z][a-z0-9-]*):\n/g)].map((match) => match[1]);
+    const deployJobs = names.filter((name) => /secrets\./.test(job(workflow, name)));
+    assert.ok(deployJobs.length > 0, `${file} has a job that reads a secret`);
+    for (const name of deployJobs) {
+      const text = job(workflow, name);
+      assert.ok(
+        text.includes(`\n    if: github.ref == 'refs/heads/${branch}'\n`),
+        `${file} ${name} runs only on ${branch}, also on workflow_dispatch`,
+      );
+      assert.ok(
+        text.includes(`\n    environment: ${environment}\n`),
+        `${file} ${name} uses the environment ${environment}`,
+      );
+    }
+  }
+});
+
 test('gh api invocations do not combine --slurp with --jq or --template', () => {
   const directory = fileURLToPath(new URL('.github/workflows/', root));
   const names = fs
