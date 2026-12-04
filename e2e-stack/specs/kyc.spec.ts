@@ -56,6 +56,7 @@ async function uploadRealAdditionalDocument(
   userDataId: number,
   kycHash: string,
   tag: string,
+  fileBase64 = TEST_PNG_BASE64,
 ): Promise<{ stepId: number }> {
   const step = await createKycStep(userDataId, { name: 'AdditionalDocuments', sequenceNumber: 900 });
 
@@ -63,7 +64,7 @@ async function uploadRealAdditionalDocument(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'x-kyc-code': kycHash },
     body: JSON.stringify({
-      file: `data:image/png;base64,${TEST_PNG_BASE64}`,
+      file: `data:image/png;base64,${fileBase64}`,
       fileName: `${tag}.png`,
     }),
   });
@@ -531,10 +532,7 @@ test.describe('KYC area e2e', () => {
     const before = await lastKycStepId(user.userDataId, 'PhoneChange');
 
     await openScreen(page, '/account', user.jwt);
-    await page
-      .getByText('+41791234567', { exact: true })
-      .getByRole('button')
-      .click({ timeout: 15000 });
+    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
     await expect(page.getByText('Do you really want to change your phone number?')).toBeVisible();
     await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -556,10 +554,7 @@ test.describe('KYC area e2e', () => {
     const codes = recordKycCodes(page);
 
     await gotoWithSession(page, `/account?code=${otherHash}`, own.jwt);
-    await page
-      .getByText('+41791234567', { exact: true })
-      .getByRole('button')
-      .click({ timeout: 15000 });
+    await page.getByText('+41791234567', { exact: true }).getByRole('button').click({ timeout: 15000 });
     await page.getByRole('button', { name: 'Continue' }).click();
 
     // the code of the other account does not reach the KYC screen: the own step starts, the other account gets none
@@ -643,14 +638,10 @@ test.describe('KYC area e2e', () => {
     const form = await detectAndSubmitKycForm(page, user.userDataId);
     // Gap or blocked submit means the write path was not exercised — fail loudly rather than
     // pass on "page loaded but nothing happened".
-    expect(
-      form,
-      'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)',
-    ).not.toBe('gap');
-    expect(
-      form,
-      'KYC step submit did not persist (ContactData/PersonalData write must succeed)',
-    ).toMatch(/^(contact|personal)$/);
+    expect(form, 'neither ContactData nor PersonalData form appeared within timeout (KYC engine gap)').not.toBe('gap');
+    expect(form, 'KYC step submit did not persist (ContactData/PersonalData write must succeed)').toMatch(
+      /^(contact|personal)$/,
+    );
   });
 
   test('/profile navigates away when kycLevel already meets Sell', async ({ page }) => {
@@ -907,13 +898,11 @@ test.describe('KYC area e2e', () => {
   });
 
   test('/file/:id is readable by its owner and by nobody else', async ({ page }) => {
-    // Intended access rule: a stranger must not see another user's customer-uploaded KYC document.
-    // Access scope for this document class is open with the team; once fixed, remove test.fail().
+    // Access rule: a stranger must not see another user's customer-uploaded KYC document.
     //
     // openScreen can return before getFile's metadata GET starts (route spinner gone, brief
     // networkidle). Asserting View file count 0 in that window mistakes an unloaded page for
-    // denial and spuriously passes under test.fail. Await the real GET + terminal UI first.
-    // test.fail stays immediately before the product assertion so setup/sync failures stay real.
+    // denial. Await the real GET + terminal UI first.
 
     const owner = await createUser({ tag: 'file-owner', kycLevel: 0, language: 'EN' });
     const ownerHash = await kycHashOf(owner.userDataId);
@@ -932,17 +921,114 @@ test.describe('KYC area e2e', () => {
     const metadata = waitForKycFileMetadataResponse(page, fileRow.uid);
     await openScreen(page, `/file/${fileRow.uid}`, stranger.jwt);
     await metadata;
-    // Settled is 'file' today (product serves the stranger the document) or 'error' once fixed.
     await waitForKycFileScreenSettled(page);
 
-    // Correct product behaviour after the metadata GET completes: stranger must not get the
-    // document viewer — ErrorHint, not View file. Today the API still serves the file, so the
-    // assertions below fail until access scope is fixed.
-    test.fail(
-      true,
-      'A stranger can currently open another user KYC document; access scope is open with the team.',
-    );
+    // After the metadata GET completes, the stranger gets no document viewer: ErrorHint, not
+    // View file. This file runs in serial mode, so a failure here skips every later test.
     await expect(page.getByRole('button', { name: 'View file' })).toHaveCount(0);
     await expect(page.getByText(KYC_FILE_ERROR_TEXT)).toBeVisible();
+  });
+
+  // SEC-073: a customer file is opened as a blob: URL of the app origin. The upload API only takes
+  // PNG/JPEG/JPG/PDF as the declared type, so SVG bytes reach a kyc_file under a raster type; the
+  // bytes, not that type, must decide how /file/:id opens the file.
+  const SVG_WITH_SCRIPT_BASE64 = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__sec073 = document.domain</script></svg>',
+  ).toString('base64');
+
+  async function uploadOwnFile(tag: string, fileBase64: string): Promise<{ uid: string; name: string; jwt: string }> {
+    const owner = await createUser({ tag, kycLevel: 0, language: 'EN' });
+    await uploadRealAdditionalDocument(owner.userDataId, await kycHashOf(owner.userDataId), tag, fileBase64);
+    const fileRow = await waitForRow<{ uid: string; name: string }>(
+      `SELECT uid, name FROM kyc_file WHERE "userDataId" = $1 ORDER BY id DESC LIMIT 1`,
+      [owner.userDataId],
+      15000,
+    );
+    return { ...fileRow, jwt: owner.jwt };
+  }
+
+  async function uploadAndOpenOwnFile(
+    page: Page,
+    tag: string,
+    fileBase64: string,
+  ): Promise<{ name: string; declaredType: string }> {
+    const fileRow = await uploadOwnFile(tag, fileBase64);
+
+    const metadata = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === `/v2/kyc/file/${fileRow.uid}` && res.request().method() === 'GET',
+    );
+    await openScreen(page, `/file/${fileRow.uid}`, fileRow.jwt);
+    const { contentType } = (await (await metadata).json()) as { contentType: string };
+    await expect(page.getByRole('button', { name: 'View file' })).toBeVisible({ timeout: 15000 });
+    return { name: fileRow.name, declaredType: contentType };
+  }
+
+  test('/file/:id opens a real uploaded PNG as an image in a new tab (SEC-073)', async ({ page, context }) => {
+    await uploadAndOpenOwnFile(page, 'file-png', TEST_PNG_BASE64);
+
+    const popupPromise = context.waitForEvent('page');
+    await page.getByRole('button', { name: 'View file' }).click();
+    const popup = await popupPromise;
+    await popup.waitForLoadState();
+
+    expect(popup.url()).toMatch(/^blob:/);
+    expect(await popup.evaluate(() => document.contentType)).toBe('image/png');
+  });
+
+  test('/file/:id downloads uploaded SVG bytes instead of opening them as the app (SEC-073)', async ({
+    page,
+    context,
+  }) => {
+    const file = await uploadAndOpenOwnFile(page, 'file-svg', SVG_WITH_SCRIPT_BASE64);
+    expect(file.declaredType, 'the API stores the SVG under the declared upload type').toBe('image/png');
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'View file' }).click();
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toBe(file.name);
+    // A tab would open synchronously from the click; give it time to show up before asserting none did.
+    await page.waitForTimeout(1000);
+    expect(popups).toHaveLength(0);
+    expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
+  });
+
+  // With ?show the screen opens the file by itself right after the file request, without a click,
+  // in a full-screen viewer of the same page.
+  test('/file/:id?show shows a real uploaded PNG full-screen as an image (SEC-073)', async ({ page, context }) => {
+    const file = await uploadOwnFile('file-show-png', TEST_PNG_BASE64);
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    await gotoWithSession(page, `/file/${file.uid}?show`, file.jwt);
+
+    const image = page.locator('img[src^="blob:"]');
+    await expect(image).toBeVisible({ timeout: 15000 });
+    const blobType = await image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type);
+    expect(blobType).toBe('image/png');
+    expect(popups).toHaveLength(0);
+  });
+
+  test('/file/:id?show downloads uploaded SVG bytes instead of showing them as the app (SEC-073)', async ({
+    page,
+    context,
+  }) => {
+    const file = await uploadOwnFile('file-show-svg', SVG_WITH_SCRIPT_BASE64);
+
+    const popups: Page[] = [];
+    context.on('page', (popup) => popups.push(popup));
+    const downloadPromise = page.waitForEvent('download', { timeout: 15000 });
+    await gotoWithSession(page, `/file/${file.uid}?show`, file.jwt);
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toBe(file.name);
+    // The download comes from the same call that would have opened a viewer or a tab, so either
+    // would already be there.
+    await expect(page.getByRole('button', { name: 'View file' })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src^="blob:"], embed[src^="blob:"]')).toHaveCount(0);
+    expect(popups).toHaveLength(0);
+    expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
   });
 });

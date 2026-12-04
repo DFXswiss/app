@@ -598,6 +598,19 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `e2e-stack/specs/compliance.spec.ts` inserts a `kyc_step` named `Recommendation` in status
   `InternalReview`, on a synthetic account at KYC level 30 with completed personal data. A green run
   does **not** prove that the customer KYC flow creates that open step.
+- **Full-stack file-opening specs SQL-insert the open upload step (SEC-073).**
+  `e2e-stack/specs/kyc.spec.ts` (`uploadRealAdditionalDocument`, used by the `/file/:id` tests) and
+  `e2e-stack/specs/compliance.spec.ts` (`uploadPngAndSvg`, used by the SEC-073 file preview tests)
+  insert a `kyc_step` named `AdditionalDocuments` or `ResidencePermit` in status `InProgress` by SQL,
+  so that the real upload endpoint accepts the customer's file. A green run does **not** prove that
+  the customer KYC flow creates that open step.
+- **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
+  `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
+  inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
+  KYC level 30. When the stack holds no user with a numeric ref yet, it also sets ref `000-000` on a
+  separate synthetic user by SQL, because completing the step derives the customer's ref from the
+  highest existing one. A green run does **not** prove that the KYC flow brings an account to that step,
+  nor how the first ref of a database is assigned.
 - **Full-stack compliance case specs SQL-insert a Statutes step on an account without account type.**
   `e2e-stack/specs/compliance-cases.spec.ts` inserts a `kyc_step` named `Statutes` in status
   `ManualReview` on a synthetic account at KYC level 0 whose `accountType` stays null. A green run
