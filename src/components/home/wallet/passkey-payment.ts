@@ -1,4 +1,5 @@
 import { bitcoinBlockchain, satsFromBtc, sendAddresses, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
+import { holdWalletLock } from './passkey-guard';
 import { checkPaymentFee } from './passkey-send-review';
 import { getOpenPasskey } from './passkey-session';
 import type { SendFees, SendInput } from './passkey-transfer';
@@ -66,7 +67,17 @@ export async function passkeySend(
     amount: sendAmount(input.amount),
     feeRate: input.feeRate,
   };
-  return createWalletClient()
-    .bitcoinSend(session, keys)
-    .send(params, (prepared) => confirm(prepared, own.changeAddress));
+  // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
+  let release: (() => void) | undefined;
+  try {
+    return await createWalletClient()
+      .bitcoinSend(session, keys)
+      .send(params, async (prepared) => {
+        const confirmed = await confirm(prepared, own.changeAddress);
+        if (confirmed) release = holdWalletLock();
+        return confirmed;
+      });
+  } finally {
+    release?.();
+  }
 }

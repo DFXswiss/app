@@ -48,8 +48,23 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
+import {
+  claimWalletTab,
+  endWalletSession,
+  holdsWalletTab,
+  installWalletGuards,
+  releaseWalletTab,
+  takeOverWalletTab,
+  WALLET_IDLE_MINUTES,
+} from './passkey-guard';
+import {
+  getWalletLockReason,
+  setWalletLockReason,
+  subscribeWalletLockReason,
+  type WalletLockReason,
+} from './passkey-lock';
 
-type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
+type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere';
 type WelcomeOrigin = 'choice' | 'unknown';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
@@ -64,6 +79,21 @@ declare global {
     __dfxHandbookPasskeyReceiveError?: ReceiveFamily;
   }
 }
+
+// Why the login form shows instead of the wallet (M-07), and the view while another tab holds the wallet.
+export const WALLET_LOCKED_IDLE = 'Your wallet was locked after {{minutes}} minutes without activity.';
+export const WALLET_LOCKED_OTHER_TAB = 'Your wallet was opened in another tab.';
+export const WALLET_SIGNED_OUT = 'You signed out of your wallet.';
+export const WALLET_OPEN_ELSEWHERE = 'Your wallet is open in another tab.';
+const LOCK_NOTICE: Record<WalletLockReason, string> = {
+  idle: WALLET_LOCKED_IDLE,
+  'other-tab': WALLET_LOCKED_OTHER_TAB,
+  'signed-out': WALLET_SIGNED_OUT,
+};
+
+// From the first load of the wallet entry on, the idle lock and the end of a session on wallet-api run for
+// every page of this tab (a session opens only here).
+installWalletGuards();
 
 function pageUrl(): string {
   const [beforeHash] = window.location.href.split('#');
@@ -108,6 +138,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const { isEmbedded: framed } = useAppHandlingContext();
   const { txid } = useParams();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -123,6 +154,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const unknownOfferedRef = useRef(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
   const abandonedRef = useRef(false);
+  const tabLostRef = useRef(false);
 
   useEffect(() => {
     if (framed) return;
@@ -151,16 +183,27 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }, 1200);
   }
 
-  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped.
+  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped. A session that does
+  // not open the wallet is ended on wallet-api right away.
   function remember(result: OpenPasskey, initialSession: OpenPasskey | undefined): void {
     if (abandonedRef.current || getOpenPasskey() !== initialSession) {
       result.keys?.wipe();
+      endWalletSession(result);
+      return;
+    }
+    // Another tab took the wallet over while the passkey prompt was open: the wallet stays there.
+    if (!holdsWalletTab()) {
+      result.keys?.wipe();
+      endWalletSession(result);
+      tabLostRef.current = true;
       return;
     }
     if (!result.keys) {
+      endWalletSession(result);
       setSheetError(PASSKEY_DID_NOT_UNLOCK);
       return;
     }
+    setWalletLockReason(undefined);
     setOpenPasskey(result);
   }
 
@@ -215,15 +258,25 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setEntry(nextEntry);
     setNotice(undefined);
     setSheetError(undefined);
+    tabLostRef.current = false;
+    let claimedHere = false;
     try {
+      // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
+      if ((await claimWalletTab()) === 'busy') {
+        if (!abandonedRef.current) setView('elsewhere');
+        return;
+      }
+      claimedHere = true;
       await action(initialSession);
       if (abandonedRef.current) return;
       unknownOfferedRef.current = false;
-      setView('idle');
+      setView(tabLostRef.current ? 'elsewhere' : 'idle');
     } catch (caught) {
       if (abandonedRef.current) return;
       applyCeremonyError(nextEntry, caught);
     } finally {
+      // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
+      if (claimedHere) releaseWalletTab();
       busyRef.current = false;
       if (!abandonedRef.current) setBusy(false);
     }
@@ -386,6 +439,27 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     );
   }
 
+  // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
+  // ceremony that was asked for; Close leaves it to the other tab.
+  if (view === 'elsewhere') {
+    return (
+      <StyledVerticalStack gap={2} center>
+        <p role="status" className="text-center text-dfxBlue-800">
+          {translate('screens/home', WALLET_OPEN_ELSEWHERE)}
+        </p>
+        <StyledButton
+          width={StyledButtonWidth.FULL}
+          label={translate('screens/home', 'Use here')}
+          onClick={() => {
+            takeOverWalletTab();
+            retryError();
+          }}
+        />
+        {closeButton()}
+      </StyledVerticalStack>
+    );
+  }
+
   if (view === 'choice') {
     return (
       <StyledVerticalStack gap={2} center>
@@ -466,11 +540,16 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           {translate('screens/home', sheetError)}
         </p>
       ) : null}
+      {lockReason ? (
+        <p role="status" className="text-center text-dfxBlue-800">
+          {translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
+        </p>
+      ) : null}
       <p className="text-center text-dfxBlue-800">{translate('screens/home', PASSKEY_LOGIN_HEADING)}</p>
       {notice ? <p className="text-dfxGray-700">{translate('screens/home', notice)}</p> : null}
       <StyledButton
         width={StyledButtonWidth.FULL}
-        label={translate('screens/home', 'Log in')}
+        label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
         onClick={() => startLogin()}
       />
     </StyledVerticalStack>

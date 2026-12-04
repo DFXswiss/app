@@ -13,6 +13,7 @@ interface PasskeySettingsSheetProps {
   onStatus: () => void;
   onDiagnostics: () => void;
   onAnotherPasskey: () => void;
+  onSignOut: () => void;
   onRevoke: () => void;
   onCancel: () => void;
   onClose: () => void;
@@ -25,6 +26,7 @@ const icons = {
   status: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 8h.01M11 12h1v4h1',
   diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
   another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
+  signOut: 'M7 11V8a5 5 0 0110 0v3M5 11h14v10H5zM12 15v2',
   revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
 };
 
@@ -201,6 +203,14 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>
             {t('Use another passkey')}
             <small className={sub}>{t('You will sign in again')}</small>
+          </span>
+          <Chevron />
+        </button>
+        <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
+          <Icon path={icons.signOut} />
+          <span className={text}>
+            {t('Sign out')}
+            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
           </span>
           <Chevron />
         </button>

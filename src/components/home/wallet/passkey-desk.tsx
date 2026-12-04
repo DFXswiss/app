@@ -31,6 +31,7 @@ import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { lockWallet } from './passkey-guard';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   getOpenPasskey,
@@ -488,6 +489,12 @@ export default function PasskeyDesk({
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
   };
+  // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.
+  const signOut = () => {
+    closeSheet();
+    lockWallet('signed-out');
+    dfxAccount.disconnect().catch(() => undefined);
+  };
   const startAnother = () => {
     wordsGeneration.current += 1;
     wordsKeys.current = undefined;
@@ -807,6 +814,7 @@ export default function PasskeyDesk({
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy}
+          onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => {
             setCurrentSymbol(symbol);

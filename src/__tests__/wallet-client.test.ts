@@ -7,6 +7,7 @@ const mockAuth = {
   exportMnemonic: jest.fn(),
 };
 const mockDiagnostics = jest.fn();
+const mockLogout = jest.fn();
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
@@ -44,7 +45,7 @@ jest.mock('@dfx.swiss/core', () => ({
     return http;
   },
   WalletApi: function WalletApi(http: unknown) {
-    const api = { diagnostics: mockDiagnostics };
+    const api = { diagnostics: mockDiagnostics, logout: mockLogout };
     mockWalletApiCreated(http, api);
     return api;
   },
@@ -168,15 +169,20 @@ describe('createWalletClient', () => {
     const otherKeys = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
     const client = createWalletClient();
 
-    // The account holds addresses of another seed: the SDK still hands back the derived keys.
+    // The account holds addresses of another seed: the SDK still hands back the derived keys. The session that
+    // wallet-api issued opens nothing, so it is ended there at once; a failure of that call changes nothing.
     const mismatch = otherKeys();
+    mockLogout.mockResolvedValueOnce(undefined);
     mockAuth.login.mockResolvedValueOnce({ token: 'login-token', keys: mismatch, state: 'seed-mismatch' });
     await expect(client.login()).rejects.toThrow('seed mismatch');
     expect(mismatch.wipe).toHaveBeenCalledTimes(1);
+    expect(mockLogout).toHaveBeenLastCalledWith('login-token');
     const registered = otherKeys();
+    mockLogout.mockRejectedValueOnce(new Error('offline'));
     mockAuth.register.mockResolvedValueOnce({ token: 'register-token', keys: registered, state: 'seed-mismatch' });
     await expect(client.register('My wallet')).rejects.toThrow('seed mismatch');
     expect(registered.wipe).toHaveBeenCalledTimes(1);
+    expect(mockLogout).toHaveBeenLastCalledWith('register-token');
 
     // Any other state opens a session without keys, so the form reports that the wallet did not unlock.
     for (const state of ['locked', 'compromised', 'open-elsewhere']) {
@@ -275,6 +281,15 @@ describe('createWalletClient', () => {
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(credentialBytes('AQID'));
     await client.diagnostics(session, { stage: 'Capability' } as never);
     expect(mockDiagnostics).toHaveBeenCalledWith({ stage: 'Capability' }, 'wallet-token');
+  });
+
+  it('signs out with the wallet token through the wallet-api client', async () => {
+    mockLogout.mockResolvedValue(undefined);
+    const client = createWalletClient();
+    await expect(
+      client.logout({ token: 'wallet-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' }),
+    ).resolves.toBeUndefined();
+    expect(mockLogout).toHaveBeenCalledWith('wallet-token');
   });
 
   it('creates BitcoinSend on the same wallet api with the session token and ring', () => {
