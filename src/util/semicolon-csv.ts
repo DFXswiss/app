@@ -10,8 +10,9 @@ export interface CsvOptions {
 export const COMMA_QUOTED_CSV: CsvOptions = { delimiter: ',', alwaysQuote: true };
 
 // A spreadsheet evaluates a cell that starts with one of these as a formula (tab and CR are
-// stripped by some importers, which then see the character behind them).
-const FORMULA_START = /^[=+\-@\t\r]/;
+// stripped by some importers, which then see the character behind them; leading spaces are
+// trimmed by some importers as well).
+const FORMULA_START = /^\s*[=+\-@]|^[\t\r]/;
 // A plain number never evaluates to anything but itself, so a negative amount stays numeric.
 const PLAIN_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 

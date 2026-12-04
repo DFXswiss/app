@@ -8,7 +8,8 @@ import { test, expect, Route } from '@playwright/test';
  *
  * Variant 2 opens the address the API's redirect sends. Variant 3 needs a failing redirect call,
  * which the local API does not produce, so that one call is answered by page.route.
- * These are handbook baselines, not the real test of the screen; that is e2e-stack/specs/auth.spec.ts.
+ * These are handbook baselines, not the real test of the screen; that is the /error block of
+ * e2e-stack/specs/auth.spec.ts.
  */
 
 test.describe('Error screen - Visual Regression Tests', () => {

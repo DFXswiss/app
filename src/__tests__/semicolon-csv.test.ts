@@ -15,6 +15,7 @@ describe('semicolon-csv', () => {
       ['@SUM(A1:A2)', "'@SUM(A1:A2)"],
       ['\t=1+1', "'\t=1+1"],
       ['\r=1+1', '"\'\r=1+1"'],
+      [' =1+1', "' =1+1"],
       ['=HYPERLINK("http://x","y")', '"\'=HYPERLINK(""http://x"",""y"")"'],
       ['=1;"x', '"\'=1;""x"'],
     ])('keeps %j from being evaluated as a formula', (value, escaped) => {
