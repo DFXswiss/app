@@ -1,14 +1,14 @@
-import { Blockchain, Utils, useApiSession, useAuth, useSessionContext, useUserContext } from '@dfx.swiss/react';
+import { Blockchain, Utils, useApiSession, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
+import { SignInfo, useSignInChallenge } from '../hooks/sign-in-challenge.hook';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { storageGet } from '../util/safe-storage';
-import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
 
@@ -162,6 +162,7 @@ interface WalletInterface {
     blockchain: Blockchain,
     onSignMessage: (address: string, message: string) => Promise<string>,
     key?: string,
+    signInfo?: SignInfo,
   ) => Promise<void>;
   setSession: (session: string, wallet?: WalletType, blockchain?: Blockchain) => Promise<void>;
   setWallet: (wallet?: WalletType) => void;
@@ -189,8 +190,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const { isInitialized: isSessionInitialized, isLoggedIn, logout } = useSessionContext();
   const { updateSession } = useApiSession();
   const api = useSessionContext();
-  const { isInitialized: isParamsInitialized, params: appParams, isWidget } = useAppHandlingContext();
-  const { getSignMessage } = useAuth();
+  const { isInitialized: isParamsInitialized, params: appParams } = useAppHandlingContext();
+  const { getSignInfo, authenticate: authenticateWithChallenge } = useSignInChallenge();
   const { readBalances } = useBalanceContext();
   const { activeWallet: activeWalletStore } = useStore();
   const { addSpecialCode, reloadUser } = useUserContext();
@@ -203,16 +204,6 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const [activeBlockchain, setActiveBlockchain] = useState<Blockchain>();
   const lastAppliedCredentials = useRef<{ address?: string; signature?: string; session?: string }>({});
   const wasLoggedIn = useRef(false);
-  const renewSession = useRef(createSession);
-  renewSession.current = createSession;
-
-  useEffect(() => {
-    if (isWidget) return;
-    return installSessionRenewal(
-      ({ address, signature, pubkey }) => renewSession.current(address, signature, pubkey),
-      () => storageGet('localStorage', SESSION_KEY),
-    );
-  }, [isWidget]);
 
   // A DFX logout (the menu, an expired or rejected session) also locks the passkey wallet of this tab. Only the
   // step from logged in to logged out does: the passkey wallet opens without a DFX session as well.
@@ -276,15 +267,12 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
           throw new Error('Invalid session');
         }
         authenticatedCustomerIdentity(appParams.session);
-        // A start with a session is not the launch login: it ends the renewal by an earlier launch in this tab.
-        launchCredentials.remove();
         updateSession(appParams.session);
         return true;
       }
     } catch (e) {
       // Reset on error to allow retry
       lastAppliedCredentials.current = {};
-      launchCredentials.remove();
       logout();
     }
 
@@ -309,13 +297,19 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     blockchain: Blockchain,
     onSignMessage: (address: string, message: string) => Promise<string>,
     key?: string,
+    signInfo?: SignInfo,
   ): Promise<void> {
     const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     try {
-      const message = await getSignMessage(address);
-      const signature = await onSignMessage(address, message);
-      launchCredentials.remove();
-      await createSession(address, signature, key, wallet);
+      // A signature made before the login (the command line) comes with the sign info it was made for.
+      const info = signInfo ?? (await getSignInfo(address));
+      // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
+      // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
+      // (@dfx.swiss/wallet) signs only the static login text, so it keeps that text until the wallet package accepts
+      // the challenge.
+      const challenge = wallet === WalletType.PASSKEY ? undefined : info.challenge;
+      const signature = await onSignMessage(address, challenge ?? info.message);
+      await createSession(address, signature, key, wallet, challenge);
     } catch (e) {
       // A failed sign-in of the passkey wallet (the buy or sell hand-off) keeps the session that existed: a
       // logout here would lock the open wallet, and the hand-off page shows the error with Try again instead.
@@ -337,17 +331,20 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     reloadUser();
   }
 
-  // Only the launch with address and signature may renew a session; every other login (this one, a wallet login, a
-  // start with a session, the account merge) drops the launch credentials.
   async function setSession(session: string, wallet?: WalletType, blockchain?: Blockchain): Promise<void> {
-    launchCredentials.remove();
     updateSession(session);
 
     setWallet(wallet);
     setActiveBlockchain(blockchain);
   }
 
-  async function createSession(address: string, signature: string, key?: string, wallet?: WalletType): Promise<string> {
+  async function createSession(
+    address: string,
+    signature: string,
+    key?: string,
+    wallet?: WalletType,
+    challenge?: string,
+  ): Promise<string> {
     let authWallet = wallet && WalletTypeMap[wallet];
 
     if (wallet === WalletType.META_MASK) {
@@ -370,7 +367,21 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
-    return api.authenticate(
+    if (!challenge) {
+      return api.authenticate(
+        address,
+        signature,
+        key,
+        appParams.specialCode,
+        appParams.wallet,
+        appParams.refcode,
+        authWallet,
+        appParams.recommendationCode,
+        browserLanguage,
+      );
+    }
+
+    const session = await authenticateWithChallenge(
       address,
       signature,
       key,
@@ -380,7 +391,10 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       authWallet,
       appParams.recommendationCode,
       browserLanguage,
+      challenge,
     );
+    updateSession(session);
+    return session;
   }
 
   const context: WalletInterface = useMemo(

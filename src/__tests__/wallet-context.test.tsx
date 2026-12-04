@@ -5,7 +5,8 @@ const mockNavigate = jest.fn();
 const mockLogout = jest.fn();
 const mockAuthenticate = jest.fn();
 const mockUpdateSession = jest.fn();
-const mockGetSignMessage = jest.fn();
+const mockGetSignInfo = jest.fn();
+const mockAuthenticateWithChallenge = jest.fn();
 const mockReadBalances = jest.fn();
 const mockAddSpecialCode = jest.fn();
 const mockReloadUser = jest.fn();
@@ -52,7 +53,6 @@ jest.mock('@dfx.swiss/react', () => ({
     isJwt: (token: string) => token.startsWith('jwt.'),
   },
   useApiSession: () => ({ updateSession: mockUpdateSession }),
-  useAuth: () => ({ getSignMessage: mockGetSignMessage }),
   useSessionContext: () => ({
     isInitialized: mockSessionInitialized,
     isLoggedIn: mockLoggedIn,
@@ -109,14 +109,17 @@ jest.mock('../contexts/balance.context', () => ({
   useBalanceContext: () => ({ readBalances: mockReadBalances }),
 }));
 
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  useSignInChallenge: () => ({ getSignInfo: mockGetSignInfo, authenticate: mockAuthenticateWithChallenge }),
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import type { Router } from '@remix-run/router';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
-import { launchCredentials } from '../util/session-renewal';
 
 const router = { navigate: mockNavigate } as unknown as Router;
 const SESSION_KEY = 'dfx.authenticationToken';
-const LAUNCH = { address: 'launch-address', signature: 'launch-signature' };
+const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
 
 function wrapper({ children }: PropsWithChildren): JSX.Element {
   return <WalletContextProvider router={router}>{children}</WalletContextProvider>;
@@ -145,7 +148,8 @@ function reset(): void {
   mockStoredWalletGet.mockReturnValue(undefined);
   mockBrowserLang.mockReturnValue('en');
   mockAuthenticate.mockResolvedValue('session-token');
-  mockGetSignMessage.mockResolvedValue('sign this');
+  mockGetSignInfo.mockResolvedValue({ message: 'sign this' });
+  mockAuthenticateWithChallenge.mockResolvedValue('challenge-session');
   mockJwtDecode.mockReturnValue({ account: 7 });
   mockAddSpecialCode.mockResolvedValue(undefined);
 }
@@ -311,15 +315,23 @@ describe('WalletContextProvider param sessions', () => {
     );
   });
 
-  it('logs out and drops the launch credentials when creating the session from credentials fails', async () => {
+  it('logs out when creating the session from credentials fails', async () => {
     mockAppParams = { address: 'address', signature: 'signature' };
-    launchCredentials.set({ address: 'address', signature: 'signature' });
     mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
     const { result } = await ready();
 
     expect(mockLogout).toHaveBeenCalled();
-    expect(launchCredentials.get()).toBeUndefined();
     expect(result.current.isInitialized).toBe(true);
+  });
+
+  // A launch link carries a signature made before the launch, so it has no challenge to send (SEC-084).
+  it('signs in with the launch signature without a challenge', async () => {
+    mockAppParams = { address: 'address', signature: 'signature' };
+    await ready();
+
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+    expect(mockGetSignInfo).not.toHaveBeenCalled();
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
   });
 
   it('does not take a session path when an address has no signature', async () => {
@@ -342,32 +354,12 @@ describe('WalletContextProvider param sessions', () => {
     expect(result.current.isInitialized).toBe(true);
   });
 
-  it('drops the launch credentials of an earlier launch when a start applies a session', async () => {
-    launchCredentials.set(LAUNCH);
-    mockAppParams = { session: 'jwt.token' };
-    await ready();
-
-    expect(mockUpdateSession).toHaveBeenCalledWith('jwt.token');
-    expect(launchCredentials.get()).toBeUndefined();
-  });
-
-  it('keeps the launch credentials when the launch with address and signature creates the session', async () => {
-    launchCredentials.set(LAUNCH);
-    mockAppParams = { address: LAUNCH.address, signature: LAUNCH.signature };
-    await ready();
-
-    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
-    expect(launchCredentials.get()).toEqual(LAUNCH);
-  });
-
-  it('takes the launch with address and signature over a session and keeps the launch credentials', async () => {
-    launchCredentials.set(LAUNCH);
-    mockAppParams = { address: LAUNCH.address, signature: LAUNCH.signature, session: 'jwt.token' };
+  it('takes the launch with address and signature over a session', async () => {
+    mockAppParams = { address: 'launch-address', signature: 'launch-signature', session: 'jwt.token' };
     await ready();
 
     expect(mockAuthenticate).toHaveBeenCalledTimes(1);
     expect(mockUpdateSession).not.toHaveBeenCalled();
-    expect(launchCredentials.get()).toEqual(LAUNCH);
   });
 
   it('does not apply the same session twice', async () => {
@@ -417,8 +409,9 @@ describe('WalletContextProvider public API', () => {
       await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, onSignMessage, 'key');
     });
 
-    expect(mockGetSignMessage).toHaveBeenCalledWith('address');
+    expect(mockGetSignInfo).toHaveBeenCalledWith('address');
     expect(onSignMessage).toHaveBeenCalledWith('address', 'sign this');
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
     expect(mockAuthenticate).toHaveBeenCalledWith(
       'address',
       'signature',
@@ -474,7 +467,7 @@ describe('WalletContextProvider public API', () => {
   it('logs out, clears the wallet and rethrows when signing in fails', async () => {
     mockLoggedIn = true;
     const { result } = await ready();
-    mockGetSignMessage.mockRejectedValue(new Error('sign message failed'));
+    mockGetSignInfo.mockRejectedValue(new Error('sign message failed'));
 
     await act(async () => {
       await expect(
@@ -538,31 +531,103 @@ describe('WalletContextProvider public API', () => {
     expect(result.current.blockchain).toBeUndefined();
   });
 
-  it('drops the launch credentials when another login sets a session', async () => {
+  // SEC-084: an API with the single-use challenge verifies the signature over it.
+  it('signs the challenge the API issues and sends it back with the signature', async () => {
     mockLoggedIn = true;
-    launchCredentials.set(LAUNCH);
+    mockAppParams = { specialCode: 'special', wallet: 'partner-wallet', refcode: 'ref', recommendationCode: 'rec' };
+    mockGetSignInfo.mockResolvedValue({ message: 'sign this', challenge: CHALLENGE, challengeExpiryDate: 'later' });
     const { result } = await ready();
+    const onSignMessage = jest.fn().mockResolvedValue('challenge-signature');
 
     await act(async () => {
-      await result.current.setSession('mail-session');
+      await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, onSignMessage, 'key');
     });
 
-    expect(launchCredentials.get()).toBeUndefined();
-    expect(mockUpdateSession).toHaveBeenCalledWith('mail-session');
+    expect(onSignMessage).toHaveBeenCalledWith('address', CHALLENGE);
+    expect(mockAuthenticateWithChallenge).toHaveBeenCalledWith(
+      'address',
+      'challenge-signature',
+      'key',
+      'special',
+      'partner-wallet',
+      'ref',
+      'Ledger',
+      'rec',
+      'EN',
+      CHALLENGE,
+    );
+    expect(mockAuthenticate).not.toHaveBeenCalled();
+    expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+    expect(result.current.activeWallet).toBe(WalletType.LEDGER_BTC);
+    expect(mockReloadUser).toHaveBeenCalled();
   });
 
-  it('drops the launch credentials when a wallet login signs in', async () => {
+  it('logs out and rethrows when the sign-in with the challenge fails', async () => {
     mockLoggedIn = true;
-    launchCredentials.set(LAUNCH);
+    mockGetSignInfo.mockResolvedValue({ message: 'sign this', challenge: CHALLENGE });
+    mockAuthenticateWithChallenge.mockRejectedValue(new Error('challenge expired'));
     const { result } = await ready();
-    const onSignMessage = jest.fn().mockResolvedValue('signature');
 
     await act(async () => {
-      await result.current.login(WalletType.META_MASK, 'address', Blockchain.ETHEREUM, onSignMessage);
+      await expect(
+        result.current.login(WalletType.META_MASK, 'address', Blockchain.ETHEREUM, jest.fn().mockResolvedValue('s')),
+      ).rejects.toThrow('challenge expired');
     });
 
-    expect(launchCredentials.get()).toBeUndefined();
-    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+    expect(mockUpdateSession).not.toHaveBeenCalled();
+    expect(mockLogout).toHaveBeenCalled();
+    expect(mockStoredWalletRemove).toHaveBeenCalled();
+  });
+
+  it('takes a signature made before the login with the sign info it was made for, without a new one', async () => {
+    mockLoggedIn = true;
+    const { result } = await ready();
+    const onSignMessage = jest.fn().mockResolvedValue('pasted-signature');
+
+    await act(async () => {
+      await result.current.login(WalletType.CLI_ETH, 'address', Blockchain.ETHEREUM, onSignMessage, undefined, {
+        message: 'sign this',
+        challenge: CHALLENGE,
+      });
+    });
+
+    expect(mockGetSignInfo).not.toHaveBeenCalled();
+    expect(onSignMessage).toHaveBeenCalledWith('address', CHALLENGE);
+    expect(mockAuthenticateWithChallenge.mock.calls[0][1]).toBe('pasted-signature');
+    expect(mockAuthenticateWithChallenge.mock.calls[0][9]).toBe(CHALLENGE);
+  });
+
+  it('takes a signature made before the login over the static message without a challenge', async () => {
+    mockLoggedIn = true;
+    const { result } = await ready();
+    const onSignMessage = jest.fn().mockResolvedValue('pasted-signature');
+
+    await act(async () => {
+      await result.current.login(WalletType.CLI_ETH, 'address', Blockchain.ETHEREUM, onSignMessage, undefined, {
+        message: 'static text',
+      });
+    });
+
+    expect(mockGetSignInfo).not.toHaveBeenCalled();
+    expect(onSignMessage).toHaveBeenCalledWith('address', 'static text');
+    expect(mockAuthenticate.mock.calls[0][1]).toBe('pasted-signature');
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+  });
+
+  // The passkey wallet's LoginAutoSigner signs only the static login text.
+  it('signs the static message for the passkey wallet also when the API issues a challenge', async () => {
+    mockLoggedIn = true;
+    mockGetSignInfo.mockResolvedValue({ message: 'sign this', challenge: CHALLENGE });
+    const { result } = await ready();
+    const onSignMessage = jest.fn().mockResolvedValue('passkey-signature');
+
+    await act(async () => {
+      await result.current.login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, onSignMessage);
+    });
+
+    expect(onSignMessage).toHaveBeenCalledWith('bc1q-login', 'sign this');
+    expect(mockAuthenticate.mock.calls[0][1]).toBe('passkey-signature');
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
   });
 
   it('switches the blockchain', async () => {
@@ -577,7 +642,9 @@ describe('WalletContextProvider public API', () => {
   });
 });
 
-describe('WalletContextProvider session renewal', () => {
+// SEC-084: the launch signature is never sent a second time. A 401 for the session of a launch reaches the SDK
+// unchanged, which logs out as for every other rejected session.
+describe('WalletContextProvider rejected launch session', () => {
   const USER_URL = 'https://api.example/v2/user';
   const originalFetch = window.fetch;
   let mockFetch: jest.Mock;
@@ -594,69 +661,23 @@ describe('WalletContextProvider session renewal', () => {
     localStorage.removeItem(SESSION_KEY);
   });
 
-  it('signs in again with the launch credentials when the API rejects their session after a merge', async () => {
-    mockLoggedIn = true;
-    mockAppParams = { wallet: 'partner-wallet' };
-    launchCredentials.set({ address: 'address', signature: 'signature', pubkey: 'pubkey' });
-    mockJwtDecode.mockReturnValue({ address: 'address' });
-    mockAuthenticate.mockResolvedValue('master-session');
-    const renewed = { status: 200 } as Response;
-    mockFetch.mockResolvedValueOnce({ status: 401 } as Response).mockResolvedValueOnce(renewed);
-    await ready();
-
-    let response: Response | undefined;
-    await act(async () => {
-      response = await window.fetch(USER_URL, { headers: { Authorization: 'Bearer slave-session' } });
-    });
-
-    expect(mockAuthenticate).toHaveBeenCalledWith(
-      'address',
-      'signature',
-      'pubkey',
-      undefined,
-      'partner-wallet',
-      undefined,
-      undefined,
-      undefined,
-      'EN',
-    );
-    expect(mockFetch).toHaveBeenLastCalledWith(USER_URL, { headers: [['Authorization', 'Bearer master-session']] });
-    expect(response).toBe(renewed);
-    expect(mockLogout).not.toHaveBeenCalled();
-  });
-
-  it('returns the 401 of a launch session the SDK no longer holds without signing in again', async () => {
-    mockLoggedIn = true;
-    launchCredentials.set({ address: 'address', signature: 'signature' });
-    localStorage.setItem(SESSION_KEY, 'other-session');
+  it('returns the 401 of the launch session without signing in again with the launch signature', async () => {
+    mockAppParams = { address: 'address', signature: 'signature' };
     mockJwtDecode.mockReturnValue({ address: 'address' });
     const rejected = { status: 401 } as Response;
     mockFetch.mockResolvedValueOnce(rejected);
     await ready();
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
 
     let response: Response | undefined;
     await act(async () => {
       response = await window.fetch(USER_URL, { headers: { Authorization: 'Bearer slave-session' } });
     });
 
+    expect(window.fetch).toBe(mockFetch);
     expect(response).toBe(rejected);
-    expect(mockAuthenticate).not.toHaveBeenCalled();
     expect(mockFetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('leaves fetch untouched in a widget', async () => {
-    mockIsWidget = true;
-    await ready();
-
-    expect(window.fetch).toBe(mockFetch);
-  });
-
-  it('restores fetch when the provider unmounts', async () => {
-    const { unmount } = await ready();
-    expect(window.fetch).not.toBe(mockFetch);
-
-    unmount();
-
-    expect(window.fetch).toBe(mockFetch);
+    expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.length).toBe(0);
   });
 });

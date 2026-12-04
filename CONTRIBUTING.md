@@ -261,10 +261,15 @@ the session.
 - A redirect target never outlives the launch it came with. A target that
   survives into a later launch hands that launch's order to the wrong wallet
   (#1689).
-- Launch credentials are dropped when another login or a session start replaces
-  the session, and a session that the API rejects after an account merge is
-  renewed once for the current launch instead of logging the partner out
-  (#1700).
+- A launch signature signs in once, for its launch, and is not kept anywhere.
+  It is never sent again: a session that the API rejects, also after an account
+  merge, ends with a logout like every other rejected session, and the visitor
+  signs in fresh (SEC-084; this replaces the renewal of #1700).
+- A wallet login signs the single-use challenge `GET auth/signMessage` returns
+  and sends it back unchanged with the signature; only an API that issues no
+  challenge gets the static message signed (SEC-084). The passkey wallet signs
+  the static text until `LoginAutoSigner` of `@dfx.swiss/wallet` accepts the
+  challenge.
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
 

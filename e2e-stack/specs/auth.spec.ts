@@ -147,6 +147,45 @@ async function expectCancelledAtSelection(
   expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(path, 'http://x').pathname));
 }
 
+/** What `GET /v1/auth/signMessage` answers: the static message and, from a backend that issues one, the challenge. */
+interface SignInfo {
+  message: string;
+  challenge?: string;
+}
+
+/** Records the sign infos the page reads and the bodies of the sign-ins it sends. */
+function recordSignInExchange(page: Page): { infos: SignInfo[]; bodies: Record<string, unknown>[] } {
+  const exchange = { infos: [] as SignInfo[], bodies: [] as Record<string, unknown>[] };
+  page.on('response', async (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.request().method() === 'GET' && pathname.endsWith('/v1/auth/signMessage') && response.ok()) {
+      exchange.infos.push((await response.json()) as SignInfo);
+    }
+  });
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/v1\/auth$/.test(new URL(request.url()).pathname)) {
+      exchange.bodies.push(request.postDataJSON() as Record<string, unknown>);
+    }
+  });
+  return exchange;
+}
+
+/**
+ * SEC-084: the visitor signed the text the API issued for this login, its single-use challenge when it issues one,
+ * and the sign-in sends that challenge back unchanged. The harness backend (`develop`) issues no challenge yet, so a
+ * run against it covers the static message without a `challenge` in the body.
+ */
+async function expectSignedAsIssued(
+  exchange: { infos: SignInfo[]; bodies: Record<string, unknown>[] },
+  signedText: string,
+): Promise<void> {
+  await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBeGreaterThan(0);
+  await expect.poll(() => exchange.bodies.length, { timeout: 10000 }).toBe(1);
+  const info = exchange.infos[exchange.infos.length - 1];
+  expect(signedText).toBe(info.challenge ?? info.message);
+  expect(exchange.bodies[0].challenge).toBe(info.challenge);
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Auth area e2e', () => {
@@ -196,10 +235,11 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('img[src$="login-passkey.jpg"]')).toBeVisible();
   });
 
-  test('command-line wallet login on /login continues to /buy', async ({ page }) => {
+  test('command-line wallet login on /login signs the text the API issues and continues to /buy', async ({ page }) => {
     test.setTimeout(90000);
 
     const wallet = testWallet();
+    const exchange = recordSignInExchange(page);
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
@@ -227,6 +267,8 @@ test.describe('Auth area e2e', () => {
     await login.click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectSignedAsIssued(exchange, message);
+    expect(exchange.bodies[0].signature).toBe(signature);
   });
 
   test('command-line wallet login from a guarded /buy returns to /buy', async ({ page }) => {
@@ -504,6 +546,39 @@ test.describe('Auth area e2e', () => {
     ]);
     expect(user.id).toBeGreaterThan(0);
     expect(sent).toEqual(['/v1/auth']);
+  });
+
+  test('an injected-wallet login signs the text the API issues and sends its challenge back', async ({ page }) => {
+    test.setTimeout(90000);
+
+    // Dedicated index: a fresh address, so the login signs up and the user row comes from this login.
+    const wallet = testWallet(58);
+    const answers = walletAnswers(wallet, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [wallet.address] }),
+    });
+    const signed: string[] = [];
+    await injectWallet(page, (method, params) => {
+      if (method === 'personal_sign') {
+        const data = String(params[0]);
+        signed.push(ethers.utils.isHexString(data) ? ethers.utils.toUtf8String(data) : data);
+      }
+      return answers(method, params);
+    });
+    const exchange = recordSignInExchange(page);
+
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('img[src*="metamask"]').click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    expect(signed).toHaveLength(1);
+    await expectSignedAsIssued(exchange, signed[0]);
+    const user = await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [
+      wallet.address,
+    ]);
+    expect(user.id).toBeGreaterThan(0);
   });
 
   test('a cancelled injected-wallet login signature returns to the wallet selection without a report', async ({

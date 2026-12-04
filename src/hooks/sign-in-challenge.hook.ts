@@ -1,0 +1,105 @@
+import { ApiError, CallConfig, useApi } from '@dfx.swiss/react';
+import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
+import { useCallback, useMemo } from 'react';
+
+/**
+ * The answer of `GET auth/signMessage`: the static sign message and, from an API that issues one, the single-use
+ * sign-in challenge with its expiry (DFXswiss/backend#6214). The same shape as `SignMessage` of DFXswiss/packages#294.
+ */
+export interface SignInfo {
+  message: string;
+  challenge?: string;
+  challengeExpiryDate?: string;
+}
+
+interface SignInRequest {
+  address: string;
+  signature: string;
+  key?: string;
+  specialCode?: string;
+  wallet?: string;
+  walletId?: number;
+  usedRef?: string;
+  walletType?: AuthWalletType;
+  recommendationCode?: string;
+  language?: string;
+  challenge: string;
+}
+
+export interface SignInChallengeInterface {
+  getSignInfo: (address: string) => Promise<SignInfo>;
+  authenticate: (
+    address: string,
+    signature: string,
+    key: string | undefined,
+    specialCode: string | undefined,
+    wallet: string | undefined,
+    usedRef: string | undefined,
+    walletType: AuthWalletType | undefined,
+    recommendationCode: string | undefined,
+    language: string | undefined,
+    challenge: string,
+  ) => Promise<string>;
+}
+
+// The released @dfx.swiss/react (1.11.0) returns only the static message of `auth/signMessage` and cannot send a
+// challenge with the sign-in. Until the release of DFXswiss/packages#294 (`useAuth().getSignInfo` and the trailing
+// `challenge` of `authenticate`), these two calls go through the SDK's own `call` with the request of that SDK change;
+// with that release, `useAuth` replaces this hook.
+export function useSignInChallenge(): SignInChallengeInterface {
+  const { call } = useApi();
+
+  const getSignInfo = useCallback(
+    (address: string): Promise<SignInfo> =>
+      call<SignInfo>({ url: `auth/signMessage?address=${encodeURIComponent(address)}`, method: 'GET' }),
+    [call],
+  );
+
+  // The sign-in with the signed challenge, sent unchanged; resolves to the access token.
+  const authenticate = useCallback(
+    (
+      address: string,
+      signature: string,
+      key: string | undefined,
+      specialCode: string | undefined,
+      wallet: string | undefined,
+      usedRef: string | undefined,
+      walletType: AuthWalletType | undefined,
+      recommendationCode: string | undefined,
+      language: string | undefined,
+      challenge: string,
+    ): Promise<string> => {
+      const data: SignInRequest = {
+        address,
+        signature,
+        key,
+        usedRef,
+        specialCode,
+        walletType,
+        recommendationCode,
+        language,
+        challenge,
+      };
+
+      // a numeric wallet is the wallet's id, any other one its name (as in the SDK)
+      if (wallet) {
+        const walletId = parseInt(wallet);
+        if (isNaN(walletId)) data.wallet = wallet;
+        else data.walletId = walletId;
+      }
+
+      const config: CallConfig = { url: 'auth', method: 'POST', data };
+
+      // like the SDK: a 409 for the current session is answered by a sign-in without it
+      return call<{ accessToken: string }>(config)
+        .catch((e: ApiError) => {
+          if (e.statusCode === 409) return call<{ accessToken: string }>({ ...config, token: false });
+          throw e;
+        })
+        .then(({ accessToken }) => accessToken);
+    },
+    [call],
+  );
+
+  return useMemo(() => ({ getSignInfo, authenticate }), [getSignInfo, authenticate]);
+}

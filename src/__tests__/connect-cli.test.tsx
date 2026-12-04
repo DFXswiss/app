@@ -42,7 +42,6 @@ jest.mock('@dfx.swiss/react', () => ({
     Required: { required: { value: true, message: 'required' } },
     Custom: (validate: unknown) => ({ validate }),
   },
-  useAuth: () => ({ getSignMessage: mockGetSignMessage }),
   useAuthContext: () => ({ session: mockSession }),
   useSessionContext: () => ({ logout: mockLogout }),
 }));
@@ -182,6 +181,15 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => ({ setParams: mockSetParams }) }));
 jest.mock('../hooks/blockchain.hook', () => ({ useBlockchain: () => ({ toString: (chain: string) => chain }) }));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: mockCopy }) }));
+// mockGetSignMessage answers the sign info: a text is the static message of an API without a challenge
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  useSignInChallenge: () => ({
+    getSignInfo: (address: string) =>
+      mockGetSignMessage(address).then((info: string | object) =>
+        typeof info === 'string' ? { message: info } : info,
+      ),
+  }),
+}));
 jest.mock('../util/lnurl', () => ({ Lnurl: { addressToLnurl: (address: string) => `encoded:${address}` } }));
 jest.mock('../components/home/install-hint', () => ({ InstallHint: () => <div>install</div> }));
 jest.mock('../components/home/sign-hint', () => ({ SignHint: () => <div>sign hint</div> }));
@@ -232,6 +240,8 @@ async function blur(label: string) {
 const btcAddress = `1${'A'.repeat(25)}`;
 const btcSignature = `H${'A'.repeat(86)}=`;
 const lnSignature = 'd'.repeat(104);
+// the sign info of an API without the single-use challenge
+const STATIC_INFO = { message: 'sign this' };
 
 async function clickLogin() {
   await act(async () => {
@@ -377,9 +387,35 @@ describe('ConnectCli content', () => {
     await change('Signature', signature);
     await clickLogin();
     await waitFor(() =>
-      expect(mockLogin).toHaveBeenCalledWith(wallet, encoded, blockchain, expect.any(Function), undefined),
+      expect(mockLogin).toHaveBeenCalledWith(wallet, encoded, blockchain, expect.any(Function), undefined, STATIC_INFO),
     );
     await expect(mockLogin.mock.calls[0][3](encoded, 'message')).resolves.toBe(signature);
+  });
+
+  // SEC-084: an API with the single-use challenge verifies the signature over it, so the CLI shows the challenge to
+  // sign and the login sends the sign info of that very text with the pasted signature.
+  it('shows the challenge the API issues to sign and logs in with its sign info', async () => {
+    const info = { message: 'sign this', challenge: 'sign this_Nonce:_abc', challengeExpiryDate: 'later' };
+    mockGetSignMessage.mockResolvedValue(info);
+    await ready({ isConnect: true });
+    await change('Address', btcAddress);
+    expect(await screen.findByText('sign this_Nonce:_abc')).toBeInTheDocument();
+    expect(screen.queryByText('sign this')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Copy'));
+    expect(mockCopy).toHaveBeenCalledWith('sign this_Nonce:_abc');
+
+    await change('Signature', btcSignature);
+    await clickLogin();
+    await waitFor(() =>
+      expect(mockLogin).toHaveBeenCalledWith(
+        WalletType.CLI_BTC,
+        btcAddress,
+        Blockchain.BITCOIN,
+        expect.any(Function),
+        undefined,
+        info,
+      ),
+    );
   });
 
   it('logs in with the entered address and signature without logging out when the wallet is active on connect', async () => {
@@ -397,6 +433,7 @@ describe('ConnectCli content', () => {
         Blockchain.LIGHTNING,
         expect.any(Function),
         undefined,
+        STATIC_INFO,
       ),
     );
     await expect(mockLogin.mock.calls[0][3]('encoded:alice@example.com', 'message')).resolves.toBe(lnSignature);
@@ -419,6 +456,7 @@ describe('ConnectCli content', () => {
         Blockchain.BITCOIN,
         expect.any(Function),
         undefined,
+        STATIC_INFO,
       ),
     );
     await expect(mockLogin.mock.calls[0][3](address, 'message')).resolves.toBe(btcSignature);
@@ -440,6 +478,7 @@ describe('ConnectCli content', () => {
         Blockchain.BITCOIN,
         expect.any(Function),
         undefined,
+        STATIC_INFO,
       ),
     );
   });

@@ -1407,14 +1407,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
   `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
   the link only shows the preview; the case clicks "Add wallet address", then asserts the confirmation and that
-  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
-  `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
-  `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
-  `GET /v2/user` answers 401 "User is merged". The wait models a person who confirms the mail in another app and
-  returns to the wallet later than that. OK must then sign in again with the launch signature (`POST /v1/auth`) and
-  end on `/sell` with the amount, the partner redirect URI in `sessionStorage`, a session for the merged account with
-  a KYC level above 0 and no visit to `/login`. A green run does not prove that a return within 10 seconds of the
-  confirmation renews the session, that a mail reaches a mailbox, that a real
+  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, OK
+  reloads the user with the session of the merged-away account, which the API rejects with 401. Since SEC-084 the app
+  never sends the launch signature a second time: the case asserts that no `POST /v1/auth` follows, that the session
+  ends and that the page goes to `/login`, and that the launch signature is in neither `localStorage` nor
+  `sessionStorage`. A green run does not prove that a mail reaches a mailbox, that a real
   mail app or WebView keeps its storage as a browser context does, what `/account` shows without a session (the case
   checks only the target the button opens), or that a verified account reaches level 50 through the product path.
 - **The full-stack `/sell` merge case with a session confirms the mail in the signed-in browser context.** A second
@@ -1429,18 +1426,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
   where the partner WebView is signed in, that a mail reaches a mailbox, or what the WebView page itself shows after
   the confirmation in the other page.
-- **The re-login after a merge is proven by unit tests against a replaced `fetch`.**
-  `src/__tests__/session-renewal.test.ts` and the session-renewal cases of `src/__tests__/wallet-context.test.tsx`
-  answer `window.fetch` with synthetic 401 and 200 responses and replace `renew` or the SDK's `authenticate`. A green
-  run proves that a 401 for the current session of the launch address (a hex address in any letter case, any other
-  address exactly) signs in once with the launch credentials and resends the request with the new session, and that
-  every other 401 (no launch credentials, another address, a session that is no longer the current one, a session
-  another login replaced during the re-login, the sign-in itself, a failed re-login, a rejected new session) reaches
-  the caller unchanged, and that a wallet login or a set session drops the launch credentials.
-  `session-renewal.test.ts` passes its own current-session reader; the wallet-context cases let the provider read
-  `localStorage['dfx.authenticationToken']`, which they set themselves. It does not prove what the SDK does with the
-  answer, nor that the SDK keeps that key in step with the session it sends; the full-stack merge case above covers
-  the real path.
+- **The single-use sign-in challenge (SEC-084) runs full-stack only against a backend that issues none.** The
+  harness builds the backend from `develop`, which does not issue the challenge of DFXswiss/backend#6214 yet. The
+  full-stack cases of `e2e-stack/specs/auth.spec.ts` that log in with the command-line wallet and with an injected
+  wallet read the answer of `GET /v1/auth/signMessage` and the body of `POST /v1/auth` and accept both shapes: the
+  challenge signed and sent back when the API issues one, the static message without a `challenge` when it does not.
+  A green run against today's backend proves only the second shape. The challenge path is proven by
+  `src/__tests__/wallet-context.test.tsx`, `src/__tests__/connect-cli.test.tsx` and
+  `src/__tests__/sign-in-challenge.hook.test.ts` against a replaced API; they do not prove that the backend accepts
+  what the app sends.
 - **A widget ignoring a stale redirect URI in the session store is proven by the unit test only.**
   `src/__tests__/app-handling-context.test.tsx` ("does not take the redirect URI an earlier widget left in the
   session store") puts a value in `sessionStorage['dfx.srv.redirectUri']`, mounts the real app-handling context in

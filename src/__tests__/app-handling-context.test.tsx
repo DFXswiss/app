@@ -316,37 +316,28 @@ describe('AppHandlingContextProvider', () => {
       expect(mockReadBalances).toHaveBeenCalledWith(undefined);
     });
 
-    it('keeps the launch address and signature for this tab only, out of the address bar', async () => {
+    // SEC-084: a launch signature is used for the launch login only, never kept to sign in again.
+    it('keeps the launch address and signature nowhere and removes them from the address bar', async () => {
       window.history.pushState({}, '', '/sell?address=addr&signature=sig&pubkey=pk&amount-in=0.1');
 
       await renderProvider();
 
-      expect(JSON.parse(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY) as string)).toEqual({
-        address: 'addr',
-        signature: 'sig',
-        pubkey: 'pk',
-      });
+      expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig', pubkey: 'pk' });
+      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
       expect(localStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
+      const sessionValues = Array.from({ length: sessionStorage.length }, (_, i) =>
+        sessionStorage.getItem(sessionStorage.key(i) as string),
+      );
+      expect(sessionValues.join('\n')).not.toContain('sig');
       expect(storedQueryParams()).toMatchObject({ amountIn: '0.1' });
       expect(storedQueryParams()).not.toHaveProperty('signature');
       expect(window.location.search).toBe('');
     });
 
-    it('keeps no launch credentials for an address without a signature', async () => {
-      window.history.pushState({}, '', '/sell?address=addr');
+    it('removes the launch credentials an older version kept in this tab', async () => {
+      sessionStorage.setItem(LAUNCH_CREDENTIALS_KEY, JSON.stringify({ address: 'addr', signature: 'sig' }));
 
       await renderProvider();
-
-      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
-    });
-
-    it('drops the launch credentials on logout', async () => {
-      mockSession = { ...mockSession, isLoggedIn: true };
-      window.history.pushState({}, '', '/sell?address=addr&signature=sig');
-      const result = await renderProvider();
-      expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).not.toBeNull();
-
-      await setLoggedIn(result, false);
 
       expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
     });
@@ -496,7 +487,9 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).toBeUndefined();
     });
 
-    it('keeps no launch credentials from the widget attributes', async () => {
+    it('keeps no launch credentials from the widget attributes and removes those an older version kept', async () => {
+      sessionStorage.setItem(LAUNCH_CREDENTIALS_KEY, JSON.stringify({ address: 'addr', signature: 'sig' }));
+
       await renderProvider({ isWidget: true, params: widgetParams });
 
       expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig' });

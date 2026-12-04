@@ -1,4 +1,4 @@
-import { Blockchain, Utils, Validations, useAuth, useAuthContext } from '@dfx.swiss/react';
+import { Blockchain, Utils, Validations, useAuthContext } from '@dfx.swiss/react';
 import {
   CopyButton,
   Form,
@@ -17,6 +17,7 @@ import { WalletBlockchains, WalletType, useWalletContext } from '../../../contex
 import { useAppParams } from '../../../hooks/app-params.hook';
 import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { useClipboard } from '../../../hooks/clipboard.hook';
+import { SignInfo, useSignInChallenge } from '../../../hooks/sign-in-challenge.hook';
 import { Lnurl } from '../../../util/lnurl';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
@@ -26,6 +27,8 @@ interface FormData {
   address: string;
   signature: string;
   key?: string;
+  // the sign info of the text shown to sign, which the login sends with the signature
+  signInfo?: SignInfo;
 }
 
 const Wallets = [
@@ -120,7 +123,7 @@ interface ContentProps extends ConnectContentProps {
 function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef }: ContentProps): JSX.Element {
   const { translate, translateError, language } = useSettingsContext();
   const { copy } = useClipboard();
-  const { getSignMessage } = useAuth();
+  const { getSignInfo } = useSignInChallenge();
   const { toString } = useBlockchain();
 
   const addressRegex: { [wallet in WalletType]?: RegExp } = {
@@ -179,8 +182,12 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
 
     if (addressValid && hasKey) {
       setIsLoading(true);
-      getSignMessage(encodeAddress(address))
-        .then(setSignMessage)
+      getSignInfo(encodeAddress(address))
+        .then((info) => {
+          // the single-use challenge when the API issues one, otherwise the static message
+          setSignMessage(info.challenge ?? info.message);
+          form.setValue('signInfo', info);
+        })
         .finally(() => setIsLoading(false));
     }
   }, [address, wallet, hasKey]);

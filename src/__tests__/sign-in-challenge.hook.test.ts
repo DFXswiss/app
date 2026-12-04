@@ -1,0 +1,111 @@
+// The two sign-in calls of SEC-084 until the SDK release of DFXswiss/packages#294: the sign info with the single-use
+// challenge, and the sign-in that sends the signed challenge back unchanged.
+
+const mockCall = jest.fn();
+
+jest.mock('@dfx.swiss/react', () => ({
+  useApi: () => ({ call: mockCall }),
+}));
+
+import type { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
+import { renderHook } from '@testing-library/react';
+import { useSignInChallenge } from '../hooks/sign-in-challenge.hook';
+
+const CHALLENGE = 'sign this_Valid_until:_2026-12-04T10:05:00.000Z_Nonce:_abc';
+const METAMASK = 'MetaMask' as AuthWalletType;
+
+function hook() {
+  return renderHook(() => useSignInChallenge()).result.current;
+}
+
+function signIn(wallet?: string, challenge = CHALLENGE): Promise<string> {
+  return hook().authenticate(
+    '0xaddress',
+    '0xsignature',
+    'key',
+    'special',
+    wallet,
+    'ref',
+    METAMASK,
+    'recommendation',
+    'EN',
+    challenge,
+  );
+}
+
+beforeEach(() => {
+  mockCall.mockReset();
+});
+
+describe('useSignInChallenge', () => {
+  it('reads the sign message with the challenge and its expiry for an encoded address', async () => {
+    const info = { message: 'sign this', challenge: CHALLENGE, challengeExpiryDate: '2026-12-04T10:05:00.000Z' };
+    mockCall.mockResolvedValue(info);
+
+    await expect(hook().getSignInfo('bc1 q&x')).resolves.toEqual(info);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'auth/signMessage?address=bc1%20q%26x', method: 'GET' });
+  });
+
+  it('reads the sign message of an API that issues no challenge', async () => {
+    mockCall.mockResolvedValue({ message: 'sign this' });
+
+    await expect(hook().getSignInfo('0xaddress')).resolves.toEqual({ message: 'sign this' });
+  });
+
+  it('signs in with the challenge and a wallet name and resolves to the access token', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await expect(signIn('Partner')).resolves.toBe('session');
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth',
+      method: 'POST',
+      data: {
+        address: '0xaddress',
+        signature: '0xsignature',
+        key: 'key',
+        usedRef: 'ref',
+        specialCode: 'special',
+        walletType: METAMASK,
+        recommendationCode: 'recommendation',
+        language: 'EN',
+        challenge: CHALLENGE,
+        wallet: 'Partner',
+      },
+    });
+  });
+
+  it('sends a numeric wallet as the wallet id', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await signIn('42');
+
+    expect(mockCall.mock.calls[0][0].data.walletId).toBe(42);
+    expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('wallet');
+  });
+
+  it('sends neither a wallet nor a wallet id without a wallet', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await signIn(undefined);
+
+    expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('wallet');
+    expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('walletId');
+  });
+
+  it('signs in again without the current session after a 409, like the SDK', async () => {
+    mockCall.mockRejectedValueOnce({ statusCode: 409 }).mockResolvedValueOnce({ accessToken: 'other-account' });
+
+    await expect(signIn('Partner')).resolves.toBe('other-account');
+    expect(mockCall).toHaveBeenCalledTimes(2);
+    expect(mockCall.mock.calls[1][0]).toEqual({ ...mockCall.mock.calls[0][0], token: false });
+  });
+
+  it('passes every other error on', async () => {
+    const expired = { statusCode: 401, message: 'Invalid or expired challenge' };
+    mockCall.mockRejectedValueOnce(expired);
+
+    await expect(signIn('Partner')).rejects.toBe(expired);
+    expect(mockCall).toHaveBeenCalledTimes(1);
+  });
+});
