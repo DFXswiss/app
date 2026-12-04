@@ -153,7 +153,8 @@ export async function main({
   fetchImpl = fetch,
   log = console.log,
 } = {}) {
-  const { sha, branch, rendered } = readShards(artifactsDir);
+  // The workflow names its number of render shards (SHARDS); every one of them must have uploaded.
+  const { sha, branch, rendered } = readShards(artifactsDir, env.SHARDS ? Number(env.SHARDS) : SHARDS);
   checkTarget({ expectedSha: env.EXPECTED_SHA, expectedBranch: env.EXPECTED_BRANCH, sha, branch });
   const changes = planChanges(rendered, readCommitted(checkoutDir));
   log(`rendered ${rendered.size}, changed or new ${changes.additions.length}, removed ${changes.deletions.length}`);

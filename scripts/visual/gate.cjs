@@ -41,7 +41,9 @@ function screenshotOptions(source) {
     const args = balanced(source, call.index + call[0].length - 1, '(', ')');
     parts.push(args);
     for (const name of args.replace(/(['"`]).*?\1/g, '').match(/[A-Za-z_$][\w$]*/g) ?? []) {
-      const definition = new RegExp(`\\b(?:const|let|var)\\s+${name.replace(/\$/g, '\\$')}\\s*=\\s*\\{`).exec(source);
+      const definition = new RegExp(
+        `\\b(?:const|let|var)\\s+${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\s*=\\s*\\{`,
+      ).exec(source);
       if (definition) parts.push(balanced(source, definition.index + definition[0].length - 1, '{', '}'));
     }
   }

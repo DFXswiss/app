@@ -205,6 +205,20 @@ test('main commits the changes, or nothing when they match', async () => {
   ]);
 });
 
+test('main expects the number of shards the workflow names', async () => {
+  const env = { ...TARGET, SHARDS: '2' };
+  const log = () => undefined;
+  const two = await main({
+    env,
+    artifactsDir: shards([[A], [B]]),
+    checkoutDir: tmp(),
+    log,
+    fetchImpl: fakeFetch([committed('c')]).impl,
+  });
+  assert.deepEqual(two, ['u/c']);
+  await assert.rejects(main({ env, artifactsDir: shards(), checkoutDir: tmp(), log }), /expected 2 shards, got 4/);
+});
+
 test('main defaults read the working directory', async () => {
   const cwd = process.cwd();
   const root = tmp();

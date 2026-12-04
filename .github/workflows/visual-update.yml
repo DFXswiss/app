@@ -3,7 +3,9 @@
 #
 # Start it in one of two ways (see CONTRIBUTING.md, "Visual regression tests (Playwright)"):
 # - add the label `visual:update` to a pull request whose branch lives in this repository, or
-# - `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (or `-f branch=<branch>`).
+# - `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`. A dispatch renders the branch
+#   it runs on (no branch input): its code then runs only in that branch's own cache scope, never in the
+#   default branch's, where the gate restores the npm cache (cache poisoning).
 #
 # Trust: `resolve` takes the branch and its exact commit from the event (never from anything the branch
 # produces) and refuses main, develop and staging. The `render` shards run the branch's code, its npm
@@ -38,11 +40,6 @@ on:
     types:
       - labeled
   workflow_dispatch:
-    inputs:
-      branch:
-        description: Branch of DFXswiss/app to regenerate (default the branch the run starts on)
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -54,7 +51,7 @@ concurrency:
     ${{ (github.event_name == 'pull_request' &&
          (github.event.label.name != 'visual:update' || github.event.pull_request.head.repo.full_name != github.repository))
       && format('visual-update-skip-{0}', github.run_id)
-      || format('visual-update-{0}', github.event.pull_request.head.ref || inputs.branch || github.ref_name) }}
+      || format('visual-update-{0}', github.event.pull_request.head.ref || github.ref_name) }}
   cancel-in-progress: true
 
 jobs:
@@ -93,22 +90,21 @@ jobs:
       - name: Resolve
         id: resolve
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_SHA: ${{ github.event.pull_request.head.sha }}
-          INPUT_BRANCH: ${{ inputs.branch }}
           REF_NAME: ${{ github.ref_name }}
+          RUN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          branch="${PR_BRANCH:-${INPUT_BRANCH:-$REF_NAME}}"
+          # A label run renders the pull request's head; a dispatch the commit it runs on.
+          branch="${PR_BRANCH:-$REF_NAME}"
           case "$branch" in
             main | develop | staging)
               echo "::error::Baselines of $branch change only through a pull request."
               exit 1
               ;;
           esac
-          sha="${PR_SHA:-$(gh api "repos/$REPOSITORY/commits/heads/$branch" --jq .sha)}"
+          sha="${PR_SHA:-$RUN_SHA}"
           if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Could not resolve $branch to a commit."
             exit 1
@@ -116,9 +112,11 @@ jobs:
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
   render:
-    name: Render shard ${{ matrix.shard }}/4
+    name: Render shard ${{ matrix.shard }}/8
     needs: resolve
     runs-on: ubuntu-24.04-arm
+    # Eight shards: install and dev server take about 2.5 minutes of every job, so a quarter of the gate
+    # did not fit into 5 minutes (the commit job reads SHARDS below).
     timeout-minutes: 5
     container:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
@@ -127,12 +125,14 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
+      # The same commit as `resolve` names: the pull request's head for a label run, the run's own commit
+      # for a dispatch (no other commit is ever checked out in the dispatch's cache scope).
       - name: Checkout the resolved commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       # Restore only: this job runs the branch's code, and a dispatch from the default branch would save
@@ -152,7 +152,7 @@ jobs:
           CI: 'true'
         run: |
           find e2e/screenshots/baseline -name '*-chromium-linux.png' -delete
-          npx playwright test --project=chromium --shard=${{ matrix.shard }}/4 --update-snapshots=all
+          npx playwright test --project=chromium --shard=${{ matrix.shard }}/8 --update-snapshots=all
 
       - name: Collect the rendered files
         env:
@@ -214,4 +214,5 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
           EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
+          SHARDS: '8'
         run: node tools/scripts/visual/commit-baselines.mjs
