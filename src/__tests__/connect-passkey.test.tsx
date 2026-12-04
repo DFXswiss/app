@@ -50,17 +50,22 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ login: () => mockLogin(), register: (name: string) => mockRegister(name) }),
 }));
 
-// The guards of an open wallet (idle lock, one tab): passkey-guard.test.ts covers them; here the screen only
-// starts and stops them and shows what they report.
-const mockGuardStarts: ((state: 'held' | 'elsewhere') => void)[] = [];
-const mockGuardStop = jest.fn();
+// The guards of the wallet (idle lock, session end, one tab): passkey-guard.test.ts covers them; here the screen
+// installs them once, claims the tab before a ceremony and shows what the claim answers. The install runs when
+// the screen's module loads, before this file's own variables exist, so it counts on the global object.
+type GuardInstalls = { __mockGuardInstalls?: number };
+const mockClaim = jest.fn();
+const mockRelease = jest.fn();
 const mockTakeOver = jest.fn();
 jest.mock('../components/home/wallet/passkey-guard', () => ({
   WALLET_IDLE_MINUTES: 15,
-  startWalletGuards: (onTab: (state: 'held' | 'elsewhere') => void) => {
-    mockGuardStarts.push(onTab);
-    return { stop: () => mockGuardStop(), takeOver: () => mockTakeOver() };
+  installWalletGuards: () => {
+    const counter = globalThis as GuardInstalls;
+    counter.__mockGuardInstalls = (counter.__mockGuardInstalls ?? 0) + 1;
   },
+  claimWalletTab: () => mockClaim(),
+  releaseWalletTab: () => mockRelease(),
+  takeOverWalletTab: () => mockTakeOver(),
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
@@ -190,36 +195,59 @@ describe('ConnectPasskey', () => {
     jest.clearAllMocks();
     mockParams = {};
     mockFramed = false;
-    mockGuardStarts.length = 0;
     setOpenPasskey(undefined);
     setWalletLockReason(undefined);
+    mockClaim.mockResolvedValue('acquired');
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
   });
 
   describe('lock, sign-out and one tab (M-07)', () => {
-    it('starts the guards for each open session and stops them when the wallet closes', async () => {
-      await renderReady();
-      expect(mockGuardStarts).toHaveLength(0);
-      act(() => setOpenPasskey(session()));
-      expect(mockGuardStarts).toHaveLength(1);
-      expect(screen.getByTestId('desk')).toBeInTheDocument();
-      act(() => setOpenPasskey({ ...session(), token: 'next-token' }));
-      expect(mockGuardStop).toHaveBeenCalledTimes(1);
-      expect(mockGuardStarts).toHaveLength(2);
-      act(() => setOpenPasskey(undefined));
-      expect(mockGuardStop).toHaveBeenCalledTimes(2);
+    it('installs the wallet guards once, when the wallet entry loads', () => {
+      expect((globalThis as GuardInstalls).__mockGuardInstalls).toBe(1);
     });
 
-    it('shows Use here while another tab holds the wallet, and the desk after it', async () => {
-      setOpenPasskey(session());
+    it('claims the tab before the ceremony and keeps the claim for the opened wallet', async () => {
+      mockLogin.mockResolvedValue(session());
       await renderReady();
-      act(() => mockGuardStarts[0]('elsewhere'));
+      await click('Log in');
+      expect(mockClaim).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      // releaseWalletTab keeps the claim itself while a wallet is open; the screen always asks it.
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+
+    it('runs no ceremony while another tab holds the wallet; Use here takes it over and logs in', async () => {
+      mockClaim.mockResolvedValueOnce('busy');
+      mockLogin.mockResolvedValue(session());
+      await renderReady();
+      await click('Log in');
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('status')).toHaveTextContent('Your wallet is open in another tab.');
-      expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
       await click('Use here');
       expect(mockTakeOver).toHaveBeenCalledTimes(1);
-      act(() => mockGuardStarts[0]('held'));
+      expect(mockLogin).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('desk')).toBeInTheDocument();
+    });
+
+    it('leaves the wallet to the other tab with Close', async () => {
+      mockClaim.mockResolvedValueOnce('busy');
+      await renderReady();
+      await click('Log in');
+      await click('Close');
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(mockTakeOver).not.toHaveBeenCalled();
+    });
+
+    it('does not show the other-tab view when the screen is gone before the claim answers', async () => {
+      let answer: (value: 'busy') => void = () => undefined;
+      mockClaim.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const view = await renderReady();
+      fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+      view.unmount();
+      await act(async () => answer('busy'));
+      expect(mockLogin).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -273,7 +301,7 @@ describe('ConnectPasskey', () => {
       await act(async () => undefined);
       expectOnlyFrameNote();
       expect(mockDeskProps).not.toHaveBeenCalled();
-      expect(mockGuardStarts).toHaveLength(0);
+      expect(mockClaim).not.toHaveBeenCalled();
 
       mockParams = { txid: 'abc' };
       renderPasskey();

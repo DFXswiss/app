@@ -48,7 +48,13 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
-import { startWalletGuards, WALLET_IDLE_MINUTES, type WalletGuards, type WalletTabState } from './passkey-guard';
+import {
+  claimWalletTab,
+  installWalletGuards,
+  releaseWalletTab,
+  takeOverWalletTab,
+  WALLET_IDLE_MINUTES,
+} from './passkey-guard';
 import {
   getWalletLockReason,
   setWalletLockReason,
@@ -56,7 +62,7 @@ import {
   type WalletLockReason,
 } from './passkey-lock';
 
-type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
+type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere';
 type WelcomeOrigin = 'choice' | 'unknown';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
@@ -82,6 +88,10 @@ const LOCK_NOTICE: Record<WalletLockReason, string> = {
   'other-tab': WALLET_LOCKED_OTHER_TAB,
   'signed-out': WALLET_SIGNED_OUT,
 };
+
+// From the first load of the wallet entry on, the idle lock and the end of a session on wallet-api run for
+// every page of this tab (a session opens only here).
+installWalletGuards();
 
 function pageUrl(): string {
   const [beforeHash] = window.location.href.split('#');
@@ -127,8 +137,6 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const { txid } = useParams();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
-  const [tabState, setTabState] = useState<WalletTabState>('held');
-  const guards = useRef<WalletGuards>();
   const [report, setReport] = useState<PlatformReport | undefined>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -155,20 +163,6 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       cancelled = true;
     };
   }, []);
-
-  // An open wallet locks after WALLET_IDLE_MINUTES without activity and stays open in one tab only. Each
-  // session (a new login) starts its own guards; the lock ends the session and with it the guards.
-  const openToken = open?.token;
-  useEffect(() => {
-    if (framed || !openToken) return;
-    setTabState('held');
-    const started = startWalletGuards(setTabState);
-    guards.current = started;
-    return () => {
-      started.stop();
-      guards.current = undefined;
-    };
-  }, [framed, openToken]);
 
   useEffect(() => {
     return () => {
@@ -252,6 +246,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setNotice(undefined);
     setSheetError(undefined);
     try {
+      // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
+      if ((await claimWalletTab()) === 'busy') {
+        if (!abandonedRef.current) setView('elsewhere');
+        return;
+      }
       await action(initialSession);
       if (abandonedRef.current) return;
       unknownOfferedRef.current = false;
@@ -260,6 +259,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       if (abandonedRef.current) return;
       applyCeremonyError(nextEntry, caught);
     } finally {
+      // A ceremony that opened no wallet gives the claim back, so another tab may open it.
+      releaseWalletTab();
       busyRef.current = false;
       if (!abandonedRef.current) setBusy(false);
     }
@@ -339,22 +340,6 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   if (framed) return <PasskeyFrameNote />;
 
-  // Another tab holds the wallet: this tab shows it only after "Use here", which locks the other tab.
-  if (open && tabState === 'elsewhere') {
-    return (
-      <StyledVerticalStack gap={2} center>
-        <p role="status" className="text-center text-dfxBlue-800">
-          {translate('screens/home', WALLET_OPEN_ELSEWHERE)}
-        </p>
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/home', 'Use here')}
-          onClick={() => (guards.current as WalletGuards).takeOver()}
-        />
-      </StyledVerticalStack>
-    );
-  }
-
   // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
   if (open && txid) {
     return (
@@ -433,6 +418,27 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         <p className="text-center text-dfxGray-700">
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
+        {closeButton()}
+      </StyledVerticalStack>
+    );
+  }
+
+  // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
+  // ceremony that was asked for; Close leaves it to the other tab.
+  if (view === 'elsewhere') {
+    return (
+      <StyledVerticalStack gap={2} center>
+        <p role="status" className="text-center text-dfxBlue-800">
+          {translate('screens/home', WALLET_OPEN_ELSEWHERE)}
+        </p>
+        <StyledButton
+          width={StyledButtonWidth.FULL}
+          label={translate('screens/home', 'Use here')}
+          onClick={() => {
+            takeOverWalletTab();
+            retryError();
+          }}
+        />
         {closeButton()}
       </StyledVerticalStack>
     );

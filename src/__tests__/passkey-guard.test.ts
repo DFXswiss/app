@@ -36,24 +36,31 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
 }));
 
-import {
-  holdWalletLock,
-  lockWallet,
-  startWalletGuards,
-  WALLET_IDLE_MINUTES,
-  WALLET_IDLE_MS,
-} from '../components/home/wallet/passkey-guard';
-import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
-import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+type Guard = typeof import('../components/home/wallet/passkey-guard');
+type Session = typeof import('../components/home/wallet/passkey-session');
+type Lock = typeof import('../components/home/wallet/passkey-lock');
+type OpenPasskey = import('../components/home/wallet/passkey-session').OpenPasskey;
 
-function openSession(token = 'wallet-token'): OpenPasskey & { keys: { wipe: jest.Mock } } {
-  const session = {
+// Every test starts with fresh module state: no hold, no claim, no installed guards.
+function load(): { guard: Guard; session: Session; lock: Lock } {
+  let loaded: { guard: Guard; session: Session; lock: Lock } | undefined;
+  jest.isolateModules(() => {
+    loaded = {
+      guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
+      session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),
+      lock: jest.requireActual<Lock>('../components/home/wallet/passkey-lock'),
+    };
+  });
+  return loaded as { guard: Guard; session: Session; lock: Lock };
+}
+
+function session(token = 'wallet-token'): OpenPasskey & { keys: { wipe: jest.Mock } } {
+  return {
     token,
-    bitcoinNetwork: 'regtest' as const,
+    credentialId: 'cred',
+    bitcoinNetwork: 'regtest',
     keys: { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>,
-  };
-  setOpenPasskey(session);
-  return session as OpenPasskey & { keys: { wipe: jest.Mock } };
+  } as OpenPasskey & { keys: { wipe: jest.Mock } };
 }
 
 async function settle(): Promise<void> {
@@ -67,117 +74,174 @@ describe('passkey wallet guards', () => {
     mockTabLocks.length = 0;
     mockLogout.mockReset().mockResolvedValue(undefined);
     mockAcquire = async () => 'acquired';
-    setOpenPasskey(undefined);
-    setWalletLockReason(undefined);
   });
 
   it('locks after 15 minutes without activity (decision E-07)', () => {
-    expect(WALLET_IDLE_MINUTES).toBe(15);
-    expect(WALLET_IDLE_MS).toBe(15 * 60 * 1000);
+    const { guard } = load();
+    expect(guard.WALLET_IDLE_MINUTES).toBe(15);
+    expect(guard.WALLET_IDLE_MS).toBe(15 * 60 * 1000);
   });
 
-  it('locks the open wallet, ends its wallet-api session and names the reason', () => {
-    const session = openSession();
-    lockWallet('signed-out');
-    expect(session.keys.wipe).toHaveBeenCalledTimes(1);
-    expect(getOpenPasskey()).toBeUndefined();
-    expect(getWalletLockReason()).toBe('signed-out');
-    expect(mockLogout).toHaveBeenCalledWith(session);
+  describe('lockWallet and the payment hold', () => {
+    it('locks the open wallet with its reason, and does nothing without one', () => {
+      const { guard, session: store, lock } = load();
+      guard.lockWallet('idle');
+      expect(lock.getWalletLockReason()).toBeUndefined();
+
+      const open = session();
+      store.setOpenPasskey(open);
+      guard.lockWallet('signed-out');
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(store.getOpenPasskey()).toBeUndefined();
+      expect(lock.getWalletLockReason()).toBe('signed-out');
+    });
+
+    it('waits for a running payment, also when the session object was patched meanwhile', () => {
+      const { guard, session: store, lock } = load();
+      const open = session();
+      store.setOpenPasskey(open);
+      const first = guard.holdWalletLock();
+      const second = guard.holdWalletLock();
+      guard.lockWallet('idle');
+      expect(store.getOpenPasskey()).toBe(open);
+      // The desk stores the discovered receive index on the same session (a new object, the same token).
+      store.updateOpenPasskey(open, { receiveIndex: 3 });
+      first();
+      // Releasing twice counts once.
+      first();
+      expect(store.getOpenPasskey()).toMatchObject({ receiveIndex: 3 });
+      second();
+      expect(store.getOpenPasskey()).toBeUndefined();
+      expect(lock.getWalletLockReason()).toBe('idle');
+    });
+
+    it('drops a waiting lock when another session is open by the end of the payment', () => {
+      const { guard, session: store } = load();
+      store.setOpenPasskey(session('first'));
+      const release = guard.holdWalletLock();
+      guard.lockWallet('other-tab');
+      const next = session('second');
+      store.setOpenPasskey(next);
+      release();
+      expect(store.getOpenPasskey()).toBe(next);
+    });
+
+    it('ends a hold without a waiting lock quietly', () => {
+      const { guard, session: store } = load();
+      const open = session();
+      store.setOpenPasskey(open);
+      guard.holdWalletLock()();
+      expect(store.getOpenPasskey()).toBe(open);
+    });
   });
 
-  it('keeps the lock when wallet-api cannot be reached', async () => {
-    openSession();
-    mockLogout.mockRejectedValueOnce(new Error('offline'));
-    lockWallet('idle');
-    await settle();
-    expect(getOpenPasskey()).toBeUndefined();
-    expect(getWalletLockReason()).toBe('idle');
+  describe('one tab', () => {
+    it('claims the wallet once and keeps the claim', async () => {
+      const { guard } = load();
+      await expect(guard.claimWalletTab()).resolves.toBe('acquired');
+      await expect(guard.claimWalletTab()).resolves.toBe('acquired');
+      expect(mockTabLocks).toHaveLength(1);
+      expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports another tab and asks again next time', async () => {
+      const { guard } = load();
+      mockAcquire = async () => 'busy';
+      await expect(guard.claimWalletTab()).resolves.toBe('busy');
+      mockAcquire = async () => 'acquired';
+      await expect(guard.claimWalletTab()).resolves.toBe('acquired');
+      expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(2);
+    });
+
+    it('takes the wallet over with Use here', async () => {
+      const { guard } = load();
+      guard.takeOverWalletTab();
+      expect(mockTabLocks[0].takeOver).toHaveBeenCalledTimes(1);
+      await expect(guard.claimWalletTab()).resolves.toBe('acquired');
+      expect(mockTabLocks[0].acquire).not.toHaveBeenCalled();
+    });
+
+    it('gives the claim back only when no wallet is open', async () => {
+      const { guard, session: store } = load();
+      guard.releaseWalletTab();
+      await guard.claimWalletTab();
+      store.setOpenPasskey(session());
+      guard.releaseWalletTab();
+      expect(mockTabLocks[0].release).not.toHaveBeenCalled();
+      store.setOpenPasskey(undefined);
+      guard.releaseWalletTab();
+      guard.releaseWalletTab();
+      expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
+    });
+
+    it('locks when another tab takes the wallet over, and claims again afterwards', async () => {
+      const { guard, session: store, lock } = load();
+      await guard.claimWalletTab();
+      const open = session();
+      store.setOpenPasskey(open);
+      mockTabLocks[0].lost.forEach((handler) => handler());
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(lock.getWalletLockReason()).toBe('other-tab');
+      await guard.claimWalletTab();
+      expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(2);
+    });
   });
 
-  it('does nothing without an open wallet', () => {
-    lockWallet('idle');
-    expect(mockLogout).not.toHaveBeenCalled();
-    expect(getWalletLockReason()).toBeUndefined();
-  });
+  describe('installed guards', () => {
+    it('runs the 15-minute idle lock while a session is open and locks when it fires', () => {
+      const { guard, session: store, lock } = load();
+      const uninstall = guard.installWalletGuards();
+      expect(guard.installWalletGuards()).toBe(uninstall);
+      expect(mockIdleLocks).toHaveLength(0);
+      const open = session();
+      store.setOpenPasskey(open);
+      expect(mockIdleLocks).toHaveLength(1);
+      expect(mockIdleLocks[0].options.delay).toBe(guard.WALLET_IDLE_MS);
+      mockIdleLocks[0].options.onIdle();
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(lock.getWalletLockReason()).toBe('idle');
+      expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+      uninstall();
+    });
 
-  it('waits for a running payment and locks once the last hold ends', () => {
-    const session = openSession();
-    const first = holdWalletLock();
-    const second = holdWalletLock();
-    lockWallet('idle');
-    expect(getOpenPasskey()).toBe(session);
-    first();
-    // Releasing twice counts once.
-    first();
-    expect(getOpenPasskey()).toBe(session);
-    second();
-    expect(getOpenPasskey()).toBeUndefined();
-    expect(getWalletLockReason()).toBe('idle');
-    expect(mockLogout).toHaveBeenCalledTimes(1);
-  });
+    it('ends every closed session on wallet-api and keeps the idle lock across a patch of the same session', async () => {
+      const { guard, session: store } = load();
+      await guard.claimWalletTab();
+      const first = session('first');
+      store.setOpenPasskey(first);
+      const uninstall = guard.installWalletGuards();
+      expect(mockIdleLocks).toHaveLength(1);
 
-  it('drops a waiting lock when another session is open by the end of the payment', () => {
-    openSession('first');
-    const release = holdWalletLock();
-    lockWallet('other-tab');
-    const next = openSession('second');
-    release();
-    expect(getOpenPasskey()).toBe(next);
-    expect(mockLogout).not.toHaveBeenCalled();
-  });
+      store.updateOpenPasskey(first, { receiveIndex: 2 });
+      expect(mockIdleLocks).toHaveLength(1);
+      expect(mockLogout).not.toHaveBeenCalled();
 
-  it('ends a payment hold without a waiting lock quietly', () => {
-    const session = openSession();
-    holdWalletLock()();
-    expect(getOpenPasskey()).toBe(session);
-  });
+      // A newer login ("Use another passkey" and log in again) ends the first session.
+      const second = session('second');
+      store.setOpenPasskey(second);
+      expect(mockLogout).toHaveBeenCalledWith(expect.objectContaining({ token: 'first', receiveIndex: 2 }));
+      expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+      expect(mockIdleLocks).toHaveLength(2);
 
-  it('starts the idle lock with 15 minutes and locks when it fires', async () => {
-    const session = openSession();
-    const onTab = jest.fn();
-    startWalletGuards(onTab);
-    await settle();
-    expect(onTab).toHaveBeenCalledWith('held');
-    expect(mockIdleLocks[0].options.delay).toBe(WALLET_IDLE_MS);
-    mockIdleLocks[0].options.onIdle();
-    expect(session.keys.wipe).toHaveBeenCalledTimes(1);
-    expect(getWalletLockReason()).toBe('idle');
-  });
+      // Any end of the session (here a DFX logout) ends it on wallet-api and gives the tab back.
+      mockLogout.mockRejectedValueOnce(new Error('offline'));
+      store.setOpenPasskey(undefined);
+      await settle();
+      expect(mockLogout).toHaveBeenLastCalledWith(second);
+      expect(mockIdleLocks[1].stop).toHaveBeenCalledTimes(1);
+      expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
 
-  it('reports another tab that holds the wallet, and takes it over with Use here', async () => {
-    openSession();
-    mockAcquire = async () => 'busy';
-    const onTab = jest.fn();
-    const guards = startWalletGuards(onTab);
-    await settle();
-    expect(onTab).toHaveBeenLastCalledWith('elsewhere');
-    guards.takeOver();
-    expect(mockTabLocks[0].takeOver).toHaveBeenCalledTimes(1);
-    expect(onTab).toHaveBeenLastCalledWith('held');
-  });
+      uninstall();
+      store.setOpenPasskey(session('third'));
+      expect(mockIdleLocks).toHaveLength(2);
+      expect(guard.installWalletGuards()).not.toBe(uninstall);
+    });
 
-  it('locks when another tab takes the wallet over', async () => {
-    const session = openSession();
-    startWalletGuards(jest.fn());
-    await settle();
-    mockTabLocks[0].lost.forEach((handler) => handler());
-    expect(session.keys.wipe).toHaveBeenCalledTimes(1);
-    expect(getWalletLockReason()).toBe('other-tab');
-  });
-
-  it('stops both locks and ignores what they report afterwards', async () => {
-    const session = openSession();
-    let answer: (value: 'acquired' | 'busy') => void = () => undefined;
-    mockAcquire = () => new Promise((resolve) => (answer = resolve));
-    const onTab = jest.fn();
-    const guards = startWalletGuards(onTab);
-    guards.stop();
-    expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
-    expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
-    answer('acquired');
-    await settle();
-    mockTabLocks[0].lost.forEach((handler) => handler());
-    expect(onTab).not.toHaveBeenCalled();
-    expect(getOpenPasskey()).toBe(session);
+    it('stops the idle lock of an open session when uninstalled', () => {
+      const { guard, session: store } = load();
+      store.setOpenPasskey(session());
+      guard.installWalletGuards()();
+      expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+    });
   });
 });

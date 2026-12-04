@@ -14,7 +14,6 @@ const mockClient = {
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
-  logout: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -1324,11 +1323,10 @@ describe('PasskeyDesk', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
   });
 
-  it('signs out: locks the wallet, ends its wallet-api session and the passkey DFX session', async () => {
+  // The end of the wallet-api session follows the closed session (passkey-guard.test.ts).
+  it('signs out: locks the wallet with the sign-out sentence and ends the passkey DFX session', async () => {
     const keys = ring();
-    // The desk works on the live session, which carries the discovered receive index after loading.
-    const session = { ...open(keys), receiveIndex: 2 };
-    mockClient.logout.mockResolvedValue(undefined);
+    open(keys);
     mockDisconnect.mockRejectedValueOnce(new Error('offline'));
     await renderDesk();
     await click('Settings');
@@ -1339,7 +1337,6 @@ describe('PasskeyDesk', () => {
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(getWalletLockReason()).toBe('signed-out');
-    expect(mockClient.logout).toHaveBeenCalledWith(expect.objectContaining({ token: session.token, keys }));
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
   });

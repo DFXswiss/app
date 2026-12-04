@@ -972,10 +972,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`: revocation fixtures.**
   The successful-revocation scenes answer `revoke/finish` with `{}`; the revocation-error shot answers it with 400 `PasskeyInvalid`. A green run does not prove what the real wallet-api returns for either case.
 - **`e2e/passkey-login.spec.ts`: idle lock, sign-out and second tab (M-07).**
-  The idle shot installs Playwright's clock and runs it 15 minutes 30 seconds forward; the sign-out and idle shots
-  answer `POST wallet/logout` with 204; the second-tab shot opens a second page of the same browser context, which
-  shares the Web Locks of the origin. A green run does not prove a real quarter of an hour (or a throttled background
-  tab), that the real wallet-api ends the session, or two windows of a real browser profile.
+  The idle tests install Playwright's clock and run it forward (15 minutes 30 seconds; 14 + 14 minutes around a
+  key press; 16 minutes while hidden). The hidden tab is simulated by redefining `document.visibilityState` and
+  dispatching `visibilitychange`. Every end of a session answers `POST wallet/logout` with 204, and nothing checks
+  that call. The second-tab test opens a second page of the same browser context, which shares the Web Locks of the
+  origin. A green run does not prove a real quarter of an hour, a real background tab whose timers the browser
+  throttles, that the real wallet-api ends the session, or two windows of a real browser profile.
 - **`e2e/passkey-login.spec.ts` and `e2e/wallet-entry.spec.ts`: DFX account sign-in is not exercised.**
   The desk offers two actions, Receive and Send. Each opens its choice page (`/wallet/receive`, `/wallet/send`). Receive offers the own address and `Buy with a bank transfer`. Send offers an address, `Pay` and `Sell to my bank account`. The choice tests open the two pages, check Back from the Receive page and walk browser back and forward between `/wallet/send` and `/wallet/pay`. No spec presses `Buy with a bank transfer` or `Sell to my bank account`, so the hand-off pages `/wallet/buy` and `/wallet/sell` never run in a browser with an unlocked wallet. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens from the hand-off page, or a reload on an unlocked subpage followed by a real unlock. The Pay test checks only that the send form is on the page; no baseline shows it under the `Pay` title.
 - **`e2e/passkey-login.spec.ts`: wallet subpage baselines are a declared follow-up.**
@@ -1228,11 +1230,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The idle-lock, tab-lock and sign-out unit tests replace the package locks and the wallet client (M-07).**
   `src/__tests__/passkey-guard.test.ts` replaces `IdleLock` and `TabLock` of `@dfx.swiss/wallet` with objects
   that record their options and handlers, and `createWalletClient` with a `logout` stub; a green run proves that
-  the guards lock with the right reason, end the wallet-api session, wait for a running payment and ignore late
-  reports after `stop`, not the package's timers, `visibilitychange` handling or Web Locks.
-  `src/__tests__/connect-passkey.test.tsx` replaces `passkey-guard` with a stub that records `onTab`, and
-  `src/__tests__/passkey-payment.test.ts` replaces `holdWalletLock`; `src/__tests__/passkey-desk.test.tsx` adds a
-  `logout` stub to its wallet client. None proves a real lock after 15 minutes or a real wallet-api sign-out.
+  the guards lock with the right reason, end a closed session on wallet-api, wait for a running payment, claim and
+  give back the tab and lock when another tab takes over, not the package's timers, `visibilitychange` handling or
+  Web Locks. `src/__tests__/connect-passkey.test.tsx` replaces `passkey-guard` with stubs whose tab claim answers
+  `acquired` or `busy`, and `src/__tests__/passkey-payment.test.ts` replaces `holdWalletLock`. None proves a real
+  lock after 15 minutes or a real wallet-api sign-out.
 - **No full-stack case covers the idle lock, Sign out or Use here.**
   These need an unlocked passkey wallet, and the stack does not start wallet-api (see "No full-stack case runs
   the passkey ceremony"). A green full-stack run does not prove them; starting wallet-api in the stack is the
