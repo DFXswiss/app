@@ -523,6 +523,10 @@ test.describe('Passkey login', () => {
       await installLoginRoutes(page);
       await page.route('**/v1/wallet/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
+        // The first login is dismissed on the device, which leads to the choice of the entry.
+        if (route.request().method() === 'POST' && path.endsWith('/authenticate/begin')) {
+          return fulfillJson(route, DESK_CHALLENGE);
+        }
         if (route.request().method() === 'POST' && path.endsWith('/register/begin')) {
           return route.fulfill({ status, contentType: status === 429 ? 'application/json' : 'text/html', body });
         }
@@ -1024,7 +1028,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.locator('li [title]')).toHaveCount(0);
-    await expect(page.getByText('Something went wrong. Please try again.')).toBeVisible();
+    await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-expanded-receive-error.png');
   });
 
