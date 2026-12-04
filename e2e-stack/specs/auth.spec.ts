@@ -147,6 +147,45 @@ async function expectCancelledAtSelection(
   expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(path, 'http://x').pathname));
 }
 
+/** What `GET /v1/auth/signMessage` answers: the static message and, from a backend that issues one, the challenge. */
+interface SignInfo {
+  message: string;
+  challenge?: string;
+}
+
+/** Records the sign infos the page reads and the bodies of the sign-ins it sends. */
+function recordSignInExchange(page: Page): { infos: SignInfo[]; bodies: Record<string, unknown>[] } {
+  const exchange = { infos: [] as SignInfo[], bodies: [] as Record<string, unknown>[] };
+  page.on('response', async (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.request().method() === 'GET' && pathname.endsWith('/v1/auth/signMessage') && response.ok()) {
+      exchange.infos.push((await response.json()) as SignInfo);
+    }
+  });
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/v1\/auth$/.test(new URL(request.url()).pathname)) {
+      exchange.bodies.push(request.postDataJSON() as Record<string, unknown>);
+    }
+  });
+  return exchange;
+}
+
+/**
+ * SEC-084: the visitor signed the text the API issued for this login, its single-use challenge when it issues one,
+ * and the sign-in sends that challenge back unchanged. The harness backend (`develop`) issues no challenge yet, so a
+ * run against it covers the static message without a `challenge` in the body.
+ */
+async function expectSignedAsIssued(
+  exchange: { infos: SignInfo[]; bodies: Record<string, unknown>[] },
+  signedText: string,
+): Promise<void> {
+  await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBeGreaterThan(0);
+  await expect.poll(() => exchange.bodies.length, { timeout: 10000 }).toBe(1);
+  const info = exchange.infos[exchange.infos.length - 1];
+  expect(signedText).toBe(info.challenge ?? info.message);
+  expect(exchange.bodies[0].challenge).toBe(info.challenge);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -226,8 +265,7 @@ async function installAndLaunchAtWallet(page: Page, browser: Browser): Promise<v
     await browserSession.send('PWA.launch', { manifestId });
     await expect
       .poll(
-        async () =>
-          walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
+        async () => walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
         { timeout: 15000 },
       )
       .toBe(true);
@@ -302,10 +340,11 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('img[src$="login-passkey.jpg"]')).toBeVisible();
   });
 
-  test('command-line wallet login on /login continues to /buy', async ({ page }) => {
+  test('command-line wallet login on /login signs the text the API issues and continues to /buy', async ({ page }) => {
     test.setTimeout(90000);
 
     const wallet = testWallet();
+    const exchange = recordSignInExchange(page);
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
@@ -333,6 +372,156 @@ test.describe('Auth area e2e', () => {
     await login.click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectSignedAsIssued(exchange, message);
+    expect(exchange.bodies[0].signature).toBe(signature);
+  });
+
+  // SEC-084: the API compares the signature of a custodial Lightning login (LNURL, LNDHUB, Lightning address) with the
+  // one stored at sign-up, which was made over the static message (DFXswiss/backend#6214). The command line therefore
+  // shows that message, also when the API issues a challenge, and the sign-in sends no challenge.
+  test('command-line Lightning address login signs the static message and signs in again with the stored signature', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const lightningAddress = `e2e-cli-ln-${Date.now()}@lightning.example`;
+    // the shape of a custodial wallet's signature: 140 lowercase letters and digits
+    const signature = Array.from({ length: 140 }, (_, i) => 'abcdefghijklmnopqrstuvwxyz0123456789'[(i * 7) % 36]).join(
+      '',
+    );
+    const exchange = recordSignInExchange(page);
+
+    for (const attempt of [1, 2]) {
+      await page.goto('/login?blockchain=Lightning');
+      await page.waitForLoadState('networkidle');
+      await page.locator('img[src*="cryptowallet"]').click();
+      await page.locator('img[src*="command"]').click();
+
+      const address = page.locator('input[name="address"]');
+      await address.fill(lightningAddress);
+      await address.blur();
+
+      const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+      await expect(messageNode).toBeVisible({ timeout: 20000 });
+      await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(attempt);
+      const info = exchange.infos[attempt - 1];
+      await expect(messageNode).toHaveText(info.message);
+
+      const signatureInput = page.locator('input[type="password"]');
+      await signatureInput.fill(signature);
+      await signatureInput.blur();
+      const login = page.getByRole('button', { name: 'Login' });
+      await expect(login).toBeEnabled();
+      await login.click();
+
+      // the first attempt signs up and stores the signature; the second one signs in against it
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+      await expect.poll(() => exchange.bodies.length, { timeout: 10000 }).toBe(attempt);
+      const body = exchange.bodies[attempt - 1];
+      expect(body.signature).toBe(signature);
+      expect(body).not.toHaveProperty('challenge');
+
+      // a fresh visit without the session of the first attempt
+      await page.evaluate(() => window.localStorage.clear());
+    }
+  });
+
+  // SEC-084: a failed sign-in may have spent the challenge, so the command line loads a new text and clears the
+  // signature made for the old one; the next attempt signs the new text.
+  test('command-line wallet login after a failed sign-in signs the newly issued text', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet(59);
+    const stranger = testWallet(60);
+    const exchange = recordSignInExchange(page);
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('img[src*="command"]').click();
+
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const firstText = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[type="password"]');
+    const login = page.getByRole('button', { name: 'Login' });
+
+    // signed by another key: the API rejects it
+    await signatureInput.fill(await new ethers.Wallet(stranger.privateKey).signMessage(firstText));
+    await signatureInput.blur();
+    await login.click();
+    await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
+
+    const firstInfo = exchange.infos[0];
+    if (firstInfo.challenge) {
+      // an API with the challenge: a new one replaces the old text, and the old signature is gone
+      await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(2);
+      await expect(messageNode).not.toHaveText(firstText);
+      await expect(signatureInput).toHaveValue('');
+    } else {
+      // an API without the challenge keeps the static message
+      await page.waitForTimeout(1000);
+      expect(exchange.infos).toHaveLength(1);
+    }
+    const text = required(await messageNode.textContent(), 'command-line sign message');
+    expect(text).toBe(exchange.infos[exchange.infos.length - 1].challenge ?? firstInfo.message);
+
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(text));
+    await signatureInput.blur();
+    await login.click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    expect(exchange.bodies).toHaveLength(2);
+    expect(exchange.bodies[1].challenge).toBe(exchange.infos[exchange.infos.length - 1].challenge);
+  });
+
+  // SEC-084: the challenge is valid for a few minutes only. At its expiry the command line loads a new one and clears
+  // the signature made for the old one. The page clock is moved forward instead of waiting.
+  test('command-line wallet login loads a new challenge at the expiry of the shown one', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet(61);
+    await page.clock.install();
+    const exchange = recordSignInExchange(page);
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('img[src*="command"]').click();
+
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(1);
+    const firstText = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[type="password"]');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(firstText));
+
+    const firstInfo = exchange.infos[0];
+    await page.clock.fastForward('10:00');
+    if (firstInfo.challenge) {
+      await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(2);
+      await expect(messageNode).not.toHaveText(firstText);
+      await expect(signatureInput).toHaveValue('');
+    } else {
+      // the static message does not expire
+      await page.waitForTimeout(1000);
+      expect(exchange.infos).toHaveLength(1);
+      await expect(messageNode).toHaveText(firstText);
+    }
+
+    const text = required(await messageNode.textContent(), 'command-line sign message');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(text));
+    await signatureInput.blur();
+    await page.getByRole('button', { name: 'Login' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await expectSignedAsIssued(exchange, text);
   });
 
   test('command-line wallet login from a guarded /buy returns to /buy', async ({ page }) => {
@@ -610,6 +799,39 @@ test.describe('Auth area e2e', () => {
     ]);
     expect(user.id).toBeGreaterThan(0);
     expect(sent).toEqual(['/v1/auth']);
+  });
+
+  test('an injected-wallet login signs the text the API issues and sends its challenge back', async ({ page }) => {
+    test.setTimeout(90000);
+
+    // Dedicated index: a fresh address, so the login signs up and the user row comes from this login.
+    const wallet = testWallet(58);
+    const answers = walletAnswers(wallet, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [wallet.address] }),
+    });
+    const signed: string[] = [];
+    await injectWallet(page, (method, params) => {
+      if (method === 'personal_sign') {
+        const data = String(params[0]);
+        signed.push(ethers.utils.isHexString(data) ? ethers.utils.toUtf8String(data) : data);
+      }
+      return answers(method, params);
+    });
+    const exchange = recordSignInExchange(page);
+
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('img[src*="metamask"]').click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    expect(signed).toHaveLength(1);
+    await expectSignedAsIssued(exchange, signed[0]);
+    const user = await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [
+      wallet.address,
+    ]);
+    expect(user.id).toBeGreaterThan(0);
   });
 
   test('a cancelled injected-wallet login signature returns to the wallet selection without a report', async ({
@@ -1164,9 +1386,7 @@ test.describe('Auth area e2e', () => {
 
     // App initialisation strips the one-shot session parameter; waiting for that keeps the clicks
     // below away from the remount it triggers.
-    await expect
-      .poll(() => new URL(page.url()).searchParams.has('session'), { timeout: 15000 })
-      .toBe(false);
+    await expect.poll(() => new URL(page.url()).searchParams.has('session'), { timeout: 15000 }).toBe(false);
     await page.waitForLoadState('networkidle');
 
     // The app no longer knows Alby, so initialisation must drop the stored key instead of keeping
