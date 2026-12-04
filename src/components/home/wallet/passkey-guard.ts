@@ -10,9 +10,21 @@ export const WALLET_IDLE_MS = WALLET_IDLE_MINUTES * 60_000;
 
 // A payment that is being signed and submitted holds every lock off, so a payment never stops half way:
 // a lock asked for meanwhile waits until the last hold ends, and then applies only if the same session is
-// still open. Confirming the review starts the hold, the end of the payment ends it.
+// still open. Confirming the review starts the hold, the end of the payment ends it. A payment that never
+// ends (a request that hangs) holds the lock off for MAX_LOCK_DELAY_MS at most.
+export const MAX_LOCK_DELAY_MS = 2 * 60_000;
+
 let holds = 0;
 let deferred: { reason?: WalletLockReason; session: OpenPasskey } | undefined;
+let deferredTimer: ReturnType<typeof setTimeout> | undefined;
+
+function applyDeferredLock(): void {
+  clearTimeout(deferredTimer);
+  deferredTimer = undefined;
+  const waiting = deferred;
+  deferred = undefined;
+  if (waiting && sameSession(getOpenPasskey(), waiting.session)) lockOpenPasskey(waiting.reason);
+}
 
 export function holdWalletLock(): () => void {
   holds += 1;
@@ -21,10 +33,7 @@ export function holdWalletLock(): () => void {
     if (released) return;
     released = true;
     holds -= 1;
-    if (holds > 0 || !deferred) return;
-    const { reason, session } = deferred;
-    deferred = undefined;
-    if (sameSession(getOpenPasskey(), session)) lockWallet(reason);
+    if (holds === 0) applyDeferredLock();
   };
 }
 
@@ -35,9 +44,18 @@ export function lockWallet(reason?: WalletLockReason): void {
   if (!session) return;
   if (holds > 0) {
     deferred = { reason, session };
+    deferredTimer ??= setTimeout(applyDeferredLock, MAX_LOCK_DELAY_MS);
     return;
   }
   lockOpenPasskey(reason);
+}
+
+// Ends a wallet-api session that will not be used (any more); a failure leaves a session that ends with its
+// 12-hour lifetime.
+export function endWalletSession(session: OpenPasskey): void {
+  createWalletClient()
+    .logout(session)
+    .catch(() => undefined);
 }
 
 // One open wallet per browser (the package's TabLock). This tab claims the wallet before a login or a
@@ -61,6 +79,11 @@ export async function claimWalletTab(): Promise<'acquired' | 'busy'> {
   const result = await walletTab().acquire();
   claimed = result === 'acquired';
   return result;
+}
+
+// Whether this tab still holds the wallet; another tab's "Use here" can take it during a running ceremony.
+export function holdsWalletTab(): boolean {
+  return claimed;
 }
 
 // "Use here": takes the wallet from the other tab, which locks itself.
@@ -92,11 +115,7 @@ export function installWalletGuards(): () => void {
       open = next;
       return;
     }
-    if (open) {
-      createWalletClient()
-        .logout(open)
-        .catch(() => undefined);
-    }
+    if (open) endWalletSession(open);
     idle?.stop();
     idle = undefined;
     open = next;

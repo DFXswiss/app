@@ -50,6 +50,8 @@ import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey 
 import { createWalletClient } from './wallet-client';
 import {
   claimWalletTab,
+  endWalletSession,
+  holdsWalletTab,
   installWalletGuards,
   releaseWalletTab,
   takeOverWalletTab,
@@ -152,6 +154,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const unknownOfferedRef = useRef(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
   const abandonedRef = useRef(false);
+  const tabLostRef = useRef(false);
 
   useEffect(() => {
     if (framed) return;
@@ -180,13 +183,23 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }, 1200);
   }
 
-  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped.
+  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped. A session that does
+  // not open the wallet is ended on wallet-api right away.
   function remember(result: OpenPasskey, initialSession: OpenPasskey | undefined): void {
     if (abandonedRef.current || getOpenPasskey() !== initialSession) {
       result.keys?.wipe();
+      endWalletSession(result);
+      return;
+    }
+    // Another tab took the wallet over while the passkey prompt was open: the wallet stays there.
+    if (!holdsWalletTab()) {
+      result.keys?.wipe();
+      endWalletSession(result);
+      tabLostRef.current = true;
       return;
     }
     if (!result.keys) {
+      endWalletSession(result);
       setSheetError(PASSKEY_DID_NOT_UNLOCK);
       return;
     }
@@ -245,6 +258,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setEntry(nextEntry);
     setNotice(undefined);
     setSheetError(undefined);
+    tabLostRef.current = false;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
       if ((await claimWalletTab()) === 'busy') {
@@ -254,7 +268,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       await action(initialSession);
       if (abandonedRef.current) return;
       unknownOfferedRef.current = false;
-      setView('idle');
+      setView(tabLostRef.current ? 'elsewhere' : 'idle');
     } catch (caught) {
       if (abandonedRef.current) return;
       applyCeremonyError(nextEntry, caught);

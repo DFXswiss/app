@@ -57,6 +57,8 @@ type GuardInstalls = { __mockGuardInstalls?: number };
 const mockClaim = jest.fn();
 const mockRelease = jest.fn();
 const mockTakeOver = jest.fn();
+const mockHoldsTab = jest.fn();
+const mockEndSession = jest.fn();
 jest.mock('../components/home/wallet/passkey-guard', () => ({
   WALLET_IDLE_MINUTES: 15,
   installWalletGuards: () => {
@@ -66,6 +68,9 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
   claimWalletTab: () => mockClaim(),
   releaseWalletTab: () => mockRelease(),
   takeOverWalletTab: () => mockTakeOver(),
+  // This tab keeps the claim unless a test says otherwise (CRA resets mock answers to undefined before each test).
+  holdsWalletTab: () => mockHoldsTab() !== false,
+  endWalletSession: (session: unknown) => mockEndSession(session),
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
@@ -238,6 +243,45 @@ describe('ConnectPasskey', () => {
       await click('Close');
       expect(mockOnCancel).toHaveBeenCalledTimes(1);
       expect(mockTakeOver).not.toHaveBeenCalled();
+    });
+
+    it('does not open the wallet when another tab took it over during the passkey prompt', async () => {
+      let answer: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await renderReady();
+      fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+      await act(async () => undefined);
+      // "Use here" in the other tab while this prompt is open.
+      mockHoldsTab.mockReturnValue(false);
+      const ring = keys();
+      const opened = session(ring);
+      await act(async () => answer(opened));
+      expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(opened);
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Your wallet is open in another tab.');
+    });
+
+    it('ends the wallet-api session of a login that does not open the wallet', async () => {
+      const locked = { token: 'locked-token', bitcoinNetwork: 'regtest' } as OpenPasskey;
+      mockLogin.mockResolvedValue(locked);
+      await renderReady();
+      await click('Log in');
+      expect(mockEndSession).toHaveBeenCalledWith(locked);
+      expect(getOpenPasskey()).toBeUndefined();
+
+      // A login that answers after the screen is gone opens nothing either.
+      let answer: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const view = await renderReady();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[1]);
+      await act(async () => undefined);
+      view.unmount();
+      const late = session();
+      await act(async () => answer(late));
+      expect(mockEndSession).toHaveBeenLastCalledWith(late);
+      expect(getOpenPasskey()).toBeUndefined();
     });
 
     it('does not show the other-tab view when the screen is gone before the claim answers', async () => {

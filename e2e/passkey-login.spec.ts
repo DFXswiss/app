@@ -30,11 +30,12 @@ type HistoryWindow = {
 // fixed in-page authenticator and fulfil the wallet-api routes (config, passkey, Bitcoin account and
 // fees). They do not prove a real signature, a real wallet-api answer or a broadcast.
 
+// The settings sheet shows each language by its `foreignName`, like the API's /v1/language answer.
 const LANGUAGES = [
-  { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
-  { id: 2, name: 'English', symbol: 'EN', enable: true },
-  { id: 3, name: 'Français', symbol: 'FR', enable: true },
-  { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
+  { id: 1, name: 'Deutsch', foreignName: 'Deutsch', symbol: 'DE', enable: true },
+  { id: 2, name: 'English', foreignName: 'English', symbol: 'EN', enable: true },
+  { id: 3, name: 'Français', foreignName: 'Français', symbol: 'FR', enable: true },
+  { id: 4, name: 'Italiano', foreignName: 'Italiano', symbol: 'IT', enable: true },
 ];
 
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {

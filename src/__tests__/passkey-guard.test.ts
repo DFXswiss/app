@@ -133,12 +133,49 @@ describe('passkey wallet guards', () => {
       guard.holdWalletLock()();
       expect(store.getOpenPasskey()).toBe(open);
     });
+
+    it('applies a waiting lock after two minutes when the payment never ends', () => {
+      jest.useFakeTimers();
+      try {
+        const { guard, session: store, lock } = load();
+        const open = session();
+        store.setOpenPasskey(open);
+        const release = guard.holdWalletLock();
+        guard.lockWallet('idle');
+        guard.lockWallet('idle');
+        jest.advanceTimersByTime(guard.MAX_LOCK_DELAY_MS - 1);
+        expect(store.getOpenPasskey()).toBe(open);
+        jest.advanceTimersByTime(1);
+        expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+        expect(lock.getWalletLockReason()).toBe('idle');
+        // The late end of the payment changes nothing any more.
+        release();
+        expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  describe('ending a wallet-api session', () => {
+    it('signs the session out and ignores a failure', async () => {
+      const { guard } = load();
+      const open = session();
+      guard.endWalletSession(open);
+      expect(mockLogout).toHaveBeenCalledWith(open);
+      mockLogout.mockRejectedValueOnce(new Error('offline'));
+      guard.endWalletSession(open);
+      await settle();
+      expect(mockLogout).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('one tab', () => {
     it('claims the wallet once and keeps the claim', async () => {
       const { guard } = load();
+      expect(guard.holdsWalletTab()).toBe(false);
       await expect(guard.claimWalletTab()).resolves.toBe('acquired');
+      expect(guard.holdsWalletTab()).toBe(true);
       await expect(guard.claimWalletTab()).resolves.toBe('acquired');
       expect(mockTabLocks).toHaveLength(1);
       expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(1);
@@ -180,6 +217,7 @@ describe('passkey wallet guards', () => {
       const open = session();
       store.setOpenPasskey(open);
       mockTabLocks[0].lost.forEach((handler) => handler());
+      expect(guard.holdsWalletTab()).toBe(false);
       expect(open.keys.wipe).toHaveBeenCalledTimes(1);
       expect(lock.getWalletLockReason()).toBe('other-tab');
       await guard.claimWalletTab();
