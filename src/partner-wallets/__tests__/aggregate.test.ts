@@ -216,10 +216,7 @@ describe('aggregatePayments', () => {
   });
 
   it('adds decimal amounts and cent-sized payment sets exactly before converting the result to numbers', () => {
-    const decimal = aggregate([
-      payment({ id: 1, inputAmount: 0.1 }),
-      payment({ id: 2, inputAmount: 0.2 }),
-    ]);
+    const decimal = aggregate([payment({ id: 1, inputAmount: 0.1 }), payment({ id: 2, inputAmount: 0.2 })]);
     expect(decimal.volume).toBe(0.3);
     expect(decimal.averageVolume).toBe(0.15);
     expect(decimal.buckets.at(-1)?.volume.total).toBe(0.3);
@@ -228,13 +225,26 @@ describe('aggregatePayments', () => {
     expect(decimal.blockchains[0].volume).toBe(0.3);
     expect(decimal.paymentMethods[0].volume).toBe(0.3);
 
-    const cents = aggregate(
-      Array.from({ length: 1001 }, (_, index) => payment({ id: index + 1, inputAmount: 0.01 })),
-    );
+    const cents = aggregate(Array.from({ length: 1001 }, (_, index) => payment({ id: index + 1, inputAmount: 0.01 })));
     expect(cents.volume).toBe(10.01);
     expect(cents.buckets.at(-1)?.volume.total).toBe(10.01);
 
-    expect(aggregate([payment({ inputAmount: 1e21 })]).volume).toBe(1e21);
+    expect(aggregate([payment({ inputAmount: Number.MAX_SAFE_INTEGER / 100 })]).volume).toBe(
+      Number.MAX_SAFE_INTEGER / 100,
+    );
     expect(aggregate([payment({ inputAmount: Number.POSITIVE_INFINITY })]).volume).toBe(0);
+  });
+
+  it('rounds exact totals and averages to cents before converting them to numbers', () => {
+    const roundedTotal = aggregate([payment({ id: 1, inputAmount: 0.005 }), payment({ id: 2, inputAmount: 0 })]);
+    expect(roundedTotal.volume).toBe(0.01);
+    expect(roundedTotal.averageVolume).toBe(0);
+    expect(roundedTotal.buckets.at(-1)?.volume.total).toBe(0.01);
+
+    const roundedAverage = aggregate([payment({ id: 1, inputAmount: 0.01 }), payment({ id: 2, inputAmount: 0.02 })]);
+    expect(roundedAverage.volume).toBe(0.03);
+    expect(roundedAverage.averageVolume).toBe(0.02);
+
+    expect(aggregate([payment({ inputAmount: -0.005 })]).volume).toBe(-0.01);
   });
 });

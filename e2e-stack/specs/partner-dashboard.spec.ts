@@ -338,7 +338,17 @@ test.describe('Partner Wallets dashboard', () => {
     );
     const { accessToken, calls } = await signIn(page);
     const apiPayments = (await (await paymentsResponse).json()) as Array<Record<string, unknown>>;
+    const englishTitle = 'Non-Custodial Partner Program';
+    const germanTitle = 'Non-Custodial Partnerprogramm';
+    await page.getByTestId('lang-de').click();
+    await expect(page.getByText(germanTitle, { exact: true })).toHaveCount(2);
+    await expect(page.getByText(englishTitle, { exact: true })).toHaveCount(0);
     await page.getByTestId('lang-en').click();
+    const matchingTitles = page.getByText(englishTitle, { exact: true });
+    await expect(matchingTitles).toHaveCount(2);
+    await expect(matchingTitles.first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: englishTitle, exact: true })).toBeVisible();
+    await expect(page.getByText(germanTitle, { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
     await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,750\.00 CHF/u);
     await expect(page.getByTestId('kpi-avg')).toHaveText(/Average transaction volume\s*875\.00 CHF/u);

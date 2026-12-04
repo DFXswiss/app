@@ -59,7 +59,8 @@ export interface LoadedPartnerPayments {
 
 export interface PartnerDashboardProps {
   loadPayments: (period: Period, signal: AbortSignal) => Promise<LoadedPartnerPayments>;
-  initialLanguage?: Language;
+  language: Language;
+  onLanguageChange: (language: Language) => void;
   onSignOut?: () => void;
 }
 

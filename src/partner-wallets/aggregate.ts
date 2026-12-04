@@ -1,12 +1,5 @@
 import type { ClientPayment, TransactionState, TransactionType } from '@dfx.swiss/react';
-import type {
-  AggregateOptions,
-  BreakdownRow,
-  Granularity,
-  PartnerSnapshot,
-  Period,
-  TransactionValues,
-} from './types';
+import type { AggregateOptions, BreakdownRow, Granularity, PartnerSnapshot, Period, TransactionValues } from './types';
 
 const DAY = 86_400_000;
 type PaymentMethod = `${NonNullable<ClientPayment['inputPaymentMethod'] | ClientPayment['outputPaymentMethod']>}`;
@@ -48,6 +41,7 @@ interface MutableBucket {
 }
 
 const ZERO_AMOUNT: ExactAmount = { units: BigInt(0), scale: 0 };
+const MAX_SAFE_FIAT_SUM: ExactAmount = { units: BigInt(Number.MAX_SAFE_INTEGER), scale: 2 };
 
 export function paymentRange(now: Date, period: Period): { from: Date; to: Date } {
   const to = new Date(now);
@@ -86,8 +80,7 @@ function addExact(left: ExactAmount, right: ExactAmount): ExactAmount {
   const scale = Math.max(left.scale, right.scale);
   return {
     units:
-      left.units * BigInt(10) ** BigInt(scale - left.scale) +
-      right.units * BigInt(10) ** BigInt(scale - right.scale),
+      left.units * BigInt(10) ** BigInt(scale - left.scale) + right.units * BigInt(10) ** BigInt(scale - right.scale),
     scale,
   };
 }
@@ -97,12 +90,27 @@ function compareExact(left: ExactAmount, right: ExactAmount): number {
   return Number(difference > BigInt(0)) - Number(difference < BigInt(0));
 }
 
+export function isSafeFiatSum(values: number[]): boolean {
+  const sum = values.reduce((total, value) => addExact(total, exactAmount(value)), ZERO_AMOUNT);
+  return compareExact(sum, MAX_SAFE_FIAT_SUM) <= 0;
+}
+
+function roundedCents(value: ExactAmount, count = 1): bigint {
+  const numerator = value.units * BigInt(100);
+  const denominator = BigInt(10) ** BigInt(value.scale) * BigInt(count);
+  const quotient = numerator / denominator;
+  const remainder = numerator % denominator;
+  const absoluteRemainder = remainder < BigInt(0) ? -remainder : remainder;
+  if (absoluteRemainder * BigInt(2) < denominator) return quotient;
+  return quotient + (numerator < BigInt(0) ? BigInt(-1) : BigInt(1));
+}
+
 function exactNumber(value: ExactAmount): number {
-  return Number(value.units) / 10 ** value.scale;
+  return Number(roundedCents(value)) / 100;
 }
 
 function exactAverage(value: ExactAmount, count: number): number {
-  return Number(value.units) / (10 ** value.scale * count);
+  return Number(roundedCents(value, count)) / 100;
 }
 
 function emptyVolume(): MutableBucket['volume'] {
@@ -163,8 +171,7 @@ function sortedRows(rows: Map<string, MutableBreakdownRow>): BreakdownRow[] {
 function sortedFiatRows(rows: Map<string, MutableBreakdownRow>): BreakdownRow[] {
   return [...rows.entries()]
     .sort(
-      ([leftKey, left], [rightKey, right]) =>
-        right.transactions - left.transactions || leftKey.localeCompare(rightKey),
+      ([leftKey, left], [rightKey, right]) => right.transactions - left.transactions || leftKey.localeCompare(rightKey),
     )
     .map(([key, row]) => ({ key, ...row, volume: exactNumber(row.volume) }));
 }

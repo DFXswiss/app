@@ -6,15 +6,23 @@ import { dashboardLanguage, PartnerDashboardController } from 'src/partner-walle
 import { dashboardCopy } from 'src/partner-wallets/copy';
 
 export default function PartnerDashboardScreen(): JSX.Element {
-  const { language: appLanguage } = useSettingsContext();
+  const { availableLanguages, changeLanguage, language: appLanguage } = useSettingsContext();
   const language = dashboardLanguage(appLanguage?.symbol);
   const { getCompanyChallenge, getPayments, signInCompany } = useKycClient();
   const wallet = useMetaMask();
   useLayoutOptions({ title: dashboardCopy(language).title, noMaxWidth: true });
 
+  const onLanguageChange = (nextLanguage: typeof language) => {
+    const selectedAppLanguage = availableLanguages.find(
+      ({ symbol }) => symbol.toLowerCase() === nextLanguage.toLowerCase(),
+    );
+    if (selectedAppLanguage) changeLanguage(selectedAppLanguage);
+  };
+
   return (
     <PartnerDashboardController
       language={language}
+      onLanguageChange={onLanguageChange}
       getCompanyChallenge={getCompanyChallenge}
       getPayments={getPayments}
       signInCompany={signInCompany}

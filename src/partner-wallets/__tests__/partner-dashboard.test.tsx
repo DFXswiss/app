@@ -95,8 +95,16 @@ function deferred<T>() {
 describe('PartnerDashboard', () => {
   it('aggregates loaded payments and handles currency, granularity, language and sign-out controls', async () => {
     const loadPayments = jest.fn().mockResolvedValue(loaded(payments));
+    const onLanguageChange = jest.fn();
     const onSignOut = jest.fn();
-    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="de" onSignOut={onSignOut} />);
+    const { rerender } = render(
+      <PartnerDashboard
+        language="de"
+        loadPayments={loadPayments}
+        onLanguageChange={onLanguageChange}
+        onSignOut={onSignOut}
+      />,
+    );
 
     expect(screen.getByTestId('dashboard-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('100.00 CHF');
@@ -118,19 +126,37 @@ describe('PartnerDashboard', () => {
     expect(loadPayments).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('lang-en'));
+    expect(onLanguageChange).toHaveBeenLastCalledWith('en');
+    expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'de');
+    rerender(
+      <PartnerDashboard
+        language="en"
+        loadPayments={loadPayments}
+        onLanguageChange={onLanguageChange}
+        onSignOut={onSignOut}
+      />,
+    );
     expect(screen.getByTestId('partner-dashboard-root')).toHaveAttribute('lang', 'en');
     expect(screen.getByTestId('currency-status')).toHaveTextContent('Amounts are exact in the selected currency');
     fireEvent.click(screen.getByTestId('lang-fr'));
+    expect(onLanguageChange).toHaveBeenLastCalledWith('fr');
+    rerender(
+      <PartnerDashboard
+        language="fr"
+        loadPayments={loadPayments}
+        onLanguageChange={onLanguageChange}
+        onSignOut={onSignOut}
+      />,
+    );
     expect(screen.getByTestId('partner-title')).toHaveTextContent('Programme partenaire non dépositaire');
     expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('lang-en'));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Se déconnecter' }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
   it('loads once per period and reuses the component-local period cache', async () => {
     const loadPayments = jest.fn((period: Period) => Promise.resolve(loaded(payments, period)));
-    render(<PartnerDashboard loadPayments={loadPayments} />);
+    render(<PartnerDashboard language="de" loadPayments={loadPayments} onLanguageChange={jest.fn()} />);
     await screen.findByTestId('kpi-grid');
 
     fireEvent.click(screen.getByTestId('period-90'));
@@ -149,7 +175,9 @@ describe('PartnerDashboard', () => {
       signals.push(signal);
       return period === 30 ? thirty.promise : ninety.promise;
     });
-    const { unmount } = render(<PartnerDashboard loadPayments={loadPayments} />);
+    const { unmount } = render(
+      <PartnerDashboard language="de" loadPayments={loadPayments} onLanguageChange={jest.fn()} />,
+    );
     fireEvent.click(screen.getByTestId('period-90'));
     expect(signals[0].aborted).toBe(true);
 
@@ -166,7 +194,7 @@ describe('PartnerDashboard', () => {
       .fn()
       .mockRejectedValueOnce(new Error('synthetic'))
       .mockResolvedValueOnce(loaded(payments));
-    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="en" />);
+    render(<PartnerDashboard language="en" loadPayments={loadPayments} onLanguageChange={jest.fn()} />);
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('The partner statistics could not be loaded.');
     expect(error).not.toHaveTextContent('synthetic');
@@ -176,7 +204,13 @@ describe('PartnerDashboard', () => {
   });
 
   it('shows the empty state when the period has no completed payments', async () => {
-    render(<PartnerDashboard loadPayments={jest.fn().mockResolvedValue(loaded([]))} initialLanguage="fr" />);
+    render(
+      <PartnerDashboard
+        language="fr"
+        loadPayments={jest.fn().mockResolvedValue(loaded([]))}
+        onLanguageChange={jest.fn()}
+      />,
+    );
     expect(await screen.findByTestId('dashboard-empty')).toHaveTextContent(
       'Aucune donnée disponible pour cette période.',
     );
@@ -187,7 +221,13 @@ describe('PartnerDashboard', () => {
     'ignores a provider that %s after unmount',
     async (outcome: 'resolve' | 'reject') => {
       const pending = deferred<LoadedPartnerPayments>();
-      const { unmount } = render(<PartnerDashboard loadPayments={jest.fn().mockReturnValue(pending.promise)} />);
+      const { unmount } = render(
+        <PartnerDashboard
+          language="de"
+          loadPayments={jest.fn().mockReturnValue(pending.promise)}
+          onLanguageChange={jest.fn()}
+        />,
+      );
       unmount();
       await act(async () => {
         if (outcome === 'resolve') pending.resolve(loaded(payments));
@@ -206,7 +246,7 @@ describe('PartnerDashboard', () => {
       return response.promise.then(() => result);
     });
 
-    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="en" />);
+    render(<PartnerDashboard language="en" loadPayments={loadPayments} onLanguageChange={jest.fn()} />);
     clock = new Date('2026-12-02T12:00:00.000Z');
     await act(async () => response.resolve());
     expect(await screen.findByTestId('kpi-grid')).toBeInTheDocument();
@@ -220,7 +260,7 @@ describe('PartnerDashboard', () => {
       Promise.resolve(loaded([fetchedPayment], selectedPeriod, clock)),
     );
 
-    render(<PartnerDashboard loadPayments={loadPayments} initialLanguage="en" />);
+    render(<PartnerDashboard language="en" loadPayments={loadPayments} onLanguageChange={jest.fn()} />);
     await screen.findByTestId('kpi-grid');
     expect(screen.getByTestId('partner-metric-chart')).toHaveAttribute('data-to', '2026-12-02T11:00:00.000Z');
 

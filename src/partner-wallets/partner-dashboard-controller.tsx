@@ -19,6 +19,7 @@ interface PaymentQuery {
 
 export interface PartnerDashboardControllerProps {
   language: Language;
+  onLanguageChange: (language: Language) => void;
   getCompanyChallenge: (address: string) => Promise<string>;
   getPayments: (token: string, query: PaymentQuery) => Promise<ClientPayment[]>;
   signInCompany: (address: string, signature: string) => Promise<{ accessToken: string }>;
@@ -51,6 +52,7 @@ function statusCode(error: unknown): number | undefined {
 interface SignedInPartnerDashboardProps {
   getPayments: PartnerDashboardControllerProps['getPayments'];
   language: Language;
+  onLanguageChange: PartnerDashboardControllerProps['onLanguageChange'];
   onSessionExpired: () => void;
   onSignOut: () => void;
   token: string;
@@ -59,6 +61,7 @@ interface SignedInPartnerDashboardProps {
 function SignedInPartnerDashboard({
   getPayments,
   language,
+  onLanguageChange,
   onSessionExpired,
   onSignOut,
   token,
@@ -79,7 +82,8 @@ function SignedInPartnerDashboard({
   return (
     <PartnerDashboard
       loadPayments={loadPartnerPayments}
-      initialLanguage={language}
+      language={language}
+      onLanguageChange={onLanguageChange}
       onSignOut={onSignOut}
     />
   );
@@ -87,6 +91,7 @@ function SignedInPartnerDashboard({
 
 export function PartnerDashboardController({
   language,
+  onLanguageChange,
   getCompanyChallenge,
   getPayments,
   signInCompany,
@@ -173,6 +178,7 @@ export function PartnerDashboardController({
       <SignedInPartnerDashboard
         getPayments={getPayments}
         language={language}
+        onLanguageChange={onLanguageChange}
         onSessionExpired={sessionExpired}
         onSignOut={signOut}
         token={token}

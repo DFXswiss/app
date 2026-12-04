@@ -1,5 +1,5 @@
 import '@fontsource-variable/inter';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { Layout } from '../../src/components/layout';
@@ -51,6 +51,22 @@ function PreviewApp({ children, language }: { children: ReactNode; language: Lan
   );
 }
 
+function PreviewRoot({
+  initialLanguage,
+  renderContent,
+}: {
+  initialLanguage: Language;
+  renderContent: (language: Language, onLanguageChange: (language: Language) => void) => ReactNode;
+}): JSX.Element {
+  const [language, setLanguage] = useState(initialLanguage);
+  const onLanguageChange = (nextLanguage: Language) => {
+    document.documentElement.lang = nextLanguage;
+    setLanguage(nextLanguage);
+  };
+
+  return <PreviewApp language={language}>{renderContent(language, onLanguageChange)}</PreviewApp>;
+}
+
 async function main(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view') ?? 'dashboard';
@@ -65,14 +81,15 @@ async function main(): Promise<void> {
   const mount = document.getElementById('partner-dashboard-preview');
   if (!mount) throw new Error('Preview mount is missing');
 
-  let content: JSX.Element;
+  let renderContent: (language: Language, onLanguageChange: (language: Language) => void) => ReactNode;
   if (view === 'sign-in') {
     const state = params.get('state');
     if (!isSignInState(state)) throw new Error('Unknown or missing sign-in state');
     const fixture = createSignInFixture(fixtureData, state);
-    content = (
+    renderContent = (language, onLanguageChange) => (
       <PartnerDashboardController
-        language={previewLanguage}
+        language={language}
+        onLanguageChange={onLanguageChange}
         getCompanyChallenge={fixture.getCompanyChallenge}
         getPayments={fixture.getPayments}
         signInCompany={fixture.signInCompany}
@@ -89,16 +106,17 @@ async function main(): Promise<void> {
       const result = await provider.loadPayments(period, signal);
       return presentation === 'no-data' ? { ...result, payments: [] } : result;
     };
-    content = (
+    renderContent = (language, onLanguageChange) => (
       <PartnerDashboard
         loadPayments={loadPayments}
-        initialLanguage={previewLanguage}
+        language={language}
+        onLanguageChange={onLanguageChange}
         onSignOut={() => undefined}
       />
     );
   }
 
-  createRoot(mount).render(<PreviewApp language={previewLanguage}>{content}</PreviewApp>);
+  createRoot(mount).render(<PreviewRoot initialLanguage={previewLanguage} renderContent={renderContent} />);
 }
 
 void main().catch((error: unknown) => {

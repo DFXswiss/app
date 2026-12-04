@@ -1,8 +1,25 @@
 import type { ClientPayment } from '@dfx.swiss/react';
-import { InvalidPaymentIdError, loadPayments, PaymentsPaginationError, TooManyPaymentsError } from '../payments-loader';
+import {
+  InvalidPaymentAmountError,
+  InvalidPaymentIdError,
+  loadPayments,
+  PaymentAmountLimitError,
+  PaymentsPaginationError,
+  TooManyPaymentsError,
+} from '../payments-loader';
 
 function payment(id: number, date = new Date('2026-12-01T00:00:00.000Z')): ClientPayment {
   return { id, date } as unknown as ClientPayment;
+}
+
+function completedPayment(id: number, type: 'Buy' | 'Sell', amount: unknown, includeAmount = true): ClientPayment {
+  const amountField = type === 'Buy' ? { inputAmount: amount } : { outputAmount: amount };
+  return {
+    ...payment(id),
+    type,
+    state: 'Completed',
+    ...(includeAmount ? amountField : {}),
+  } as ClientPayment;
 }
 
 describe('loadPayments', () => {
@@ -51,6 +68,54 @@ describe('loadPayments', () => {
       InvalidPaymentIdError,
     );
     expect(getPage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Buy', 'missing', undefined, false],
+    ['Buy', 'null', null, true],
+    ['Buy', 'NaN', NaN, true],
+    ['Buy', 'negative', -1, true],
+    ['Sell', 'missing', undefined, false],
+    ['Sell', 'null', null, true],
+    ['Sell', 'NaN', NaN, true],
+    ['Sell', 'negative', -1, true],
+  ] as const)(
+    'rejects a completed %s with a %s fiat amount',
+    async (type: 'Buy' | 'Sell', _case: string, amount: unknown, includeAmount: boolean) => {
+      const getPage = jest.fn().mockResolvedValue([completedPayment(1, type, amount, includeAmount)]);
+      await expect(loadPayments(getPage, from, to, new AbortController().signal)).rejects.toBeInstanceOf(
+        InvalidPaymentAmountError,
+      );
+    },
+  );
+
+  it('accepts pending payments and completed swaps without an amount', async () => {
+    const pending = { ...payment(1), type: 'Buy', state: 'Processing' } as ClientPayment;
+    const swap = { ...payment(2), type: 'Swap', state: 'Completed' } as ClientPayment;
+    const getPage = jest.fn().mockResolvedValue([pending, swap]);
+    await expect(loadPayments(getPage, from, to, new AbortController().signal)).resolves.toEqual([pending, swap]);
+  });
+
+  it('accepts the safe fiat bound and rejects a sum just above it', async () => {
+    const bound = Number.MAX_SAFE_INTEGER / 100;
+    const atBound = jest
+      .fn()
+      .mockResolvedValue([completedPayment(1, 'Buy', bound / 2), completedPayment(2, 'Sell', bound / 2)]);
+    await expect(loadPayments(atBound, from, to, new AbortController().signal)).resolves.toHaveLength(2);
+
+    const aboveBound = jest
+      .fn()
+      .mockResolvedValue([completedPayment(1, 'Buy', bound), completedPayment(2, 'Sell', 0.02)]);
+    await expect(loadPayments(aboveBound, from, to, new AbortController().signal)).rejects.toBeInstanceOf(
+      PaymentAmountLimitError,
+    );
+  });
+
+  it('rejects a completed buy with an exponent-notation amount above the safe fiat bound', async () => {
+    const getPage = jest.fn().mockResolvedValue([completedPayment(1, 'Buy', 1e21)]);
+    await expect(loadPayments(getPage, from, to, new AbortController().signal)).rejects.toBeInstanceOf(
+      PaymentAmountLimitError,
+    );
   });
 
   it.each([NaN, Infinity])('fails closed when a payment id is not finite (%s)', async (id: number) => {

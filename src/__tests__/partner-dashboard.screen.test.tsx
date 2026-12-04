@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { LayoutConfig } from 'src/contexts/layout-config.context';
 import type { PartnerDashboardProps } from 'src/partner-wallets/types';
 import { setupLanguages } from 'src/translations';
 
@@ -8,7 +9,19 @@ const mockGetPayments = jest.fn();
 const mockIsInstalled = jest.fn();
 const mockRequestAccount = jest.fn();
 const mockSign = jest.fn();
-const mockSettings = { language: { symbol: 'DE' } };
+const mockChangeLanguage = jest.fn();
+const mockUseLayoutOptions = jest.fn();
+const mockAvailableLanguages = [
+  { id: 1, name: 'Deutsch', symbol: 'DE' },
+  { id: 2, name: 'English', symbol: 'eN' },
+  { id: 3, name: 'Français', symbol: 'FR' },
+  { id: 4, name: 'Italiano', symbol: 'IT' },
+];
+const mockSettings = {
+  availableLanguages: mockAvailableLanguages,
+  changeLanguage: mockChangeLanguage,
+  language: { symbol: 'DE' },
+};
 let mockPaymentAbortController = new AbortController();
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -29,7 +42,7 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
-  useLayoutOptions: () => undefined,
+  useLayoutOptions: (options: LayoutConfig) => mockUseLayoutOptions(options),
 }));
 
 jest.mock('src/hooks/wallets/metamask.hook', () => ({
@@ -41,9 +54,9 @@ jest.mock('src/hooks/wallets/metamask.hook', () => ({
 }));
 
 jest.mock('src/partner-wallets/partner-dashboard', () => ({
-  PartnerDashboard: ({ loadPayments, initialLanguage, onSignOut }: PartnerDashboardProps) => (
+  PartnerDashboard: ({ language, loadPayments, onLanguageChange, onSignOut }: PartnerDashboardProps) => (
     <section>
-      <h1>Dashboard {initialLanguage}</h1>
+      <h1>Dashboard {language}</h1>
       <button
         type="button"
         onClick={() => {
@@ -58,6 +71,12 @@ jest.mock('src/partner-wallets/partner-dashboard', () => ({
         onClick={() => void loadPayments(30, mockPaymentAbortController.signal).catch(() => undefined)}
       >
         load-payments
+      </button>
+      <button type="button" onClick={() => onLanguageChange('en')}>
+        dashboard-language-en
+      </button>
+      <button type="button" onClick={() => onLanguageChange('es' as PartnerDashboardProps['language'])}>
+        dashboard-language-unknown
       </button>
     </section>
   ),
@@ -99,6 +118,8 @@ describe('PartnerDashboardScreen', () => {
     mockIsInstalled.mockReset().mockReturnValue(true);
     mockRequestAccount.mockReset().mockResolvedValue('0xSyntheticCompany');
     mockSign.mockReset().mockResolvedValue('0xSyntheticSignature');
+    mockChangeLanguage.mockReset();
+    mockUseLayoutOptions.mockReset();
     mockPaymentAbortController = new AbortController();
     storageSet = jest.spyOn(Storage.prototype, 'setItem');
   });
@@ -141,6 +162,32 @@ describe('PartnerDashboardScreen', () => {
       'No browser wallet found. Install MetaMask or a compatible wallet.',
     );
     expect(mockRequestAccount).not.toHaveBeenCalled();
+  });
+
+  it('changes the app language from the dashboard and ignores an unavailable language', async () => {
+    render(<PartnerDashboardScreen />);
+    await signIn();
+
+    fireEvent.click(screen.getByRole('button', { name: 'dashboard-language-en' }));
+    expect(mockChangeLanguage).toHaveBeenCalledWith(mockAvailableLanguages[1]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'dashboard-language-unknown' }));
+    expect(mockChangeLanguage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the navigation title on the current settings language', () => {
+    const { rerender } = render(<PartnerDashboardScreen />);
+    expect(mockUseLayoutOptions).toHaveBeenLastCalledWith({
+      title: 'Non-Custodial Partnerprogramm',
+      noMaxWidth: true,
+    });
+
+    mockSettings.language.symbol = 'EN';
+    rerender(<PartnerDashboardScreen />);
+    expect(mockUseLayoutOptions).toHaveBeenLastCalledWith({
+      title: 'Non-Custodial Partner Program',
+      noMaxWidth: true,
+    });
   });
 
   it('maps an unregistered company address to its dedicated message', async () => {

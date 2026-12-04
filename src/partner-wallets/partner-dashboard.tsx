@@ -28,10 +28,10 @@ const GRANULARITIES: Granularity[] = ['day', 'week', 'month'];
 
 export function PartnerDashboard({
   loadPayments,
-  initialLanguage = 'de',
+  language,
+  onLanguageChange,
   onSignOut,
 }: PartnerDashboardProps): JSX.Element {
-  const [language, setLanguage] = useState<Language>(initialLanguage);
   const [currency, setCurrency] = useState<Currency>('CHF');
   const [period, setPeriod] = useState<Period>(30);
   const [granularity, setGranularity] = useState<Granularity>('day');
@@ -102,7 +102,7 @@ export function PartnerDashboard({
               ariaLabel={copy.language}
               value={language}
               options={LANGUAGES.map((value) => ({ value, label: value.toUpperCase(), testId: `lang-${value}` }))}
-              onChange={setLanguage}
+              onChange={onLanguageChange}
               className="partner-language-switcher"
               testId="language-switcher"
             />
