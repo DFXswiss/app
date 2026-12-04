@@ -32,7 +32,7 @@ export function isAuthorization([name]: [string, string]): boolean {
   return name.toLowerCase() === 'authorization';
 }
 
-function requestUrl(input: RequestInfo | URL): string {
+export function requestUrl(input: RequestInfo | URL): string {
   return typeof input === 'object' && 'url' in input ? input.url : String(input);
 }
 

@@ -482,17 +482,20 @@ describe('WalletContextProvider param sessions', () => {
       beforeEach(() => {
         mockFetch = jest.fn();
         window.fetch = mockFetch;
+        // Like the SDK, a new session is stored at once and sent with every later request.
+        mockUpdateSession.mockImplementation((token: string) => localStorage.setItem(SESSION_KEY, token));
       });
 
       afterEach(() => {
         cleanup();
         window.fetch = originalFetch;
+        mockUpdateSession.mockReset();
       });
 
-      async function sendWithLinkSession(): Promise<Response | undefined> {
+      async function sendWithLinkSession(url = USER_URL): Promise<Response | undefined> {
         let response: Response | undefined;
         await act(async () => {
-          response = await window.fetch(USER_URL, { headers: { Authorization: 'Bearer jwt.same-account' } });
+          response = await window.fetch(url, { headers: { Authorization: 'Bearer jwt.same-account' } });
         });
         return response;
       }
@@ -501,12 +504,15 @@ describe('WalletContextProvider param sessions', () => {
         launchSameAccount('?session=jwt.same-account');
         mockAppParams = { session: 'jwt.same-account' };
         const { rerender } = await ready();
-        // The SDK stored the link session and sends it with its first request.
-        localStorage.setItem(SESSION_KEY, 'jwt.same-account');
+        expect(localStorage.getItem(SESSION_KEY)).toBe('jwt.same-account');
         const retried = { status: 200, ok: true } as Response;
+        // A public endpoint answers 200 to the rejected session before GET user answers 401.
+        mockFetch.mockResolvedValueOnce({ status: 200, ok: true } as Response);
         mockFetch.mockResolvedValueOnce({ status: 401, ok: false } as Response).mockResolvedValueOnce(retried);
 
+        expect((await sendWithLinkSession('https://api.example/v1/asset'))?.status).toBe(200);
         expect(await sendWithLinkSession()).toBe(retried);
+        expect(localStorage.getItem(SESSION_KEY)).toBe('visitor-session');
         expect(mockUpdateSession).toHaveBeenLastCalledWith('visitor-session');
         expect(mockStoredWalletSet).toHaveBeenLastCalledWith(WalletType.META_MASK);
         expect(mockFetch).toHaveBeenLastCalledWith(USER_URL, {
@@ -527,7 +533,6 @@ describe('WalletContextProvider param sessions', () => {
         launchSameAccount('?session=jwt.same-account');
         mockAppParams = { session: 'jwt.same-account' };
         await ready();
-        localStorage.setItem(SESSION_KEY, 'jwt.same-account');
         mockFetch.mockResolvedValue({ status: 200, ok: true } as Response);
 
         await sendWithLinkSession();

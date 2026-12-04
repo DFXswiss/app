@@ -404,9 +404,19 @@ test.describe('Cross-cutting', () => {
         const [header, payload] = visitor.jwt.split('.');
         const forged = `${header}.${payload}.${'A'.repeat(43)}`;
         const signIns = recordSignIns(page);
+        // Public endpoints answer 200 also to the forged session; only GET user proves or refutes it. Wait for the
+        // API's 401 to that request instead of relying on the order of the answers.
+        const userRejected = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            /\/v\d+\/user\/?$/.test(new URL(response.url()).pathname) &&
+            response.request().headers()['authorization'] === `Bearer ${forged}`,
+          { timeout: 15000 },
+        );
 
         await page.goto(`/buy?session=${encodeURIComponent(forged)}`);
 
+        expect((await userRejected).status(), 'the API rejects the forged session').toBe(401);
         await expectParamStripped(page, 'session');
         await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
         await expect

@@ -1,6 +1,6 @@
 import { jwtDecode } from 'jwt-decode';
 import { clearLoginSessionStorage, storageGet } from './safe-storage';
-import { headerList, isAuthorization, isSameAddress } from './session-renewal';
+import { headerList, isAuthorization, isSameAddress, requestUrl } from './session-renewal';
 
 // The SDK keeps the session it sends as the Bearer token under this key; the app keeps the active wallet next to it.
 const SESSION_KEY = 'dfx.authenticationToken';
@@ -175,12 +175,23 @@ function bearerToken(init: RequestInit | undefined): string | undefined {
   return authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined;
 }
 
+// The user of the session: the API answers it only for a session it has authenticated. The SDK sends the session with
+// every request, and public endpoints (assets, fiats, languages, countries) answer 200 also for a session the API
+// rejects, so only this answer proves that the API accepted the link session.
+const USER_PATH = /\/v\d+\/user\/?(\?|$)/;
+
+function provesSession(input: RequestInfo | URL, init: RequestInit | undefined): boolean {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  return method === 'GET' && USER_PATH.test(requestUrl(input));
+}
+
 /**
- * Watches the requests sent with a same-account link session (checkLinkSession). The first successful answer accepts
- * it and drops the kept session. A 401 rejects it: `restore` installs the kept session again and the request is sent
- * once more with it, so the SDK never sees the 401 and does not log out; later requests that still carry the rejected
- * link session are answered the same way. A 401 of a link session that another login has replaced already reaches the
- * caller unchanged.
+ * Watches the requests sent with a same-account link session (checkLinkSession). A successful answer to `GET user`
+ * accepts it and drops the kept session; successful answers of other endpoints prove nothing and change nothing. A 401
+ * rejects it: `restore` installs the kept session again and the request is sent once more with it, so the SDK never
+ * sees the 401 and does not log out; later requests that still carry the rejected link session are answered the same
+ * way while the kept session is the current one. A 401 of a link session that another login has replaced already, and
+ * a late 401 after the visitor left the kept session, reach the caller unchanged.
  */
 export function installLinkSessionCheck(
   restore: (replaced: ReplacedSession, rejectedToken: string) => void,
@@ -194,7 +205,7 @@ export function installLinkSessionCheck(
     if (!check || bearerToken(init) !== check.token) return response;
 
     if (response.status !== 401) {
-      if (response.ok && !check.rejected) linkSessionCheck = undefined;
+      if (response.ok && !check.rejected && provesSession(input, init)) linkSessionCheck = undefined;
       return response;
     }
 
@@ -203,6 +214,7 @@ export function installLinkSessionCheck(
       check.rejected = true;
       restore(check.replaced, check.token);
     }
+    if (currentSession() !== check.replaced.token) return response;
 
     const headers = headerList(init?.headers).filter((header) => !isAuthorization(header));
     headers.push(['Authorization', `Bearer ${check.replaced.token}`]);
