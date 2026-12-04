@@ -14,7 +14,7 @@
 
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Page } from '@playwright/test';
+import { chromium, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { ethers } from 'ethers';
 import {
   completeMailLogin,
@@ -184,6 +184,112 @@ async function expectSignedAsIssued(
   const info = exchange.infos[exchange.infos.length - 1];
   expect(signedText).toBe(info.challenge ?? info.message);
   expect(exchange.bodies[0].challenge).toBe(info.challenge);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+function appManifest(value: unknown): { url: string; data: string } {
+  if (!isRecord(value) || typeof value.url !== 'string' || typeof value.data !== 'string') {
+    throw new Error('Page.getAppManifest returned no url and data');
+  }
+  return { url: value.url, data: value.data };
+}
+
+function manifestLinkHref(html: string): string {
+  const tags = html.match(/<link\b[^>]*>/gi) ?? [];
+  const hrefs: Array<string | undefined> = [];
+  for (const tag of tags) {
+    const rel = /(?:^|\s)rel\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    if ((rel?.[1] ?? rel?.[2]) !== 'manifest') continue;
+    const href = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    hrefs.push(href?.[1] ?? href?.[2]);
+  }
+  if (hrefs.length !== 1) {
+    throw new Error(`expected exactly one rel="manifest" link, found ${hrefs.length}`);
+  }
+  const href = hrefs[0];
+  if (href === undefined) throw new Error('the manifest link has no href');
+  return href;
+}
+
+function manifestIdFrom(data: string, manifestUrl: string): string {
+  const parsed: unknown = JSON.parse(data);
+  if (!isRecord(parsed)) throw new Error('wallet manifest is not an object');
+  const id = typeof parsed.id === 'string' ? parsed.id : undefined;
+  const startUrl = typeof parsed.start_url === 'string' ? parsed.start_url : undefined;
+  const relative = id ?? startUrl;
+  if (relative === undefined) throw new Error('wallet manifest has neither id nor start_url');
+  return new URL(relative, manifestUrl).href;
+}
+
+function walletPageTargetIds(value: unknown): readonly string[] {
+  if (!isRecord(value)) return [];
+  const infos = value.targetInfos;
+  if (!isUnknownArray(infos)) return [];
+  const ids: string[] = [];
+  infos.forEach((info: unknown) => {
+    if (!isRecord(info) || info.type !== 'page' || typeof info.url !== 'string' || typeof info.targetId !== 'string') {
+      return;
+    }
+    try {
+      if (normPath(new URL(info.url).pathname) === '/wallet') ids.push(info.targetId);
+    } catch {
+      // A target with an unparsable URL is not the launched app.
+    }
+  });
+  return ids;
+}
+
+async function installAndLaunchAtWallet(page: Page, browser: Browser): Promise<void> {
+  // Safari reads the manifest from the HTML at load, so the server must send the wallet manifest link in the document itself.
+  const response = await page.request.get(page.url());
+  expect(response.ok(), `GET ${page.url()} returned ${response.status()}`).toBe(true);
+  expect(response.headers()['content-type'] ?? '').toContain('text/html');
+  expect(manifestLinkHref(await response.text())).toBe('/wallet-manifest.json');
+  const pageSession: CDPSession = await page.context().newCDPSession(page);
+  const manifest = appManifest(await pageSession.send('Page.getAppManifest'));
+  expect(manifest.url).toBe(`${PASSKEY_PAGE_ORIGIN}/wallet-manifest.json`);
+  const manifestId = manifestIdFrom(manifest.data, manifest.url);
+  const browserSession = await browser.newBrowserCDPSession();
+  try {
+    await browserSession.send('PWA.install', { manifestId, installUrlOrBundleUrl: page.url() });
+    // The installing page may itself be at /wallet. Only a target that was not there yet can be the app PWA.launch
+    // opened at the manifest start URL.
+    const already = new Set(walletPageTargetIds(await browserSession.send('Target.getTargets')));
+    await browserSession.send('PWA.launch', { manifestId });
+    await expect
+      .poll(
+        async () =>
+          walletPageTargetIds(await browserSession.send('Target.getTargets')).some((id) => !already.has(id)),
+        { timeout: 15000 },
+      )
+      .toBe(true);
+  } finally {
+    try {
+      await browserSession.send('PWA.uninstall', { manifestId });
+    } catch {
+      // A failed install leaves nothing to remove.
+    }
+  }
+}
+
+async function withOwnChromium(run: (page: Page, browser: Browser) => Promise<void>): Promise<void> {
+  const browser = await chromium.launch({ channel: 'chromium' });
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await isolateFromExternalHosts(page);
+    await installVirtualPasskey(page);
+    await run(page, browser);
+  } finally {
+    await browser.close();
+  }
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -838,6 +944,16 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+  });
+
+  test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
+    test.setTimeout(120000);
+    await ensurePasskeyPage();
+    await withOwnChromium(async (page, browser) => {
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/send?lang=en&feature=Passkey`);
+      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await installAndLaunchAtWallet(page, browser);
+    });
   });
 
   test('/wallet/tx/:txid opened directly asks for the passkey and stays on the transaction URL', async ({ page }) => {
