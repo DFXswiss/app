@@ -1025,14 +1025,35 @@ test.describe('Passkey wallet design', () => {
     await page.route('**/v1/wallet/revoke/finish', (route) =>
       fulfillJson(route, { statusCode: 409, code: 'LastCredential', message: 'LastCredential' }, 409),
     );
+    const finish = page.waitForRequest((request) => request.url().endsWith('/v1/wallet/revoke/finish'));
     await dialog.getByLabel('I understand that this cannot be undone.').check();
     await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+    // Another passkey was listed, so the app asks wallet-api without the confirmation for the last one.
+    expect((await finish).postDataJSON()).not.toHaveProperty('confirmLast');
     await expect(dialog.getByRole('alert')).toHaveText(
       'This is now your only passkey. Read the warning and confirm again.',
     );
     await expect(dialog.getByTestId('passkey-revoke-last')).toBeVisible();
     await expect(dialog.getByLabel('I understand that this cannot be undone.')).not.toBeChecked();
     await expect(page).toHaveScreenshot('passkey-wallet-revoke-now-last.png');
+  });
+
+  test('keeps the words button of the last-passkey warning disabled while the block runs', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Block passkey' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    await expect(dialog.getByTestId('passkey-revoke-last')).toBeVisible();
+    // wallet-api does not answer yet: the sheet stays busy.
+    await page.route('**/v1/wallet/revoke/finish', () => undefined);
+    const finish = page.waitForRequest((request) => request.url().endsWith('/v1/wallet/revoke/finish'));
+    await dialog.getByLabel('I understand that this cannot be undone.').check();
+    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+    expect((await finish).postDataJSON()).toMatchObject({ confirmLast: true });
+    await expect(dialog.getByRole('button', { name: 'Show recovery words now' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+    await expect(page).toHaveScreenshot('passkey-wallet-revoke-last-busy.png');
   });
 
   test('shows the currency and language choice of the settings', async ({ page }) => {
