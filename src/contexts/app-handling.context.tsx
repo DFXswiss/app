@@ -269,6 +269,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       return undefined;
     }
   });
+  // the address bar of the standalone app; a widget's address bar is the host page's and is not read
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
 
@@ -319,7 +320,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   function setParameters(params: Partial<AppParams>) {
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      storeQueryParams.set(removeRedirectUri(removeNonStorageParams(updatedParams)));
+      // a widget keeps its parameters in memory only (see loadQueryParams)
+      if (!props.params) storeQueryParams.set(removeRedirectUri(removeNonStorageParams(updatedParams)));
       return updatedParams;
     });
   }
@@ -336,11 +338,16 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     const queryParams = extractUrlParams(props.params);
     const storeParams = removeNonStorageParams(queryParams);
 
-    const storedParams = storeQueryParams.get();
-    if (paramsIsNotEmpty(storeParams)) {
-      storeQueryParams.set(removeRedirectUri(storeParams));
-    } else {
-      Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
+    // A widget or library instance neither stores nor restores parameters: the stored ones belong to the host page's
+    // origin and may come from an earlier mount, an earlier customer or the host URL of an older version (redirect,
+    // type, prefill data), so only the embedder's attributes of this mount apply.
+    if (!props.params) {
+      const storedParams = storeQueryParams.get();
+      if (paramsIsNotEmpty(storeParams)) {
+        storeQueryParams.set(removeRedirectUri(storeParams));
+      } else {
+        Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
+      }
     }
 
     // standalone only: after a reload in the same session, the redirect URI comes from the session store; a widget
@@ -374,14 +381,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     removeUrlParams(query);
   }
 
+  // A widget or library instance takes its parameters only from what the embedder configures: the host page's
+  // own URL query belongs to whoever wrote the link to that page, so it never sets the session, redirect or type.
   function extractUrlParams(params?: AppParams): AppParams {
     return params
-      ? {
-          session: getParameter(query, 'session'),
-          redirect: getParameter(query, 'redirect'),
-          type: getParameter(query, 'type'),
-          ...extractWidgetParams(params),
-        }
+      ? extractWidgetParams(params)
       : {
           ...(Object.fromEntries(
             Object.entries(APP_PARAM_URL_NAMES).map(([key, name]) => [key, getParameter(query, name)]),
@@ -407,7 +411,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     );
   }
 
+  // standalone only: a widget read nothing from the host page's address bar, so it leaves that address alone
   function removeUrlParams(query: URLSearchParams) {
+    if (props.params) return;
     if (urlParamsToRemove.map((param) => query.has(param)).every((b) => !b)) return;
     urlParamsToRemove.forEach((param) => query.delete(param));
 

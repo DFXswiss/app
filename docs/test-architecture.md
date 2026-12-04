@@ -1451,6 +1451,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
   fill and submit a form inside the shadow tree, which Playwright cannot reach.
+- **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
+  The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
+  `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
+  the fix stored them) into the host page's `localStorage` as the starting state, and judge "logged in" by API
+  requests carrying that token, by that key and by `dfx.srv.activeWallet`, never inside the closed shadow tree. That
+  a host-URL `redirect` or `type`, a stored `redirect` or prefill data, or a host-URL `?feature=` changes nothing is
+  proven by the unit tests (`app-handling-context.test.tsx`, `feature-flag.test.ts`) only. A green run does not
+  prove which screen the widget shows, that a stored `redirect` does not navigate it, or that a real earlier widget
+  version wrote those values.
 - **The sell-info visuals answer the API themselves.** `e2e/sell-info.spec.ts` passes a synthetic unsigned JWT
   (`alg: none`, role User, Ethereum wallet address, expiry one hour ahead) as `session`, so it needs no live login,
   and fulfils the bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
