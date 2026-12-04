@@ -253,7 +253,9 @@ describe('PasskeySendPanel', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Your balance is not enough for this (including the network fee).');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your balance is not enough for this (including the network fee).',
+    );
     expect(screen.queryByText('InsufficientFunds')).not.toBeInTheDocument();
   });
 
