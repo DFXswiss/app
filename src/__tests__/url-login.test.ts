@@ -1,3 +1,6 @@
+// The error reporter pulls in the SDK, which Jest does not transform; storage itself stays real.
+jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
+
 import {
   getPendingUrlLogin,
   keepCurrentLogin,
