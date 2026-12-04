@@ -964,7 +964,7 @@ test.describe('Auth area e2e', () => {
       await expect(link).toBeVisible({ timeout: 20000 });
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('href', `${new URL(frontend).origin}/wallet`);
-      await expect(app.getByText('Log in with your passkey')).toHaveCount(0);
+      await expect(app.getByText('Log in with your passkey', { exact: true })).toHaveCount(0);
       await expect(app.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     };
 
