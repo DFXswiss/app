@@ -929,7 +929,7 @@ describe('PaymentLinkProvider', () => {
         const context = await readyToPay(ethAsset, { uri: 'ethereum:coin' });
         mockEvmDecodeUri.mockReturnValue({ address: '0xshop', amount: '2000' });
         mockMetaMask.createTransaction.mockResolvedValue('0xtx');
-        const fetchImplementation = mockFetchJson.getMockImplementation()!;
+        const fetchImplementation = mockFetchJson.getMockImplementation() as (target: string | URL) => Promise<unknown>;
         mockFetchJson.mockImplementation(async (target: string | URL) => {
           if (target.toString().includes('/lnurlp/tx/')) throw new Error('Quote expired');
           return fetchImplementation(target);
@@ -941,6 +941,55 @@ describe('PaymentLinkProvider', () => {
         expect(context.current().metaMaskError).toBeUndefined();
         expect(context.current().isMetaMaskSubmitted).toBe(true);
         expect(mockMetaMask.createTransaction).toHaveBeenCalledTimes(1);
+      });
+
+      async function sent() {
+        const context = await readyToPay(ethAsset, { uri: 'ethereum:coin' });
+        mockEvmDecodeUri.mockReturnValue({ address: '0xshop', amount: '2000' });
+        mockMetaMask.createTransaction.mockResolvedValue('0xtx');
+        await act(async () => context.current().payWithMetaMask());
+        expect(context.current().isMetaMaskSubmitted).toBe(true);
+        return context;
+      }
+
+      it('offers the payment again once it ended without completion', async () => {
+        const context = await sent();
+        const onWait = mockWaitPolling.init.mock.calls[0][1];
+
+        act(() => onWait({ status: 'Pending' }));
+        expect(context.current().isMetaMaskSubmitted).toBe(true);
+
+        act(() => onWait({ status: 'Expired' }));
+        await waitFor(() => expect(context.current().isMetaMaskSubmitted).toBe(false));
+      });
+
+      it('keeps the sent state for a new quote of the same payment and drops it for a new payment', async () => {
+        const context = await sent();
+        const routes: Route[] = [['/lnurlp/cb/', { uri: 'ethereum:coin' }]];
+
+        routeFetchJson([
+          [
+            '/paymentLink/payment',
+            quoted({
+              quote: { id: 'quote-2', payment: 'pay-1', expiration: new Date(Date.now() + 600000).toISOString() },
+            }),
+          ],
+          ...routes,
+        ]);
+        await act(async () => context.current().fetchPayRequest(STORED_URL));
+        expect(context.current().isMetaMaskSubmitted).toBe(true);
+
+        routeFetchJson([
+          [
+            '/paymentLink/payment',
+            quoted({
+              quote: { id: 'quote-3', payment: 'pay-2', expiration: new Date(Date.now() + 600000).toISOString() },
+            }),
+          ],
+          ...routes,
+        ]);
+        await act(async () => context.current().fetchPayRequest(STORED_URL));
+        await waitFor(() => expect(context.current().isMetaMaskSubmitted).toBe(false));
       });
 
       it('reports a transfer the wallet did not send and keeps the payment open', async () => {

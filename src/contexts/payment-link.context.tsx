@@ -129,6 +129,15 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const [isMetaMaskSubmitted, setIsMetaMaskSubmitted] = useState(false);
   const [metaMaskError, setMetaMaskError] = useState<string>();
 
+  // A sent transfer belongs to its payment: a new payment on the page (a public link), or a payment that ended without
+  // completion, may be paid again. A new quote of the same payment keeps it, so the transfer is not paid twice.
+  const payRequestPayment = hasQuote(payRequest) ? payRequest.quote.payment : undefined;
+  useEffect(() => setIsMetaMaskSubmitted(false), [payRequestPayment]);
+  useEffect(() => {
+    if (paymentStatus !== PaymentLinkPaymentStatus.PENDING && paymentStatus !== PaymentLinkPaymentStatus.COMPLETED)
+      setIsMetaMaskSubmitted(false);
+  }, [paymentStatus]);
+
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
 
   const callbackUrl = useRef<string>();
