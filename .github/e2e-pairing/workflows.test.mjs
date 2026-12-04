@@ -590,27 +590,29 @@ test('docs name what a merge conflict leaves to the 30-minute reconcile', () => 
   }
 });
 
-test('a pull-request event of a fork never reaches the job that mints the App token', () => {
+test('a signal run of a fork pull request or of another event never reaches the job that mints the App token', () => {
+  // Only pull_request and push signal runs of this repository's own branches reach the
+  // resolve job; a fork pull request's signal run is skipped before the App token is minted.
   const workflow = read('.github/workflows/e2e-paired.yml');
   const resolve = job(workflow, 'resolve');
   const condition = resolve.split('\n').find((line) => line.startsWith('    if: '));
   assert.equal(
     condition,
-    "    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository))",
+    "    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_repository.full_name == github.repository))",
   );
   assert.equal((resolve.match(/private-key:/g) || []).length, 1, 'resolve mints exactly one App token');
   assert.ok(
     resolve.indexOf(condition) < resolve.indexOf('private-key:'),
     'the job condition guards the step that reads the private key',
   );
-  // No other job of the coordinator reads the key on a pull-request event.
+  // No other job of the coordinator reads the key on a signal run (workflow_run).
   for (const name of ['run', 'publish', 'reconcile']) {
     const text = job(workflow, name);
     if (/E2E_PAIR_APP_PRIVATE_KEY/.test(text)) {
       assert.match(
         text,
         /github\.event_name != 'workflow_run'|github\.event_name == 'schedule'/,
-        `${name} reads the key only outside a pull-request event`,
+        `${name} reads the key only outside a signal run`,
       );
     }
   }
