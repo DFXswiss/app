@@ -291,6 +291,13 @@ async function installSupportRoutes(page: Page): Promise<void> {
 test.describe('RealUnit Support dashboards - Visual Regression Tests', () => {
   const token = jwt();
 
+  // The list shows how long a customer has waited (hours since lastMessageDate), so the browser clock is
+  // fixed a few days after the fixture dates; with the real clock the baseline would change every hour.
+  // The token's exp (an hour after the real time) stays in the future of this clock.
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2024-01-08T12:00:00.000Z'));
+  });
+
   test('list screen groups open issues (awaiting reply / answered)', async ({ page }) => {
     await installSupportRoutes(page);
 

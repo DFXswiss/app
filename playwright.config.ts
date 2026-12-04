@@ -65,8 +65,15 @@ export default defineConfig({
     timeout: process.env.CI ? 15000 : 5000,
     // threshold: Playwright's default per-pixel colour distance (YIQ), written out because it is the only
     // tolerance of the gate: it absorbs anti-aliasing noise; a pixel beyond it fails. Gate specs cannot
-    // change it (scripts/visual/gate.cjs).
-    toHaveScreenshot: { animations: 'disabled', caret: 'hide', scale: 'css', threshold: 0.2 },
+    // change it (scripts/visual/gate.cjs). stylePath hides what differs between runner machines although the
+    // page is the same (e2e/visual/screenshot.css says what and why).
+    toHaveScreenshot: {
+      animations: 'disabled',
+      caret: 'hide',
+      scale: 'css',
+      threshold: 0.2,
+      stylePath: './e2e/visual/screenshot.css',
+    },
   },
   use: {
     baseURL: 'http://localhost:3001',

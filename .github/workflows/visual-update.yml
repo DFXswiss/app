@@ -25,8 +25,8 @@
 # rewrite a file that comes out identical, so a time stamp could not tell). The commit then adds what is
 # new or differs from the committed file, removes the linux files no test takes any more, and removes
 # the `*-chromium-darwin.png` baselines of every rendered spec (macOS baselines from before the gate).
-# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). A push made
-# with the workflow token starts no workflow, so the next push of the branch (or
+# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). GitHub holds
+# the workflow runs of these commits for a maintainer's approval, so the next push of the branch (or
 # `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
 #
 # The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever

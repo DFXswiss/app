@@ -522,9 +522,15 @@ hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
 copies in `e2e/fixtures/external/<host>/<path>`. A picture without a copy fails
 the test with its address, so a broken picture never becomes a baseline: add the
 copy (`VISUAL_RECORD_EXTERNAL=<file>` lists every missing one in a full run
-instead of failing). A spec that
-shows the date of today fixes the clock (`page.clock`) at an instant, so the
-result does not depend on the runner's time zone.
+instead of failing). The fixture also fails a test when the dev server's error
+overlay ("Uncaught runtime errors") is open at its end: the app threw, and a
+baseline of the overlay would test no page. A spec that shows the date of today,
+or a time span up to now (for example how long a customer has waited), fixes the
+clock (`page.clock`) at an instant, so the result depends neither on the
+runner's time zone nor on the hour of the run. `e2e/visual/screenshot.css` is
+applied to every screenshot: it hides what differs between runner machines
+although the page is the same (the moving arc of the loading spinner, frozen as
+a dot of a few pixels), each rule with its reason.
 
 #### What runs where
 
@@ -581,9 +587,10 @@ commit in your pull request:
   workflow file, only people with write access change). It removes the label
   when it starts, so adding the label again starts the next update whatever the
   outcome.
-- GitHub starts no workflow for a push made with the workflow token: push your
-  next commit (or run `gh workflow run visual.yml --ref <branch>`) to run the
-  gate on the new head.
+- GitHub does not run the workflows of the baseline commits by itself: their
+  runs wait for a maintainer's approval ("requires action"). Push your next
+  commit (or run `gh workflow run visual.yml --ref <branch>`) to run the gate on
+  the new head.
 - A pull request from a fork cannot use the label. Its author runs the same
   workflow in the fork
   (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
