@@ -116,7 +116,10 @@ The Pages project `dfx-app-stg` and its custom domain must exist before the firs
 Each deploy job runs only on the branch of its row, also when it is started by hand (`workflow_dispatch`), and
 declares a GitHub Actions environment: `development`, `staging` and `production`; the handbook deploy
 (`.github/workflows/handbook-deploy.yaml`, `develop`) uses `handbook`. Administrators keep the deploy secrets in
-these environments, not at repository level, each with a deployment-branch policy limited to its branch.
+these environments, not at repository level, each with a deployment-branch policy limited to its branch. A
+Cloudflare Pages token cannot be limited to one Pages project, so `dfx-app-prd` lives in a Cloudflare account of its
+own: only `production` holds a token of that account, and `staging` and `development` hold tokens of the other
+account only.
 
 DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
 host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
