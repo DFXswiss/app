@@ -136,6 +136,13 @@ async function installSyntheticApi(
       return;
     }
 
+    // The app reports a failed request to the API whenever it has an API address (as in the visual gate
+    // and in production): the error report is no data request of the screen.
+    if (request.method() === 'POST' && path === '/v1/log/clientError') {
+      await fulfillJson(route, {});
+      return;
+    }
+
     unexpectedRequests.push(`${request.method()} ${path}`);
     await route.fulfill({
       status: 501,
