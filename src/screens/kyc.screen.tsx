@@ -92,6 +92,7 @@ import { useWalletContext } from '../contexts/wallet.context';
 import { useGeoLocation } from '../hooks/geo-location.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
+import { kycPrefillAddresses, useKycPrefill, useMailPrefill } from '../hooks/kyc-prefill.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { createKeyedSerial } from '../util/single-flight';
@@ -367,7 +368,7 @@ interface KycContentProps {
 
 function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { clearParams } = useNavigation();
-  const { translate, changeLanguage, processingKycData } = useSettingsContext();
+  const { translate, changeLanguage } = useSettingsContext();
   const { reloadUser } = useUserContext();
   const { getKycInfo, continueKyc, startStep, addTransferClient, cancelStep } = useKyc();
   const { nameToString } = useKycHelper();
@@ -418,14 +419,14 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   useEffect(() => {
     if (params.autoStart !== 'true') {
       setIsAutoStarting(false);
-    } else if (!processingKycData) {
+    } else {
       onLoad(true).finally(() => {
         if (!isMounted.current) return;
         setIsAutoStarting(false);
         setParams({ autoStart: undefined });
       });
     }
-  }, [processingKycData]);
+  }, []);
 
   useEffect(() => {
     if (info) {
@@ -867,6 +868,7 @@ function KycEdit(props: EditProps): JSX.Element {
 function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint }: EditProps): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { setContactData } = useKyc();
+  const mail = useMailPrefill();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -877,7 +879,7 @@ function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint
     control,
     handleSubmit,
     formState: { isValid, errors },
-  } = useForm<KycContactData>({ mode: 'onTouched' });
+  } = useForm<KycContactData>({ mode: 'onTouched', defaultValues: { mail } });
 
   function showMailConfirmation(data: KycContactData): void {
     setPendingData(data);
@@ -976,19 +978,24 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
   const { allowedCountries, allowedOrganizationCountries, translate, translateError } = useSettingsContext();
   const { setPersonalData } = useKyc();
   const { accountTypeToString } = useKycHelper();
+  const prefill = useKycPrefill();
 
   const { countryCode } = useGeoLocation();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string>();
 
+  // the values of a link only pre-fill the form; the customer submits it (SEC-082)
   const {
     control,
     handleSubmit,
     getValues,
     reset,
     formState: { isValid, errors },
-  } = useForm<KycPersonalData>({ mode: 'onTouched', defaultValues: { organizationAddress: {} } });
+  } = useForm<KycPersonalData>({
+    mode: 'onTouched',
+    defaultValues: { ...prefill.personalData, accountType: prefill.accountType, organizationAddress: {} },
+  });
 
   const selectedAccountType = useWatch({ control, name: 'accountType' });
 
@@ -1000,18 +1007,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
     reset({
       ...getValues(),
       accountType: selectedAccountType,
-      address: {
-        street: undefined,
-        zip: undefined,
-        city: undefined,
-        country: ipCountry,
-      },
-      organizationAddress: {
-        street: undefined,
-        zip: undefined,
-        city: undefined,
-        country: undefined,
-      },
+      ...kycPrefillAddresses(prefill, selectedAccountType, ipCountry),
     });
   }, [selectedAccountType, countryCode, allowedCountries]);
 

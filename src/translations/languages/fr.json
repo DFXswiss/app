@@ -1595,6 +1595,12 @@
     "Invite": "Invitation",
     "Promo": "Promo"
   },
+  "components/special-code": {
+    "Special code": "Code spécial",
+    "The link you opened contains a special code. Add it to your account only if you trust the sender.": "Le lien que vous avez ouvert contient un code spécial. Ajoutez-le à votre compte uniquement si vous faites confiance à l'expéditeur.",
+    "Dismiss": "Ignorer",
+    "Add special code": "Ajouter le code spécial"
+  },
   "screens/partner": {
     "Onboarding fee": "Frais d'onboarding",
     "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Saisissez l'adresse du portefeuille de votre client et les frais d'onboarding. Le client est attribué à votre code de parrainage.",

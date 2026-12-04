@@ -193,7 +193,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const { getSignMessage } = useAuth();
   const { readBalances } = useBalanceContext();
   const { activeWallet: activeWalletStore } = useStore();
-  const { addSpecialCode, reloadUser } = useUserContext();
+  const { reloadUser } = useUserContext();
   const { getWalletType } = useMetaMask();
 
   const [isInitialized, setIsInitialized] = useState(false);
@@ -229,10 +229,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       lastAppliedCredentials.current = {}; // Reset on logout to allow re-login with same credentials
       if (isInitialized) readBalances(undefined);
     }
-
-    if (isSessionInitialized && isInitialized && isLoggedIn && appParams.specialCode) {
-      addSpecialCode(appParams.specialCode).catch(() => undefined);
-    }
+    // A special code of a link is added to a signed-in account only after the customer confirms it
+    // (special-code-confirmation.tsx, SEC-082).
   }, [isSessionInitialized, isLoggedIn, isInitialized]);
 
   useEffect(() => {

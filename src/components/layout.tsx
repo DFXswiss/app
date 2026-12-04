@@ -10,6 +10,7 @@ import { isWebComponent } from '../util/web-component-mode';
 import { InfoBannerComponent } from './info-banner';
 import { Navigation } from './navigation';
 import { ServiceNoticeBanner } from './service-notice-banner';
+import { SpecialCodeConfirmation } from './special-code-confirmation';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
@@ -86,6 +87,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             } ${!(noPadding || borderless) && 'p-5'} gap-2`}
           >
             <ServiceNoticeBanner />
+            <SpecialCodeConfirmation />
             {pathname.startsWith('/support') && <InfoBannerComponent />}
             {children}
           </div>
