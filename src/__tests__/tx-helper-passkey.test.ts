@@ -64,6 +64,7 @@ import { act, renderHook } from '@testing-library/react';
 import { DFX_SESSION_MISMATCH } from '../components/home/wallet/passkey-dfx-account';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { useTxHelper } from '../hooks/tx-helper.hook';
+import { TranslatedError } from '../util/translated-error';
 
 // KeyRing double: receive chain 0, index 0 is the wallet's DFX login address.
 const keys = {
@@ -100,6 +101,23 @@ describe('useTxHelper with the passkey wallet', () => {
     const loadFees = mockSendPasskeyPayment.mock.calls[0][2] as (blockchain: string) => Promise<unknown>;
     await expect(loadFees('BitcoinRegtest')).resolves.toEqual({ rates: { fast: 3, normal: 2, slow: 1 } });
     expect(mockGetBitcoinFees).toHaveBeenCalledWith('BitcoinRegtest');
+  });
+
+  it('rejects a swap before the passkey payment path is called', async () => {
+    setOpenPasskey(wallet);
+    const { result } = renderHook(() => useTxHelper());
+
+    const payment = result.current.sendTransaction({
+      id: 1,
+      routeId: 2,
+      amount: 0.001,
+      depositAddress: 'bcrt1qdeposit',
+      sourceAsset: { blockchain: 'BitcoinRegtest' },
+    } as never);
+    await expect(payment).rejects.toThrow('Swap is not available with the passkey wallet.');
+    await expect(payment).rejects.toBeInstanceOf(TranslatedError);
+    expect(mockSendPasskeyPayment).not.toHaveBeenCalled();
+    expect(mockGetBitcoinFees).not.toHaveBeenCalled();
   });
 
   it('signs nothing when the DFX session belongs to another address than the open wallet', async () => {

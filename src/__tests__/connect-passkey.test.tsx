@@ -60,6 +60,8 @@ jest.mock('../components/home/wallet/passkey-desk', () => ({
     history?: unknown;
     assets?: unknown;
     receiveError?: unknown;
+    send?: unknown;
+    scrollRef?: unknown;
   }) => {
     mockDeskProps(props);
     return (
@@ -137,9 +139,11 @@ function namedError(name: string): Error {
 }
 
 function renderPasskey() {
+  const scrollRef = createRef<HTMLDivElement>();
   return render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
+      scrollRef={scrollRef}
       wallet={'Passkey' as never}
       isConnect={false}
       onLogin={mockOnLogin}
@@ -372,21 +376,27 @@ describe('ConnectPasskey', () => {
 
   it('passes handbook fixtures to the desk outside production only', async () => {
     window.__dfxHandbookPasskeyBalance = { chf: 1, eur: 2 };
+    window.__dfxHandbookPasskeySend = jest.fn();
     try {
       setOpenPasskey(session());
       const view = renderPasskey();
       expect(mockDeskProps.mock.calls.at(-1)?.[0].balance).toEqual({ chf: 1, eur: 2 });
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].send).toBe(window.__dfxHandbookPasskeySend);
+      expect(mockDeskProps.mock.calls.at(-1)?.[0].scrollRef).toBeDefined();
       view.unmount();
       const previous = process.env.NODE_ENV;
       process.env.NODE_ENV = 'production';
       try {
         renderPasskey();
         expect(mockDeskProps.mock.calls.at(-1)?.[0].balance).toBeUndefined();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].send).toBeUndefined();
+        expect(mockDeskProps.mock.calls.at(-1)?.[0].scrollRef).toBeDefined();
       } finally {
         process.env.NODE_ENV = previous;
       }
     } finally {
       delete window.__dfxHandbookPasskeyBalance;
+      delete window.__dfxHandbookPasskeySend;
     }
   });
 

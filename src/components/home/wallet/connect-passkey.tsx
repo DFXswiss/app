@@ -9,7 +9,7 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
 import PasskeyFrameNote from './passkey-frame-note';
 import PasskeyTxDetail from './passkey-tx-detail';
-import type { ReceiveFamily } from './passkey-transfer';
+import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
   defaultPasskeyWalletName,
   PASSKEY_WALLET_NAME_REJECTED,
@@ -62,6 +62,7 @@ declare global {
     __dfxHandbookPasskeyBalance?: { chf: number; eur: number };
     __dfxHandbookPasskeyAssets?: { name: string; amount: string; chf: number; eur: number; network?: string }[];
     __dfxHandbookPasskeyReceiveError?: ReceiveFamily;
+    __dfxHandbookPasskeySend?: SendPayment;
   }
 }
 
@@ -100,7 +101,7 @@ async function copyPageUrl(): Promise<boolean> {
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
 // stays behind ?feature=Passkey.
 export default function ConnectPasskey(props: ConnectProps): JSX.Element {
-  const { onCancel }: ConnectProps = props;
+  const { onCancel, scrollRef }: ConnectProps = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   // A third-party page can frame the app and reach this screen by in-app navigation, past the /wallet
@@ -321,6 +322,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           assets={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyAssets}
           history={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyHistory}
           receiveError={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyReceiveError}
+          send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
+          scrollRef={scrollRef}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />

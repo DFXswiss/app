@@ -154,6 +154,23 @@ export function walletTxPath(txid: string): string {
   return `/wallet/tx/${encodeURIComponent(txid)}`;
 }
 
+// Static hint for the address field. wallet-api is the authority on whether a destination is payable.
+const ADDRESS_HINT: Record<PasskeyBitcoinNetwork, string> = {
+  mainnet: 'Starts with bc1, 1 or 3.',
+  testnet4: 'Starts with tb1, m, n or 2.',
+  regtest: 'Starts with bcrt1.',
+};
+
+export function bitcoinAddressHint(network: PasskeyBitcoinNetwork): string {
+  return ADDRESS_HINT[network];
+}
+
+// First and last characters, with an ellipsis once the value is longer than both ends plus two.
+export function shortMiddle(value: string, head = 10, tail = 8): string {
+  if (value.length <= head + tail + 2) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
 export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], string> = {
   incoming: 'Received Bitcoin',
   outgoing: 'Sent Bitcoin',

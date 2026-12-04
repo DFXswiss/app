@@ -64,6 +64,11 @@ jest.mock('jwt-decode', () => ({
   jwtDecode: () => ({}),
 }));
 
+const mockScrollRef = { current: document.createElement('div') };
+jest.mock('../contexts/layout.context', () => ({
+  useLayoutContext: () => ({ scrollRef: mockScrollRef }),
+}));
+
 jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({ isInitialized: true, params: {}, setRedirectPath: () => undefined }),
 }));
@@ -82,7 +87,21 @@ jest.mock('../components/home/wallet/connect-trust-trx', () => mockMarker('trust
 jest.mock('../components/home/wallet/connect-tronlink-trx', () => mockMarker('tronlink-trx'));
 jest.mock('../components/home/wallet/connect-mail', () => mockMarker('mail'));
 jest.mock('../components/home/wallet/connect-address', () => mockMarker('address'));
-jest.mock('../components/home/wallet/connect-passkey', () => mockMarker('passkey'));
+const mockPasskeyProps = jest.fn();
+jest.mock('../components/home/wallet/connect-passkey', () => ({
+  __esModule: true,
+  default: (props: { wallet: string; blockchain?: string; isConnect: boolean; onCancel: () => void; scrollRef?: unknown }) => {
+    mockPasskeyProps(props);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    return React.createElement(
+      'div',
+      { 'data-testid': 'connect-passkey' },
+      React.createElement('span', null, `passkey:${props.wallet}:${props.blockchain}:${props.isConnect}`),
+      React.createElement('button', { type: 'button', onClick: props.onCancel }, 'cancel-passkey'),
+    );
+  },
+}));
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -156,6 +175,9 @@ describe('ConnectWrapper', () => {
 
       expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
       expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
+      if (wallet === WalletType.PASSKEY) {
+        expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ scrollRef: mockScrollRef }));
+      }
     },
   );
 
