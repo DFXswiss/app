@@ -188,14 +188,17 @@ The suite under `e2e/` is visual-regression testing (screenshot baselines). It d
 This harness checks function, not appearance. Draft pull requests run the
 job after Build and test. GitHub may hold fork runs as `action_required`.
 Ready does not start CI. After a fresh A38 enforce pass, `dfx pr guard`
-approves those waiting initial runs. A develop PR
-without `ci:full` and without a pair records `mode=none` and does
-not bring the stack up. There is no selected/partial mode: `ci:full`, PRs
-into `main`, and a bare `workflow_dispatch` (empty `base_ref`) force a full
-run. A develop pull request that declares a pair instead records
+approves those waiting initial runs. In PR CI a pull request without a pair
+records `mode=none` and does not bring the stack up, whatever its base or
+labels: no run started by a pull request, a comment or a push may take 10
+minutes or more. There is no selected/partial mode. The stack comes up in
+every `workflow_dispatch` run (any `base_ref`) unless its `pr_number` names a
+paired pull request, and every night at 02:00 UTC on `develop`; a release pull request
+into `main` is merged only after such a run on its head (see "Starting the
+long runs by hand" in CONTRIBUTING.md). A develop pull request that declares a
+pair instead records
 `mode=paired-attested`; the local job verifies the newest App status, and the
-coordinator reruns the local job once the shared run posts its result. A release
-pull request into `main` always runs the full stack. Both
+coordinator reruns the local job once the shared run posts its result. Both
 suites exist side by side and serve different purposes.
 
 ## Paired app and backend pull requests
@@ -242,19 +245,26 @@ an attestation. The coordinator polls that local run every 30 seconds for at
 most 60 minutes after posting the result, then reruns its `Full-stack E2E` job
 once the run has completed. After the deadline it warns without replacing the
 posted status. It never falls back to an older success and never matches by
-wildcard, so no second stack is started. A develop pull request that declares a
-pair also takes precedence over `ci:full`: the local stack scope checks the pair
-first and records `mode=paired-attested`.
+wildcard, so no second stack is started. The local stack scope checks the pair
+first and records `mode=paired-attested`. The run job refuses an app head from
+a fork before it checks anything of it out, because it holds the backend deploy
+key.
 
-A push to either side posts `pending`, reruns the local jobs, and invalidates
-the old result. Review comments do not cancel a running shared run. A backend
+Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
+schedule only reconciles. A pull-request event or a comment never starts one. A
+push to the app side posts `pending` and invalidates the old result without
+waiting: it reruns the local jobs whose runs have completed and cancels a
+companion's local run that is still in progress, so that check ends as
+cancelled instead of staying green (the pushed head's own run reads the new
+`pending` status); a maintainer then starts the new run with
+`gh workflow run e2e-paired.yml --ref develop -f app_pr=<number>`. A backend
 `repository_dispatch` takes the same invalidation path, using its `before` head
 as a hint to find the previous companion at that SHA. The coordinator cancels
 a run only after the re-resolved heads prove that a head of the pair moved.
 Merge order is free for merges into `develop`: a merged companion is resolved
 through its immutable merge commit, and the remaining open side is
 re-resolved, re-reviewed and re-attested against the companion's merge
-commit. A companion closed without merge or merged into `main` or any other
+commit in a run a maintainer starts by hand. A companion closed without merge or merged into `main` or any other
 base posts `failure` on the open companion. If both sides are merged,
 nothing is run. A green paired run proves that the exact app and backend
 heads started together against a real Postgres database and passed the full

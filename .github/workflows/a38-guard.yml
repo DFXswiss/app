@@ -35,15 +35,26 @@ permissions:
   actions: write
   checks: read
 
-concurrency:
-  group: a38-guard-${{ github.repository }}
-  cancel-in-progress: false
-
 jobs:
   guard:
     name: dfx pr guard
+    # The guard's own comments carry a <!-- PR-GUARD: marker and must not start a run. A skipped
+    # job never enters job-level concurrency; human User comments are never skipped.
+    if: ${{ !(github.event_name == 'issue_comment' && github.event.comment.user.type == 'Bot' && contains(github.event.comment.body, '<!-- PR-GUARD:')) }}
+    # Two job-level groups as in the pinned guard standard, so pull-request events cannot starve
+    # the all-open sweep and the sweep cannot hold up a pull request:
+    # - sweep (schedule, or a manual run without pr_number): one repository-wide group;
+    # - event (everything else): one group per head commit (comment: per pull request).
+    # Each group runs one job and keeps at most one waiting.
+    concurrency:
+      group: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.event.issue.number || inputs.pr_number || github.run_id) }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Event runs are started by pull requests, comments and PR CI: waiting plus running must stay
+    # under 10 minutes, so the limit is 4 (at most 4 waiting behind one run of the same head, plus
+    # 4 running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
+    # and reconciles every open pull request, so it keeps the standard's 45 minutes.
+    timeout-minutes: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && 45 || 4 }}
     steps:
       # No actions/checkout of the PR. The composite action loads trusted code
       # from its own action_path (DFXswiss/agent) and reads the base manifest

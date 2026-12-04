@@ -106,12 +106,42 @@
     },
     {
       "workflow": ".github/workflows/stg.yml",
-      "job": "build",
+      "job": "verify",
+      "reason": "Lint and Jest before the STG deploy, on push to staging. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "build-app",
+      "reason": "STG app build for the deploy, on push to staging. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "build-widget",
+      "reason": "STG widget build for the deploy, on push to staging. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/stg.yml",
+      "job": "deploy",
       "reason": "Deploy to STG (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {
       "workflow": ".github/workflows/prd.yml",
-      "job": "build",
+      "job": "verify",
+      "reason": "Lint and Jest before the PRD deploy, on push to main. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/prd.yml",
+      "job": "build-app",
+      "reason": "PRD app build for the deploy, on push to main. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/prd.yml",
+      "job": "build-widget",
+      "reason": "PRD widget build for the deploy, on push to main. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/prd.yml",
+      "job": "deploy",
       "reason": "Deploy to PRD (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {

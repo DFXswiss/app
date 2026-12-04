@@ -103,8 +103,15 @@ test('paired resolve receives the action and previous head, and privileged jobs 
   }
   assert.match(job(workflow, 'resolve'), /private-key: \$\{\{ secrets\.E2E_PAIR_APP_PRIVATE_KEY \}\}/);
   assert.match(job(workflow, 'publish'), /private-key: \$\{\{ secrets\.E2E_PAIR_APP_PRIVATE_KEY \}\}/);
-  for (const name of ['publish', 'reconcile']) {
-    const timeout = Number(job(workflow, name).match(/timeout-minutes: (\d+)/)?.[1]);
+  // resolve waits for local runs on its dispatched path; its pull_request_target
+  // path (never waiting) has its own 9-minute limit, checked in a separate test.
+  const resolveTimeout = job(workflow, 'resolve').match(
+    /timeout-minutes: \$\{\{ github\.event_name == 'pull_request_target' && 9 \|\| (\d+) \}\}/,
+  )?.[1];
+  assert.ok(resolveTimeout, 'resolve has a dispatched-path limit');
+  for (const name of ['resolve', 'publish', 'reconcile']) {
+    const timeout =
+      name === 'resolve' ? Number(resolveTimeout) : Number(job(workflow, name).match(/timeout-minutes: (\d+)/)?.[1]);
     assert.ok(
       timeout > 2 * RERUN_POLL_TIMEOUT_MINUTES,
       `${name} timeout (${timeout} minutes) must exceed twice the ${RERUN_POLL_TIMEOUT_MINUTES}-minute rerun poll timeout`,
@@ -468,16 +475,116 @@ test('a schedule reconciles paired pull requests without running the paired stac
   }
 });
 
-test('review-comment deletion and marker removal re-evaluate the pair from event env', () => {
+test('no pull-request or comment event starts a shared paired run', () => {
   const workflow = read('.github/workflows/e2e-paired.yml');
-  assert.match(workflow, /issue_comment:\n    types: \[created, edited, deleted\]/);
+  const triggers = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /issue_comment:/, 'comments do not trigger the coordinator');
+  assert.doesNotMatch(triggers, /\n  pull_request:/, 'no pull_request trigger');
+  assert.doesNotMatch(triggers, /\n  push:/, 'no push trigger');
+  for (const trigger of ['pull_request_target:', 'schedule:', 'repository_dispatch:', 'workflow_dispatch:']) {
+    assert.ok(triggers.includes(`\n  ${trigger}`), `${trigger} stays`);
+  }
+
   const decide = step(workflow, 'Decide the starting side');
-  assert.match(decide, /COMMENT_BODY: \$\{\{ github\.event\.comment\.body \}\}/);
-  assert.match(decide, /PREVIOUS_COMMENT_BODY: \$\{\{ github\.event\.changes\.body\.from \}\}/);
-  assert.match(decide, /if \[ "\$EVENT_ACTION" = 'deleted' \]; then/);
-  assert.match(decide, /\[\[ "\$COMMENT_BODY" != \*'<!-- A38-REVIEW:v1 -->'\* \]\]/);
-  assert.match(decide, /\[\[ "\$\{PREVIOUS_COMMENT_BODY:-\}" != \*'<!-- A38-REVIEW:v1 -->'\* \]\]/);
-  assert.doesNotMatch(decide, /\$\{\{ github\.event\.comment\.body \}\}.*A38-REVIEW/);
+  assert.doesNotMatch(decide, /COMMENT_BODY|issue_comment/, 'no comment handling is left');
+  const prBranchStart = decide.indexOf(`if [ "$EVENT_NAME" = 'pull_request_target' ]; then`);
+  assert.notEqual(prBranchStart, -1, 'pull_request_target is decided explicitly');
+  const prBranch = decide.slice(prBranchStart, decide.indexOf('exit 0', prBranchStart));
+  assert.match(prBranch, /echo "run=false" >> "\$GITHUB_OUTPUT"/);
+  assert.doesNotMatch(prBranch, /run=true/, 'a pull-request event never resolves a run');
+
+  for (const name of ['run', 'publish']) {
+    assert.match(
+      job(workflow, name),
+      /github\.event_name != 'pull_request_target'/,
+      `${name} never runs on a pull-request event`,
+    );
+  }
+  assert.match(job(workflow, 'reconcile'), /if: github\.event_name == 'schedule'/);
+  assert.match(
+    job(workflow, 'resolve'),
+    /timeout-minutes: \$\{\{ github\.event_name == 'pull_request_target' && 9 \|\| 130 \}\}/,
+    'a pull-request resolve ends within 9 minutes; a dispatched one may wait for local runs',
+  );
+});
+
+test('a pull_request_target event of a fork never reaches the job that mints the App token', () => {
+  const workflow = read('.github/workflows/e2e-paired.yml');
+  const resolve = job(workflow, 'resolve');
+  const condition = resolve.split('\n').find((line) => line.startsWith('    if: '));
+  assert.equal(
+    condition,
+    "    if: github.event_name != 'schedule' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)",
+  );
+  assert.equal((resolve.match(/private-key:/g) || []).length, 1, 'resolve mints exactly one App token');
+  assert.ok(
+    resolve.indexOf(condition) < resolve.indexOf('private-key:'),
+    'the job condition guards the step that reads the private key',
+  );
+  // No other job of the coordinator reads the key on a pull_request_target event.
+  for (const name of ['run', 'publish', 'reconcile']) {
+    const text = job(workflow, name);
+    if (/E2E_PAIR_APP_PRIVATE_KEY/.test(text)) {
+      assert.match(
+        text,
+        /github\.event_name != 'pull_request_target'|github\.event_name == 'schedule'/,
+        `${name} reads the key only outside pull_request_target`,
+      );
+    }
+  }
+});
+
+test('every deploy cancels an older run of its branch instead of running beside it or queueing', () => {
+  const deploys = {
+    'dev.yml': 'deploy-dev',
+    'stg.yml': 'deploy-stg',
+    'prd.yml': 'deploy-prd',
+    'handbook-deploy.yaml': 'handbook-deploy',
+  };
+  for (const [file, group] of Object.entries(deploys)) {
+    const workflow = read(`.github/workflows/${file}`);
+    const blocks = workflow.match(/^concurrency:\n(?: {2}.*\n)+/gm) || [];
+    assert.equal(blocks.length, 1, `${file} has one workflow-level concurrency block`);
+    assert.match(blocks[0], new RegExp(`\\n  group: ${group}\\n`), `${file} uses group ${group}`);
+    assert.match(blocks[0], /\n  cancel-in-progress: true\n/, `${file} cancels the older run`);
+  }
+});
+
+test('dfx pr guard separates event runs per head from the all-open sweep', () => {
+  const workflow = read('.github/workflows/a38-guard.yml');
+  assert.doesNotMatch(workflow, /^concurrency:/m, 'no workflow-level group shared by events and the sweep');
+  const guard = job(workflow, 'guard');
+  const sweep = "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))";
+  const group = guard.match(/\n      group: \$\{\{ (.*) \}\}\n/)?.[1];
+  assert.ok(group, 'the guard job has a job-level group');
+  assert.ok(group.startsWith(`${sweep} && format('a38-pr-guard-sweep-{0}', github.repository) || `), group);
+  assert.match(group, /format\('a38-pr-guard-event-\{0\}-\{1\}', github\.repository, github\.event\.workflow_run\.head_sha \|\| github\.event\.pull_request\.head\.sha/);
+  assert.match(guard, /\n      cancel-in-progress: false\n/);
+  assert.ok(
+    guard.includes(`\n    timeout-minutes: \${{ ${sweep} && 45 || 4 }}\n`),
+    'event runs: 4 minutes waiting plus 4 running; the sweep: 45',
+  );
+});
+
+test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
+  const pr = read('.github/workflows/pr.yml');
+  const e2eCall = job(pr, 'e2e');
+  assert.match(
+    e2eCall,
+    /full: \$\{\{ github\.event_name != 'pull_request' && \(inputs\.base_ref == '' \|\| inputs\.base_ref == 'main'\) \}\}/,
+  );
+  assert.doesNotMatch(e2eCall, /ci:full/);
+  const minutes = (name) => Number(job(pr, name).match(/\n    timeout-minutes: (\d+)\n/)?.[1]);
+  assert.ok(minutes('lint') <= 9, 'lint ends within 9 minutes');
+  const stack = read('.github/workflows/e2e-stack.yml');
+  const called = Number(
+    job(stack, 'e2e').match(/timeout-minutes: \$\{\{ \(inputs\.called && !inputs\.full\) && (\d+) \|\| 45 \}\}/)?.[1],
+  );
+  assert.ok(called > 0, 'the called path has its own limit');
+  assert.ok(minutes('build') + called <= 9, 'Build and test and Full-stack E2E together end within 9 minutes');
+  assert.match(stack, /\n  schedule:\n    - cron: '0 2 \* \* \*'\n/, 'the stack runs nightly');
+  const triggers = stack.slice(stack.indexOf('\non:\n'), stack.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /\n  (pull_request|pull_request_target|push|issue_comment):/);
 });
 
 test('paired docs describe reconcile reruns and stale running markers', () => {

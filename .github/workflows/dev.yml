@@ -8,6 +8,14 @@ on:
 permissions:
   contents: read
 
+# Newest push wins: a push to develop cancels the run of an older push instead of queueing behind
+# it, so no run waits and an older deploy can never go live after a newer one. A Pages deployment
+# only exists once its upload completed, so a cancelled run leaves the previous deployment live
+# until the newer run deploys.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: true
+
 env:
   NODE_VERSION: '24.x'
 
@@ -15,6 +23,8 @@ jobs:
   build:
     name: Build and deploy to DEV
     runs-on: ubuntu-latest
+    # Guard, not a target: the whole run takes about 6 minutes on a GitHub-hosted runner.
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
