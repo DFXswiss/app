@@ -27,7 +27,7 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
-import { exitDetails, exitGuideUrl } from './passkey-exit';
+import { exitDetails, exitGuideUrl, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
@@ -205,6 +205,8 @@ export default function PasskeyDesk({
   const [note, setNoteValue] = useState<string>();
   const [noteKind, setNoteKind] = useState<NoteKind>('message');
   const [words, setWords] = useState<string[]>();
+  // The public exit data, derived once when its sheet opens.
+  const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   const [account, setAccount] = useState<BitcoinAccount>();
   const busyRef = useRef(false);
@@ -259,6 +261,7 @@ export default function PasskeyDesk({
     wordsKeys.current = undefined;
     setSheet(undefined);
     setWords(undefined);
+    setExit(undefined);
     setRevokeAcknowledged(false);
     setNote(undefined);
   }
@@ -824,7 +827,17 @@ export default function PasskeyDesk({
             if (canUseKeys(open)) openSheet('words');
           }}
           onExit={() => {
-            if (canUseKeys(open)) openSheet('exit');
+            if (!canUseKeys(open)) return;
+            // Derived once here: a failure stays a note on the settings instead of breaking the wallet screen.
+            let details: ExitDetails;
+            try {
+              details = exitDetails(open.keys);
+            } catch (caught) {
+              setNote(passkeyMessage(caught));
+              return;
+            }
+            openSheet('exit');
+            setExit(details);
           }}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
@@ -871,9 +884,9 @@ export default function PasskeyDesk({
           onDone={closeSheet}
         />
       )}
-      {sheet === 'exit' && canUseKeys(open) && (
+      {sheet === 'exit' && (
         <PasskeyExitSheet
-          details={exitDetails(open.keys)}
+          details={exit as ExitDetails}
           showEvm={shownFamilies.includes('evm')}
           guideUrl={exitGuideUrl(language?.symbol)}
           returnFocus={sheetOrigin.current}

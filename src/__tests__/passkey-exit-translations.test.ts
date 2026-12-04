@@ -2,6 +2,9 @@ import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 
+const WATCH_HINT =
+  'If an app does not accept <0;1>, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.';
+
 // The texts of the "Open your wallet outside DFX" sheet (M-04).
 const exitKeys = [
   'Open your wallet outside DFX',
@@ -24,11 +27,12 @@ const exitKeys = [
   'Descriptor',
   'Descriptor, receive addresses only',
   'Descriptor, change addresses only',
+  'SegWit account public key (Electrum, BlueWallet)',
   'Account public key',
   'Copy',
   'Show QR code',
   'QR code: {{label}}',
-  'If an app does not accept <0;1>, use the two single descriptors or the account public key.',
+  WATCH_HINT,
 ];
 
 // Product and standard names read the same; German keeps "Passphrase" and "Descriptor", Italian "Passphrase".
@@ -55,9 +59,8 @@ it('translates every text of the exit sheet in German, French and Italian', () =
       if (!unchanged[language].includes(key)) expect(value).not.toBe(key);
     }
     expect(messages['QR code: {{label}}']).toContain('{{label}}');
-    expect(
-      messages['If an app does not accept <0;1>, use the two single descriptors or the account public key.'],
-    ).toContain('<0;1>');
+    expect(messages[WATCH_HINT]).toContain('<0;1>');
+    expect(messages[WATCH_HINT]).toContain('Electrum');
   }
 });
 

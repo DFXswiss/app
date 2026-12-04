@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { QrBasic } from '../../payment/qr-code';
 import { EVM_EXIT_PATH, type ExitDetails } from './passkey-exit';
@@ -14,16 +14,18 @@ interface PasskeyExitSheetProps {
   onClose: () => void;
 }
 
-type WatchItem = 'multipath' | 'receive' | 'change' | 'xpub';
+type WatchItem = 'multipath' | 'receive' | 'change' | 'zpub' | 'xpub';
 
 // The watch-only data in the order a wallet usually asks for it: the BIP-389 descriptor first, then the
-// single-chain descriptors and the account key for wallets that do not read <0;1>.
-const WATCH_ITEMS: WatchItem[] = ['multipath', 'receive', 'change', 'xpub'];
+// single-chain descriptors for wallets that do not read <0;1>, then the account key. Electrum and BlueWallet read a
+// plain xpub as a legacy account, so its SegWit form (zpub, vpub on test networks) comes before the xpub.
+const WATCH_ITEMS: WatchItem[] = ['multipath', 'receive', 'change', 'zpub', 'xpub'];
 
 const WATCH_LABELS: Record<WatchItem, string> = {
   multipath: 'Descriptor',
   receive: 'Descriptor, receive addresses only',
   change: 'Descriptor, change addresses only',
+  zpub: 'SegWit account public key (Electrum, BlueWallet)',
   xpub: 'Account public key',
 };
 
@@ -40,6 +42,14 @@ export default function PasskeyExitSheet({
   const { translate } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const [qr, setQr] = useState<WatchItem>('multipath');
+  const figure = useRef<HTMLElement>(null);
+
+  // The QR code sits below every row; after a choice it scrolls into view so the change is visible on a phone.
+  function showQr(item: WatchItem): void {
+    setQr(item);
+    const target = figure.current as HTMLElement;
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest' });
+  }
   const group = 'mt-6 px-1 pb-2 text-sm font-semibold text-dfxGray-800';
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
   const row = 'border-b border-dfxGray-400 px-4 py-3 last:border-b-0';
@@ -112,6 +122,11 @@ export default function PasskeyExitSheet({
       <p className="px-1 pb-3 text-sm leading-5 text-dfxGray-800">
         {t('With this, another app sees your balance but cannot spend anything.')}
       </p>
+      <p data-testid="passkey-exit-watch-hint" className="px-1 pb-3 text-sm leading-5 text-dfxGray-800">
+        {t(
+          'If an app does not accept <0;1>, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.',
+        )}
+      </p>
       <dl data-testid="passkey-exit-watch" className={card}>
         <div className={row}>
           <dt className={name}>{t('Master fingerprint')}</dt>
@@ -135,7 +150,7 @@ export default function PasskeyExitSheet({
                     className={small}
                     aria-label={`${t('Show QR code')}: ${label}`}
                     aria-pressed={qr === item}
-                    onClick={() => setQr(item)}
+                    onClick={() => showQr(item)}
                   >
                     {t('Show QR code')}
                   </button>
@@ -145,7 +160,7 @@ export default function PasskeyExitSheet({
           );
         })}
       </dl>
-      <figure className="mt-4 flex flex-col items-center gap-2">
+      <figure ref={figure} className="mt-4 flex flex-col items-center gap-2">
         <div data-testid="passkey-exit-qr" data-value={details[qr]}>
           <QrBasic data={details[qr]} />
         </div>
@@ -153,9 +168,6 @@ export default function PasskeyExitSheet({
           {t('QR code: {{label}}', { label: t(WATCH_LABELS[qr]) })}
         </figcaption>
       </figure>
-      <p className="mt-3 text-sm leading-5 text-dfxGray-800">
-        {t('If an app does not accept <0;1>, use the two single descriptors or the account public key.')}
-      </p>
 
       <button
         className="mt-5 min-h-[44px] rounded-md border border-dfxGray-500 bg-white px-4 font-semibold focus-visible:outline focus-visible:outline-2"

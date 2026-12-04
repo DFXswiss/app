@@ -18,6 +18,7 @@ const details: ExitDetails = {
   path: "m/84'/0'/0'",
   fingerprint: '73c5da0a',
   xpub: 'xpubACCOUNT',
+  zpub: 'zpubACCOUNT',
   firstAddress: 'bc1qfirstaddress',
   multipath: 'wpkh([73c5da0a/84h/0h/0h]xpubACCOUNT/<0;1>/*)#qf45pmyh',
   receive: 'wpkh([73c5da0a/84h/0h/0h]xpubACCOUNT/0/*)#afwvtk2s',
@@ -25,6 +26,8 @@ const details: ExitDetails = {
 };
 
 const GUIDE = 'https://docs.dfx.swiss/en/wallet-exit.html';
+const WATCH_HINT =
+  'If an app does not accept <0;1>, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.';
 
 function renderSheet(patch: Partial<Parameters<typeof PasskeyExitSheet>[0]> = {}) {
   const props = { details, showEvm: false, guideUrl: GUIDE, onCopy: jest.fn(), onClose: jest.fn(), ...patch };
@@ -83,13 +86,29 @@ describe('PasskeyExitSheet', () => {
     expect(screen.getByTestId('passkey-exit-receive')).toHaveTextContent(details.receive);
     expect(screen.getByTestId('passkey-exit-change')).toHaveTextContent(details.change);
     expect(screen.getByTestId('passkey-exit-xpub')).toHaveTextContent(details.xpub);
+    expect(screen.getByTestId('passkey-exit-zpub')).toHaveTextContent(details.zpub);
     expect(screen.getByText('With this, another app sees your balance but cannot spend anything.')).toBeInTheDocument();
+    // Electrum and BlueWallet read a plain xpub as a legacy account: the hint sends them to the SegWit key.
+    expect(screen.getByTestId('passkey-exit-watch-hint')).toHaveTextContent(WATCH_HINT);
+    expect(
+      within(watch)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual([
+      'Master fingerprint',
+      'Descriptor',
+      'Descriptor, receive addresses only',
+      'Descriptor, change addresses only',
+      'SegWit account public key (Electrum, BlueWallet)',
+      'Account public key',
+    ]);
 
     const copies: [string, string][] = [
       ['Copy: First receive address', details.firstAddress],
       ['Copy: Descriptor', details.multipath],
       ['Copy: Descriptor, receive addresses only', details.receive],
       ['Copy: Descriptor, change addresses only', details.change],
+      ['Copy: SegWit account public key (Electrum, BlueWallet)', details.zpub],
       ['Copy: Account public key', details.xpub],
     ];
     for (const [name, value] of copies) {
@@ -109,6 +128,7 @@ describe('PasskeyExitSheet', () => {
     const switches: [string, string][] = [
       ['Descriptor, receive addresses only', details.receive],
       ['Descriptor, change addresses only', details.change],
+      ['SegWit account public key (Electrum, BlueWallet)', details.zpub],
       ['Account public key', details.xpub],
       ['Descriptor', details.multipath],
     ];
@@ -123,9 +143,22 @@ describe('PasskeyExitSheet', () => {
       'aria-pressed',
       'false',
     );
-    expect(
-      screen.getByText('If an app does not accept <0;1>, use the two single descriptors or the account public key.'),
-    ).toBeInTheDocument();
+  });
+
+  it('scrolls the QR code into view after a choice where the browser can scroll', () => {
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    const scrollIntoView = jest.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    try {
+      renderSheet();
+      fireEvent.click(screen.getByRole('button', { name: 'Show QR code: Account public key' }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrollIntoView.mock.instances[0]).toBe(qr().closest('figure'));
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
   });
 
   it('closes from the header and the bottom button', () => {

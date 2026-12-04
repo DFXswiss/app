@@ -34,6 +34,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
     const key = `[${fingerprint}/84h/1h/0h]${xpub}`;
     return { multipath: `wpkh(${key}/<0;1>/*)`, receive: `wpkh(${key}/0/*)`, change: `wpkh(${key}/1/*)` };
   },
+  bitcoinSegwitAccountKey: (keys: { bitcoinAccount: () => { xpub: string } }) =>
+    keys.bitcoinAccount().xpub.replace('tpub', 'vpub'),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -1420,6 +1422,7 @@ describe('PasskeyDesk', () => {
         'wpkh([0badc0de/84h/1h/0h]tpubACCOUNT/<0;1>/*)',
       );
       expect(within(dialog).getByTestId('passkey-exit-xpub')).toHaveTextContent('tpubACCOUNT');
+      expect(within(dialog).getByTestId('passkey-exit-zpub')).toHaveTextContent('vpubACCOUNT');
       // Without an app language the guide opens in English.
       expect(within(dialog).getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
         'href',
@@ -1438,6 +1441,20 @@ describe('PasskeyDesk', () => {
       if (previous) Object.defineProperty(navigator, 'clipboard', previous);
       else delete (navigator as { clipboard?: unknown }).clipboard;
     }
+  });
+
+  it('keeps the settings with a note when the exit data cannot be derived', async () => {
+    const keys = ring();
+    keys.bitcoinAccount = () => {
+      throw new Error('The key ring has been wiped');
+    };
+    open(keys);
+    await renderDesk();
+    await click('Settings');
+    await click(/Open your wallet outside DFX/);
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByRole('alert')).toHaveTextContent('The key ring has been wiped');
+    expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
   });
 
   it('hides the MetaMask path without EVM and opens no exit sheet for a locked ring', async () => {
