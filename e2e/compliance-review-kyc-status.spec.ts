@@ -404,7 +404,7 @@ test.describe('Compliance review KYC and AML actions', () => {
   test('shows the monthly-limit acknowledgement row and the Reset warning', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
 
-    const pendingFixture = structuredClone(complianceFixture);
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
     pendingFixture.transactions = [
       {
         id: 336963,

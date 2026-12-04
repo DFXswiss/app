@@ -495,23 +495,19 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // CONFIRMED product bug (live uncaught pageerror): fetchAccountHistory() has no .catch() in
-  // realunit.context.tsx. Observed: ApiException: Cannot read properties of undefined (reading 'document').
-  // (fetchAccountSummary does catch and would yield "No data available" if history did not crash first.)
-  test.fail(
-    '/realunit/user/:address empty state — uncaught ApiException from fetchAccountHistory() (no .catch; reading document)',
-    async ({ page }) => {
-      const { jwt } = await loginAs('RealUnit');
-      const { pageErrors, consoleErrors } = attachErrorListeners(page);
-      const path = `/realunit/user/${NEVER_HELD_ADDRESS}`;
+  // fetchAccountSummary and fetchAccountHistory (realunit.context.tsx) both catch a failed request, so an
+  // address that never held REALU shows the empty state instead of an uncaught ApiException.
+  test('/realunit/user/:address empty state for an address that never held REALU', async ({ page }) => {
+    const { jwt } = await loginAs('RealUnit');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const path = `/realunit/user/${NEVER_HELD_ADDRESS}`;
 
-      await openScreen(page, path, jwt);
+    await openScreen(page, path, jwt);
 
-      await expect(page.getByText('No data available')).toBeVisible();
+    await expect(page.getByText('No data available')).toBeVisible();
 
-      assertNoErrors(pageErrors, consoleErrors);
-    },
-  );
+    assertNoErrors(pageErrors, consoleErrors);
+  });
 
   test('/realunit/support list renders tabs, search, Open Issues (clean empty/scoped state)', async ({ page }) => {
     // Seed a normal DFX support issue so a known uid exists; do not assert it appears in the

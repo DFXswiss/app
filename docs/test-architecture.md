@@ -330,9 +330,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.
   Staff bootstrap GETs and `GET /v2/user` are fulfilled, unmatched `GET /v1/**` returns `[]`,
-  and other unmatched `/v1/**` methods return `{}`. A green run proves those list and issue
-  fixtures render. It does not prove production auth, that the API returns those issues, or
-  that sending a message reaches the server.
+  and other unmatched `/v1/**` methods return `{}`. The page clock is fixed to 2024-01-08
+  12:00 UTC with `page.clock.setFixedTime`, because the list shows how long a customer has
+  waited since the fixture dates. A green run proves those list and issue fixtures render. It
+  does not prove production auth, that the API returns those issues, that sending a message
+  reaches the server, or the waiting times at the real time.
 - **The RealUnit referral visual spec answers the relation list and promo list itself.**
   `e2e/realunit-referral.spec.ts` fulfils `GET /v1/realunit/referral/admin/relations` and
   `GET /v1/realunit/referral/promo` with synthetic fixtures: no promo codes for the referral
@@ -345,10 +347,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   invite with a guest name per review status (Open, Approved, Rejected) on the referral list. It also answers the deactivate call
   (`PUT /v1/realunit/referral/promo/:id/deactivate`) with an empty success, plus a synthetic
   unsigned Admin JWT and staff/bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`,
-  `/v1/bankAccount`, `/v1/country`, `/v1/setting/infoBanner`, `/v2/user`). The five-code
-  variants fix the page clock to 2026-10-02 08:00 UTC with `page.clock.setFixedTime`, because
+  `/v1/bankAccount`, `/v1/country`, `/v1/setting/infoBanner`, `/v2/user`). Every test of the
+  spec fixes the page clock to 2026-10-02 08:00 UTC with `page.clock.setFixedTime`, because
   the status (Active, Planned, Exhausted, Expired, Deactivated) is derived in the browser from
-  the current time. The German variant also answers `GET /v1/language` and gives the user
+  the current time; a green run does not prove the statuses at the real time. The German variant also answers `GET /v1/language` and gives the user
   German, because the UI only switches language when that language is in the list.
   A green run proves the start-promo form, the empty promo list, the hint when the filters hide
   every code, the promo code list with status, both filters and both sort orders, a filled promo row with `realunit.app/promo/{code}` and QR overlay, an
@@ -965,7 +967,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts` and `e2e/wallet-entry.spec.ts`: DFX account sign-in is not exercised.**
   The desk offers two actions, Receive and Send. Each opens its choice page (`/wallet/receive`, `/wallet/send`). Receive offers the own address and `Buy with a bank transfer`. Send offers an address, `Pay` and `Sell to my bank account`. The choice tests open the two pages, check Back from the Receive page and walk browser back and forward between `/wallet/send` and `/wallet/pay`. `e2e/passkey-wallet-states.spec.ts` presses `Buy with a bank transfer` and `Sell to my bank account`, but it holds the DFX sign-in under `/v1/auth/` or answers it with 503, so the hand-off pages show only their pending and failed states. The `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never completes in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens from the hand-off page, or a reload on an unlocked subpage followed by a real unlock. The `Pay` page has its own baseline (`passkey-send-pay.png`).
 - **Visual gate: closed API port and no other host.**
-  The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. A green run does not prove what those hosts serve today, or any answer of a deployed environment.
+  The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. `e2e/visual/screenshot.css` hides the moving arc of the loading spinner (spinners-react `SpinnerCircular`) in every gate screenshot. A green run does not prove what those hosts serve today, any answer of a deployed environment, or how that spinner arc looks.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
   The spec runs against the local API for the buy and sell routes but fulfils every `**/simulatePayment**` and `**/simulatePayout**` request itself (200 `{}` or a 400 error). A green run shows the buttons, the request body (currency and the per-payment idempotency key) and the three states. It does not prove that the API books a simulated bank payment or payout, the real route path or verb, or that the API rejects the call on PRD.
 - **`src/__tests__/passkey-desk.test.tsx`: wallet-api, SDK send and panel substitutes.**

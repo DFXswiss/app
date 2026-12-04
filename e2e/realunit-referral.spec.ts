@@ -195,6 +195,13 @@ async function mockReferralApi(page: Page, promo: unknown[] = [], { german = fal
 }
 
 test.describe('RealUnit Referral admin', () => {
+  // A promo code's status (Upcoming, Active, Expired, ...) depends on now, so every test sees the page at
+  // OVERVIEW_NOW: with the real clock, XYZ (valid until 2026-12-31) would turn Expired and change the
+  // baselines. The token's exp (an hour after the real time) stays in the future of this clock.
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(OVERVIEW_NOW);
+  });
+
   test('referral list renders the referral invites only', async ({ page }) => {
     await mockReferralApi(page);
 
