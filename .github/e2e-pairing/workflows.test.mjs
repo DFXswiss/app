@@ -495,8 +495,12 @@ test('no pull-request or comment event starts a shared paired run', () => {
   assert.doesNotMatch(decide, /COMMENT_BODY|issue_comment/, 'no comment handling is left');
   const prBranchStart = decide.indexOf(`if [ "$EVENT_NAME" = 'workflow_run' ]; then`);
   assert.notEqual(prBranchStart, -1, 'the pull-request event is decided explicitly');
-  const prBranch = decide.slice(prBranchStart, decide.indexOf('\n          fi\n          if [ "$EVENT_NAME" = ', prBranchStart));
-  assert.match(prBranch, /echo "run=false" >> "\$GITHUB_OUTPUT"/);
+  const prBranch = decide.slice(
+    prBranchStart,
+    decide.indexOf('\n          fi\n          if [ "$EVENT_NAME" = ', prBranchStart),
+  );
+  assert.match(prBranch, /\n {14}echo "run=false"\n/);
+  assert.match(prBranch, /\n {12}\} >> "\$GITHUB_OUTPUT"\n {12}exit 0$/);
   assert.doesNotMatch(prBranch, /run=true/, 'a pull-request event never resolves a run');
 
   for (const name of ['run', 'publish']) {
@@ -518,14 +522,24 @@ test('the coordinator resolves a pull-request event through the API, never from 
   const workflow = read('.github/workflows/e2e-paired.yml');
   const decide = step(workflow, 'Decide the starting side');
   const prBranchStart = decide.indexOf(`if [ "$EVENT_NAME" = 'workflow_run' ]; then`);
-  const prBranch = decide.slice(prBranchStart, decide.indexOf('\n          fi\n          if [ "$EVENT_NAME" = ', prBranchStart));
-  assert.doesNotMatch(workflow, /workflow_run\.pull_requests/, 'workflow_run.pull_requests is never read');
-  assert.doesNotMatch(workflow, /download-artifact|actions\/artifacts/, 'no artifact of the signal run is read');
-  assert.match(prBranch, /\[ "\$RUN_EVENT" != 'pull_request' \] \|\| \[ "\$RUN_HEAD_REPOSITORY" != "\$GITHUB_REPOSITORY" \]/);
+  const prBranch = decide.slice(
+    prBranchStart,
+    decide.indexOf('\n          fi\n          if [ "$EVENT_NAME" = ', prBranchStart),
+  );
+  const code = withoutComments(workflow);
+  assert.doesNotMatch(code, /workflow_run\.pull_requests/, 'workflow_run.pull_requests is never read');
+  assert.doesNotMatch(code, /download-artifact|actions\/artifacts/, 'no artifact of the signal run is read');
+  assert.match(
+    prBranch,
+    /\[ "\$RUN_EVENT" != 'pull_request' \] \|\| \[ "\$RUN_HEAD_REPOSITORY" != "\$GITHUB_REPOSITORY" \]/,
+  );
   assert.match(prBranch, /\^\[0-9a-f\]\{40\}\$/, 'the head commit is an exact commit id');
   assert.match(prBranch, /gh api --method GET "repos\/\$\{GITHUB_REPOSITORY\}\/pulls"/);
   assert.match(prBranch, /-f "head=\$\{GITHUB_REPOSITORY_OWNER\}:\$\{RUN_HEAD_BRANCH\}" -f base=develop/);
-  assert.match(prBranch, /select\(\.head\.sha == \\"\$\{RUN_HEAD_SHA\}\\" and \.head\.repo\.full_name == \\"\$\{GITHUB_REPOSITORY\}\\"\)/);
+  assert.match(
+    prBranch,
+    /select\(\.head\.sha == \\"\$\{RUN_HEAD_SHA\}\\" and \.head\.repo\.full_name == \\"\$\{GITHUB_REPOSITORY\}\\"\)/,
+  );
   assert.match(prBranch, /previous="\$\{RUN_TITLE##\* \}"/);
   assert.match(prBranch, /if \[\[ "\$previous" =~ \^\[0-9a-f\]\{40\}\$ \]\]/, 'the previous head is a hint only');
   const invalidate = step(workflow, 'Invalidate stale attestations');
@@ -535,11 +549,18 @@ test('the coordinator resolves a pull-request event through the API, never from 
 
   const signal = read('.github/workflows/e2e-paired-pr-event.yml');
   assert.match(signal, /\nname: e2e paired pr event\n/);
-  assert.match(signal, /\non:\n  pull_request:\n    branches:\n      - develop\n    types: \[opened, synchronize, reopened, closed\]\n/);
+  assert.match(
+    signal,
+    /\non:\n  pull_request:\n    branches:\n      - develop\n    types: \[opened, synchronize, reopened, closed\]\n/,
+  );
   assert.match(signal, /\npermissions: \{\}\n/);
   assert.match(signal, /\n    timeout-minutes: 1\n/);
   assert.doesNotMatch(signal, /secrets\.|actions\/checkout|uses:/, 'the signal reads no secret and runs no action');
-  assert.match(signal, /\nrun-name: e2e paired pr event .* \$\{\{ github\.event\.before \}\}\n/, 'the run name ends with the previous head');
+  assert.match(
+    signal,
+    /\nrun-name: e2e paired pr event .* \$\{\{ github\.event\.before \}\}\n/,
+    'the run name ends with the previous head',
+  );
 });
 
 test('a pull-request event of a fork never reaches the job that mints the App token', () => {
@@ -588,11 +609,15 @@ test('dfx pr guard separates event runs per head from the all-open sweep', () =>
   const workflow = read('.github/workflows/a38-guard.yml');
   assert.doesNotMatch(workflow, /^concurrency:/m, 'no workflow-level group shared by events and the sweep');
   const guard = job(workflow, 'guard');
-  const sweep = "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))";
+  const sweep =
+    "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))";
   const group = guard.match(/\n      group: \$\{\{ (.*) \}\}\n/)?.[1];
   assert.ok(group, 'the guard job has a job-level group');
   assert.ok(group.startsWith(`${sweep} && format('a38-pr-guard-sweep-{0}', github.repository) || `), group);
-  assert.match(group, /format\('a38-pr-guard-event-\{0\}-\{1\}', github\.repository, github\.event\.workflow_run\.head_sha \|\| github\.event\.issue\.number/);
+  assert.match(
+    group,
+    /format\('a38-pr-guard-event-\{0\}-\{1\}', github\.repository, github\.event\.workflow_run\.head_sha \|\| github\.event\.issue\.number/,
+  );
   assert.match(guard, /\n      cancel-in-progress: false\n/);
   assert.ok(
     guard.includes(`\n    timeout-minutes: \${{ ${sweep} && 45 || 4 }}\n`),
@@ -639,14 +664,21 @@ test('every pull_request workflow without permissions signals; privileged ones r
     assert.match(signal, new RegExp(`\\nname: ${name}\\n`), `${file} is named ${name}`);
     assert.match(signal, /\non:\n  pull_request:\n/, `${file} runs on pull_request`);
     assert.match(signal, /\npermissions: \{\}\n/, `${file} has no permissions`);
-    assert.doesNotMatch(withoutComments(signal), /secrets\.|uses:|permissions:\s*\n\s+\w/, `${file} runs no action and no secret`);
+    assert.doesNotMatch(
+      withoutComments(signal),
+      /secrets\.|uses:|permissions:\s*\n\s+\w/,
+      `${file} runs no action and no secret`,
+    );
     assert.equal((signal.match(/\n {6}- name: /g) || []).length, 1, `${file} has one step`);
     assert.match(signal, /\n {8}run: echo /, `${file} only echoes`);
     assert.match(signal, /\n {4}timeout-minutes: 1\n/, `${file} ends within 1 minute`);
   }
 
   const a38 = read('.github/workflows/a38-pr-event.yml');
-  assert.match(a38, /\n  pull_request:\n    types: \[opened, reopened, synchronize, edited, ready_for_review\]\n\npermissions/);
+  assert.match(
+    a38,
+    /\n  pull_request:\n    types: \[opened, reopened, synchronize, edited, ready_for_review\]\n\npermissions/,
+  );
 
   const guard = read('.github/workflows/a38-guard.yml');
   const triggers = guard.slice(guard.indexOf('\non:\n'), guard.indexOf('\npermissions:'));
@@ -667,7 +699,10 @@ test('every pull_request workflow without permissions signals; privileged ones r
   }
   const guardConfig = JSON.parse(read('.github/pr-guard.json'));
   for (const workflow of ['.github/workflows/a38-pr-event.yml', '.github/workflows/e2e-paired-pr-event.yml']) {
-    assert.ok(guardConfig.lifecycle.ignored_workflows.includes(workflow), `${workflow} is an ignored lifecycle workflow`);
+    assert.ok(
+      guardConfig.lifecycle.ignored_workflows.includes(workflow),
+      `${workflow} is an ignored lifecycle workflow`,
+    );
   }
 });
 
@@ -711,7 +746,10 @@ test('paired docs describe reconcile reruns and stale running markers', () => {
 
 test('docs exclude paired PRs from the standard CI time target and keep the E2E table exact', () => {
   const contributing = read('CONTRIBUTING.md').replace(/\s+/g, ' ');
-  assert.match(contributing, /A standard PR into `develop` \(no `ci:full` and no active pair\) must finish CI in under 10 minutes wall-clock/);
+  assert.match(
+    contributing,
+    /A standard PR into `develop` \(no `ci:full` and no active pair\) must finish CI in under 10 minutes wall-clock/,
+  );
 
   const architecture = read('docs/test-architecture.md');
   assert.match(architecture, /every process-gated job except Scorechain is off during the run/);

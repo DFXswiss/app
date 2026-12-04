@@ -175,28 +175,30 @@ jobs:
             # The signal run's name ends with the previous head of a push. It is a
             # lookup hint only and is passed on as an exact 40-hex commit or not at all.
             previous="${RUN_TITLE##* }"
-            if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && [ "$previous" != "$RUN_HEAD_SHA" ]; then
-              echo "previous_sha=$previous" >> "$GITHUB_OUTPUT"
-            fi
-            echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
-            echo "start_pr=$number" >> "$GITHUB_OUTPUT"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            if [ "$state" = 'closed' ]; then
-              echo "action=closed" >> "$GITHUB_OUTPUT"
-              echo "closed=true" >> "$GITHUB_OUTPUT"
-              echo "merged=$merged" >> "$GITHUB_OUTPUT"
-            else
-              echo "action=synchronize" >> "$GITHUB_OUTPUT"
-              echo "closed=false" >> "$GITHUB_OUTPUT"
-              echo "merged=false" >> "$GITHUB_OUTPUT"
-            fi
-            if [ "$state" = 'closed' ] && [ "$merged" = 'true' ]; then
-              echo "invalidate=false" >> "$GITHUB_OUTPUT"
-            else
-              # A push, open or reopen invalidates the previous result; a close
-              # without merge fails the open mutual companion.
-              echo "invalidate=true" >> "$GITHUB_OUTPUT"
-            fi
+            {
+              if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && [ "$previous" != "$RUN_HEAD_SHA" ]; then
+                echo "previous_sha=$previous"
+              fi
+              echo "start_repo=DFXswiss/app"
+              echo "start_pr=$number"
+              echo "run=false"
+              if [ "$state" = 'closed' ]; then
+                echo "action=closed"
+                echo "closed=true"
+                echo "merged=$merged"
+              else
+                echo "action=synchronize"
+                echo "closed=false"
+                echo "merged=false"
+              fi
+              if [ "$state" = 'closed' ] && [ "$merged" = 'true' ]; then
+                echo "invalidate=false"
+              else
+                # A push, open or reopen invalidates the previous result; a close
+                # without merge fails the open mutual companion.
+                echo "invalidate=true"
+              fi
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT_NAME" = 'repository_dispatch' ]; then
