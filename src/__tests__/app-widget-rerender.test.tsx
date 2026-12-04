@@ -7,13 +7,14 @@
 // scoped to App.tsx's own router-lifecycle logic, not to any screen's business logic. Other
 // lazy-loaded screens are never required (React.lazy only imports on actual navigation, and
 // this test never navigates to a route that resolves to one).
-// A second block checks that a widget mount drops the session an earlier widget left in the
-// host page's localStorage before the SDK provider reads it (SEC-076).
+// A second block checks that a library/widget mount drops the session an earlier widget left in
+// the host page's localStorage before the SDK provider inside App reads it (SEC-076).
 
 import { act, render, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouteObject } from 'react-router-dom';
 import { Router } from '@remix-run/router';
 import App, { Service, WidgetParams } from '../App';
+import MainLib from '../Main.lib';
 
 // The stored token as the SDK's provider finds it when it mounts (the real one reads it then).
 const mockTokensSeenBySdk: (string | null)[] = [];
@@ -176,7 +177,9 @@ describe('App widget re-render stability (router + home navigation)', () => {
   });
 });
 
-describe('App widget session storage (SEC-076)', () => {
+// The widget (Main.widget) and the library (Main.lib) reset the stored session before they render App; App itself
+// leaves storage alone. MainLib is the lighter of the two entry points: no web-component globals, no boot boundary.
+describe('widget session storage through the library entry point (SEC-076)', () => {
   const TOKEN_KEY = 'dfx.authenticationToken';
   const WALLET_KEY = 'dfx.srv.activeWallet';
   const PARAMS_KEY = 'dfx.srv.queryParams';
@@ -194,9 +197,7 @@ describe('App widget session storage (SEC-076)', () => {
   });
 
   it('drops the session an earlier widget stored before the SDK mounts, and only that', () => {
-    const { factory } = createCapturingRouterFactory();
-
-    render(<App routerFactory={factory} params={{ service: Service.CONNECT }} />);
+    render(<MainLib service={Service.CONNECT} />);
 
     expect(mockTokensSeenBySdk[0]).toBeNull();
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
@@ -208,26 +209,35 @@ describe('App widget session storage (SEC-076)', () => {
   });
 
   it('drops the stored session also when the widget has only part of the credentials', () => {
-    const { factory } = createCapturingRouterFactory();
-
-    render(<App routerFactory={factory} params={{ address: 'addr' }} />);
+    render(<MainLib address="addr" />);
 
     expect(mockTokensSeenBySdk[0]).toBeNull();
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
   it('keeps the session the customer started in this widget across an attribute re-render', () => {
-    const { factory } = createCapturingRouterFactory();
-    const { rerender } = render(<App routerFactory={factory} params={{ lang: 'en' }} />);
+    const { rerender } = render(<MainLib lang="en" />);
     localStorage.setItem(TOKEN_KEY, 'this-customer-jwt');
 
-    rerender(<App routerFactory={factory} params={{ lang: 'de' }} />);
+    rerender(<MainLib lang="de" />);
 
     expect(localStorage.getItem(TOKEN_KEY)).toBe('this-customer-jwt');
     expect(mockTokensSeenBySdk[mockTokensSeenBySdk.length - 1]).toBe('this-customer-jwt');
   });
 
-  it('keeps the stored session of the standalone app', () => {
+  it('drops the session again when the library mounts anew', () => {
+    const first = render(<MainLib lang="en" />);
+    localStorage.setItem(TOKEN_KEY, 'this-customer-jwt');
+    first.unmount();
+    mockTokensSeenBySdk.length = 0;
+
+    render(<MainLib lang="en" />);
+
+    expect(mockTokensSeenBySdk[0]).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it('leaves the stored session to App itself, as the standalone app has it', () => {
     const { factory } = createCapturingRouterFactory();
 
     render(<App routerFactory={factory} />);

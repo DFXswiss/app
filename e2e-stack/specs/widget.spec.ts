@@ -336,7 +336,9 @@ test.describe('Widget mode — session comes only from the embedder (SEC-076)', 
       async (request) => (await request.allHeaders()).authorization === `Bearer ${jwt}`,
       { timeout: 20000 },
     );
-    await mountWidget(page, { service: 'buy', session: jwt });
+    // only `session`, as in the README example: no other attribute that a version before the fix would have stored
+    // over the earlier parameters, so the stored ones were the only source of `redirect` and `type`
+    await mountWidget(page, { session: jwt });
     await authorizedRequest;
     await settle(page);
 

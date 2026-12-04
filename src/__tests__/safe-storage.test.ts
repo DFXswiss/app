@@ -382,29 +382,6 @@ describe('safe-storage', () => {
     expect(() => clearLoginSessionStorage()).not.toThrow();
   });
 
-  it('clearWidgetSessionStorage removes only the stored session, wallet and parameters, never the host page storage', () => {
-    const { local, session } = installWorkingStorage();
-    local.setItem('dfx.authenticationToken', 'tok');
-    local.setItem('dfx.srv.activeWallet', 'MetaMask');
-    local.setItem('dfx.srv.queryParams', '{"wallet":"Partner"}');
-    local.setItem('dfx.srv.language', 'de');
-    local.setItem('host.key', '1');
-    session.setItem('host.session', '2');
-
-    const { clearWidgetSessionStorage } = loadSafeStorage();
-    clearWidgetSessionStorage();
-
-    expect(local.getItem('dfx.authenticationToken')).toBeNull();
-    expect(local.getItem('dfx.srv.activeWallet')).toBeNull();
-    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
-    expect(local.getItem('dfx.srv.language')).toBe('de');
-    expect(local.getItem('host.key')).toBe('1');
-    expect(session.getItem('host.session')).toBe('2');
-
-    installThrowingStorage();
-    expect(() => clearWidgetSessionStorage()).not.toThrow();
-  });
-
   it('resetDfxStorageAndReload removes dfx. keys, leaves others, and reloads', () => {
     const { local, session } = installWorkingStorage();
     local.setItem('dfx.srv.language', 'de');
