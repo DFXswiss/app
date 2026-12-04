@@ -283,6 +283,14 @@ section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
   line-height: 1;
 }
 
+/* Same box as the amount input. Two lines at most; the field height stays on .passkey-amount-field. */
+.passkey-send-all-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 :is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-continue {
   font-weight: 400;
 }

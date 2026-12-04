@@ -130,8 +130,10 @@ const CAMERA_SURFACE =
   'passkey-camera-surface relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
 
 // Only the camera stage shrinks. Tiles and notices stay at their content height below it.
+// On a desk the dark stage is inset by the same 16px the notices and the tile row already use,
+// so the panel lines up with them. A phone stays full-bleed.
 const CAMERA_STAGE =
-  'passkey-camera-stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#04121f] text-white [container-type:size]';
+  'passkey-camera-stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#04121f] text-white [container-type:size] sm:mx-4 sm:w-auto sm:rounded-[20px]';
 const CAMERA_FINDER_LAYER = 'pointer-events-none absolute inset-0 z-[1] overflow-hidden';
 const CAMERA_FINDER =
   'absolute left-1/2 top-1/2 aspect-square w-[min(236px,64cqh,64cqw)] -translate-x-1/2 -translate-y-1/2 rounded-[22px] sm:w-[min(220px,40cqh)]';
@@ -492,7 +494,11 @@ export function PasskeyReceivePanel({
   const { translate } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const [family, setFamily] = useState<ReceiveFamily>();
-  const [address, setAddress] = useState<string>();
+  // The address is only shown for the family and index that produced it. A new index renders
+  // nothing until this effect stores that pair, so the previous address never paints.
+  const [received, setReceived] = useState<
+    { family: ReceiveFamily; index: number | undefined; address: string } | undefined
+  >();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -501,17 +507,22 @@ export function PasskeyReceivePanel({
 
   useEffect(() => {
     if (family === undefined) {
-      setAddress(undefined);
+      setReceived(undefined);
       return;
     }
     try {
-      setAddress(readReceiveRef.current(family));
+      setReceived({ family, index: receiveIndex, address: readReceiveRef.current(family) });
       onReceiveErrorRef.current(undefined);
     } catch (caught) {
-      setAddress(undefined);
+      setReceived(undefined);
       onReceiveErrorRef.current(passkeyMessage(caught));
     }
   }, [family, receiveIndex]);
+
+  const address =
+    received !== undefined && received.family === family && received.index === receiveIndex
+      ? received.address
+      : undefined;
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
@@ -547,7 +558,7 @@ export function PasskeyReceivePanel({
               onClick={() => {
                 if (item === family) return;
                 setFamily(item);
-                setAddress(undefined);
+                setReceived(undefined);
               }}
               className={
                 family === item
@@ -560,8 +571,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {family !== undefined ? (
-        <div className="passkey-receive-fit">
+      <div className="passkey-receive-fit">
           {address !== undefined ? (
             <div className="passkey-receive-card" data-testid="passkey-receive-card">
               <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
@@ -633,8 +643,7 @@ export function PasskeyReceivePanel({
               {translate('screens/home', 'Bank purchase')}
             </button>
           </div>
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }
@@ -817,7 +826,10 @@ export function PasskeySendPanel({
   const enterButtonRef = useRef<HTMLButtonElement>(null);
   const loadFeesRef = useRef(loadFees);
   const progressStatusRef = useRef(progress?.status);
+  // frame() keeps running after this render, so it has to see a later sellBusy.
+  const sellBusyRef = useRef(sellBusy);
   loadFeesRef.current = loadFees;
+  sellBusyRef.current = sellBusy;
 
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
@@ -966,6 +978,7 @@ export function PasskeySendPanel({
       } else if (confirmedRef.current) {
         setStage('send-failed');
       } else {
+        setReview(undefined);
         setStage('review-error');
       }
     }
@@ -1059,13 +1072,22 @@ export function PasskeySendPanel({
     }
     const { video, Detector } = parts;
     const media = streamRef.current as MediaStream;
+    let detector: BarcodeDetectorLike;
+    try {
+      detector = new Detector({ formats: ['qr_code'] });
+    } catch {
+      // A build can throw after the stream is open (no qr_code, or a partial implementation).
+      // Stop that stream and use the same fallback as a missing constructor.
+      stopScan();
+      setCameraState('unavailable');
+      return;
+    }
     try {
       video.srcObject = media;
     } catch {
       // Detection can still work when a test browser rejects assigning the stream.
     }
     let alive = true;
-    const detector = new Detector({ formats: ['qr_code'] });
     async function frame(): Promise<void> {
       if (scanFrameStale(alive, cancelledRef.current)) return;
       let found: string | undefined;
@@ -1076,7 +1098,7 @@ export function PasskeySendPanel({
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      if (found !== undefined) {
+      if (found !== undefined && !sellBusyRef.current) {
         selectDestination(found);
         return;
       }
@@ -1103,6 +1125,8 @@ export function PasskeySendPanel({
     try {
       const text = await clipboard.readText();
       if (generation !== pasteGenRef.current) return;
+      // The read stays in flight after this render, so it has to see a later sellBusy.
+      if (sellBusyRef.current) return;
       const trimmed = text.trim();
       if (trimmed === '') {
         setPasteState('invalid');
@@ -1179,7 +1203,7 @@ export function PasskeySendPanel({
     'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
   const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
   const actions =
-    'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none group-data-[send-desk]:pt-5';
+    'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
 
   const done = readySendDone(stage, result, review);
   if (done) {
@@ -1188,10 +1212,10 @@ export function PasskeySendPanel({
     return (
       <SendStageFrame
         scrollRef={scrollRef}
-        className={`${flow} passkey-send-done data-[send-desk]:justify-center data-[send-desk]:gap-0`}
+        className={`${flow} passkey-send-done data-[send-desk]:justify-center`}
         testId="passkey-send-done"
       >
-        <div className="passkey-send-done-content grid flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
+        <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
             <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
               <path d="M5 12l5 5 9-10" />
@@ -1213,24 +1237,58 @@ export function PasskeySendPanel({
           {result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
           ) : null}
-          <dl className="grid w-full max-w-sm gap-2 text-left text-sm">
-            <div className="grid grid-cols-[auto_1fr] items-center gap-3">
-              <dt className="text-dfxBlue-400">{t('To')}</dt>
-              <dd className="truncate text-right font-mono">{shortMiddle(review.destination)}</dd>
-            </div>
-            <div className="grid grid-cols-[auto_1fr] items-center gap-3">
-              <dt className="text-dfxBlue-400">{t('Status')}</dt>
-              <dd className="text-right">{t('Waiting for confirmation')}</dd>
-            </div>
-            <div className="grid grid-cols-[auto_1fr] items-center gap-3">
-              <dt className="text-dfxBlue-400">{t('Transaction')}</dt>
-              <dd className="flex items-center justify-end gap-1 font-mono">
-                <span data-testid="passkey-send-txid">{shortMiddle(result.txid)}</span>
-                <button type="button" className="min-h-[36px] px-2 text-sm font-semibold" onClick={() => copy(result.txid)}>
-                  {t(isCopying ? 'Copied' : 'Copy transaction ID')}
-                </button>
-              </dd>
-            </div>
+          <dl className="w-full overflow-hidden rounded-[16px] bg-dfxGray-300 text-left">
+            {(
+              [
+                [
+                  t('To'),
+                  <span key="to" className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                    {shortMiddle(review.destination)}
+                  </span>,
+                ],
+                [t('Status'), <span key="status">{t('Waiting for confirmation')}</span>],
+                [
+                  t('Transaction'),
+                  <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
+                    <span data-testid="passkey-send-txid" className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                      {shortMiddle(result.txid)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={t(isCopying ? 'Copied' : 'Copy transaction ID')}
+                      onClick={() => copy(result.txid)}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className={TILE_ICON}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 9h10v10H9zM5 15V5h10" />
+                      </svg>
+                    </button>
+                    {isCopying ? (
+                      <span className="sr-only" role="status">
+                        {t('Copied')}
+                      </span>
+                    ) : null}
+                  </span>,
+                ],
+              ] as [string, JSX.Element][]
+            ).map(([label, value]) => (
+              <div
+                key={label}
+                className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
+              >
+                <dt className="text-base text-dfxBlue-400">{label}</dt>
+                <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
+              </div>
+            ))}
           </dl>
         </div>
         <div className={`passkey-send-done-actions ${actions}`}>
@@ -1255,7 +1313,7 @@ export function PasskeySendPanel({
     return (
       <SendStageFrame
         scrollRef={scrollRef}
-        className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0 data-[send-desk]:gap-0`}
+        className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0`}
         testId="passkey-send-review"
       >
         {sendPageStep ? null : (
@@ -1356,7 +1414,7 @@ export function PasskeySendPanel({
     return (
       <SendStageFrame
         scrollRef={scrollRef}
-        className={`${flow} passkey-amount-view min-h-0 gap-3 data-[send-desk]:gap-0`}
+        className={`${flow} passkey-amount-view min-h-0 gap-3`}
         testId="passkey-send-amount"
       >
         <div className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-2">
@@ -1370,8 +1428,10 @@ export function PasskeySendPanel({
         </div>
         <div className="grid w-full min-w-0 justify-items-center gap-2">
           {sendMax ? (
-            <p className="passkey-amount-field grid place-items-center px-4 text-center text-base font-semibold leading-[1.3] text-dfxBlue-800">
-              {t(SEND_ALL_NOTE)}
+            <p className="passkey-amount-field relative block w-full rounded-[16px] border border-dfxGray-500 bg-white text-center">
+              <span className="passkey-send-all-note absolute inset-x-0 top-1/2 w-full -translate-y-1/2 px-4 text-base font-semibold leading-[1.3] text-dfxBlue-800">
+                {t(SEND_ALL_NOTE)}
+              </span>
             </p>
           ) : (
             <label className="passkey-amount-field relative block w-full">
@@ -1413,6 +1473,7 @@ export function PasskeySendPanel({
           type="button"
           className={`${quiet} passkey-send-all`}
           disabled={stage === 'preparing'}
+          aria-pressed={sendMax}
           onClick={() => setSendMax((current) => !current)}
         >
           {t('Send everything')}
@@ -1509,13 +1570,16 @@ export function PasskeySendPanel({
           <DangerNotice testId="passkey-send-paste-invalid" title={t(PASTE_INVALID)} hint={t(PASTE_INVALID_HINT)} />
         ) : null}
         {pasteState === 'unavailable' ? (
-          <p role="status" className="text-center text-sm leading-[1.43] text-dfxBlue-800">
-            {t(PASTE_UNAVAILABLE)}
-          </p>
+          <DangerNotice testId="passkey-send-paste-unavailable" title={t(PASTE_UNAVAILABLE)} />
         ) : null}
       </div>
       <div className={SEND_TILES} lang={locale}>
-        <button type="button" onClick={() => void onPaste()} className={`${RECEIVE_TILE} passkey-send-tile`}>
+        <button
+          type="button"
+          onClick={() => void onPaste()}
+          disabled={sellBusy}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
+        >
             <svg
               viewBox="0 0 24 24"
               className={TILE_ICON}
@@ -1530,7 +1594,13 @@ export function PasskeySendPanel({
             </svg>
             {t('Paste')}
           </button>
-        <button ref={enterButtonRef} type="button" onClick={openManual} className={`${RECEIVE_TILE} passkey-send-tile`}>
+        <button
+          ref={enterButtonRef}
+          type="button"
+          onClick={openManual}
+          disabled={sellBusy}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
+        >
           <svg
             viewBox="0 0 24 24"
             className={TILE_ICON}

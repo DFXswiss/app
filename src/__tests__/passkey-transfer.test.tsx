@@ -1,5 +1,6 @@
 const mockCopy = jest.fn();
 let mockIsCopying = false;
+const mockShownQr: string[] = [];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -22,15 +23,19 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 jest.mock('react-qr-code', () => ({
   __esModule: true,
-  default: ({ value, fgColor, bgColor }: { value: string; fgColor?: string; bgColor?: string }) => (
-    <svg data-testid="qr" data-fg={fgColor} data-bg={bgColor}>
-      {value}
-    </svg>
-  ),
+  default: ({ value, fgColor, bgColor }: { value: string; fgColor?: string; bgColor?: string }) => {
+    mockShownQr.push(value);
+    return (
+      <svg data-testid="qr" data-fg={fgColor} data-bg={bgColor}>
+        {value}
+      </svg>
+    );
+  },
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
 import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   PasskeyReceivePanel,
@@ -206,6 +211,55 @@ describe('PasskeyReceivePanel', () => {
     view.rerender(<PasskeyReceivePanel {...props} receiveIndex={receiveIndex} />);
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceive2');
     expect(readReceive).toHaveBeenCalledTimes(2);
+  });
+
+  it('never paints the previous address when the receive index changes', () => {
+    let index = 0;
+    const addresses = ['bcrt1qpreviousindex', 'bcrt1qcurrentindex'];
+    const readReceive = jest.fn(() => addresses[index]);
+    const view = render(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        receiveIndex={0}
+        readReceive={readReceive}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', addresses[0]);
+    mockShownQr.length = 0;
+    index = 1;
+    view.rerender(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        receiveIndex={1}
+        readReceive={readReceive}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(mockShownQr).not.toContain(addresses[0]);
+    expect(mockShownQr).toContain(addresses[1]);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', addresses[1]);
+    expect(screen.getByTestId('qr')).toHaveTextContent(addresses[1]);
+    expect(screen.queryByText(addresses[0])).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenCalledWith(addresses[1]);
+  });
+
+  it('keeps Bank purchase visible and disabled while no family is loaded', () => {
+    render(
+      <PasskeyReceivePanel
+        families={[]}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'bcrt1qunused'}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+    expect(screen.queryByTestId('passkey-receive-card')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
   });
 
   it('renders an empty derived address without inventing address groups', () => {
@@ -723,7 +777,7 @@ describe('send stage scrollport frame', () => {
     }
   });
 
-  it('scrolls a taller phone stage inside the host and cancels only the trailing overflow', () => {
+  it('clips a taller phone stage inside the host and cancels only the trailing overflow', () => {
     const previous = global.ResizeObserver;
     Reflect.deleteProperty(global, 'ResizeObserver');
     const restore = setReceivePhone(true);
@@ -777,7 +831,7 @@ describe('send stage scrollport frame', () => {
     }
   });
 
-  it('scrolls a short wide form inside the host and withholds desktop spacers', () => {
+  it('clips a short wide form inside the host and withholds desktop spacers', () => {
     const previous = global.ResizeObserver;
     Reflect.deleteProperty(global, 'ResizeObserver');
     const restore = setReceivePhone(false);
@@ -1320,6 +1374,20 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByTestId('passkey-send-review')).toBeInTheDocument();
   });
 
+  it('draws the send-everything note across the full amount box', async () => {
+    await renderSend(jest.fn());
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    const note = screen.getByText('The network fee is taken from the amount.');
+    expect(note).toHaveClass('w-full');
+    const box = note.closest('.passkey-amount-field');
+    expect(box).not.toBe(note);
+    expect(box).toHaveClass('w-full', 'rounded-[16px]', 'border-dfxGray-500', 'bg-white');
+    expect(screen.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    expect(screen.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('keeps To bank in view, names the network, and pastes non-empty text as the recipient', async () => {
     const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     const onSell = jest.fn();
@@ -1389,12 +1457,27 @@ describe('PasskeySendPanel', () => {
       expect(notice.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
-      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      const invalid = await screen.findByTestId('passkey-send-paste-invalid');
-      expect(invalid).toHaveTextContent('Copy a Bitcoin address first, or enter it by hand.');
-      expect(screen.getByRole('button', { name: 'Opening…' })).toBeVisible();
-      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeDisabled();
       view.unmount();
+
+      const besideBank = render(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          onSell={onSell}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByTestId('passkey-send-paste-invalid')).toHaveTextContent(
+        'Copy a Bitcoin address first, or enter it by hand.',
+      );
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeVisible();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      besideBank.unmount();
 
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
@@ -1441,6 +1524,122 @@ describe('PasskeySendPanel', () => {
       );
       expect(screen.getByRole('button', { name: 'To bank' })).toBeDisabled();
       disabledSell.unmount();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('disables Paste and Enter while To bank is opening', async () => {
+    render(
+      <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} onDone={jest.fn()} network="regtest" sellBusy />,
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+    expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Contacts' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Opening…' })).toBeDisabled();
+  });
+
+  it('ignores a clipboard read that resolves while To bank is opening', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const read = deferred<string>();
+    const readText = jest.fn(() => read.promise);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    const props = {
+      loadFees: async () => FEES,
+      send: jest.fn(),
+      onDone: jest.fn(),
+      network: 'regtest' as const,
+    };
+    try {
+      const view = render(<PasskeySendPanel {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      await waitFor(() => expect(readText).toHaveBeenCalledTimes(1));
+      view.rerender(<PasskeySendPanel {...props} sellBusy />);
+      await act(async () => {
+        read.resolve(ADDR);
+        await read.promise;
+      });
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-paste-invalid')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-paste-unavailable')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('ignores a scanned code while To bank is opening and takes the next one after', async () => {
+    const previousDetector = Object.getOwnPropertyDescriptor(globalThis, 'BarcodeDetector');
+    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const previousRaf = window.requestAnimationFrame;
+    const previousCancel = window.cancelAnimationFrame;
+    const ignored = 'bcrt1qignored-while-busy';
+    const ignoredCode = `  ${ignored}  `;
+    const taken = 'bcrt1qtaken-after-busy';
+    const detect = jest
+      .fn()
+      .mockResolvedValueOnce([{ rawValue: ignoredCode }])
+      .mockResolvedValueOnce([{ rawValue: taken }]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 11;
+    });
+    window.cancelAnimationFrame = jest.fn();
+    const props = {
+      loadFees: async () => FEES,
+      send: jest.fn(),
+      onDone: jest.fn(),
+      network: 'regtest' as const,
+    };
+    try {
+      const view = render(<PasskeySendPanel {...props} sellBusy />);
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeDisabled();
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      expect(screen.getByTestId('passkey-send-scan')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.queryByText(shortMiddle(ignoredCode).trim())).not.toBeInTheDocument();
+
+      view.rerender(<PasskeySendPanel {...props} sellBusy={false} />);
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      await act(async () => nextFrame?.(0));
+      expect(await screen.findByLabelText('Amount (sats)')).toBeInTheDocument();
+      expect(screen.getByText(shortMiddle(taken))).toBeInTheDocument();
+      expect(screen.queryByText(shortMiddle(ignoredCode).trim())).not.toBeInTheDocument();
+    } finally {
+      if (previousDetector) Object.defineProperty(globalThis, 'BarcodeDetector', previousDetector);
+      else Reflect.deleteProperty(globalThis, 'BarcodeDetector');
+      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+      window.requestAnimationFrame = previousRaf;
+      window.cancelAnimationFrame = previousCancel;
+    }
+  });
+
+  it('shows an unavailable paste through the danger notice', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {} });
+    try {
+      await renderSend(jest.fn());
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      const notice = screen.getByTestId('passkey-send-paste-unavailable');
+      expect(notice).toHaveClass('passkey-danger-notice');
+      expect(notice).toHaveAttribute('role', 'alert');
+      expect(notice.querySelector('strong')).toHaveTextContent('Paste is not available in this browser.');
+      expect(notice.querySelector('p')).toBeNull();
     } finally {
       if (previous) Object.defineProperty(navigator, 'clipboard', previous);
       else Reflect.deleteProperty(navigator, 'clipboard');
@@ -1934,6 +2133,49 @@ describe('PasskeySendPanel', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it('copies the transaction id from an icon button in the done facts', async () => {
+    const txid = 'ab'.repeat(32);
+    const view = await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      return { txid };
+    });
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const id = await screen.findByTestId('passkey-send-txid');
+    expect(id).toHaveClass('whitespace-nowrap', 'font-mono');
+    expect(id).toHaveClass('text-sm', 'font-normal');
+    const copy = screen.getByRole('button', { name: 'Copy transaction ID' });
+    expect(copy.textContent ?? '').not.toMatch(/\S/);
+    expect(copy.querySelector('svg')).not.toBeNull();
+    expect(copy).toHaveClass('h-9', 'w-9');
+    expect(copy.closest('dl')).toHaveClass('overflow-hidden', 'rounded-[16px]', 'bg-dfxGray-300');
+    expect(copy.closest('dl')?.parentElement).toHaveClass('passkey-send-done-content', 'grid-cols-1');
+    const statusSaysCopied = (status: HTMLElement): boolean => status.textContent === 'Copied';
+    expect(screen.queryAllByRole('status').filter(statusSaysCopied)).toHaveLength(0);
+    fireEvent.click(copy);
+    expect(mockCopy).toHaveBeenCalledWith(txid);
+    mockIsCopying = true;
+    try {
+      view.rerender(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid } }}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      const copied = screen.getAllByRole('status').filter(statusSaysCopied);
+      expect(copied).toHaveLength(1);
+      expect(copied[0]).toHaveClass('sr-only');
+    } finally {
+      mockIsCopying = false;
+    }
+  });
+
   it.each([
     'The network fee rate of this payment is above the current fast rate.',
     'The network fee of this payment is too high for its amount.',
@@ -1999,6 +2241,87 @@ describe('PasskeySendPanel', () => {
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /Slow/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('clears the previous review when a fee change cannot be prepared', async () => {
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        const accepted = await confirm(REVIEW);
+        if (!accepted) throw new Error('superseded');
+        return { txid: 'unused' };
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('Rate unavailable');
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('Rate unavailable');
+      });
+    await renderSend(send);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(screen.getByText('15141 sats')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The payment could not be prepared');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('15141 sats')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Fast/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenNthCalledWith(
+      3,
+      { destination: ADDR, amount: '15000', feeRate: 'fast' },
+      expect.any(Function),
+    );
+  });
+
+  it('clears the previous review when preparing an edited amount fails', async () => {
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        const accepted = await confirm(REVIEW);
+        if (!accepted) throw new Error('superseded');
+        return { txid: 'unused' };
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('AmountBelowDust');
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('AmountBelowDust');
+      });
+    await renderSend(send);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '20000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The payment could not be prepared');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    expect(alert).toHaveTextContent('AmountBelowDust');
+    expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('15141 sats')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Normal/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenNthCalledWith(
+      3,
+      { destination: ADDR, amount: '20000', feeRate: 'normal' },
+      expect.any(Function),
+    );
   });
 
   it('tries the same whole amount again when preparation fails before the review is accepted', async () => {
