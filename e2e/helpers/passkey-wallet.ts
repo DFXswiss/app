@@ -169,11 +169,14 @@ export interface DeskAccountOptions {
   history?: DeskHistoryRow[];
   historyComplete?: boolean;
   empty?: boolean;
+  // Every asked address is used, so discovery runs to its address limit and the desk reuses the last one.
+  allUsed?: boolean;
 }
 
 // POST /account echoes the asked addresses; the first one received the account's balance.
 export function deskAccount(addresses: string[], options: DeskAccountOptions = {}): Record<string, unknown> {
   const balance = options.empty ? 0 : DESK_BALANCE_SATS;
+  const used = (index: number) => options.allUsed === true || (index === 0 && !options.empty);
   return {
     blockchain: 'BitcoinRegtest',
     tipHeight: 210,
@@ -183,8 +186,8 @@ export function deskAccount(addresses: string[], options: DeskAccountOptions = {
       confirmed: index === 0 ? balance : 0,
       unconfirmed: 0,
       total: index === 0 ? balance : 0,
-      txCount: index === 0 && !options.empty ? 1 : 0,
-      used: index === 0 && !options.empty,
+      txCount: used(index) ? 1 : 0,
+      used: used(index),
     })),
     utxos: [],
     history: options.empty ? [] : (options.history ?? [DESK_RECEIVED]),
