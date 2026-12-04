@@ -307,16 +307,19 @@ export default function SettingsScreen(): JSX.Element {
                             setOverlayType(OverlayType.EDIT_BANK_ACCOUNT);
                           },
                         },
-                        {
-                          label: translate('general/actions', 'Delete'),
-                          // onClick: () => updateAccount(account.id, { active: false }),
-                          onClick: () => {
-                            setOverlayData(account);
-                            setOverlayType(OverlayType.DELETE_BANK_ACCOUNT);
-                          },
-                          closeOnClick: true,
-                          hidden: isEmbedded,
-                        },
+                        ...(isEmbedded
+                          ? []
+                          : [
+                              {
+                                label: translate('general/actions', 'Delete'),
+                                // onClick: () => updateAccount(account.id, { active: false }),
+                                onClick: () => {
+                                  setOverlayData(account);
+                                  setOverlayType(OverlayType.DELETE_BANK_ACCOUNT);
+                                },
+                                closeOnClick: true,
+                              },
+                            ]),
                       ].concat(
                         !account.default
                           ? {

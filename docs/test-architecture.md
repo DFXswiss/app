@@ -1045,8 +1045,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
 - **The framed settings full-stack case uses the same loopback embedder page (SEC-090).**
-  In `e2e-stack/specs/account.spec.ts`, `/settings in a third-party frame offers no account, address or bank account
-  deletion` frames the app from a Node server on `127.0.0.1` inside the tests container, once after
+  In `e2e-stack/specs/account.spec.ts`, the case `/settings in a third-party frame offers no account, address or …`
+  frames the app from a Node server on `127.0.0.1` inside the tests container, once after
   `?session=…&redirect=/settings` and once with `/settings` loaded into the frame. The stack's nginx serves no
   `public/_headers`, so a green run proves the app's own refusal (no Delete entry for the address or the bank
   account, no Delete account button, the note with the link to `/settings` in its own tab, `user_data`, `user` and
