@@ -444,12 +444,14 @@ test.describe('Account area e2e', () => {
     };
 
     // In-app navigation: a URL session with ?redirect=/settings moves the framed app to /settings without a new
-    // document load, past any frame header of /settings.
+    // document load.
     let app = await framed(`${frontend}/?session=${encodeURIComponent(user.jwt)}&redirect=/settings&lang=en`);
     await expect.poll(() => normPath(new URL(appFrame().url()).pathname), { timeout: 20000 }).toBe('/settings');
     await expectNoDestructiveActions(app);
 
-    // /settings loaded straight into the frame (this stack serves no public/_headers) behaves the same.
+    // /settings loaded straight into the frame behaves the same. Production sends no framing header for /settings
+    // either (public/_headers), so this direct load, like any reload of a framed app standing on /settings, is
+    // closed by the screen alone.
     app = await framed(`${frontend}/settings?session=${encodeURIComponent(user.jwt)}&lang=en`);
     const link = await expectNoDestructiveActions(app);
 

@@ -74,8 +74,9 @@ const OverlayHeader: { [key in OverlayType]: string } = {
 };
 
 // Irreversible account actions. A third-party page can frame the app (README, iframe integration) or embed it as
-// the widget, and reach this screen by in-app navigation past any header of /settings; it could then lay a decoy
-// over these buttons (clickjacking). Embedded, they are not offered: a link opens the settings in their own tab.
+// the widget and show this screen, by in-app navigation or a direct load (public/_headers sends no framing header
+// for /settings, see there); it could then lay a decoy over these buttons (clickjacking). Embedded, they are not
+// offered: a link opens the settings in their own tab.
 const FRAME_REFUSED_OVERLAYS = [
   OverlayType.DELETE_ADDRESS,
   OverlayType.DELETE_ACCOUNT,
