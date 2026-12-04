@@ -36,8 +36,27 @@ export function testEmail(tag: string): string {
   return `e2e+${safe}-${testEmailCounter}-${entropy}@dfx.swiss`;
 }
 
-/** Public test IBAN (Swiss sample) for payment-related specs. */
-export const TEST_IBAN = 'CH9300762011623852957';
+const SWISS_TEST_IBAN_PATTERN = /^CH\d{2}00000\d{12}$/;
+
+function requireValidTestIban(name: 'TEST_IBAN' | 'TEST_COUNTERPARTY_IBAN'): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must be set by the canonical tests-container entrypoint`);
+
+  const rearranged = `${value.slice(4)}1217${value.slice(2, 4)}`;
+  if (!SWISS_TEST_IBAN_PATTERN.test(value) || BigInt(rearranged) % 97n !== 1n) {
+    throw new Error(`${name} must be a valid synthetic Swiss IBAN using clearing number 00000`);
+  }
+
+  return value;
+}
+
+/** Synthetic, per-container Swiss IBANs for payment-related specs. */
+export const TEST_IBAN = requireValidTestIban('TEST_IBAN');
+export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IBAN');
+
+if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
+  throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
 
 /**
  * Best-effort defaults from the standard API seed. A consuming test should confirm

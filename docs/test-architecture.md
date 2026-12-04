@@ -393,6 +393,33 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   balances. The clock is pinned, so a green run does not prove that the year list rolls over. The
   bookings capture expands the page with injected CSS and stitches viewport slices, so a green run
   does not prove native scrolling or an unmodified screenshot.
+- **The standalone trade visual spec supplies its own user, session and quote API.**
+  `e2e/standalone-trade-design.spec.ts` uses a fictional authenticated user and session and fulfils
+  the language, fiat, asset, bank-account, Buy personal-IBAN, country, info-banner, wallet-config,
+  user and Sell address-check reads with synthetic fixtures and accepts client-error logging with
+  HTTP 204. It answers the selected Buy, Sell or Swap `PUT /v1/:mode/paymentInfos` with a synthetic
+  quote, records those quote requests, fails unmatched API requests closed with HTTP 501 and blocks
+  every non-loopback request. A green run proves the standalone trade shell, amount cards, grouped
+  fee disclosure, KYC-required disclosure and responsive screenshot states render those fixtures;
+  it does not prove real API pricing, payment
+  information, authentication, provider access or any payment path.
+- **The handbook trade, refund, account and settings visuals replace catalogues and answer missing local data.**
+  `e2e/buy-bitcoin.spec.ts`, `e2e/buy-ethereum-linked.spec.ts`, `e2e/buy-process.spec.ts`,
+  `e2e/sell-bitcoin.spec.ts`, `e2e/sell-ethereum-linked.spec.ts`, `e2e/sell-process.spec.ts`,
+  `e2e/sepolia-dual-wallet.spec.ts`, `e2e/swap-process.spec.ts`, `e2e/refund-flow.spec.ts`,
+  `e2e/buy-crypto-fail-refund.spec.ts` and `e2e/user-flows.spec.ts` fulfil the selected
+  `GET /v1/fiat`, `GET /v1/asset`, `GET /v1/bankAccount`,
+  `PUT /v1/bankAccount/{syntheticId}`, `PUT /v1/{buy,sell,swap}/paymentInfos`, transaction-list,
+  transaction-detail and refund calls, or rewrite `GET /v2/user`, as required by each photographed
+  state. The fiat and asset calls serve fixture-owned catalogues so the photographed asset list
+  matches synthetic quotes computed from their prices. They also let Sepolia screens offer ETH and
+  USDT despite the seed's trade flags.
+  The bank-account write returns the synthetic account merged with the request body so the Sell flow
+  can continue. Unmatched requests fall through to the local stack, including login and session
+  creation. A green run proves those synthetic quotes, payment information, bank accounts, transaction
+  rows, refund states and user values render; it does not prove the real fiat and asset catalogues,
+  real pricing or payment information, real bank accounts or transactions, that a bank-account update
+  persists, or that a submitted refund changes backend state.
 - **Two specs force KYC completeness.** Both collection-invoice cases — the refused QR and the
   stored-detail error — override `**/v2/user` so that `kyc.dataComplete` is read as `true`, because
   the invoice button is gated on that value. A green run therefore proves nothing about the gate for
@@ -573,9 +600,10 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `e2e-stack/specs/buy.spec.ts` (`/buy and /buy/info: provisional approval …`) sets the date to `NULL`
   after creating the customer, because the factory may leave one behind. A green run does **not** prove
   that a real KYC-30 customer of that wallet reaches the buy screen without a trade approval.
-- **Full-stack continue-race specs SQL-write `user_data.tradeApprovalDate`.**
-  `e2e-stack/specs/kyc-continue-race.spec.ts` sets the date so recommendation is skipped. A green
-  run does **not** prove that a customer obtains trade approval through the product path.
+- **Full-stack continue-race and Buy KYC-link specs SQL-write `user_data.tradeApprovalDate`.**
+  `e2e-stack/specs/kyc-continue-race.spec.ts` and the two Buy link cases in
+  `e2e-stack/specs/buy.spec.ts` set the date so recommendation is skipped. A green run does **not**
+  prove that a customer obtains trade approval through the product path.
 - **Full-stack continue-race specs SQL-insert STRICT `TfaLog` rows.**
   `e2e-stack/specs/kyc-continue-race.spec.ts` inserts `kyc_log` type `TfaLog` with comment
   `Strict (App)` so `continue()` does not 403 after FinancialData starts. A green run does
@@ -962,19 +990,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`: in-app and operating-system reports.**
   The in-app, iPhone in-app and old-system shots set user agents for Telegram, iPhone and iOS 16.0; a green run does not prove a real in-app browser, iPhone or running iOS 16.0.
 - **`e2e/passkey-login.spec.ts`: recovery-phrase warnings.**
-  The recovery shots tick the six warnings with Playwright's `check()` and then press «Show recovery phrase»; the words come from the fixed authenticator below. A green run does not prove that a person read the warnings, a real passkey prompt, or that the words were written down. The baselines `passkey-desk-recovery-warnings.png`, `passkey-desk-recovery-confirmed.png` and `passkey-wallet-words-warnings.png` are not committed yet, and `passkey-desk-recovery.png` and `passkey-wallet-words.png` still show the sheet before the warnings; until they are regenerated, these shots do not match the app.
+  The recovery shots tick the six warnings with Playwright's `check()` and then press «Show recovery phrase»; the words come from the fixed authenticator below. A green run does not prove that a person read the warnings, a real passkey prompt, or that the words were written down.
 - **`e2e/passkey-login.spec.ts`: fixed authenticator and wallet routes.**
   The desk and ceremony shots use a fixed in-page authenticator and one wallet fixture; recovery words and receive addresses derive from the fixed PRF bytes in `e2e/passkey-desk-authenticator.ts`. That authenticator's `credentials.get` ignores `allowCredentials`. A green run does not prove a real WebAuthn signature, authenticator PRF output or wallet address, and it does not prove that the browser offers only the stored credential when locking. `src/__tests__/wallet-client.test.ts` proves only that the wallet client passes the stored credential id to the ceremony; no test proves that the real ceremony sets `allowCredentials` or what a real browser offers.
 - **`e2e/passkey-login.spec.ts`: wallet-api fixtures.**
-  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only, register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. The desk shows the last point's `fiat` as the total and marks it as a test value; the EUR test asserts 105 and the visible test-value note. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 0.10.0 (a POST with `{ addresses, currency, period }`). The committed desk baselines predate the chart and the answered balance history, so until they are regenerated on macOS a local visual run fails on the desk shots. A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
+  Every `/v1/wallet/**` call is fulfilled by the spec, matched by path suffix: `config` enables Bitcoin only, register and authenticate finish return a fixed wallet session token, `bitcoin/BitcoinRegtest/account` echoes the posted addresses with the first one used and 150 000 sats in one confirmed incoming transaction, `fees` returns the regtest fallback rates 3/2/1 sat/vB, a POST ending in `bitcoin/BitcoinRegtest/balance-history` returns two points (`[{ time, btc: '0', fiat: 0 }, { time, btc: '150000', fiat }]`) with `complete: true`, `testValue: true` and the `currency` and `period` of the posted body, where `fiat` is a fixed value per currency (CHF 120, EUR 105, USD 135), `credentials` returns one row, and `addresses` and `diagnostics` answer empty. The fiat values are placeholder values that look real. The desk shows the last point's `fiat` as the total and marks it as a test value; the EUR test asserts 105 and the visible test-value note. Because the fixture wallet holds sats, the desk never asks for the BTC price history, and the spec does not answer that route. The spec answers the request shape of `@dfx.swiss/core` 0.10.0 (a POST with `{ addresses, currency, period }`). A green run does not prove the real wallet-api routes (including balance and price history), their paths under `/v1/wallet`, their verbs or response shapes, a real Esplora balance or history, the price-history fallback of an empty wallet in a browser, how the chart looks, or that the SDK release sends exactly these requests.
 - **`e2e/passkey-login.spec.ts`: prepare error fixture.**
   The send-error shot answers `bitcoin/BitcoinRegtest/prepare` with 422 `InsufficientFunds`. A green run does not prove a prepared, verified, signed or submitted payment; no shot reaches the review or result screen, because that needs a PSBT the SDK accepts for the fixed ring.
 - **`e2e/passkey-login.spec.ts`: revocation fixtures.**
   The successful-revocation scenes answer `revoke/finish` with `{}`; the revocation-error shot answers it with 400 `PasskeyInvalid`. A green run does not prove what the real wallet-api returns for either case.
 - **`e2e/passkey-login.spec.ts` and `e2e/wallet-entry.spec.ts`: DFX account sign-in is not exercised.**
   The desk offers two actions, Receive and Send. Each opens its choice page (`/wallet/receive`, `/wallet/send`). Receive offers the own address and `Buy with a bank transfer`. Send offers an address, `Pay` and `Sell to my bank account`. The choice tests open the two pages, check Back from the Receive page and walk browser back and forward between `/wallet/send` and `/wallet/pay`. No spec presses `Buy with a bank transfer` or `Sell to my bank account`, so the hand-off pages `/wallet/buy` and `/wallet/sell` never run in a browser with an unlocked wallet. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens from the hand-off page, or a reload on an unlocked subpage followed by a real unlock. The Pay test checks only that the send form is on the page; no baseline shows it under the `Pay` title.
-- **`e2e/passkey-login.spec.ts`: wallet subpage baselines are a declared follow-up.**
-  The Receive and Send choices and flows moved from sheets to pages, but the committed baselines (`passkey-desk-receive-choice.png`, `passkey-desk-send-choice.png`, `passkey-desk-receive-bitcoin.png` and the `passkey-desk-send*.png` shots) still show the sheets until they are regenerated on macOS. Until then a local visual run fails on those shots, and the handbook shows the old sheets. No baseline exists yet for `/wallet/buy`, `/wallet/sell` or `/wallet/pay`.
+- **`e2e/passkey-login.spec.ts`: no baseline for the wallet hand-off and pay pages.**
+  No baseline exists yet for `/wallet/buy`, `/wallet/sell` or `/wallet/pay`.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
   The spec runs against the local API for the buy and sell routes but fulfils every `**/simulatePayment**` and `**/simulatePayout**` request itself (200 `{}` or a 400 error). A green run shows the buttons, the request body (currency and the per-payment idempotency key) and the three states. It does not prove that the API books a simulated bank payment or payout, the real route path or verb, or that the API rejects the call on PRD.
 - **`src/__tests__/passkey-desk.test.tsx`: wallet-api, SDK send and panel substitutes.**
@@ -1038,7 +1066,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
   stack does not start wallet-api.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
-  The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone. Their baselines (`passkey-login-welcome.png`, `passkey-login-welcome-invalid.png`) are not committed yet and are a declared follow-up.
+  The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone.
 - **No full-stack case runs the passkey ceremony.**
   The passkey wallet runs against DFXswiss/wallet-api, which the stack does not start, so
   `e2e-stack/specs/auth.spec.ts` has no case that registers or unlocks a passkey. A green
@@ -1145,7 +1173,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The history unit test replaces the scroll observer.**
   `src/__tests__/passkey-wallet-history.test.tsx` replaces `IntersectionObserver`; a green run does not prove a real scroll observer. Its settings-context stub is declared above.
 - **`src/__tests__/layout.test.tsx`: replaced shell modules.**
-  The file replaces `App` routes, `useNavigation`, `useAppParams`, `isWebComponent`, `isNode`, `InfoBannerComponent`, and `Navigation` (`forwardRef`). A green run does not prove those modules.
+  The file replaces `App` routes, `useNavigation`, `useAppParams`, `useAppHandlingContext`, `isWebComponent`, `isNode`,
+  `InfoBannerComponent`, and `Navigation` (`forwardRef`). The real app-handling context's session-store restoration is
+  covered by `src/__tests__/app-handling-context.test.tsx` ("keeps the redirect URI on a reload in the same session").
+  A green run does not prove the replaced modules.
 - **`src/__tests__/layout-redirect.test.tsx`: replaced shell modules.**
   The file replaces `App` routes, `@dfx.swiss/react`, `useAppHandlingContext`, `useAppParams`, `InfoBannerComponent`, and `Navigation` (`forwardRef`). A green run does not prove those modules.
 - **`e2e-stack/specs/cross-cutting.spec.ts`: injected transaction errors.**
@@ -1277,15 +1308,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  MetaMask and hardware-wallet images and the other wallet tiles load from the public image host
-  and are pinned in the baseline. A green run proves that the selection starts with a tile with
-  alt text `DFX Wallet` and the bundled `/images/wallet.jpg`, followed by MetaMask • Rabby Wallet
-  and Hardware Wallets, shows neither the DFX Bitcoin app nor Alby, and that clicking the tile opens
-  `/wallet` with the `feature` parameter kept and the idle passkey card. It does not prove the PRD
-  rule (no tile without `?feature=Passkey` on a production host; the unit test
-  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a
-  real browser passkey report, a passkey ceremony, or that the image host keeps serving the same
-  bytes.
+  MetaMask and hardware-wallet images and the other wallet tiles load from the public image host and are pinned in the
+  baseline. A green run proves that the first three buttons have the accessible names `DFX Bitcoin Wallet`,
+  `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`, that no `dfx-wallet` tile is
+  rendered, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle
+  passkey card. It does not prove the PRD rule (no tile without `?feature=Passkey` on a production host; the unit test
+  `src/__tests__/wallet-ungated.test.tsx` covers it with a replaced page host), a real API, a real session, a real
+  browser passkey report, a passkey ceremony, or that the image host keeps serving the same bytes.
 - **The full-stack wallet selection case runs on the stack hostname.**
   In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
   `frontend.e2e.test`), which is not a test network host, so the DFX Wallet tile follows the PRD rule
@@ -1418,6 +1447,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the `/link` cases in `e2e-stack/specs/kyc.spec.ts`). Its Back runs the same return to `/sell` as the OK after the
   merge mail was sent. A green run of that case does not prove the mail form on `/link`, the merge mail or its
   confirmation; the merge case below covers those.
+- **The full-stack `/buy` link cases cover KYC level 0 and 30 after a rejected quote.** The cases in
+  `e2e-stack/specs/buy.spec.ts` drive a CHF-to-ETH quote through the real screen, API and database. The KYC-0 case
+  follows "I am already verified with DFX" to `/link`, reaches "No matching account was found." because `createUser`
+  sets a mail, and proves that Back returns to `/buy` with the amount after `KycRequired` or `KycDataRequired`. The
+  KYC-30 case receives `KycRequired` and proves the link stays absent. A green run does not prove the mail form,
+  merge mail or confirmation, or that trade approval was obtained through the product path.
 - **The full-stack `/sell` merge case models the partner WebView and the mail app with two browser contexts.**
   The case in `e2e-stack/specs/sell-swap.spec.ts` that enters the mail of a verified account on `/link` signs up a
   fresh wallet without a mail as the KYC level 0 account and takes the verified account from `createUser`, which sets

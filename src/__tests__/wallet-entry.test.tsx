@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { CustodyAssets } from '../components/home/wallet/connect-address';
+import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_PATHS } from '../components/home/wallet/passkey-wallet-routes';
@@ -235,6 +236,16 @@ function RouterLinks({ paths }: { paths: string[] }) {
         <button key={path} onClick={() => navigate(path)}>{`go ${path}`}</button>
       ))}
     </>
+  );
+}
+
+function renderStandaloneAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <WalletDesignProvider enabled>
+        <HomeScreen />
+      </WalletDesignProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -530,6 +541,18 @@ describe('/wallet passkey entry', () => {
 
     fireEvent.click(screen.getByText('cancel-connect'));
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+  });
+
+  it('returns to the standalone home grid after cancelling the passkey connection', () => {
+    const { container } = renderStandaloneAt('/wallet');
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('cancel-connect'));
+
+    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connect your wallet' })).not.toBeInTheDocument();
+    expect(screen.getByText('Home')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
   });
 
   it('opens mail login, address connect, and the plain home grid', () => {
