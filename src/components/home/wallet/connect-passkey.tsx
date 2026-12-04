@@ -1,6 +1,6 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
@@ -121,6 +121,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+  // True after the commit that removes this component. setView and setBusy are skipped only then.
+  const unmountedRef = useRef(false);
+  // The ceremony that is running was given up. Its result is wiped and its error is not shown.
   const abandonedRef = useRef(false);
 
   useEffect(() => {
@@ -133,10 +136,20 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     };
   }, []);
 
+  // Clears the copied-link timer when this component leaves the page. It does not abandon a ceremony.
   useEffect(() => {
     return () => {
-      abandonedRef.current = true;
       if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
+  // Every removal marks the running ceremony abandoned during the commit that removes this component.
+  // The header back button unmounts the screen and does not call cancel(). A passive effect is too late:
+  // the wallet-api answer can settle before it.
+  useLayoutEffect(() => {
+    return () => {
+      unmountedRef.current = true;
+      abandonedRef.current = true;
     };
   }, []);
 
@@ -207,6 +220,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     action: (initialSession: OpenPasskey | undefined) => Promise<void>,
   ): Promise<void> {
     if (busyRef.current) return;
+    // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
+    abandonedRef.current = false;
     const initialSession = getOpenPasskey();
     busyRef.current = true;
     setBusy(true);
@@ -215,15 +230,17 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setSheetError(undefined);
     try {
       await action(initialSession);
-      if (abandonedRef.current) return;
+      // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view.
+      if (unmountedRef.current) return;
       unknownOfferedRef.current = false;
       setView('idle');
     } catch (caught) {
+      // The abandoned ceremony's error is not shown. Unmount sets that mark too.
       if (abandonedRef.current) return;
       applyCeremonyError(nextEntry, caught);
     } finally {
       busyRef.current = false;
-      if (!abandonedRef.current) setBusy(false);
+      if (!unmountedRef.current) setBusy(false);
     }
   }
 
@@ -277,8 +294,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }
   }
 
-  // Mark the ceremony abandoned before the parent closes the screen. The cleanup effect sets the same
-  // flag only after unmount, which is too late when the wallet-api answer is already settling.
+  // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
+  // mounted after onCancel. The layout cleanup above covers every path that removes the component.
   function cancel(): void {
     abandonedRef.current = true;
     onCancel();
