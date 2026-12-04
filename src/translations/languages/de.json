@@ -1618,5 +1618,15 @@
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Alle DFX-Core-Funktionen sind wieder verfügbar. Senden Sie keine Crypto Tokens an Einzahlungsadressen, die Sie vor dem 18. November 2026 von DFX erhalten haben.",
     "More": "Mehr"
+  },
+  "components/url-login": {
+    "Switch account?": "Konto wechseln?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Dieser Link meldet Sie bei einem anderen DFX-Konto an. Ihr aktuelles Konto bleibt angemeldet, solange Sie nicht wechseln.",
+    "Signed in now": "Jetzt angemeldet",
+    "Account in the link": "Konto im Link",
+    "Account {{account}}": "Konto {{account}}",
+    "Unknown account": "Unbekanntes Konto",
+    "Keep current account": "Aktuelles Konto behalten",
+    "Switch account": "Konto wechseln"
   }
 }

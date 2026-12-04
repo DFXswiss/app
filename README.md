@@ -120,6 +120,8 @@ Credentials can be provided directly when opening DFX services. This is recommen
 
 - `session`: access token for the DFX API
 
+In the standalone app, a direct login (`session`, or `address` with `signature`) signs in at once when the browser has no DFX session or the session belongs to the same account. When the browser is signed in to another account, the app first asks the user to keep the current account or to switch; keeping it drops the link's parameters, and switching loads the link again without `hide-target-selection`. A malformed or expired `session` never replaces an existing session, and a link of the same account that the API rejects gives the existing session back.
+
 When using direct login, the type of service (`buy`, `sell` or `swap`) should be preselected. For standalone or Iframe integration, the service type needs to be added as URL path (e.g. `app.dfx.swiss/buy`). For web/react component integration the `service` attribute can be used.
 
 For selling or swapping, the integrator should provide the available asset balances (see `balances` [parameter](#query-parameters)). Additionally, the integrator finally has to initiate the corresponding blockchain transaction, as the widget does not have the right to do so (see [closing](#closing) and [integration](#integration-types) chapters for more details).
