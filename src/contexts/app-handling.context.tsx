@@ -269,6 +269,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       return undefined;
     }
   });
+  // the address bar of the standalone app; a widget's address bar is the host page's and is not read
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
 
@@ -374,14 +375,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     removeUrlParams(query);
   }
 
+  // A widget or library instance takes its parameters only from what the embedder configures: the host page's
+  // own URL query belongs to whoever wrote the link to that page, so it never sets the session, redirect or type.
   function extractUrlParams(params?: AppParams): AppParams {
     return params
-      ? {
-          session: getParameter(query, 'session'),
-          redirect: getParameter(query, 'redirect'),
-          type: getParameter(query, 'type'),
-          ...extractWidgetParams(params),
-        }
+      ? extractWidgetParams(params)
       : {
           ...(Object.fromEntries(
             Object.entries(APP_PARAM_URL_NAMES).map(([key, name]) => [key, getParameter(query, name)]),
@@ -407,7 +405,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     );
   }
 
+  // standalone only: a widget read nothing from the host page's address bar, so it leaves that address alone
   function removeUrlParams(query: URLSearchParams) {
+    if (props.params) return;
     if (urlParamsToRemove.map((param) => query.has(param)).every((b) => !b)) return;
     urlParamsToRemove.forEach((param) => query.delete(param));
 

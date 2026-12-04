@@ -7,14 +7,22 @@
 // scoped to App.tsx's own router-lifecycle logic, not to any screen's business logic. Other
 // lazy-loaded screens are never required (React.lazy only imports on actual navigation, and
 // this test never navigates to a route that resolves to one).
+// A second block checks that a widget mount drops the session an earlier widget left in the
+// host page's localStorage before the SDK provider reads it (SEC-076).
 
 import { act, render, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouteObject } from 'react-router-dom';
 import { Router } from '@remix-run/router';
 import App, { Service, WidgetParams } from '../App';
 
+// The stored token as the SDK's provider finds it when it mounts (the real one reads it then).
+const mockTokensSeenBySdk: (string | null)[] = [];
+
 jest.mock('@dfx.swiss/react', () => ({
-  DfxContextProvider: ({ children }: any) => children,
+  DfxContextProvider: ({ children }: any) => {
+    mockTokensSeenBySdk.push(window.localStorage.getItem('dfx.authenticationToken'));
+    return children;
+  },
   PaymentRoutesContextProvider: ({ children }: any) => children,
   SupportChatContextProvider: ({ children }: any) => children,
   // App statically imports the RealUnit workspace, whose nav reads these at load time.
@@ -165,5 +173,64 @@ describe('App widget re-render stability (router + home navigation)', () => {
 
     await waitFor(() => expect(getRouter()).toBeDefined());
     expect(getRouter().state.location.pathname).toBe('/');
+  });
+});
+
+describe('App widget session storage (SEC-076)', () => {
+  const TOKEN_KEY = 'dfx.authenticationToken';
+  const WALLET_KEY = 'dfx.srv.activeWallet';
+
+  beforeEach(() => {
+    mockTokensSeenBySdk.length = 0;
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem(TOKEN_KEY, 'earlier-customer-jwt');
+    localStorage.setItem(WALLET_KEY, 'MetaMask');
+    localStorage.setItem('dfx.srv.language', 'de');
+    localStorage.setItem('host.key', 'host');
+    sessionStorage.setItem('host.session', 'host');
+  });
+
+  it('drops the session an earlier widget stored before the SDK mounts, and only that', () => {
+    const { factory } = createCapturingRouterFactory();
+
+    render(<App routerFactory={factory} params={{ service: Service.CONNECT }} />);
+
+    expect(mockTokensSeenBySdk[0]).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(WALLET_KEY)).toBeNull();
+    expect(localStorage.getItem('dfx.srv.language')).toBe('de');
+    expect(localStorage.getItem('host.key')).toBe('host');
+    expect(sessionStorage.getItem('host.session')).toBe('host');
+  });
+
+  it('drops the stored session also when the widget has only part of the credentials', () => {
+    const { factory } = createCapturingRouterFactory();
+
+    render(<App routerFactory={factory} params={{ address: 'addr' }} />);
+
+    expect(mockTokensSeenBySdk[0]).toBeNull();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
+  it('keeps the session the customer started in this widget across an attribute re-render', () => {
+    const { factory } = createCapturingRouterFactory();
+    const { rerender } = render(<App routerFactory={factory} params={{ lang: 'en' }} />);
+    localStorage.setItem(TOKEN_KEY, 'this-customer-jwt');
+
+    rerender(<App routerFactory={factory} params={{ lang: 'de' }} />);
+
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('this-customer-jwt');
+    expect(mockTokensSeenBySdk[mockTokensSeenBySdk.length - 1]).toBe('this-customer-jwt');
+  });
+
+  it('keeps the stored session of the standalone app', () => {
+    const { factory } = createCapturingRouterFactory();
+
+    render(<App routerFactory={factory} />);
+
+    expect(mockTokensSeenBySdk[0]).toBe('earlier-customer-jwt');
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('earlier-customer-jwt');
+    expect(localStorage.getItem(WALLET_KEY)).toBe('MetaMask');
   });
 });

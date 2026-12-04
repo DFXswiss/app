@@ -19,6 +19,7 @@ import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
+import { clearWidgetSessionStorage } from './util/safe-storage';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 
@@ -756,6 +757,14 @@ function App({ routerFactory, params }: AppProps) {
     routerRef.current = routerFactory(Routes);
   }
   const router = routerRef.current;
+
+  // Widget and library: before DfxContextProvider mounts and reads the stored token, drop the session an earlier
+  // widget on this host page left behind. Only the credentials configured for this mount log the customer in.
+  const hasClearedWidgetSessionRef = useRef(false);
+  if (params && !hasClearedWidgetSessionRef.current) {
+    hasClearedWidgetSessionRef.current = true;
+    clearWidgetSessionStorage();
+  }
 
   const hasNavigatedHomeRef = useRef(false);
   if (!hasNavigatedHomeRef.current) {

@@ -178,6 +178,19 @@ export function clearLoginSessionStorage(): void {
   storageClear('sessionStorage');
 }
 
+/**
+ * Remove the session an earlier widget left in the host page's localStorage; never throw.
+ *
+ * The widget shares localStorage with the host page and with every earlier widget on it. Its
+ * session comes only from what the embedder configures for this mount, so a stored token of an
+ * earlier customer must not be loaded by the SDK. Only the app's own keys are removed: the host
+ * page's other storage, sessionStorage included, is not the widget's to clear.
+ */
+export function clearWidgetSessionStorage(): void {
+  storageRemove('localStorage', 'dfx.authenticationToken');
+  storageRemove('localStorage', 'dfx.srv.activeWallet');
+}
+
 function collectDfxKeys(name: StorageName): string[] {
   const keys: string[] = [];
   try {

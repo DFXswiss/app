@@ -15,6 +15,10 @@
  * closed-shadow page, and re-confirmed against the real component below. That is a
  * property of the component's design, not a testing shortcut left for later.
  *
+ * The SEC-076 tests below stay outside the shadow tree as well: whether the widget runs logged
+ * in shows in the requests it sends to the real API with the customer's token, in the token
+ * the SDK keeps in the host page's localStorage, and in the host page's address.
+ *
  * Observation (unchanged gap): repo-root `widget.html` is a DIFFERENT file from the new,
  * correctly-pathed `e2e-stack/images/frontend-widget/host.html` that `frontend-widget`
  * actually serves. The root file still hardcodes `http://localhost:3000` script/stylesheet
@@ -24,7 +28,7 @@
  */
 
 import type { Page } from '@playwright/test';
-import { expect, required, test } from './fixtures';
+import { authToken, expect, required, signatureLogin, test, testWallet } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -266,5 +270,112 @@ test.describe('Widget mode — frontend-widget build', () => {
     expect(shadowBox.height).toBeGreaterThan(0);
 
     expect(pageErrors, `uncaught pageerror on closed-shadow widget: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+});
+
+/**
+ * Records every API request the page sends with `Authorization: Bearer <jwt>`. The widget's
+ * shadow tree is closed, so whether it runs logged in as that customer shows from the outside
+ * in exactly two places: the requests it sends to the real API with the token, and the token
+ * the SDK stores in the host page's localStorage.
+ */
+function recordBearerRequests(page: Page, jwt: string): () => Promise<string[]> {
+  const pending: Promise<string | undefined>[] = [];
+  page.on('request', (request) => {
+    pending.push(
+      request
+        .allHeaders()
+        .then((headers) => (headers.authorization === `Bearer ${jwt}` ? request.url() : undefined))
+        .catch(() => undefined),
+    );
+  });
+  return async () => (await Promise.all(pending)).filter((url): url is string => url !== undefined);
+}
+
+/** Replaces the host page's widget with a new `<dfx-services>` that carries only `attributes`. */
+async function mountWidget(page: Page, attributes: Record<string, string>): Promise<void> {
+  await page.evaluate((attrs) => {
+    const container = document.getElementById('widget-container');
+    if (!container) throw new Error('widget container missing');
+    container.querySelector('dfx-services')?.remove();
+    const widget = document.createElement('dfx-services');
+    for (const [name, value] of Object.entries(attrs)) widget.setAttribute(name, value);
+    container.appendChild(widget);
+  }, attributes);
+}
+
+async function settle(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  // The SDK reads the stored token and the user context loads the user in effects after the
+  // mount; give a session that would be taken over the time to show up in requests.
+  await page.waitForTimeout(3000);
+}
+
+test.describe('Widget mode — session comes only from the embedder (SEC-076)', () => {
+  test('a session, redirect and type in the host page URL do not log the widget in and stay in the host address', async ({
+    page,
+  }) => {
+    const jwt = await signatureLogin(testWallet(0));
+    const bearerRequests = recordBearerRequests(page, jwt);
+
+    const hostQuery = `?session=${encodeURIComponent(jwt)}&redirect=%2Fsell&type=Address`;
+    const hostUrl = new URL(`/${hostQuery}`, widgetUrl()).toString();
+    await page.goto(hostUrl, { waitUntil: 'domcontentloaded' });
+    await settle(page);
+
+    expect(await bearerRequests(), 'no API request may carry the session from the host page URL').toEqual([]);
+    expect(await authToken(page), 'the host page URL session must not be stored').toBeNull();
+    expect(page.url(), 'the widget must not rewrite the host page address').toBe(hostUrl);
+  });
+
+  test('a session an earlier widget left in the host page storage does not survive a reload', async ({ page }) => {
+    const jwt = await signatureLogin(testWallet(0));
+
+    await page.goto(widgetUrl(), { waitUntil: 'domcontentloaded' });
+    await page.evaluate((token) => window.localStorage.setItem('dfx.authenticationToken', token), jwt);
+
+    const bearerRequests = recordBearerRequests(page, jwt);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle(page);
+
+    expect(await bearerRequests(), 'no API request may carry the stored session of an earlier widget').toEqual([]);
+    expect(await authToken(page), 'the stored session of an earlier widget must be removed').toBeNull();
+  });
+
+  test('a new widget with only an address and no signature does not take over the stored session', async ({
+    page,
+  }) => {
+    const wallet = testWallet(0);
+    const jwt = await signatureLogin(wallet);
+
+    await page.goto(widgetUrl(), { waitUntil: 'domcontentloaded' });
+    await settle(page);
+    await page.evaluate((token) => window.localStorage.setItem('dfx.authenticationToken', token), jwt);
+
+    const bearerRequests = recordBearerRequests(page, jwt);
+    await mountWidget(page, { service: 'buy', address: wallet.address });
+    await settle(page);
+
+    expect(await bearerRequests(), 'partial credentials must leave the new widget logged out').toEqual([]);
+    expect(await authToken(page), 'the stored session of the earlier widget must be removed').toBeNull();
+  });
+
+  test('a session the embedder sets as attribute logs the widget in', async ({ page }) => {
+    const jwt = await signatureLogin(testWallet(0));
+
+    await page.goto(widgetUrl(), { waitUntil: 'domcontentloaded' });
+    await settle(page);
+
+    const authorizedRequest = page.waitForRequest(
+      async (request) => (await request.allHeaders()).authorization === `Bearer ${jwt}`,
+      { timeout: 20000 },
+    );
+    await mountWidget(page, { service: 'buy', session: jwt });
+
+    await authorizedRequest;
+    await page.waitForFunction((expected) => window.localStorage.getItem('dfx.authenticationToken') === expected, jwt, {
+      timeout: 15000,
+    });
+    expect(page.url(), 'the widget must not rewrite the host page address').toBe(new URL('/', widgetUrl()).toString());
   });
 });

@@ -445,7 +445,7 @@ describe('AppHandlingContextProvider', () => {
       personalIban: 'frick',
     };
 
-    it('reads the widget attributes, the session from the host URL and keeps personalIban live', async () => {
+    it('reads the widget attributes, ignores session, redirect and type of the host URL and keeps personalIban live', async () => {
       window.history.pushState({}, '', '/host?session=host-jwt&redirect=/sell&type=Address');
 
       await renderProvider({ isWidget: true, params: { wallet: 'Partner', personalIban: 'frick' } });
@@ -453,9 +453,41 @@ describe('AppHandlingContextProvider', () => {
       expect(ctx.isWidget).toBe(true);
       expect(ctx.isEmbedded).toBe(true);
       expect(ctx.widgetPersonalIban).toBe('frick');
-      expect(ctx.params).toMatchObject({ wallet: 'Partner', session: 'host-jwt', redirect: '/sell', type: 'Address' });
+      expect(ctx.params).toEqual({ wallet: 'Partner' });
       expect(ctx.params.personalIban).toBeUndefined();
+      expect(ctx.hasSession).toBe(false);
+      expect(mockReadBalances).not.toHaveBeenCalled();
+    });
+
+    it('takes session, redirect and type only from the widget attributes', async () => {
+      window.history.pushState({}, '', '/host?session=host-jwt&redirect=/buy&type=Mail');
+
+      await renderProvider({
+        isWidget: true,
+        params: { wallet: 'Partner', session: 'widget-jwt', redirect: '/sell', type: 'Address' },
+      });
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', session: 'widget-jwt', redirect: '/sell', type: 'Address' });
       expect(ctx.hasSession).toBe(true);
+    });
+
+    it('does not take an address/signature pair from the host URL', async () => {
+      window.history.pushState({}, '', '/host?address=addr&signature=sig');
+
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
+
+      expect(ctx.params).toEqual({ wallet: 'Partner' });
+      expect(ctx.hasSession).toBe(false);
+    });
+
+    it('leaves the host page address and the router as they are', async () => {
+      window.history.pushState({}, '', '/host?session=host-jwt&wallet=Other&lang=fr&headless=true');
+
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
+
+      expect(window.location.pathname).toBe('/host');
+      expect(window.location.search).toBe('?session=host-jwt&wallet=Other&lang=fr&headless=true');
+      expect(mockRouterNavigate).not.toHaveBeenCalled();
     });
 
     it('ignores attributes that are not strings', async () => {
