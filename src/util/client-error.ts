@@ -32,16 +32,19 @@ const REPORT_DEDUP_WINDOW = 60000;
 // from here is filed as an unknown client.
 const CLIENT_NAME = 'dfx-services';
 
-// Path segments of the route table (src/App.tsx) that are bearer secrets: whoever holds one acts on
-// the resource without signing in. The API writes the reported route into its log in clear, so such
-// a segment never leaves the browser in a report; it is replaced by the placeholder of its route.
+// Path segments of the route table (src/App.tsx) that are kept out of client error reports. The API
+// writes the reported route into its log in clear, so such a segment never leaves the browser in a
+// report; it is replaced by the placeholder of its route.
 //
+// Bearer secrets, which act on the resource without signing in:
 // - `tx/:id/:secret`, `tx/:id/:secret/refund`, `tx/:id/:secret/assign`: the guest action secret of a
 //   transaction. It does not expire and lets anyone read the refund data and set the refund target.
 //   `tx/:id/refund` and `tx/:id/assign` carry no secret, so those two words stay.
-// - `support/chat/:id`: the uid of a support issue, which opens the ticket without a session.
-// - `file/:id`: the uid of a KYC file, which opens the file. `file/download` is a route of its own
-//   and carries no secret, so that word stays.
+//
+// Identifiers, kept out of the log as defence in depth:
+// - `support/chat/:id`: the uid of a support issue, which a support chat link carries.
+// - `file/:id`: the uid of a KYC file. Reading the file needs a session with the rights to it; the
+//   uid is still no business of a log. `file/download` is a route of its own, so that word stays.
 //
 // A prefix names each segment by the position it follows, `*` standing for any one segment, also an
 // empty one. The segment is replaced whatever comes after it, so a path that matches no route (the
