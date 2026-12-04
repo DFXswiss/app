@@ -2,20 +2,25 @@
 # Does NOT check out the pull request. Does NOT execute scripts from the PR.
 # The composite action is pinned to a full commit SHA of DFXswiss/agent.
 # Merge this installation onto the default branch to activate it.
+# Pull request events reach the guard through the completion of a38-pr-event.yml
+# (workflow_run), never through pull_request_target, which GitHub restricts on
+# public repositories. The pinned guard resolves the pull request of a
+# workflow_run from the API by its head branch and head commit.
 
 name: dfx pr guard
 
 on:
   workflow_run:
-    # The workflows whose completion can change readiness: exactly the
-    # lifecycle.required_workflows of .github/pr-guard.json, by workflow name.
-    # Never list this guard workflow, or its own completion starts it again.
+    # "a38 pr event" (a38-pr-event.yml) brings the pull request events. The
+    # other names are the workflows whose completion can change readiness:
+    # exactly the lifecycle.required_workflows of .github/pr-guard.json, by
+    # workflow name. Never list this guard workflow, or its own completion
+    # starts it again.
     workflows:
+      - a38 pr event
       - PR CI
     types: [completed]
 
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
   schedule:
@@ -47,12 +52,12 @@ jobs:
     # - event (everything else): one group per head commit (comment: per pull request).
     # Each group runs one job and keeps at most one waiting.
     concurrency:
-      group: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.event.issue.number || inputs.pr_number || github.run_id) }}
+      group: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && format('a38-pr-guard-sweep-{0}', github.repository) || format('a38-pr-guard-event-{0}-{1}', github.repository, github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || github.run_id) }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    # Event runs are started by pull requests, comments and PR CI: waiting plus running must stay
-    # under 10 minutes, so the limit is 4 (at most 4 waiting behind one run of the same head, plus
-    # 4 running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
+    # Event runs are started by pull requests (through a38 pr event, at most 1 minute), comments
+    # and PR CI: waiting plus running must stay under 10 minutes, so the limit is 4 (at most 4
+    # waiting behind one run of the same head, plus 4 running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
     # and reconciles every open pull request, so it keeps the standard's 45 minutes.
     timeout-minutes: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && 45 || 4 }}
     steps:
@@ -64,5 +69,5 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          pr: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+          pr: ${{ github.event.issue.number || inputs.pr_number }}
           all_open: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '') }}

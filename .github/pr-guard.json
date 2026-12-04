@@ -31,7 +31,12 @@
     "enabled": true,
     "auto_ready": true,
     "required_workflows": [".github/workflows/pr.yml"],
-    "ignored_workflows": [".github/workflows/a38-guard.yml", ".github/workflows/ci-on-ready.yaml"],
+    "ignored_workflows": [
+      ".github/workflows/a38-guard.yml",
+      ".github/workflows/a38-pr-event.yml",
+      ".github/workflows/e2e-paired-pr-event.yml",
+      ".github/workflows/ci-on-ready.yaml"
+    ],
     "required_checks": {
       ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test", "Full-stack E2E"]
     }

@@ -1913,7 +1913,7 @@ test('reopen after merge skips closed companions', async () => {
     assert.equal(
       await main(['resolve'], {
         ...injected,
-        env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', START_REPO: item.startRepo, START_PR: String(item.startPr) },
+        env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', START_REPO: item.startRepo, START_PR: String(item.startPr) },
       }),
       0,
       item.name,
@@ -2322,7 +2322,7 @@ test('a closed app pull request does not post on its closed head', async () => {
   const { deps: injected, writes } = deps(fake, { reviewGate: async () => ({ ok: true, reasons: [] }) });
   const code = await main(['resolve'], {
     ...injected,
-    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'closed' },
+    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'closed' },
   });
   assert.equal(code, 0);
   assert.equal(writes[0][0].valid, 'false');
@@ -2388,7 +2388,7 @@ test('cancellation rejects a marker that still names the current changed head', 
   const { deps: injected } = deps(fake);
   assert.equal(await main(['resolve'], {
     ...injected,
-    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
+    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
   }), 0);
   assert.equal(fake.cancels().length, 0);
 });
@@ -2406,7 +2406,7 @@ test('cancellation rejects a marker for another pull-request number', async () =
   const { deps: injected } = deps(fake);
   assert.equal(await main(['resolve'], {
     ...injected,
-    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
+    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
   }), 0);
   assert.equal(fake.cancels().length, 0);
 });
@@ -3019,7 +3019,7 @@ test('push cancellation tolerates unchanged heads, missing markers and inactive 
     const { deps: injected } = deps(fake);
     const code = await main(['resolve'], {
       ...injected,
-      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', ...override },
+      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', ...override },
     });
     assert.equal(code, 0, name);
     assert.equal(fake.cancels().length, 0, name);
@@ -3074,7 +3074,7 @@ test('a synchronize event does not cancel when the app head did not change', asy
       env: {
         ...injected.env,
         ...resolveEnv(),
-        EVENT_NAME: 'pull_request_target',
+        EVENT_NAME: 'workflow_run',
         EVENT_ACTION: 'synchronize',
         PREVIOUS_SHA: APP_SHA,
       },
@@ -3131,7 +3131,7 @@ test('cancellation never uses a malformed PREVIOUS_SHA in an API path', async ()
       env: {
         ...injected.env,
         ...resolveEnv(),
-        EVENT_NAME: 'pull_request_target',
+        EVENT_NAME: 'workflow_run',
         EVENT_ACTION: 'synchronize',
         PREVIOUS_SHA: '../../commits/not-a-sha',
       },
@@ -3158,7 +3158,7 @@ test('push cancellation ignores foreign and same-run markers and skips off-synch
     [`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`]: { id: 2 },
   });
   const { deps: injected } = deps(fake);
-  assert.equal(await main(['resolve'], { ...injected, env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA } }), 0);
+  assert.equal(await main(['resolve'], { ...injected, env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA } }), 0);
   assert.equal(fake.cancels().length, 0);
 
   const reopened = new FakeGitHub({
@@ -3169,7 +3169,7 @@ test('push cancellation ignores foreign and same-run markers and skips off-synch
     ...localRunRoutes({ repo: BACKEND_REPO, sha: BACKEND_SHA, runId: 20, path: '.github/workflows/api-pr.yaml' }),
   });
   const { deps: reopenedDeps } = deps(reopened);
-  assert.equal(await main(['resolve'], { ...reopenedDeps, env: { ...reopenedDeps.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'reopened', PREVIOUS_SHA } }), 0);
+  assert.equal(await main(['resolve'], { ...reopenedDeps, env: { ...reopenedDeps.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'reopened', PREVIOUS_SHA } }), 0);
   assert.equal(reopened.cancels().length, 0);
 });
 
@@ -3187,7 +3187,7 @@ test('push cancellation cancels the exact old run when a head moved', async () =
   const { deps: injected } = deps(fake);
   assert.equal(await main(['resolve'], {
     ...injected,
-    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
+    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
   }), 0);
   assert.equal(fake.cancels().length, 1);
   assert.equal(fake.cancels()[0].key, 'POST /repos/DFXswiss/app/actions/runs/88/cancel');
@@ -3208,7 +3208,7 @@ test('push cancellation compares the full previous head, not its seven-character
   const { deps: injected } = deps(fake);
   assert.equal(await main(['resolve'], {
     ...injected,
-    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
+    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
   }), 0);
   assert.equal(fake.cancels().length, 0);
 });
@@ -3228,7 +3228,7 @@ test('cancellation never cancels the current run or an unrelated pair', async ()
   assert.equal(
     await main(['resolve'], {
       ...currentDeps,
-      env: { ...currentDeps.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
+      env: { ...currentDeps.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA },
     }),
     0,
   );
@@ -3248,7 +3248,7 @@ test('cancellation never cancels the current run or an unrelated pair', async ()
   assert.equal(
     await main(['resolve'], {
       ...unrelatedDeps,
-      env: { ...unrelatedDeps.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA, GITHUB_RUN_ID: '88' },
+      env: { ...unrelatedDeps.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA, GITHUB_RUN_ID: '88' },
     }),
     0,
   );
@@ -3258,7 +3258,7 @@ test('cancellation never cancels the current run or an unrelated pair', async ()
 test('push cancellation requires a pairing slug', async () => {
   const fake = new FakeGitHub(openPairWithLocalRuns());
   const { deps: injected, errors } = deps(fake, { env: { E2E_PAIR_APP_SLUG: '' } });
-  assert.equal(await main(['resolve'], { ...injected, env: { ...injected.env, E2E_PAIR_APP_SLUG: '', ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'synchronize', PREVIOUS_SHA } }), 1);
+  assert.equal(await main(['resolve'], { ...injected, env: { ...injected.env, E2E_PAIR_APP_SLUG: '', ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'synchronize', PREVIOUS_SHA } }), 1);
   assert.equal(errors.some((message) => /pairing app slug unavailable/.test(message)), true);
 });
 
@@ -3812,7 +3812,7 @@ test('resolve reopens from the open backend when the app companion merged', asyn
   const { deps: injected, writes } = deps(fake);
   const code = await main(['resolve'], {
     ...injected,
-    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'closed' },
+    env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'closed' },
   });
   assert.equal(code, 0);
   assert.equal(writes[0][0].valid, 'true');
@@ -3844,7 +3844,7 @@ test('a merged app close fails an inactive reopened backend companion once', asy
   assert.equal(
     await main(['resolve'], {
       ...injected,
-      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'closed' },
+      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'closed' },
     }),
     0,
   );
@@ -3874,7 +3874,7 @@ test('a merged app close reruns a review-pending backend that already has an App
   assert.equal(
     await main(['resolve'], {
       ...injected,
-      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'closed' },
+      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'closed' },
     }),
     0,
   );
@@ -3904,7 +3904,7 @@ test('a merged app close keeps a never-attested review-pending backend pending o
   assert.equal(
     await main(['resolve'], {
       ...injected,
-      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'pull_request_target', EVENT_ACTION: 'closed' },
+      env: { ...injected.env, ...resolveEnv(), EVENT_NAME: 'workflow_run', EVENT_ACTION: 'closed' },
     }),
     0,
   );
@@ -5183,7 +5183,7 @@ test('resolve and push invalidation fail an App success when the companion is in
 
   for (const [name, command, extraEnv] of [
     ['resolve', 'resolve', { EVENT_NAME: 'workflow_dispatch' }],
-    ['push invalidation', 'invalidate', { EVENT_NAME: 'pull_request_target', ACTION: 'synchronize' }],
+    ['push invalidation', 'invalidate', { EVENT_NAME: 'workflow_run', ACTION: 'synchronize' }],
   ]) {
     const fake = new FakeGitHub({
       'GET /repos/DFXswiss/app/pulls/12': appPull(12),
@@ -5479,7 +5479,7 @@ test('invalidation fails a matching App status on an open inactive companion', a
         ...injected.env,
         START_REPO: APP_REPO,
         START_PR: '12',
-        EVENT_NAME: 'pull_request_target',
+        EVENT_NAME: 'workflow_run',
         EVENT_ACTION: 'synchronize',
       },
     }),

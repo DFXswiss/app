@@ -356,7 +356,12 @@ This repository requires A38 according to the canonical A38 standard in
 [DFXswiss/agent](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38.md)
 at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
-`.github/pr-guard.json`. `workflow_approval.workflows` stays a required field
+`.github/pr-guard.json`. Pull request events reach the guard without
+`pull_request_target`: the permission-less
+[`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
+(`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
+the guard on `workflow_run`; the pinned guard resolves the pull request by its
+head branch and head commit. `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
 [wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
@@ -829,9 +834,20 @@ one run of both exact heads, not two independent stacks.
 
 Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
 schedule only reconciles. A pull-request event or a comment never starts one,
-because no run started by a pull request may take 10 minutes or more. The app's
-`pull_request_target` event (opened, pushed, reopened, closed) of a pull request
-from this repository only invalidates, and it does not wait: it posts every
+because no run started by a pull request may take 10 minutes or more. No
+workflow uses `pull_request_target`, which GitHub restricts on public
+repositories. An app pull request into `develop` that is opened, pushed,
+reopened or closed runs
+[`.github/workflows/e2e-paired-pr-event.yml`](.github/workflows/e2e-paired-pr-event.yml)
+on `pull_request`: no permissions, no secret, no checkout, one `echo`. Its
+completion starts the coordinator on `workflow_run` with the default-branch
+definition. The coordinator resolves the pull request through the API from that
+run's head branch and head commit, never from the run's `pull_requests` list or
+its artifacts. It takes the previous head of a push from the run name only as a
+lookup hint, which can at most post `pending`. A fork pull request never
+reaches the job that holds the App token. The event of a pull request from this
+repository only invalidates (the signal at most 1 minute, the coordinator's
+resolve job at most 8), and it does not wait: it posts every
 status first (the previous companion's included), then reruns the local
 `Full-stack E2E` jobs whose runs have already completed. A companion's local run
 that is still in progress is cancelled (one API call with the pairing App's

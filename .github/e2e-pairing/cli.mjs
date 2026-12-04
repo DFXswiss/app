@@ -457,7 +457,7 @@ async function cancelSupersededRuns(client, result, env) {
   if (!result.valid) {
     return;
   }
-  const appPush = env.EVENT_NAME === 'pull_request_target' && env.EVENT_ACTION === 'synchronize';
+  const appPush = env.EVENT_NAME === 'workflow_run' && env.EVENT_ACTION === 'synchronize';
   const backendPush = env.EVENT_NAME === 'repository_dispatch';
   if (!appPush && !backendPush) {
     return;
@@ -1059,8 +1059,8 @@ function newestRun(runs) {
   })[0];
 }
 
-// The invalidate command runs on pull_request_target and must end well within
-// its 9-minute job limit. While it posts statuses, reruns are only recorded
+// The invalidate command runs on an app pull-request event (workflow_run of the
+// e2e paired pr event signal) and must end well within its 8-minute job limit. While it posts statuses, reruns are only recorded
 // here; once every status is posted they run with `wait: false`, which never
 // polls. A completed local run gets its Full-stack E2E job rerun at once. A
 // local run that has not completed is cancelled when `cancelInProgress` is set
@@ -1326,8 +1326,8 @@ async function failClosedCommand(client, env, deps) {
   const startRepo = env.START_REPO;
   const startPr = requirePositiveInteger(env.START_PR, 'START_PR');
   otherRepository(startRepo);
-  // A cleanup step inside the resolve job, which has a 9-minute limit on
-  // pull_request_target: it never polls. It reruns completed local runs and
+  // A cleanup step inside the resolve job, which has an 8-minute limit on an
+  // app pull-request event (workflow_run): it never polls. It reruns completed local runs and
   // cancels a companion's local run that is still in progress.
   return failClosedAfterError(
     client,
@@ -1365,7 +1365,7 @@ async function resolveValidatedCommand(client, env, deps, reviewGate, startRepo,
     await failInactiveStartCompanion(client, env, deps, result, failedInactiveHeads);
     await failInactiveCompanionSide(client, env, deps, result, failedInactiveHeads);
   }
-  if (env.EVENT_NAME === 'repository_dispatch' || env.EVENT_NAME === 'pull_request_target') {
+  if (env.EVENT_NAME === 'repository_dispatch' || env.EVENT_NAME === 'workflow_run') {
     await cancelSupersededRuns(client, result, env);
   }
   if (closedCompanionFailed) {
@@ -1383,7 +1383,7 @@ async function resolveValidatedCommand(client, env, deps, reviewGate, startRepo,
       openPairInvalidated = true;
     }
   }
-  if (env.EVENT_NAME === 'pull_request_target' && env.EVENT_ACTION === 'closed' && result.valid) {
+  if (env.EVENT_NAME === 'workflow_run' && env.EVENT_ACTION === 'closed' && result.valid) {
     await invalidateOpenPair(client, result, env);
     openPairInvalidated = true;
   }

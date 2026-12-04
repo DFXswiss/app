@@ -70,6 +70,11 @@
       "reason": "Scheduled reconciliation of stale pair attestations. Housekeeping, not a code or test suite."
     },
     {
+      "workflow": ".github/workflows/e2e-paired-pr-event.yml",
+      "job": "event",
+      "reason": "Permission-less pull_request signal that starts the paired-E2E coordinator on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
+    },
+    {
       "workflow": ".github/workflows/e2e-images.yml",
       "job": "publish",
       "reason": "Publishes SHA-tagged E2E accelerator images to GHCR. The workflow is explicitly not a merge gate."
@@ -158,6 +163,11 @@
       "workflow": ".github/workflows/a38-guard.yml",
       "job": "guard",
       "reason": "A38 report guard bot itself (trusted base audit of the author report). Not part of the measured local suite."
+    },
+    {
+      "workflow": ".github/workflows/a38-pr-event.yml",
+      "job": "event",
+      "reason": "Permission-less pull_request signal that starts the A38 guard on workflow_run (replaces pull_request_target). One echo step, no checkout. Not a code or test suite."
     }
   ]
 }

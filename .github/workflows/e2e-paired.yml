@@ -13,17 +13,25 @@
 # No run started by a pull request, a comment or a push may take 10 minutes or
 # more. A shared run (run, publish) therefore starts only by workflow_dispatch
 # or by the backend notifier's repository_dispatch, and reconcile only on the
-# schedule. The app's pull_request_target event only invalidates a previous
-# attestation (resolve job, at most 9 minutes); it never starts a run.
+# schedule. An app pull-request event only invalidates a previous attestation
+# (resolve job, at most 8 minutes); it never starts a run.
+#
+# Pull-request events arrive without pull_request_target (GitHub restricts it
+# on public repositories): the permission-less e2e-paired-pr-event.yml runs on
+# pull_request, and its completion starts this workflow on workflow_run. The
+# pull request is resolved through the API from that run's head branch and
+# head commit; the run's pull_requests list and artifacts are never used.
 
 name: Paired full-stack E2E
 run-name: Paired full-stack E2E
 
 on:
-  pull_request_target:
-    branches:
-      - develop
-    types: [opened, synchronize, reopened, closed]
+  workflow_run:
+    # e2e-paired-pr-event.yml: pull_request into develop (opened, synchronize,
+    # reopened, closed). Never list this workflow itself.
+    workflows:
+      - e2e paired pr event
+    types: [completed]
   schedule:
     - cron: '*/30 * * * *'
   repository_dispatch:
@@ -44,21 +52,22 @@ permissions: {}
 jobs:
   resolve:
     name: Resolve pair
-    # A pull_request_target event of a fork pull request never reaches this job, so no run of
-    # a fork pull request mints the App token from E2E_PAIR_APP_PRIVATE_KEY. A fork app head
-    # cannot be paired anyway (the run job refuses it), so it has no attestation to invalidate.
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
+    # A pull-request event of a fork pull request never reaches this job, so no run of a fork
+    # pull request mints the App token from E2E_PAIR_APP_PRIVATE_KEY. A fork app head cannot be
+    # paired anyway (the run job refuses it), so it has no attestation to invalidate.
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
-    # A pull_request_target run only invalidates and must end within 9 minutes:
-    # it never polls, reruns completed local runs and cancels a companion's
-    # local run still in progress. Reruns and cancels use the pairing App token
-    # (Actions read/write is an App permission); the job's GITHUB_TOKEN keeps
-    # contents: read. A dispatched resolution (workflow_dispatch,
-    # repository_dispatch; neither a pull-request nor a push run) also installs
-    # and runs both review gates and may wait up to the 60-minute poll deadline
-    # per side for local runs before rerunning them, so it gets more than twice
-    # that deadline, like publish.
-    timeout-minutes: ${{ github.event_name == 'pull_request_target' && 9 || 130 }}
+    # A workflow_run (pull-request event) run only invalidates and must end
+    # within 8 minutes, so that together with the 1-minute signal run it stays
+    # under 10: it never polls, reruns completed local runs and cancels a
+    # companion's local run still in progress. Reruns and cancels use the
+    # pairing App token (Actions read/write is an App permission); the job's
+    # GITHUB_TOKEN keeps contents: read. A dispatched resolution
+    # (workflow_dispatch, repository_dispatch; neither a pull-request nor a push
+    # run) also installs and runs both review gates and may wait up to the
+    # 60-minute poll deadline per side for local runs before rerunning them, so
+    # it gets more than twice that deadline, like publish.
+    timeout-minutes: ${{ github.event_name == 'workflow_run' && 8 || 130 }}
     environment: e2e-pairing
     permissions:
       contents: read
@@ -107,9 +116,12 @@ jobs:
         id: side
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_MERGED: ${{ github.event.pull_request.merged }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           DISPATCH_BACKEND_PR: ${{ github.event.client_payload.backend_pr }}
           DISPATCH_SENDER: ${{ github.event.sender.login }}
           APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
@@ -126,15 +138,62 @@ jobs:
           # pull request may take 10 minutes or more); it only invalidates.
           # A merge with an open companion needs a new shared run at the merge
           # commit, which a maintainer starts by workflow_dispatch.
-          if [ "$EVENT_NAME" = 'pull_request_target' ]; then
+          if [ "$EVENT_NAME" = 'workflow_run' ]; then
+            # The job condition already admits only pull_request runs of this
+            # repository's own branches; check it again before any API call.
+            if [ "$RUN_EVENT" != 'pull_request' ] || [ "$RUN_HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+              close
+            fi
+            if [ -z "${RUN_HEAD_BRANCH:-}" ] || ! [[ "${RUN_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo '::error::the pull-request event names no head branch and head commit.'
+              exit 1
+            fi
+            # Resolve the pull request through the API from the head branch and
+            # head commit; workflow_run.pull_requests and the signal run's
+            # artifacts are never trusted.
+            matches="$(
+              gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
+                -f state=all -f "head=${GITHUB_REPOSITORY_OWNER}:${RUN_HEAD_BRANCH}" -f base=develop -f per_page=100 \
+                --jq ".[] | select(.head.sha == \"${RUN_HEAD_SHA}\" and .head.repo.full_name == \"${GITHUB_REPOSITORY}\") | [.number, .state, (.merged_at != null)] | @tsv"
+            )"
+            # An open pull request wins over closed ones of the same branch and
+            # commit; more than one candidate is ambiguous and invalidates nothing
+            # (the scheduled reconcile repairs the statuses).
+            open="$(printf '%s\n' "$matches" | awk -F '\t' '$2 == "open"')"
+            if [ -n "$open" ]; then
+              matches="$open"
+            fi
+            if [ -z "$matches" ] || [ "$(printf '%s\n' "$matches" | wc -l)" -ne 1 ]; then
+              echo "::warning::no single develop pull request has head ${RUN_HEAD_BRANCH}@${RUN_HEAD_SHA}; nothing to invalidate."
+              close
+            fi
+            IFS=$'\t' read -r number state merged <<< "$matches"
+            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo '::error::the resolved pull request number is invalid.'
+              exit 1
+            fi
+            # The signal run's name ends with the previous head of a push. It is a
+            # lookup hint only and is passed on as an exact 40-hex commit or not at all.
+            previous="${RUN_TITLE##* }"
+            if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && [ "$previous" != "$RUN_HEAD_SHA" ]; then
+              echo "previous_sha=$previous" >> "$GITHUB_OUTPUT"
+            fi
             echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
-            echo "start_pr=$PR_NUMBER" >> "$GITHUB_OUTPUT"
-            echo "action=$EVENT_ACTION" >> "$GITHUB_OUTPUT"
+            echo "start_pr=$number" >> "$GITHUB_OUTPUT"
             echo "run=false" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT_ACTION" = 'closed' ] && [ "$PR_MERGED" = 'true' ]; then
+            if [ "$state" = 'closed' ]; then
+              echo "action=closed" >> "$GITHUB_OUTPUT"
+              echo "closed=true" >> "$GITHUB_OUTPUT"
+              echo "merged=$merged" >> "$GITHUB_OUTPUT"
+            else
+              echo "action=synchronize" >> "$GITHUB_OUTPUT"
+              echo "closed=false" >> "$GITHUB_OUTPUT"
+              echo "merged=false" >> "$GITHUB_OUTPUT"
+            fi
+            if [ "$state" = 'closed' ] && [ "$merged" = 'true' ]; then
               echo "invalidate=false" >> "$GITHUB_OUTPUT"
             else
-              # A push or reopen invalidates the previous result; a close
+              # A push, open or reopen invalidates the previous result; a close
               # without merge fails the open mutual companion.
               echo "invalidate=true" >> "$GITHUB_OUTPUT"
             fi
@@ -196,9 +255,9 @@ jobs:
           START_PR: ${{ steps.side.outputs.start_pr }}
           EVENT_NAME: ${{ github.event_name }}
           ACTION: ${{ steps.side.outputs.action }}
-          PREVIOUS_SHA: ${{ github.event.before || github.event.client_payload.before || '' }}
-          CLOSED: ${{ github.event.action == 'closed' }}
-          MERGED: ${{ github.event.pull_request.merged == true }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
+          CLOSED: ${{ steps.side.outputs.closed == 'true' }}
+          MERGED: ${{ steps.side.outputs.merged == 'true' }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
@@ -281,7 +340,7 @@ jobs:
           START_PR: ${{ steps.side.outputs.start_pr }}
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ steps.side.outputs.action }}
-          PREVIOUS_SHA: ${{ github.event.before || github.event.client_payload.before || '' }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -318,7 +377,7 @@ jobs:
         env:
           START_REPO: ${{ steps.side.outputs.start_repo }}
           START_PR: ${{ steps.side.outputs.start_pr }}
-          PREVIOUS_SHA: ${{ github.event.before || github.event.client_payload.before || '' }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
           E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -328,7 +387,7 @@ jobs:
     name: Run paired stack
     needs: resolve
     # Never on a pull-request event: only workflow_dispatch and repository_dispatch start it.
-    if: github.event_name != 'schedule' && github.event_name != 'pull_request_target' && needs.resolve.outputs.valid == 'true'
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -561,7 +620,7 @@ jobs:
   publish:
     name: Publish pair attestation
     needs: [resolve, run]
-    if: always() && github.event_name != 'schedule' && github.event_name != 'pull_request_target' && needs.resolve.outputs.valid == 'true'
+    if: always() && github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 130
     environment: e2e-pairing
