@@ -27,7 +27,7 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
-import { passkeyMessage, walletEnvForHost } from './passkey-host';
+import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
@@ -198,6 +198,9 @@ export default function PasskeyDesk({
   const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
+  // Whether the passkey to block is the last active one. It starts as true, so the warning is shown until
+  // wallet-api lists another active passkey; wallet-api itself refuses the last one without the confirmation.
+  const [revokeLast, setRevokeLast] = useState(true);
   const [busy, setBusy] = useState(false);
   const [note, setNoteValue] = useState<string>();
   const [noteKind, setNoteKind] = useState<NoteKind>('message');
@@ -257,6 +260,7 @@ export default function PasskeyDesk({
     setSheet(undefined);
     setWords(undefined);
     setRevokeAcknowledged(false);
+    setRevokeLast(true);
     setNote(undefined);
   }
 
@@ -473,6 +477,41 @@ export default function PasskeyDesk({
   const requestCloseSheet = () => {
     if (!busyRef.current) closeSheet();
   };
+  // The block sheet opens with the warning for the last passkey and drops it only when wallet-api lists another
+  // active passkey of this account. A failed list keeps the warning: it is the safe side.
+  const openRevoke = () => {
+    if (busyRef.current) return;
+    setRevokeAcknowledged(false);
+    setRevokeLast(true);
+    openSheet('revoke');
+    const generation = sheetGeneration.current;
+    createWalletClient()
+      .credentials(open)
+      .then((rows) => {
+        if (generation !== sheetGeneration.current || !sameSession(getOpenPasskey(), open)) return;
+        setRevokeLast(rows.filter((row) => !row.revokedAt).length <= 1);
+      })
+      .catch(() => undefined);
+  };
+  const revoke = () =>
+    void run(async (client, session, isCurrent) => {
+      try {
+        await client.revoke(session, { confirmLast: revokeLast });
+      } catch (caught) {
+        // Another passkey of the account was blocked since the sheet opened: show the warning and ask again.
+        if (!passkeyLastCredential(caught) || !isCurrent()) throw caught;
+        setRevokeLast(true);
+        setRevokeAcknowledged(false);
+        setNote(PASSKEY_NOW_ONLY_ONE);
+        return;
+      }
+      setWords(undefined);
+      setSheet(undefined);
+      if (sameSession(getOpenPasskey(), session)) {
+        endSession();
+        onRevoked();
+      }
+    });
   const copyAddress = async (address: string) => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available.');
@@ -845,9 +884,7 @@ export default function PasskeyDesk({
             })
           }
           onAnotherPasskey={startAnother}
-          onRevoke={() => {
-            if (!busyRef.current) openSheet('revoke');
-          }}
+          onRevoke={openRevoke}
           // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
           onCancel={requestCloseSheet}
           onClose={requestCloseSheet}
@@ -869,19 +906,20 @@ export default function PasskeyDesk({
           note={note}
           acknowledged={revokeAcknowledged}
           busy={busy}
+          last={revokeLast}
           returnFocus={sheetOrigin.current}
           onAcknowledged={setRevokeAcknowledged}
           onClose={requestCloseSheet}
-          onRevoke={() =>
-            void run(async (client, session) => {
-              await client.revoke(session);
-              setWords(undefined);
-              setSheet(undefined);
-              if (sameSession(getOpenPasskey(), session)) {
-                endSession();
-                onRevoked();
-              }
-            })
+          onRevoke={revoke}
+          // The words open on their own sheet; blocking stays possible without looking at them.
+          onWords={
+            canUseKeys(open)
+              ? () => {
+                  if (busyRef.current) return;
+                  setRevokeAcknowledged(false);
+                  openSheet('words');
+                }
+              : undefined
           }
         />
       )}

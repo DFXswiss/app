@@ -240,6 +240,10 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
     mockClient.syncAddresses.mockResolvedValue(undefined);
+    // The block sheet lists the account's passkeys when it opens; by default wallet-api lists none.
+    mockClient.credentials.mockReset();
+    mockClient.credentials.mockResolvedValue([]);
+    mockClient.revoke.mockReset();
     mockConnect.mockResolvedValue(undefined);
     mockDisconnect.mockResolvedValue(undefined);
     mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
@@ -1332,10 +1336,167 @@ describe('PasskeyDesk', () => {
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
-    expect(mockClient.revoke).toHaveBeenCalledWith(session);
+    expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: true });
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the last passkey', () => {
+    const ONLY_ONE =
+      'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.';
+
+    async function openBlockSheet(): Promise<HTMLElement> {
+      await renderDesk();
+      await click('Settings');
+      await click('Block passkey');
+      return screen.getByRole('dialog', { name: 'Block passkey' });
+    }
+
+    it('warns for the only active passkey and blocks it with the confirmation, without looking at the words', async () => {
+      // The desk works on the live session, which carries the discovered receive index after loading.
+      const session = { ...open(), receiveIndex: 2 };
+      mockClient.credentials.mockResolvedValue([
+        { id: 'old', revokedAt: '2026-11-01T00:00:00.000Z' },
+        { id: 'cred', revokedAt: null },
+      ]);
+      mockClient.revoke.mockResolvedValue(undefined);
+      const dialog = await openBlockSheet();
+      expect(mockClient.credentials).toHaveBeenCalledWith(session);
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toHaveTextContent(ONLY_ONE);
+      expect(within(dialog).getByRole('button', { name: 'Show recovery words now' })).toBeEnabled();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: true });
+      expect(onRevoked).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the warning when another passkey stays active and blocks without the confirmation', async () => {
+      // The desk works on the live session, which carries the discovered receive index after loading.
+      const session = { ...open(), receiveIndex: 2 };
+      mockClient.credentials.mockResolvedValue([
+        { id: 'cred', revokedAt: null },
+        { id: 'other', revokedAt: null },
+      ]);
+      mockClient.revoke.mockResolvedValue(undefined);
+      const dialog = await openBlockSheet();
+      expect(within(dialog).queryByTestId('passkey-revoke-last')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: false });
+    });
+
+    it('keeps the warning when the passkey list cannot be loaded', async () => {
+      // The desk works on the live session, which carries the discovered receive index after loading.
+      const session = { ...open(), receiveIndex: 2 };
+      mockClient.credentials.mockRejectedValue(new Error('SessionInvalid'));
+      mockClient.revoke.mockResolvedValue(undefined);
+      const dialog = await openBlockSheet();
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: true });
+    });
+
+    it('asks again when wallet-api answers that the passkey became the last one', async () => {
+      // The desk works on the live session, which carries the discovered receive index after loading.
+      const session = { ...open(), receiveIndex: 2 };
+      mockClient.credentials.mockResolvedValue([
+        { id: 'cred', revokedAt: null },
+        { id: 'other', revokedAt: null },
+      ]);
+      mockClient.revoke.mockRejectedValueOnce(Object.assign(new Error('last'), { code: 'last-credential' }));
+      const dialog = await openBlockSheet();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: false });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'This is now your only passkey. Read the warning and confirm again.',
+      );
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toHaveTextContent(ONLY_ONE);
+      expect(screen.getByLabelText('I understand that this cannot be undone.')).not.toBeChecked();
+      expect(within(dialog).getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+      expect(getOpenPasskey()).toEqual(session);
+
+      mockClient.revoke.mockResolvedValueOnce(undefined);
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: true });
+      expect(onRevoked).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops a last-passkey refusal for a session that was replaced meanwhile', async () => {
+      open();
+      mockClient.revoke.mockImplementationOnce(async () => {
+        open(ring(), { token: 'replaced' });
+        throw Object.assign(new Error('last'), { code: 'last-credential' });
+      });
+      await openBlockSheet();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(getOpenPasskey()?.token).toBe('replaced');
+      expect(screen.queryByRole('dialog', { name: 'Block passkey' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(onRevoked).not.toHaveBeenCalled();
+    });
+
+    it('ignores a passkey list that answers after the sheet closed', async () => {
+      open();
+      let answer: (rows: unknown[]) => void = () => undefined;
+      mockClient.credentials.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await openBlockSheet();
+      await click('Cancel');
+      mockClient.credentials.mockReturnValueOnce(new Promise(() => undefined));
+      await click('Settings');
+      await click('Block passkey');
+      await act(async () =>
+        answer([
+          { id: 'cred', revokedAt: null },
+          { id: 'other', revokedAt: null },
+        ]),
+      );
+      expect(screen.getByTestId('passkey-revoke-last')).toBeInTheDocument();
+    });
+
+    it('opens the words from the warning and starts the next block sheet unconfirmed', async () => {
+      open();
+      mockClient.exportMnemonic.mockResolvedValue(['alpha']);
+      const dialog = await openBlockSheet();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Show recovery words now', dialog);
+      expect(screen.queryByRole('dialog', { name: 'Block passkey' })).not.toBeInTheDocument();
+      await confirmWarningsAndReveal();
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+      await click('Done');
+      await click('Settings');
+      await click('Block passkey');
+      expect(screen.getByLabelText('I understand that this cannot be undone.')).not.toBeChecked();
+      expect(mockClient.revoke).not.toHaveBeenCalled();
+    });
+
+    it('opens no words while an action runs', async () => {
+      open();
+      let finish: () => void = () => undefined;
+      mockClient.revoke.mockReturnValueOnce(new Promise<void>((resolve) => (finish = () => resolve())));
+      const dialog = await openBlockSheet();
+      const words = within(dialog).getByRole('button', { name: 'Show recovery words now' });
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Block', exact: true }));
+        fireEvent.click(words);
+      });
+      expect(screen.getByRole('dialog', { name: 'Block passkey' })).toBeInTheDocument();
+      await act(async () => finish());
+      expect(onRevoked).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the warning without the words button for a session that cannot show them', async () => {
+      open(undefined, { keys: undefined });
+      const dialog = await openBlockSheet();
+      expect(within(dialog).getByTestId('passkey-revoke-last')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
+    });
   });
 
   it('checks the status, exports the words and revokes a session wallet-api opened without a credential id', async () => {
@@ -1369,7 +1530,7 @@ describe('PasskeyDesk', () => {
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
-    expect(mockClient.revoke).toHaveBeenCalledWith(session);
+    expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: true });
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);

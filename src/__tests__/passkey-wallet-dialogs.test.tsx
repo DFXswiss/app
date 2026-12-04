@@ -29,6 +29,7 @@ describe('Passkey wallet dialogs', () => {
     const props = {
       acknowledged: false,
       busy: false,
+      last: false,
       onAcknowledged: jest.fn(),
       onRevoke: jest.fn(),
       onClose: jest.fn(),
@@ -184,12 +185,16 @@ describe('Passkey wallet dialogs', () => {
     const props = {
       acknowledged: false,
       busy: false,
+      last: false,
       onAcknowledged,
       onRevoke,
       onClose,
     };
     const view = render(<PasskeyRevokeSheet {...props} />);
     expect(screen.getByText('You confirm one last time with this passkey.')).toBeInTheDocument();
+    // Another active passkey remains: no warning about the last one and no way to the words here.
+    expect(screen.queryByTestId('passkey-revoke-last')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
     // wallet-api revokes without a reason, so the sheet no longer asks for one.
     expect(screen.queryByText('What happened?')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
@@ -209,6 +214,45 @@ describe('Passkey wallet dialogs', () => {
     view.rerender(<PasskeyRevokeSheet {...props} acknowledged />);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns before the last passkey is blocked, offers the words and still lets the user block', () => {
+    const onAcknowledged = jest.fn(),
+      onRevoke = jest.fn(),
+      onWords = jest.fn();
+    const props = {
+      acknowledged: false,
+      busy: false,
+      last: true,
+      onAcknowledged,
+      onRevoke,
+      onClose: jest.fn(),
+      onWords,
+    };
+    const view = render(<PasskeyRevokeSheet {...props} />);
+    const warning = screen.getByTestId('passkey-revoke-last');
+    expect(warning).toHaveTextContent(
+      'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.',
+    );
+    const words = within(warning).getByRole('button', { name: 'Show recovery words now' });
+    fireEvent.click(words);
+    expect(onWords).toHaveBeenCalledTimes(1);
+
+    // The words are an offer, not a step: the explicit confirmation alone enables Block.
+    expect(screen.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    expect(onAcknowledged).toHaveBeenCalledWith(true);
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged />);
+    fireEvent.click(screen.getByRole('button', { name: 'Block', exact: true }));
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged busy />);
+    expect(screen.getByRole('button', { name: 'Show recovery words now' })).toBeDisabled();
+
+    // A session that cannot show the words keeps the warning without the button.
+    view.rerender(<PasskeyRevokeSheet {...props} onWords={undefined} />);
+    expect(screen.getByTestId('passkey-revoke-last')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
   });
 
   it('exposes the remaining settings actions', () => {
