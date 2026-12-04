@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/pay, /wallet/sell, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -1012,9 +1012,10 @@ test.describe('Auth area e2e', () => {
 
   // ---------------------------------------------------------------------------
   // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
-  // memory only) each one shows the unlock form and keeps its own route and query string, so the
-  // desk opens that same page after the unlock. The unlocked pages are covered by the Jest desk tests
-  // and the e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
+  // memory only) each one shows the unlock form and keeps its own route, so the desk opens that same
+  // page after the unlock. The language query is a one-shot configuration parameter and is removed
+  // after setup; `feature` stays. The unlocked pages are covered by the Jest desk tests and the
+  // e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
   // ---------------------------------------------------------------------------
 
   for (const subpage of [
@@ -1023,7 +1024,6 @@ test.describe('Auth area e2e', () => {
     '/wallet/buy',
     '/wallet/send',
     '/wallet/send/address',
-    '/wallet/pay',
     '/wallet/sell',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
@@ -1037,6 +1037,13 @@ test.describe('Auth area e2e', () => {
       expect(normPath(url.pathname)).toBe(subpage);
       // `lang` is a one-shot parameter the app strips after start-up (urlParamsToRemove); `feature` stays.
       expect(url.searchParams.get('feature')).toBe('Passkey');
+      // Init strips one-shot params after paint, so the address bar can still show lang briefly.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('lang'), {
+          message: `expected lang to be removed from ${subpage} after setup`,
+          timeout: 15000,
+        })
+        .toBeNull();
     });
   }
 

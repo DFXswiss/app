@@ -79,21 +79,23 @@ export default function PasskeyWalletHistory({
     return () => observer.disconnect();
   }, [expanded, history, loading, error]);
   return (
-    <section className="mt-8 text-left" aria-label={translate('screens/home', 'History')}>
-      <h2 className="text-lg font-bold">{translate('screens/home', 'History')}</h2>
+    <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
+      <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
       {!history ? (
-        <p className="py-5 text-dfxGray-700">{translate('screens/home', 'Not available yet')}</p>
+        <p className="py-5 text-dfxGray-800">{translate('screens/home', 'Not available yet')}</p>
       ) : (
         <>
           {history.items.length === 0 && !history.hasMore && (
-            <p className="py-5 text-dfxGray-700">{translate('screens/home', 'No transactions yet.')}</p>
+            <p className="py-5 text-dfxGray-800">{translate('screens/home', 'No transactions yet.')}</p>
           )}
           {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
             const content = (
               <>
                 <span
-                  className={`grid h-10 w-10 place-items-center rounded-[10px] ${tx.pending ? 'bg-[#FFF6E0] text-[#8A5A00]' : 'bg-dfxGray-300 text-dfxBlue-800'}`}
+                  className={`grid h-10 w-10 place-items-center rounded-[12px] ${
+                    tx.pending ? 'bg-[#fcf6e1] text-dfxYellow-700' : 'bg-dfxGray-300 text-dfxBlue-800'
+                  }`}
                 >
                   <svg
                     aria-hidden="true"
@@ -101,7 +103,7 @@ export default function PasskeyWalletHistory({
                     className="h-5 w-5"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="1.75"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
@@ -110,11 +112,13 @@ export default function PasskeyWalletHistory({
                 </span>
                 {/* Spans, not divs: the row may be a button, which only takes phrasing content. */}
                 <span className="block min-w-0">
-                  <span className="block font-semibold">{tx.title}</span>
-                  <span className="block text-sm text-dfxGray-800">
+                  <span className="block break-words text-base font-semibold leading-normal [hyphens:auto]">
+                    {tx.title}
+                  </span>
+                  <span className="block text-sm leading-[1.43] text-dfxGray-800">
                     {tx.date}
                     {tx.pending && (
-                      <span className="block font-medium text-[#8A5A00]">
+                      <span className="block font-semibold text-dfxYellow-700">
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
                       </span>
                     )}
@@ -122,25 +126,25 @@ export default function PasskeyWalletHistory({
                 </span>
                 <span className="block text-right">
                   <span
-                    className={`block text-base font-semibold ${
-                      tx.pending ? 'text-[#8A5A00]' : tx.direction === 'in' ? 'text-dfxGreen-300' : ''
+                    className={`block whitespace-nowrap text-base font-semibold ${
+                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' ? 'text-dfxGreen-300' : ''
                     }`}
                   >
                     {tx.amount}
                   </span>
-                  <span className="block text-sm text-dfxGray-800">{tx.fiatValue}</span>
+                  <span className="block whitespace-nowrap text-sm font-semibold leading-[1.43] text-dfxGray-800">{tx.fiatValue}</span>
                 </span>
               </>
             );
             const row =
-              'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-300 px-0.5 py-2.5';
+              'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 bg-transparent py-3 text-left';
             const txid = tx.txid;
             // An entry with a transaction id opens its own page; the button carries keyboard and focus.
             return onOpen && txid ? (
               <button
                 key={key}
                 type="button"
-                className={`${row} w-full text-left hover:bg-dfxGray-300/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
+                className={`${row} w-full cursor-pointer hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
                 onClick={() => onOpen(txid)}
               >
                 {content}
@@ -167,7 +171,7 @@ export default function PasskeyWalletHistory({
             </div>
           )}
           {expanded && error && (
-            <div className="text-dfxRed-150">
+            <div className="text-dfxRedBlue-400">
               <p>{translate('screens/home', 'Could not load transactions.')}</p>
               <button className="min-h-[44px] underline" onClick={() => setError(false)}>
                 {translate('screens/home', 'Try again')}
