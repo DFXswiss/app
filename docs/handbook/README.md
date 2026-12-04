@@ -19,7 +19,7 @@ Statik-Dateien, die nicht ins Handbook gehören:
 | B      | `e2e/screenshots/*.png`                                                                                                                                                                                    | Top-Level-Screenshots (nicht rekursiv; `baseline/` und `debug/` ausgenommen) |
 | C      | `tailwind.config.js`                                                                                                                                                                                       | Farben und Schriftgrössen                                                    |
 | D      | `src/static/assets/*.svg` (Verzeichnis-Scan) plus `public/logo.png` (kuratiert, einzelne Datei)                                                                                                            | Logos                                                                        |
-| E      | rekursiver Scan aller `*.md` ab Repo-Root, mit Ausschlussliste (`node_modules`, `.git`, `_handbook-deps`, `build`, `dist`, `coverage`, `e2e`, `docs/handbook`, sowie jedes mit `.` beginnende Verzeichnis) | Markdown-Doku (gerendert mit `marked`)                                       |
+| E      | rekursiver Scan aller `*.md` ab Repo-Root, mit Ausschlussliste (`node_modules`, `.git`, `_handbook-deps`, `build`, `dist`, `coverage`, `e2e`, `docs/handbook`, sowie jedes mit `.` beginnende Verzeichnis) | Markdown-Doku (mit `marked` gerendert, danach strikt sanitisiert)            |
 
 Ausgabe pro Build:
 
@@ -30,6 +30,7 @@ Ausgabe pro Build:
   screenshots/…
   docs/…
   assets/…
+    handbook.js
 ```
 
 Guards (Build bricht ab bei Verletzung):
@@ -38,8 +39,15 @@ Guards (Build bricht ab bei Verletzung):
 - **Floor:** mindestens `MIN_DOCS` (4) Markdown-Dokumente (nach Ausschlussregeln)
 - **PNG-Integrität:** Magic-Bytes `\x89PNG…` und Grösse > 1000 Bytes
 - **HTML-Integrität:** jedes Artefakt im Manifest muss im Ausgabeverzeichnis liegen; zusätzlich
-  muss jedes lokale `src`/`href` in den gerenderten Markdown-Seiten auflösen. Die `index.html`
-  wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab
+  werden Handbook-eigene `src`-/`href`-Referenzen in der `index.html` und jeder gerenderten
+  Markdown-Seite geprüft und müssen auf eine vorhandene Ausgabedatei auflösen
+- **Markdown-Sicherheit:** `sanitize-html@2.18.1` entfernt Roh-HTML ausserhalb der engen
+  Markdown-Tag-/Attributliste sowie Event-Attribute, protokoll-relative URLs und nicht erlaubte
+  Protokolle. Links erlauben relativ/Fragment sowie `http`, `https`, `mailto`; Bilder erlauben
+  relativ sowie `http`, `https`. `data:`, `javascript:` und `vbscript:` sind nicht erlaubt.
+- **Script-Integrität:** die vertrauenswürdige Deep-Link-/UI-Logik wird als
+  `assets/handbook.js` erzeugt und im Manifest geführt. Die nginx-CSP erlaubt in `script-src`
+  nur `'self'` und kein Inline-JavaScript; das absichtlich inline generierte CSS bleibt erlaubt.
 
 Überschreitung der Mindestzahl ist **kein** Fehler — neue Baselines landen automatisch.
 
@@ -59,10 +67,15 @@ Prüfung über `scripts/handbook/groups.js`.
 
 ## Lokal bauen
 
-`marked` wird **isoliert** installiert — nicht in `package.json` / Lockfile des Repos:
+Die Markdown-Abhängigkeiten werden **isoliert** installiert — nicht in `package.json` /
+Lockfile des Repos:
 
 ```bash
-npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
+npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund \
+  marked@15.0.7 sanitize-html@2.18.1
+NODE_PATH=./_handbook-deps/node_modules \
+  node --test scripts/handbook/deep-link.node-test.cjs \
+    scripts/handbook/markdown-security.node-test.cjs
 NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js docs/handbook/build
 ```
 
@@ -124,6 +137,16 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
    Gruppenschlüssel ergänzen (Präfix vor `.spec.ts-` bzw. gemeinsamer Präfix bei
    manuellen Screenshots). Für den Build ist das optional; für einen Screen, den ein
    PR ändert, verlangt `CONTRIBUTING.md` den Eintrag.
+
+Für Partner Wallets prüft der Image-Build alle 60 Bilder dieses Screens — 29 Handbook-Fälle × 2 Viewports = 58
+generierte Baselines plus zwei unveränderte historische Design-PNGs — auf lesbare PNGs, QR-Codes, Hashes und
+freigegebenen OCR-Text. Die übrigen, bereits veröffentlichten Legacy-Bilder des Handbooks liegen ausserhalb dieser
+Partner-Wallets-Aufnahme. Nach der Aufnahme gibt
+`node scripts/handbook/verify-partner-screenshots.cjs --bootstrap` die Prüfdaten zur
+Sichtkontrolle aus. Nach der manuellen Prüfung gehören die Hashes und OCR-Tokens in
+`e2e/screenshots/baseline/partner-dashboard-handbook.handbook-redaction.json`.
+Die Prüfung verwendet `tesseract-ocr` und `zbar-tools` aus Ubuntu 24.04, wie die
+Prüfstufe des Handbook-Images. Bilder und Freigabeliste laufen gemeinsam durch den Build.
 
 ## Deployment
 

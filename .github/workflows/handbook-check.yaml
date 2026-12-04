@@ -10,6 +10,9 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - 'e2e/screenshots/**'
+      - 'e2e/partner-dashboard-handbook.spec.ts'
+      - 'e2e/partner-dashboard-visual/preview-server.mjs'
+      - 'e2e/partner-dashboard-visual/preview-server.node-test.mjs'
       - 'scripts/handbook/**'
       - 'tailwind.config.js'
       - 'src/static/assets/**'

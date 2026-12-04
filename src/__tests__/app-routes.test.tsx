@@ -182,4 +182,8 @@ describe('App routes', () => {
     expect(screen.getByText('loading')).toBeInTheDocument();
     unmount();
   });
+
+  it('exposes the partner dashboard as a lazy standalone route', () => {
+    expect(findRoute(Routes as RouteObject[], 'partner-dashboard').element).toBeDefined();
+  });
 });

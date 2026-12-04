@@ -16,6 +16,10 @@ const {
 } = require('./groups.js');
 
 test('candidate keys: spec prefix, numbered step, first dash, whole name', () => {
+  assert.equal(
+    candidateKeyFromFilename('partner-dashboard-design-desktop.png'),
+    'partner-dashboard-design',
+  );
   assert.equal(candidateKeyFromFilename('buy.spec.ts-buy-01-chromium-darwin.png'), 'buy');
   assert.equal(candidateKeyFromFilename('kyc-flow-02-start.png'), 'kyc-flow');
   assert.equal(candidateKeyFromFilename('kyc-flow-3.png'), 'kyc-flow');

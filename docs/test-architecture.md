@@ -237,6 +237,46 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The Partner Wallets handbook baselines use fixture payments and fixture sign-in answers.**
+  - **Component:** `e2e/partner-dashboard-handbook.spec.ts` and the local visual preview.
+  - **Status:** Payment data, wallet answers and company-auth SDK answers are synthetic.
+  - **Mechanism:** `e2e/partner-dashboard-visual/fixture.ts` returns the committed payments and supplies the wallet,
+    challenge, sign-in and payment functions to the real `PartnerDashboardController`; Playwright does not intercept
+    those SDK calls. The preview renders the real `Layout` and `Navigation`. Its esbuild plugin replaces only `App`,
+    `navigation.hook`, `app-params.hook`, `service-notice-banner` and `app-handling.context` with preview stand-ins so
+    those components do not require the whole app or SDK-backed session contexts. The preview defines `process.env`
+    as an empty object, so every environment variable reads as unset and the build ID falls back to `DEV`. The
+    dashboard loading state deliberately leaves the payment promise pending; the signing-in state resolves the
+    account and challenge and leaves the wallet signature promise pending.
+  - **Production:** A browser-wallet extension and `@dfx.swiss/react` call the deployed API, whose company session
+    authorizes the partner wallet's customer payments.
+  - **Does NOT prove:** A green run does not prove wallet-extension behavior, authentication, an API or database
+    response, session expiry timing, navigation-menu contents, embedded or headless modes, or any website function;
+    it proves only that the fixture states match the committed baselines.
+- **The Partner Wallets full-stack spec SQL-seeds the company wallet, payment starting rows and session denylist.**
+  - **Component:** `e2e-stack/specs/partner-dashboard.spec.ts`.
+  - **Status:** The frontend, API, company signature verification and Postgres are real; the wallet extension and
+    transaction-arrival jobs are replaced.
+  - **Mechanism:** The spec injects the shared EIP-1193 wallet fixture, which signs the real API challenge with an
+    ethers key. It inserts a dedicated company `wallet`, attaches only the two factory-created customers through
+    `user.walletId`, and uses `createTransaction` to SQL-write completed buy and sell rows plus a pending sell that
+    the dashboard must exclude. A second dedicated
+    company wallet with its own customer and distinctive payment verifies that the API and dashboard keep the tenant
+    boundary. Two completed buys are moved to opposite sides of an ISO-week boundary to prove weekly grouping, and a
+    mismatched injected signing key makes the real sign-in endpoint reject the company login. Further dedicated
+    wallets cover the `KycClientCompany` role, and one dedicated wallet has a completed crypto-to-crypto swap whose
+    Crypto route, `crypto_input` and completed `buy_crypto` are SQL-written by `createTransaction`. A 1,001-payment
+    data set is inserted with one `generate_series` statement per payment table, and a completed `buy_crypto` row
+    whose unknown `inputAsset` makes the real payments endpoint fail until the spec repairs it to `CHF` and clicks
+    Retry. For session expiry it
+    temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API cron to reload
+    it. Every prior customer association and setting value is restored and all dedicated wallets, bulk rows and
+    tracked factory data are removed afterwards.
+  - **Production:** A real browser extension signs the company challenge, partner onboarding owns the wallet address
+    and customer association, and bank/chain processing jobs create completed transactions.
+  - **Does NOT prove:** A green run does not prove a real extension, partner onboarding, transaction arrival or
+    processing, the migration chain, natural JWT expiry, or a network-failure retry; the completed buy, sell and swap
+    rows and the expired-session, paging, retry and weekly-grouping paths begin from SQL-written starting state.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes

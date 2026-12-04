@@ -137,6 +137,7 @@ const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
 );
 const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
+const PartnerDashboardScreen = lazyScreen(() => import('./screens/partner-dashboard.screen'));
 
 setupLanguages();
 
@@ -562,6 +563,10 @@ export const Routes = [
       {
         path: 'partner/onboarding-fee',
         element: withSuspense(<PartnerOnboardingFeeScreen />),
+      },
+      {
+        path: 'partner-dashboard',
+        element: withSuspense(<PartnerDashboardScreen />),
       },
       {
         path: 'sitemap',

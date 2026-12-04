@@ -1,0 +1,9 @@
+html,
+body,
+#partner-dashboard-preview {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+}

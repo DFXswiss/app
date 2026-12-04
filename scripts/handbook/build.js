@@ -9,7 +9,7 @@
  * Floor guards catch empty/corrupt checkouts; exact counts are never enforced.
  *
  * Usage:
- *   npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
+ *   npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7 sanitize-html@2.18.1
  *   NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js <output-dir>
  */
 
@@ -24,8 +24,9 @@ const MIN_SCREENSHOTS = 170;
 const MIN_DOCS = 4;
 const MIN_PNG_BYTES = 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const MARKED_INSTALL =
-  'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7';
+const MARKDOWN_DEPS_INSTALL =
+  'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund ' +
+  'marked@15.0.7 sanitize-html@2.18.1';
 
 function fail(message) {
   console.error(message);
@@ -43,7 +44,7 @@ function loadMarked() {
       'handbook: marked is required but could not be loaded.\n' +
         'Install it in isolation (do not add to package.json):\n' +
         '  ' +
-        MARKED_INSTALL +
+        MARKDOWN_DEPS_INSTALL +
         '\n' +
         'Then re-run:\n' +
         '  NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js <out>\n' +
@@ -54,6 +55,24 @@ function loadMarked() {
 }
 
 const markedModule = loadMarked();
+function loadSanitizeHtml() {
+  try {
+    // eslint-disable-next-line import/no-extraneous-dependencies
+    return require('sanitize-html');
+  } catch (err) {
+    fail(
+      'handbook: sanitize-html is required but could not be loaded.\n' +
+        'Install it with the isolated Markdown dependencies:\n' +
+        '  ' +
+        MARKDOWN_DEPS_INSTALL +
+        '\n' +
+        'Original error: ' +
+        (err && err.message ? err.message : String(err)),
+    );
+  }
+}
+
+const sanitizeHtml = loadSanitizeHtml();
 const MarkedRenderer =
   typeof markedModule.Renderer === 'function'
     ? markedModule.Renderer
@@ -117,7 +136,80 @@ function createHeadingRenderer() {
 
 // Renderer is created per call so heading-id counters never leak across documents.
 function markedParse(md) {
-  return markedParseImpl(md, { renderer: createHeadingRenderer() });
+  const rendered = markedParseImpl(md, { renderer: createHeadingRenderer() });
+  return sanitizeHtml(rendered, {
+    allowedTags: [
+      'a',
+      'blockquote',
+      'br',
+      'code',
+      'del',
+      'em',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'hr',
+      'img',
+      'input',
+      'li',
+      'ol',
+      'p',
+      'pre',
+      'strong',
+      'table',
+      'tbody',
+      'td',
+      'th',
+      'thead',
+      'tr',
+      'ul',
+    ],
+    allowedAttributes: {
+      a: ['href', 'title'],
+      code: ['class'],
+      h1: ['id'],
+      h2: ['id'],
+      h3: ['id'],
+      h4: ['id'],
+      h5: ['id'],
+      h6: ['id'],
+      img: ['alt', 'src', 'title'],
+      input: ['checked', 'disabled', 'type'],
+      ol: ['start'],
+      td: ['align'],
+      th: ['align'],
+    },
+    allowedClasses: {
+      code: ['language-*'],
+    },
+    allowedSchemes: ['http', 'https', 'mailto'],
+    allowedSchemesByTag: {
+      img: ['http', 'https'],
+    },
+    allowedSchemesAppliedToAttributes: ['href', 'src'],
+    allowProtocolRelative: false,
+    disallowedTagsMode: 'discard',
+    enforceHtmlBoundary: true,
+    exclusiveFilter: (frame) => frame.tag === 'input' && frame.attribs.type !== 'checkbox',
+    transformTags: {
+      input: (_tagName, attribs) => {
+        if (String(attribs.type || '').toLowerCase() !== 'checkbox') {
+          return { tagName: 'input', attribs: {} };
+        }
+        return {
+          tagName: 'input',
+          attribs: {
+            type: 'checkbox',
+            disabled: '',
+            ...(Object.prototype.hasOwnProperty.call(attribs, 'checked') ? { checked: '' } : {}),
+          },
+        };
+      },
+    },
+  });
 }
 
 function escapeHtml(str) {
@@ -315,13 +407,6 @@ function normalizeFontSize(value) {
   return null;
 }
 
-// Matches any absolute URI scheme (RFC 3986 §3.1: ALPHA *( ALPHA / DIGIT /
-// "+" / "-" / "." ) ":"), e.g. "https:", "mailto:", "data:", "javascript:",
-// "vbscript:", "file:", "tel:", and anything not yet invented. A generic
-// scheme check instead of an enumeration of known-bad prefixes so nothing
-// can be missed (fixes CodeQL "Incomplete URL scheme check").
-const ABSOLUTE_URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-
 function collectRelativeRefs(html) {
   const refs = [];
   // Only match real attribute names, after start-of-string, whitespace or '<'.
@@ -333,22 +418,138 @@ function collectRelativeRefs(html) {
   let m;
   while ((m = re.exec(html)) !== null) {
     const raw = m[1] !== undefined ? m[1] : m[2];
-    if (
-      ABSOLUTE_URI_SCHEME_RE.test(raw) ||
-      raw.startsWith('//') ||
-      raw.startsWith('#')
-    ) {
-      continue;
-    }
-    // Browser order: decode HTML entities first (a literal '#' inside an entity
-    // like &#39; must not be mistaken for the fragment separator), THEN strip
-    // fragment/query, THEN percent-decode (done later by the caller via
-    // decodeHtmlPath). Percent-encoding must stay untouched here so a literal
-    // %23 in a filename is still not mistaken for a fragment separator.
-    const cleaned = decodeHtmlEntities(raw).split('#')[0].split('?')[0];
-    if (cleaned) refs.push(cleaned);
+    // The browser decodes HTML entities before parsing the complete URL. Keep
+    // query and fragment here: URL below applies their real semantics without
+    // mistaking percent-encoded '?' or '#' for delimiters.
+    const decoded = decodeHtmlEntities(raw);
+    if (decoded) refs.push(decoded);
   }
   return refs;
+}
+
+function isWithinOutput(outDir, candidate) {
+  const child = path.relative(outDir, candidate);
+  return child === '' || (child !== '..' && !child.startsWith(`..${path.sep}`) && !path.isAbsolute(child));
+}
+
+const HANDBOOK_URL_ORIGIN = 'https://handbook.invalid';
+const OWNED_OUTPUT_ROOT_RE = /^(?:screenshots|assets|docs)(?:\/|$)/u;
+
+function fullyDecodeUrlPath(value) {
+  let decoded = String(value).replace(/\\/g, '/');
+  while (true) {
+    const next = decodeHtmlPath(decoded).replace(/\\/g, '/');
+    if (next === decoded) return decoded;
+    decoded = next;
+  }
+}
+
+function resolveOwnedReference(outDir, documentOutputPath, rawRef) {
+  // Match the URL parser's input preprocessing before both resolution and
+  // intent classification: trim leading/trailing C0 controls or spaces and
+  // remove ASCII tabs/newlines anywhere in the reference.
+  const browserRef = String(rawRef)
+    .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/gu, '')
+    .replace(/[\t\n\r]/g, '');
+  const documentUrl = new URL(
+    `/${encodeHtmlPath(documentOutputPath)}`,
+    HANDBOOK_URL_ORIGIN,
+  );
+  let browserUrl;
+  try {
+    browserUrl = new URL(browserRef, documentUrl);
+  } catch {
+    return { owned: false };
+  }
+
+  if (browserUrl.origin !== HANDBOOK_URL_ORIGIN) return { owned: false };
+
+  // Classify intent from the reference pathname as well as its resolved target.
+  // A legacy source-relative href such as docs/contributing.html -> REVIEW.md
+  // must not become owned just because its generated document lives below
+  // /docs/, while an owned segment still counts after an earlier segment cancels.
+  const rawPath = browserRef.split('#')[0].split('?')[0];
+  const intendedPath = fullyDecodeUrlPath(rawPath);
+  const intendedSegments = intendedPath
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter((segment) => segment && segment !== '.' && segment !== '..');
+  const firstIntendedSegment = intendedSegments[0];
+  const firstSegmentNamesOwnedRoot = /^(?:screenshots|assets|docs)$/u.test(
+    firstIntendedSegment || '',
+  );
+
+  // URL supplies the browser-normalized pathname (including encoded-dot and
+  // backslash handling). Decode once for the on-disk name, then separately
+  // audit repeated decoding so a later server decode cannot turn a safe-looking
+  // owned path into traversal.
+  const browserPath = decodeHtmlPath(browserUrl.pathname).replace(/\\/g, '/');
+  const outputRelativePath = browserPath.replace(/^\/+/, '');
+  const fullyDecodedPath = fullyDecodeUrlPath(browserUrl.pathname);
+  const fullyDecodedRelativePath = fullyDecodedPath.replace(/^\/+/, '');
+  const candidate = path.resolve(outDir, outputRelativePath);
+  const fullyDecodedCandidate = path.resolve(outDir, fullyDecodedRelativePath);
+  const candidateRelativePath = path
+    .relative(outDir, candidate)
+    .split(path.sep)
+    .join('/');
+  const fullyDecodedCandidateRelativePath = path
+    .relative(outDir, fullyDecodedCandidate)
+    .split(path.sep)
+    .join('/');
+  const namesOwnedSegment = intendedSegments.some((segment) =>
+    /^(?:screenshots|assets|docs)$/u.test(segment),
+  );
+  const namesOwnedRoot =
+    firstSegmentNamesOwnedRoot ||
+    (namesOwnedSegment && OWNED_OUTPUT_ROOT_RE.test(candidateRelativePath));
+  if (!namesOwnedRoot) return { owned: false };
+
+  if (
+    !OWNED_OUTPUT_ROOT_RE.test(candidateRelativePath) ||
+    !OWNED_OUTPUT_ROOT_RE.test(fullyDecodedCandidateRelativePath) ||
+    !isWithinOutput(outDir, candidate) ||
+    !isWithinOutput(outDir, fullyDecodedCandidate)
+  ) {
+    throw new Error(
+      `handbook integrity check failed (${documentOutputPath}): owned reference leaves output root: ${decodeHtmlPath(rawRef)}`,
+    );
+  }
+
+  let stats;
+  try {
+    stats = fs.statSync(candidate, { throwIfNoEntry: false });
+  } catch {
+    return { owned: true };
+  }
+  if (!stats?.isFile()) return { owned: true };
+
+  const realCandidate = fs.realpathSync(candidate);
+  const realOutDir = fs.realpathSync(outDir);
+  if (!isWithinOutput(realOutDir, realCandidate)) {
+    throw new Error(
+      `handbook integrity check failed (${documentOutputPath}): owned reference leaves output root: ${decodeHtmlPath(rawRef)}`,
+    );
+  }
+  return { owned: true, path: candidate };
+}
+
+function verifyOwnedReferences(outDir, documentOutputPaths) {
+  let checked = 0;
+  for (const documentOutputPath of documentOutputPaths) {
+    const html = fs.readFileSync(path.join(outDir, documentOutputPath), 'utf8');
+    for (const rawRef of collectRelativeRefs(html)) {
+      const resolved = resolveOwnedReference(outDir, documentOutputPath, rawRef);
+      if (!resolved.owned) continue;
+      if (!resolved.path) {
+        throw new Error(
+          `handbook integrity check failed (${documentOutputPath}): missing ${decodeHtmlPath(rawRef)}`,
+        );
+      }
+      checked += 1;
+    }
+  }
+  return checked;
 }
 
 function main() {
@@ -1025,6 +1226,16 @@ function main() {
       });
     })();
   `;
+  const scriptOutputPath = 'assets/handbook.js';
+  const scriptDest = path.join(outDir, scriptOutputPath);
+  ensureDir(path.dirname(scriptDest));
+  fs.writeFileSync(scriptDest, script.trimStart() + '\n', 'utf8');
+  artifacts.push({
+    category: 'asset',
+    outputPath: scriptOutputPath,
+    sourcePath: 'scripts/handbook/deep-link.js',
+    title: 'Handbook interaction script',
+  });
 
   // TOC + sections
   let tocItems = [];
@@ -1207,7 +1418,7 @@ function main() {
     `<hr class="sep">\n` +
     sectionsHtml +
     `</main>\n</div>\n` +
-    `<script>${script}\n</script>\n` +
+    `<script src="${scriptOutputPath}" defer></script>\n` +
     `</body>\n</html>\n`;
 
   ensureDir(outDir);
@@ -1244,27 +1455,12 @@ function main() {
     }
   }
 
-  // Integrity: local src/href in rendered markdown docs (not in artifacts list)
-  for (const d of renderedDocs) {
-    const html = fs.readFileSync(path.join(outDir, d.out), 'utf8');
-    const refs = collectRelativeRefs(html);
-    for (const rawRef of refs) {
-      // Entity decoding already happened in collectRelativeRefs (before the
-      // fragment/query split); only percent-decoding remains here.
-      const ref = decodeHtmlPath(rawRef);
-      const underOut = path.join(path.dirname(path.join(outDir, d.out)), ref);
-      if (
-        !ref.startsWith('/') &&
-        !fs.existsSync(underOut) &&
-        !fs.existsSync(path.join(outDir, ref))
-      ) {
-        // Markdown may reference external or missing images — only fail for
-        // paths that clearly target handbook output.
-        if (/^(screenshots|assets|docs)\//.test(ref)) {
-          fail(`handbook integrity check failed (${d.out}): missing ${ref}`);
-        }
-      }
-    }
+  // Integrity: recognized handbook-owned src/href values in the index and in
+  // individual rendered documents. A single leading slash is rooted at outDir.
+  try {
+    verifyOwnedReferences(outDir, ['index.html', ...renderedDocs.map((document) => document.out)]);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
 
   console.error(
@@ -1273,4 +1469,14 @@ function main() {
   );
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  collectRelativeRefs,
+  markedParse,
+  resolveGroupKeys,
+  resolveOwnedReference,
+  verifyOwnedReferences,
+};

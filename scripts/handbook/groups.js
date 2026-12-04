@@ -38,6 +38,7 @@ function screenshotNames(repoRoot) {
  */
 function candidateKeyFromFilename(filename) {
   const base = filename.replace(/\.png$/i, '');
+  if (/^partner-dashboard-design-.+/u.test(base)) return 'partner-dashboard-design';
   const specMatch = base.match(/^(.+?)\.spec\.ts-/);
   if (specMatch) return specMatch[1];
   const stepMatch = base.match(/^(.+?)-\d+(?:-|$)/);

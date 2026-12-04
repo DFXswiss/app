@@ -1,0 +1,101 @@
+{
+  "now": "2026-12-02T11:00:00.000Z",
+  "filled": [
+    {
+      "id": 1006,
+      "dfxReference": 900006,
+      "type": "Buy",
+      "state": "Completed",
+      "date": "2026-12-02T09:30:00.000Z",
+      "inputAmount": 1250,
+      "inputAsset": "CHF",
+      "inputPaymentMethod": "Bank",
+      "outputAmount": 0.0125,
+      "outputAsset": "BTC",
+      "outputBlockchain": "Bitcoin",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "CH00 0000 0000 0000 0000 0"
+    },
+    {
+      "id": 1005,
+      "dfxReference": 900005,
+      "type": "Sell",
+      "state": "Completed",
+      "date": "2026-12-01T14:00:00.000Z",
+      "inputAmount": 0.004,
+      "inputAsset": "BTC",
+      "inputBlockchain": "Bitcoin",
+      "inputPaymentMethod": "Crypto",
+      "outputAmount": 420,
+      "outputAsset": "CHF",
+      "outputPaymentMethod": "Bank",
+      "targetAccount": "CH00 0000 0000 0000 0000 1"
+    },
+    {
+      "id": 1004,
+      "dfxReference": 900004,
+      "type": "Buy",
+      "state": "Completed",
+      "date": "2026-11-28T08:15:00.000Z",
+      "inputAmount": 980,
+      "inputAsset": "EUR",
+      "inputPaymentMethod": "Instant",
+      "outputAmount": 0.3,
+      "outputAsset": "ETH",
+      "outputBlockchain": "Ethereum",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "CH00 0000 0000 0000 0000 2"
+    },
+    {
+      "id": 1003,
+      "dfxReference": 900003,
+      "type": "Sell",
+      "state": "Completed",
+      "date": "2026-11-20T17:45:00.000Z",
+      "inputAmount": 15,
+      "inputAsset": "SOL",
+      "inputBlockchain": "Solana",
+      "inputPaymentMethod": "Crypto",
+      "outputAmount": 760,
+      "outputAsset": "USD",
+      "outputPaymentMethod": "Card",
+      "targetAccount": "synthetic-card-target"
+    },
+    {
+      "id": 1002,
+      "dfxReference": 900002,
+      "type": "Swap",
+      "state": "Completed",
+      "date": "2026-11-15T12:00:00.000Z",
+      "inputAmount": 0.01,
+      "inputAsset": "BTC",
+      "inputBlockchain": "Bitcoin",
+      "inputPaymentMethod": "Crypto",
+      "outputAmount": 0.22,
+      "outputAsset": "ETH",
+      "outputBlockchain": "Ethereum",
+      "outputPaymentMethod": "Crypto",
+      "targetAccount": "0xSyntheticSwapTarget"
+    },
+    {
+      "id": 1001,
+      "dfxReference": 900001,
+      "type": "Buy",
+      "state": "Failed",
+      "date": "2026-11-10T10:00:00.000Z",
+      "inputAmount": 9999,
+      "inputAsset": "CHF",
+      "inputPaymentMethod": "Bank",
+      "outputAmount": 1,
+      "outputAsset": "BTC",
+      "outputBlockchain": "Bitcoin",
+      "outputPaymentMethod": "Crypto",
+      "sourceAccount": "CH00 0000 0000 0000 0000 3",
+      "targetAccount": "bc1qsyntheticfailed"
+    }
+  ],
+  "empty": [],
+  "error": {
+    "message": "Local preview payment error"
+  }
+}

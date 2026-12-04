@@ -4,14 +4,30 @@
 # Multi-stage: Node discovers baselines + docs and generates index.html;
 # nginx serves the result behind Basic Auth (credentials from env at start).
 
+FROM ubuntu:24.04 AS screenshot-audit
+WORKDIR /work
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    nodejs tesseract-ocr zbar-tools && rm -rf /var/lib/apt/lists/*
+
+COPY scripts/handbook/verify-partner-screenshots.cjs ./scripts/handbook/
+COPY e2e/partner-dashboard-handbook.spec.ts ./e2e/
+COPY e2e/partner-dashboard-visual/preview-server.mjs ./e2e/partner-dashboard-visual/
+COPY e2e/partner-dashboard-visual/preview-server.node-test.mjs ./e2e/partner-dashboard-visual/
+COPY e2e/screenshots/ ./e2e/screenshots/
+RUN node --test e2e/partner-dashboard-visual/preview-server.node-test.mjs && \
+    node scripts/handbook/verify-partner-screenshots.cjs && touch /approved
+
 FROM node:24-alpine AS builder
 WORKDIR /work
 
 ARG GIT_SHA=unknown
 ENV GIT_SHA=${GIT_SHA}
 
-# marked is installed in isolation — never added to the app package.json.
-RUN npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
+# Markdown dependencies are installed in isolation — never added to the app
+# package.json. sanitize-html is pinned alongside marked so generated docs do
+# not depend on the app dependency graph.
+RUN npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund \
+    marked@15.0.7 sanitize-html@2.18.1
 
 # Only paths needed for discovery/build (keep context small).
 COPY scripts/handbook/ ./scripts/handbook/
@@ -22,6 +38,11 @@ COPY public/logo.png ./public/logo.png
 COPY docs/ ./docs/
 COPY README.md CONTRIBUTING.md ./
 
+COPY --from=screenshot-audit /approved /tmp/partner-handbook-approved
+RUN NODE_PATH=./_handbook-deps/node_modules node --test \
+    scripts/handbook/build.node-test.cjs scripts/handbook/deep-link.node-test.cjs \
+    scripts/handbook/markdown-security.node-test.cjs \
+    scripts/handbook/verify-partner-screenshots.node-test.cjs
 RUN NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js /out
 
 FROM nginx:1.30.7-alpine

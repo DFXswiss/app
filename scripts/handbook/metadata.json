@@ -331,9 +331,20 @@
     "title": "Partner-Wallet-Auswahl",
     "description": "Die Wallet-Liste der zwei geänderten Partner-Verkaufsflüsse und die Bitcoin-Lightning-Wallet-Liste nach dem Entfernen von Alby, ohne Alby-Kachel: bitcoinonly → Verkaufen → Bitcoin mit der Wallet-Auswahl des Partners (Hardware-Wallets; die DFX-App-Kachel ist Lightning-only und wird durch die vorausgewählte Bitcoin-Blockchain ausgeblendet), kevinsoell → Verkaufen → Bitcoin, wo nur die Hardware-Wallet-Kachel erlaubt ist und die App direkt zur Hardware-Wallet-Auswahl weitergeht, sowie die Bitcoin-Lightning-Seite mit DFX-App und Kommandozeilen-Wallet."
   },
+  "partner-dashboard-handbook": {
+    "title": "Partner Wallets – Partnerstatistik",
+    "description": "Die Partnerstatistik für Desktop und Mobilgeräte. Vor dem Dashboard meldet sich der Partner mit der Firmenadresse in seiner Browser-Wallet an. Die Bilder zeigen den abgemeldeten Zustand, den nach dem Klick wartenden Anmeldeknopf während der Signaturbestätigung in der Browser-Wallet sowie die Meldungen für fehlende Wallet, nicht registrierte Adresse, abgelehnte Signatur, fehlgeschlagene Anmeldung und abgelaufene Sitzung. Nach der Anmeldung lädt die Seite die Zahlungen der Kunden dieses Partner-Wallets; im Kopf stehen Abmelden und die Sprachwahl. Die drei Kennzahlen sind Gesamtvolumen, Transaktionen und Ø Transaktionsvolumen. Standard sind Deutsch, CHF, 30 Tage, Tagesgruppen und der Volumenverlauf. Weitere Bilder zeigen Englisch, Französisch, Italienisch, EUR und USD, alle neun Kombinationen aus Zeitraum und Gruppierung, den Transaktionsverlauf und die aufgeklappten Tabellen beider Kennzahlen. Beträge werden nicht umgerechnet: Jede Währung zeigt nur die exakten Zahlungen in dieser Währung, während die Transaktionszahl gleich bleibt. Die vier Aufschlüsselungen zeigen Kryptowährungen, Fiat-Währungen, Blockchains und Zahlungswege. Dokumentiert sind ausserdem Laden, ein Zeitraum ohne Zahlungen, ein leeres Volumendiagramm bei ausschliesslich betragslosen Transaktionen und weiterhin sichtbaren Kennzahlen und Aufschlüsselungen sowie ein Datenfehler mit «Wiederholen». Die Seite «Partner Wallets – Vorher/Nachher» stellt die historische Designvorlage dem aktuellen Frontend gegenüber; dessen Zahlen stammen aus dem Zahlungs-Fixture."
+  },
+  "partner-dashboard-design": {
+    "title": "Partner Wallets – historische Designvorlagen",
+    "description": "Die zwei manuell freigegebenen Originaldesigns der Partnerstatistik: das Desktopdesign und das Mobildesign. Sie dienen als unveränderliche historische Referenzen. Ihre Zahlen weichen vom aktuellen Frontend ab, das seine Werte aus dem Zahlungs-Fixture berechnet."
+  },
   "docs": {
     "docs/EIP7702-Implementierungsplan.md": {
       "title": "EIP-7702 Implementierungsplan"
+    },
+    "docs/partner-wallets-visual-comparison.md": {
+      "title": "Partner Wallets – Vorher/Nachher"
     },
     "infrastructure/Readme.md": {
       "title": "Infrastruktur (Azure, Legacy)"
