@@ -78,7 +78,9 @@ export function planChanges(rendered, committed) {
     .map(([name, bytes]) => ({ path: `${BASELINE_DIR}/${name}`, contents: bytes.toString('base64') }));
   const renderedSpecs = new Set([...rendered.keys()].map(specOf));
   const deletions = [...committed.keys()]
-    .filter((name) => (LINUX.test(name) && !rendered.has(name)) || (DARWIN.test(name) && renderedSpecs.has(specOf(name))))
+    .filter(
+      (name) => (LINUX.test(name) && !rendered.has(name)) || (DARWIN.test(name) && renderedSpecs.has(specOf(name))),
+    )
     .sort()
     .map((name) => ({ path: `${BASELINE_DIR}/${name}` }));
   return { additions, deletions };

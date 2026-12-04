@@ -15,6 +15,8 @@ const E2E_DIR = path.resolve(__dirname, '../../e2e');
 const LIVE_BACKEND_FILE = path.join(E2E_DIR, 'visual/live-backend-specs.json');
 const SCREENSHOT_CALL = /\.(?:toHaveScreenshot|toMatchSnapshot)\(/;
 const PLAIN_TEST_IMPORT = /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*'@playwright\/test'/;
+// A tolerance lets a changed word, icon or colour pass; the pinned image renders pixel-identically.
+const TOLERANCE = /\b(?:maxDiffPixels|maxDiffPixelRatio)\s*:/;
 
 /** The specs that need a live backend, each `{ file, reason }`. */
 function liveBackendSpecs(file = LIVE_BACKEND_FILE) {
@@ -31,7 +33,15 @@ function gateSpecs(dir = E2E_DIR, live = liveBackendSpecs()) {
     .filter((spec) => SCREENSHOT_CALL.test(spec.source));
   const plain = specs.filter((spec) => PLAIN_TEST_IMPORT.test(spec.source)).map((spec) => spec.name);
   if (plain.length > 0) {
-    throw new Error(`Gate specs must import test from './visual/fixtures', not '@playwright/test': ${plain.join(', ')}`);
+    throw new Error(
+      `Gate specs must import test from './visual/fixtures', not '@playwright/test': ${plain.join(', ')}`,
+    );
+  }
+  const tolerant = specs.filter((spec) => TOLERANCE.test(spec.source)).map((spec) => spec.name);
+  if (tolerant.length > 0) {
+    throw new Error(
+      `Gate specs set no screenshot tolerance (the gate fails on any difference): ${tolerant.join(', ')}`,
+    );
   }
   return specs.map((spec) => spec.name).sort();
 }

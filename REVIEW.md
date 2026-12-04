@@ -108,7 +108,8 @@ Reject the pull request when any of these is true:
 - An updated baseline shows a screen the change does not touch, and the pull
   request does not explain it.
 - It adds a spec to `e2e/visual/live-backend-specs.json` that could answer its
-  API calls with `page.route`, or a passkey wallet state without its entry in
+  API calls with `page.route` (the map of `spar-place-map.spec.ts` is the one
+  declared exception), or a passkey wallet state without its entry in
   `e2e/visual/passkey-catalog.json`.
 
 A screenshot is still no real test of a function (see above).

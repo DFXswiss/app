@@ -7,8 +7,9 @@
 # GitHub-hosted `ubuntu-24.04-arm` runner. Nothing here reaches a deployed environment: the specs
 # answer the API themselves and playwright.config.ts refuses every other request.
 #
-# No run started by a pull request takes 9 minutes or more: four shards run side by side, each with
-# `timeout-minutes: 8`, and `Visual regression` after them has 1 minute. A fork pull request runs with
+# Every job has a limit below 9 minutes, and the jobs that run one after another add up to 8 minutes
+# of runtime (runner queue time comes on top): four shards run side by side, each with
+# `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. A fork pull request runs with
 # a read-only token and no secrets (`pull_request`, never `pull_request_target`). A skipped shard
 # counts as passed on GitHub, so the required check is the summary job: it runs always, also after a
 # cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
@@ -42,7 +43,7 @@ jobs:
   compare:
     name: Visual shard ${{ matrix.shard }}/4
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 8
+    timeout-minutes: 7
     container:
       # Playwright 1.57.0 (Chromium 143, Ubuntu 24.04, Node 24) by digest. Change it only together with
       # @playwright/test in package-lock.json, and regenerate every baseline in the same pull request.

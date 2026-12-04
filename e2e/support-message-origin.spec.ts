@@ -144,7 +144,6 @@ test.describe('Staff ticket — message origin tag', () => {
     });
     await expect(messagesPanel).toHaveScreenshot('support-message-origin-01-tags.png', {
       animations: 'disabled',
-      maxDiffPixels: 5000,
     });
   });
 });

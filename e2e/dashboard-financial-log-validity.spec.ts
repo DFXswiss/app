@@ -58,7 +58,7 @@ async function installShellRoutes(page: Page): Promise<void> {
   });
 }
 
-const shot = { fullPage: true, maxDiffPixels: 1000, animations: 'disabled' as const };
+const shot = { fullPage: true, animations: 'disabled' as const };
 
 test.describe('Log Validity - Visual Regression Tests', () => {
   // The confirmation prints the picked local time as UTC, so the zone is pinned for a stable baseline.

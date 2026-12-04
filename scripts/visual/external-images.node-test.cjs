@@ -5,7 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { EXTERNAL_DIR, answerExternalImages, assertCopies, externalCopy, isExternalImage } = require('./external-images.cjs');
+const {
+  EXTERNAL_DIR,
+  answerExternalImages,
+  assertCopies,
+  externalCopy,
+  isExternalImage,
+} = require('./external-images.cjs');
 
 test('assertCopies passes without missing pictures and lists each missing one once', () => {
   assert.doesNotThrow(() => assertCopies([]));
@@ -39,7 +45,9 @@ test('a copy is found only inside the folder of its host', () => {
     path.join(dir, 'dfx.swiss/images/app/logo dark.SVG'),
   );
   assert.equal(externalCopy(new URL('https://dfx.swiss/images/app/missing.png'), dir), undefined);
-  assert.equal(externalCopy(new URL('https://dfx.swiss/%2e%2e/secret.png'), dir), undefined);
+  // The URL parser removes a plain or dot-encoded `..`; an encoded slash survives it and decodes to `/../`.
+  assert.equal(new URL('https://dfx.swiss/%2e%2e%2fsecret.png').pathname, '/%2e%2e%2fsecret.png');
+  assert.equal(externalCopy(new URL('https://dfx.swiss/%2e%2e%2fsecret.png'), dir), undefined);
   assert.equal(externalCopy(new URL('https://other.example/x.png')), undefined);
   assert.ok(EXTERNAL_DIR.endsWith(path.join('e2e', 'fixtures', 'external')));
 });

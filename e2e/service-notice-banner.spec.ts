@@ -134,7 +134,7 @@ test.describe('Service notice banner', () => {
       );
 
       await page.waitForTimeout(1000);
-      await expect(page).toHaveScreenshot(file, { fullPage: true, maxDiffPixels: 1000 });
+      await expect(page).toHaveScreenshot(file, { fullPage: true });
     });
   }
 

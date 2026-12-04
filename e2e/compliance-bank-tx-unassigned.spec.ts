@@ -74,9 +74,7 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
   });
 }
 
-async function installSyntheticApi(
-  page: Page,
-): Promise<{ unexpectedRequests: string[] }> {
+async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: string[] }> {
   const unexpectedRequests: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
@@ -85,9 +83,7 @@ async function installSyntheticApi(
 
     if (
       request.method() === 'GET' &&
-      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(
-        path,
-      )
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
     ) {
       await fulfillJson(route, []);
       return;
@@ -173,7 +169,6 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-01-list.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -194,13 +189,9 @@ test.describe('Compliance: unassigned bank transactions', () => {
     await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
     await resetHorizontalScroll(page);
 
-    await expect(page).toHaveScreenshot(
-      'compliance-bank-tx-unassigned-02-assign-form.png',
-      {
-        fullPage: true,
-        maxDiffPixels: 5000,
-      },
-    );
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-02-assign-form.png', {
+      fullPage: true,
+    });
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -217,13 +208,9 @@ test.describe('Compliance: unassigned bank transactions', () => {
     await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(0);
     await resetHorizontalScroll(page);
 
-    await expect(page).toHaveScreenshot(
-      'compliance-bank-tx-unassigned-03-read-only.png',
-      {
-        fullPage: true,
-        maxDiffPixels: 5000,
-      },
-    );
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-read-only.png', {
+      fullPage: true,
+    });
 
     expect(unexpectedRequests).toEqual([]);
   });

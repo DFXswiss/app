@@ -93,7 +93,6 @@ test.describe('2FA screen merged-account redirect - Visual Regression Tests', ()
     // to which flow triggered the redirect.
     await expect(page).toHaveScreenshot('tfa-merged-redirect-01-kyc-destination.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

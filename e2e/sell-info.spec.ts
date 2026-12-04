@@ -153,7 +153,6 @@ test.describe('Sell Info - UI Flow', () => {
     await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('sell-info-amount-too-low.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -172,7 +171,6 @@ test.describe('Sell Info - UI Flow', () => {
     await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('sell-info-kyc-required.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

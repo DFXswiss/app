@@ -527,13 +527,19 @@ result does not depend on the runner's time zone.
 - **Gate** (project `chromium`): every spec directly under `e2e/` whose own
   source takes a screenshot, except the specs in
   `e2e/visual/live-backend-specs.json`. Four shards run side by side, each with
-  `timeout-minutes: 8`, and the summary job `Visual regression` (1 minute)
+  `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
   passes only when every shard passed. A cancelled shard (timeout or cancelled
-  run) is reported as such and still fails the check.
+  run) is reported as such and still fails the check. A gate spec sets no
+  tolerance (`maxDiffPixels`, `maxDiffPixelRatio`): the gate fails
+  on any difference, and the lint job refuses a gate spec that sets one.
 - **Live backend** (project `local`, not in CI): the specs listed in
   `e2e/visual/live-backend-specs.json`, each with its reason. They sign in
   against a running DFX API or read its database, so they cannot be
-  deterministic in CI. Their baselines keep the old macOS names
+  deterministic in CI. The one exception is `spar-place-map.spec.ts`: it
+  answers the API itself, but its map renders a live third-party map style with
+  WebGL, a declared deviation named in the list. A test that needs no live
+  backend belongs in a gate spec of its own, not in one of these files. Their
+  baselines keep the old macOS names
   (`*-chromium-darwin.png`) and are not compared anywhere. Moving such a spec
   into the gate means answering its API calls with `page.route` and taking it
   off the list. The specs that take no screenshot are in this project as well.

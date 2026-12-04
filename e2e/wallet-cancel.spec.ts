@@ -406,7 +406,6 @@ test.describe('Cancel in the wallet', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('wallet-cancel-01-back-at-selection.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -424,7 +423,6 @@ test.describe('Cancel in the wallet', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('wallet-cancel-02-connection-failed.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -441,7 +439,6 @@ test.describe('Cancel in the wallet', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('wallet-cancel-03-sell-transaction-cancelled.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -455,7 +452,6 @@ test.describe('Cancel in the wallet', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('wallet-cancel-04-sell-transaction-failed.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

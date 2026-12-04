@@ -224,7 +224,6 @@ test.describe('Sell address check', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('sell-address-check-01-likely-return.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -248,7 +247,6 @@ test.describe('Sell address check', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('sell-address-check-02-ok.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

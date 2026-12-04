@@ -202,7 +202,6 @@ test.describe('Compliance Tag list - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-tag-list-01-loaded.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(seenGets).toContain('/v1/support/tag/example');
@@ -221,7 +220,6 @@ test.describe('Compliance Tag list - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-tag-list-02-empty.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(seenGets).toContain('/v1/support/tag/example');
@@ -240,7 +238,6 @@ test.describe('Compliance Tag list - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-tag-list-03-not-found.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(seenGets).toContain('/v1/support/tag/example');

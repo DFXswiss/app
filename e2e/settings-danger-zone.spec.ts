@@ -147,7 +147,6 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-danger-zone-01-collapsed.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -165,7 +164,6 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-danger-zone-02-expanded.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -186,7 +184,6 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-danger-zone-03-overlay.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 });

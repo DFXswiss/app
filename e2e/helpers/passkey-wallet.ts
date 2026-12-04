@@ -315,7 +315,10 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       if (options.submit === 'refused') {
         return fulfillJson(route, { statusCode: 400, code: 'TransactionRejected', message: 'Rejected' }, 400);
       }
-      return fulfillJson(route, { txid: preparedTxid, ...(options.submit === 'already' ? { alreadySubmitted: true } : {}) });
+      return fulfillJson(route, {
+        txid: preparedTxid,
+        ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
+      });
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);

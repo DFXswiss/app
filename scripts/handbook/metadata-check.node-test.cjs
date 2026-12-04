@@ -101,7 +101,7 @@ test('a known orphan that got its baselines or left the metadata must leave the 
   );
 });
 
-test('the default known orphans are the six of the base branch, and nothing else', () => {
+test('the default known orphans are the four left after the visual gate, and nothing else', () => {
   // Pinned on purpose: a name added to KNOWN_ORPHANS must change this test too, so the addition is
   // visible in the diff and needs the reviewer's written grant (CONTRIBUTING.md, "Handbook").
   assert.deepEqual(KNOWN_ORPHANS, [

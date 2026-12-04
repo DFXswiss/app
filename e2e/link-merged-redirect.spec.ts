@@ -135,7 +135,6 @@ test.describe('Link screen merged-account redirect - Visual Regression Tests', (
 
     await expect(page).toHaveScreenshot('link-merged-redirect-01-kyc-destination.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

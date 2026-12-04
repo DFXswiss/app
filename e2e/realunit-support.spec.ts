@@ -305,7 +305,6 @@ test.describe('RealUnit Support dashboards - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('realunit-support-01-list.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -332,7 +331,6 @@ test.describe('RealUnit Support dashboards - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('realunit-support-02-issue.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 });

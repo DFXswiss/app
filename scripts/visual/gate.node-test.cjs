@@ -30,9 +30,17 @@ test('the gate is every screenshot spec that is not live-backend', () => {
 test('a gate spec that takes test from @playwright/test is refused', () => {
   const dir = specDir({
     'ok.spec.ts': GATE,
-    'bad.spec.ts': "import { expect, test, type Page } from '@playwright/test';\nexpect(page).toHaveScreenshot('x.png');",
+    'bad.spec.ts':
+      "import { expect, test, type Page } from '@playwright/test';\nexpect(page).toHaveScreenshot('x.png');",
   });
   assert.throws(() => gateSpecs(dir, []), /not '@playwright\/test': bad\.spec\.ts$/);
+});
+
+test('a gate spec that sets a screenshot tolerance is refused', () => {
+  for (const option of ['maxDiffPixels: 1000', 'maxDiffPixelRatio: 0.01']) {
+    const dir = specDir({ 'loose.spec.ts': `${GATE}\nawait expect(page).toHaveScreenshot('b.png', { ${option} });` });
+    assert.throws(() => gateSpecs(dir, []), /set no screenshot tolerance .*: loose\.spec\.ts$/);
+  }
 });
 
 test('the repository list and gate load with their defaults', () => {

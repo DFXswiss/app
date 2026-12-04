@@ -1029,7 +1029,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
   stack does not start wallet-api.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
-  The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone. Their baselines (`passkey-login-welcome.png`, `passkey-login-welcome-invalid.png`) are not committed yet and are a declared follow-up.
+  The welcome shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable; a green run does not prove the name at another time or time zone. Their baselines come from the CI update workflow like every gate baseline.
 - **No full-stack case runs the passkey ceremony.**
   The passkey wallet runs against DFXswiss/wallet-api, which the stack does not start, so
   `e2e-stack/specs/auth.spec.ts` has no case that registers or unlocks a passkey. A green
@@ -1220,7 +1220,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   payload has a future expiry, an empty blockchain list and account 7, and the signature is not checked.
   A green run does not prove a real passkey login or a real account session.
   The logo, the home tiles, the wallet card background and the
-  bottom picture are loaded from the public image host and pinned in the baseline. A green
+  bottom picture come from their copies in `e2e/fixtures/external/` (`e2e/visual/fixtures.ts`). A green
   run proves `/wallet` renders the spinner, the idle card (`Log in with your device` and
   Log in), the blocked card (`This browser has no passkey support` and Close), the signed-in
   wallet without a lock card, and the home services from those fixtures, and that the address
@@ -1231,8 +1231,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e/home-wallet-tile.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with
   fixtures and every `/v2/**` call with 401, so the home toolbox stays signed out. The
   navigation test replaces `window.PublicKeyCredential` with a class that reports passkeys as
-  available. The BUY, SELL and SWAP images and the bottom picture load from the public image
-  host and are pinned in the baselines. A green run proves that the toolbox shows three tiles
+  available. The BUY, SELL and SWAP images and the bottom picture come from their copies in
+  `e2e/fixtures/external/`. A green run proves that the toolbox shows three tiles
   without `?feature=Passkey`, a fourth tile with alt text `Wallet` and the bundled
   `/images/wallet.jpg` after SWAP with it, and that clicking that tile opens `/wallet`
   with the `feature` parameter kept and the idle passkey card. It does not prove a real API,
@@ -1259,8 +1259,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  MetaMask and hardware-wallet images and the other wallet tiles load from the public image host
-  and are pinned in the baseline. A green run proves that the selection starts with a tile with
+  MetaMask and hardware-wallet images and the other wallet tiles come from their copies in
+  `e2e/fixtures/external/`. A green run proves that the selection starts with a tile with
   alt text `DFX Wallet` and the bundled `/images/wallet.jpg`, followed by MetaMask • Rabby Wallet
   and Hardware Wallets, shows neither the DFX Bitcoin app nor Alby, and that clicking the tile opens
   `/wallet` with the `feature` parameter kept and the idle passkey card. It does not prove the PRD

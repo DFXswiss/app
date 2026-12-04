@@ -214,7 +214,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-01-list.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -230,7 +229,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-03-promo-link.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
 
     await page.getByRole('button', { name: 'View QR code' }).click();
@@ -239,7 +237,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-04-promo-qr.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -257,7 +254,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-05-promo-edit.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -285,7 +281,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-06-promo-activate.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -302,7 +297,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-16-promo-empty.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -327,7 +321,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-17-promo-no-match.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -355,7 +348,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-18-promo-redemptions-search.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
 
     await search.fill('8305');
@@ -372,7 +364,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-19-promo-redemptions-no-match.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -400,7 +391,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-20-promo-redemptions-credited.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
 
     // The filter stacks with the search: the not-credited guest account no longer matches.
@@ -434,7 +424,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-21-promo-redemptions-incomplete-hidden.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
 
     await showIncomplete.check();
@@ -445,7 +434,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-22-promo-redemptions-incomplete-shown.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -465,7 +453,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-02-detail.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 
@@ -489,9 +476,7 @@ test.describe('RealUnit Referral admin', () => {
     await page.getByText('SUMMER', { exact: true }).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
 
-    await expect(page).toHaveScreenshot('realunit-referral-07-promo-overview.png', {
-      maxDiffPixelRatio: 0.01,
-    });
+    await expect(page).toHaveScreenshot('realunit-referral-07-promo-overview.png', {});
   });
 
   test('promo redemption detail has its own title and no referrer row', async ({ page }) => {
@@ -509,7 +494,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-08-promo-detail.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
   test('promo code list hides expired codes and sorts earliest first', async ({ page }) => {
@@ -529,9 +513,7 @@ test.describe('RealUnit Referral admin', () => {
     await page.getByText('AUTUMN', { exact: true }).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
 
-    await expect(page).toHaveScreenshot('realunit-referral-09-promo-expired-hidden-earliest-first.png', {
-      maxDiffPixelRatio: 0.01,
-    });
+    await expect(page).toHaveScreenshot('realunit-referral-09-promo-expired-hidden-earliest-first.png', {});
   });
 
   test('a code deactivated in this visit stays visible with activate', async ({ page }) => {
@@ -552,9 +534,7 @@ test.describe('RealUnit Referral admin', () => {
     await page.getByText('SUMMER', { exact: true }).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
 
-    await expect(page).toHaveScreenshot('realunit-referral-10-promo-deactivated-this-visit.png', {
-      maxDiffPixelRatio: 0.01,
-    });
+    await expect(page).toHaveScreenshot('realunit-referral-10-promo-deactivated-this-visit.png', {});
   });
 
   test('referral list shows only invites held for review when filtered', async ({ page }) => {
@@ -572,7 +552,6 @@ test.describe('RealUnit Referral admin', () => {
 
     await expect(page).toHaveScreenshot('realunit-referral-11-list-held-for-review.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
   test('promo codes and referrals render their German labels', async ({ page }) => {
@@ -590,7 +569,7 @@ test.describe('RealUnit Referral admin', () => {
     await expect(page.getByText('Eingelöste Promo-Codes')).toBeVisible();
     await page.getByText('SUMMER', { exact: true }).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
-    await expect(page).toHaveScreenshot('realunit-referral-12-promo-overview-de.png', { maxDiffPixelRatio: 0.01 });
+    await expect(page).toHaveScreenshot('realunit-referral-12-promo-overview-de.png');
 
     await open('/realunit/referral');
     await expect(page.getByRole('link', { name: 'Empfehlungen' })).toHaveAttribute('aria-current', 'page');
@@ -598,7 +577,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-13-list-de.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
 
     await open('/realunit/promo/8102');
@@ -606,7 +584,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-14-promo-detail-de.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
 
     await open(`/realunit/referral/${RELATION_ID}`);
@@ -614,7 +591,6 @@ test.describe('RealUnit Referral admin', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('realunit-referral-15-referral-detail-de.png', {
       fullPage: true,
-      maxDiffPixelRatio: 0.01,
     });
   });
 });

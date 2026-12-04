@@ -126,7 +126,7 @@ async function expectNoButtons(page: Page): Promise<void> {
 }
 
 async function expectScreenshot(page: Page, name: string): Promise<void> {
-  await expect(page).toHaveScreenshot(name, { fullPage: true, maxDiffPixels: 1000, animations: 'disabled' });
+  await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
 test.describe('Account Merge - UI Flow', () => {

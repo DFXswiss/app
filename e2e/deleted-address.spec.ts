@@ -122,7 +122,7 @@ test.describe('Deleted address notice', () => {
     await expect(page.getByRole('button', { name: 'Activate address' })).toBeVisible();
 
     await page.waitForTimeout(500);
-    await expect(page).toHaveScreenshot('deleted-address-01-notice.png', { fullPage: true, maxDiffPixels: 1000 });
+    await expect(page).toHaveScreenshot('deleted-address-01-notice.png', { fullPage: true });
   });
 
   test('shows the API error when the activation fails', async ({ page }) => {
@@ -136,7 +136,6 @@ test.describe('Deleted address notice', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('deleted-address-02-activation-failed.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

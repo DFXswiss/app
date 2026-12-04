@@ -28,7 +28,8 @@
 # `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
 #
 # The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever
-# this run's outcome. Jobs that run one after another share 9 minutes: resolve 1, render 6, commit 2.
+# this run's outcome. Every job has a limit below 9 minutes; the jobs that run one after another add up
+# to 8 minutes of runtime (resolve 1, render 5, commit 2; runner queue time comes on top).
 
 name: Visual baselines update
 
@@ -118,7 +119,7 @@ jobs:
     name: Render shard ${{ matrix.shard }}/4
     needs: resolve
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 6
+    timeout-minutes: 5
     container:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd

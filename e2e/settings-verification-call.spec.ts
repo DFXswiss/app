@@ -145,7 +145,6 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-verification-call-01-unset.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -167,7 +166,6 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-verification-call-02-yes.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -187,7 +185,6 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-verification-call-03-no.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 });

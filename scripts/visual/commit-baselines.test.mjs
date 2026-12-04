@@ -154,7 +154,10 @@ test('commitBatches stops on an error answer', async () => {
     commitBatches({ ...base, fetchImpl: fakeFetch([{ body: { errors: [{ message: 'moved' }] } }]).impl }),
     /moved/,
   );
-  await assert.rejects(commitBatches({ ...base, fetchImpl: fakeFetch([{ ok: false, body: { message: 'no' } }]).impl }), /no/);
+  await assert.rejects(
+    commitBatches({ ...base, fetchImpl: fakeFetch([{ ok: false, body: { message: 'no' } }]).impl }),
+    /no/,
+  );
 });
 
 test('readCommitted reads linux and darwin baselines only', () => {
@@ -164,14 +167,20 @@ test('readCommitted reads linux and darwin baselines only', () => {
   fs.writeFileSync(path.join(root, BASELINE_DIR, A), 'l');
   fs.writeFileSync(path.join(root, BASELINE_DIR, 'a.spec.ts-one-chromium-darwin.png'), 'd');
   fs.writeFileSync(path.join(root, BASELINE_DIR, 'manual.png'), 'm');
-  assert.deepEqual([...readCommitted(root).keys()].sort(), [A, 'a.spec.ts-one-chromium-darwin.png']);
+  assert.deepEqual([...readCommitted(root).keys()].sort(), ['a.spec.ts-one-chromium-darwin.png', A]);
 });
 
 test('main commits the changes, or nothing when they match', async () => {
   const lines = [];
   const env = { REPOSITORY: 'o/r', RUN_URL: 'run', GH_TOKEN: 't', ...TARGET };
   const { impl } = fakeFetch([committed('c1')]);
-  const urls = await main({ env, artifactsDir: shards(), checkoutDir: tmp(), fetchImpl: impl, log: (line) => lines.push(line) });
+  const urls = await main({
+    env,
+    artifactsDir: shards(),
+    checkoutDir: tmp(),
+    fetchImpl: impl,
+    log: (line) => lines.push(line),
+  });
   assert.deepEqual(urls, ['u/c1']);
   assert.deepEqual(lines, ['rendered 2, changed or new 2, removed 0', 'committed u/c1']);
 
@@ -180,8 +189,14 @@ test('main commits the changes, or nothing when they match', async () => {
   fs.writeFileSync(path.join(checkout, BASELINE_DIR, A), PNG(A));
   fs.writeFileSync(path.join(checkout, BASELINE_DIR, B), PNG(B));
   const quiet = [];
-  assert.deepEqual(await main({ env, artifactsDir: shards(), checkoutDir: checkout, log: (line) => quiet.push(line) }), []);
-  assert.deepEqual(quiet, ['rendered 2, changed or new 0, removed 0', 'The baselines already match. Nothing to commit.']);
+  assert.deepEqual(
+    await main({ env, artifactsDir: shards(), checkoutDir: checkout, log: (line) => quiet.push(line) }),
+    [],
+  );
+  assert.deepEqual(quiet, [
+    'rendered 2, changed or new 0, removed 0',
+    'The baselines already match. Nothing to commit.',
+  ]);
 });
 
 test('main defaults read the working directory', async () => {

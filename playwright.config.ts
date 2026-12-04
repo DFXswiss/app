@@ -3,6 +3,12 @@ import { gateSpecs } from './scripts/visual/gate.cjs';
 
 const GATE = gateSpecs().map((file) => `**/e2e/${file}`);
 
+// The API address of the dev server: REACT_APP_API_URL when set, the closed port in CI, else .env decides.
+function gateApiUrl(): { REACT_APP_API_URL?: string } {
+  if (process.env.REACT_APP_API_URL) return { REACT_APP_API_URL: process.env.REACT_APP_API_URL };
+  return process.env.CI ? { REACT_APP_API_URL: 'http://127.0.0.1:9' } : {};
+}
+
 // Visual regression suite (see CONTRIBUTING.md, "Visual regression tests (Playwright)").
 //
 // Project `chromium` is the CI gate: every spec that renders against mocked network answers. Its
@@ -45,9 +51,7 @@ export default defineConfig({
   // A visual difference is never retried away: the first run decides.
   retries: 0,
   workers: process.env.CI ? 3 : 1,
-  reporter: process.env.CI
-    ? [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
-    : [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   timeout: 60000,
   expect: {
     toHaveScreenshot: { animations: 'disabled', caret: 'hide', scale: 'css' },
@@ -80,13 +84,14 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 240000,
     // Without a .env file (as in CI) the dev server would pick port 3000, and the default heap is too small
-    // for this app. The API address is a closed local port: the specs answer every API call themselves
-    // (`page.route('**/v1/**')` matches any host), and a call they do not answer fails at once.
+    // for this app. In CI (the gate) the API address is a closed local port: the specs answer every API
+    // call themselves (`page.route('**/v1/**')` matches any host), and a call they do not answer fails at
+    // once. A run by hand keeps the API address of REACT_APP_API_URL or of .env (project `local`).
     env: {
       PORT: '3001',
       BROWSER: 'none',
       NODE_OPTIONS: '--max-old-space-size=6144',
-      REACT_APP_API_URL: process.env.REACT_APP_API_URL ?? 'http://127.0.0.1:9',
+      ...gateApiUrl(),
     },
   },
 });
