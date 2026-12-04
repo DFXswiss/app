@@ -9,6 +9,7 @@ const mockSaveBufferedFile = jest.fn();
 const mockCreateObjectURL = jest.fn();
 const mockRevokeObjectURL = jest.fn();
 const mockUserDataPanelRender = jest.fn();
+let mockTransactionsTableProps: any;
 
 jest.mock('@dfx.swiss/react', () => ({
   UserRole: { USER: 'User', VIP: 'VIP', SUPPORT: 'Support', COMPLIANCE: 'Compliance', ADMIN: 'Admin' },
@@ -39,39 +40,43 @@ jest.mock('src/components/compliance/detail-tabs', () => ({
 }));
 
 jest.mock('src/components/compliance/transactions-tab', () => ({
-  TransactionsTable: (props: any) => (
-    <div data-testid="transactions-table">
-      <span data-testid="expanded-values">
-        {[
-          props.expandedBankTxId,
-          props.expandedCryptoInputId,
-          props.expandedBankDataId,
-          props.expandedFiatOutputId,
-          props.expandedTxUid,
-        ]
-          .map((value) => value ?? '-')
-          .join('|')}
-      </span>
-      <button type="button" onClick={() => props.onExpandBankTx(11)}>
-        expand bank tx
-      </button>
-      <button type="button" onClick={() => props.onExpandCryptoInput(22)}>
-        expand crypto input
-      </button>
-      <button type="button" onClick={() => props.onExpandBankData(33)}>
-        expand bank data
-      </button>
-      <button type="button" onClick={() => props.onExpandFiatOutput(44)}>
-        expand fiat output
-      </button>
-      <button type="button" onClick={() => props.onExpandTxUid('tx-55')}>
-        expand transaction uid
-      </button>
-      <button type="button" onClick={props.onStatusChanged}>
-        refresh transactions
-      </button>
-    </div>
-  ),
+  TransactionsTable: (props: any) => {
+    mockTransactionsTableProps = props;
+    return (
+      <div data-testid="transactions-table">
+        <span data-testid="buy-route-ids">{(props.buyRoutes ?? []).map((route: any) => route.id).join(',')}</span>
+        <span data-testid="expanded-values">
+          {[
+            props.expandedBankTxId,
+            props.expandedCryptoInputId,
+            props.expandedBankDataId,
+            props.expandedFiatOutputId,
+            props.expandedTxUid,
+          ]
+            .map((value) => value ?? '-')
+            .join('|')}
+        </span>
+        <button type="button" onClick={() => props.onExpandBankTx(11)}>
+          expand bank tx
+        </button>
+        <button type="button" onClick={() => props.onExpandCryptoInput(22)}>
+          expand crypto input
+        </button>
+        <button type="button" onClick={() => props.onExpandBankData(33)}>
+          expand bank data
+        </button>
+        <button type="button" onClick={() => props.onExpandFiatOutput(44)}>
+          expand fiat output
+        </button>
+        <button type="button" onClick={() => props.onExpandTxUid('tx-55')}>
+          expand transaction uid
+        </button>
+        <button type="button" onClick={props.onStatusChanged}>
+          refresh transactions
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('src/components/compliance/file-preview-panel', () => ({
@@ -232,6 +237,13 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
   });
 
+  it('hands the buy routes of the dossier to the transactions tab for the route change', async () => {
+    await renderDossier(dossier({ buyRoutes: [{ id: 31 }, { id: 32 }] }));
+
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+    expect(screen.getByTestId('buy-route-ids')).toHaveTextContent('31,32');
+  });
+
   it('shows an error when the route has no customer id', async () => {
     mockUserDataId = undefined;
 
@@ -301,6 +313,46 @@ describe('ComplianceUserScreen', () => {
 
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(mockUserDataPanelRender).toHaveBeenCalledTimes(rendersBeforeRejection);
+  });
+
+  it('ignores a late transaction reload of the previous customer while the next one loads', async () => {
+    const { rerender } = await renderDossier();
+    const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
+    const nextCustomer = deferred<ComplianceUserData>();
+    mockGetUserData.mockReset();
+    mockGetUserData.mockReturnValueOnce(nextCustomer.promise).mockResolvedValue(dossier({ users: [{}, {}, {}] }));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(13));
+
+    // The route change, stop or resume of customer 12 answers late and asks for its reload.
+    act(() => reloadOfPreviousCustomer());
+
+    await act(async () => {
+      nextCustomer.resolve(dossier({ users: [{}, {}] }));
+    });
+
+    expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late transaction reload of the previous customer after the next one loaded', async () => {
+    const { rerender } = await renderDossier();
+    const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
+    mockGetUserData.mockReset();
+    mockGetUserData.mockResolvedValue(dossier({ users: [{}, {}] }));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+
+    act(() => reloadOfPreviousCustomer());
+
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledWith(13);
+    expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
   });
 
   it('shows the missing-id error if the route id disappears after data loaded', async () => {

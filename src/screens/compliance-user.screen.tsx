@@ -80,6 +80,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [expandedFiatOutputId, setExpandedFiatOutputId] = useState<number>();
   const [expandedTxUid, setExpandedTxUid] = useState<string>();
   const latestRequestRef = useRef<number>(0);
+  // The account this screen shows; every account switch changes it.
+  const currentUserDataIdRef = useRef(userDataId);
   const latestFileRequestRef = useRef<number>(0);
   const { containerRef, splitPercent, setSplitPercent, handleSplitDrag } = useSplitPane();
   const visiblePreview = preview && preview.userDataId === userDataId ? preview : undefined;
@@ -165,14 +167,18 @@ export default function ComplianceUserScreen(): JSX.Element {
     }
   }
 
-  const loadData = useCallback(() => {
+  // Settles once the load is shown or failed, so a caller can wait for the reloaded dossier.
+  const loadData = useCallback((): Promise<void> | undefined => {
+    // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
+    // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
+    if (userDataId !== currentUserDataIdRef.current) return;
     const request = ++latestRequestRef.current;
     setFailure(undefined);
     if (!userDataId) {
       setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    getUserData(+userDataId)
+    return getUserData(+userDataId)
       .then((response) => {
         if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
       })
@@ -183,8 +189,13 @@ export default function ComplianceUserScreen(): JSX.Element {
       });
   }, [userDataId, getUserData]);
 
+  // Runs before the load below, so the load of a new account is not taken for a previous account's reload.
   useEffect(() => {
-    loadData();
+    currentUserDataIdRef.current = userDataId;
+  }, [userDataId]);
+
+  useEffect(() => {
+    void loadData();
   }, [loadData]);
 
   useEffect(() => {
@@ -340,6 +351,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               bankTxs={data.bankTxs}
               cryptoInputs={data.cryptoInputs}
               bankDatas={data.bankDatas}
+              buyRoutes={data.buyRoutes}
               userData={data.userData}
               userDataId={numericUserDataId}
               expandedBankTxId={expandedBankTxId}

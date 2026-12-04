@@ -1473,6 +1473,14 @@ export function useCompliance() {
     });
   }
 
+  async function changeBuyCryptoRoute(buyCryptoId: number, buyId: number): Promise<void> {
+    return call<void>({
+      url: `buyCrypto/${buyCryptoId}`,
+      method: 'PUT',
+      data: { buyId },
+    });
+  }
+
   async function updateBuyFiat(
     id: number,
     data: { amlCheck?: string; amlReason?: string; comment?: string; priceDefinitionAllowedDate?: string },
@@ -1655,6 +1663,7 @@ export function useCompliance() {
       resumeTransaction,
       updateBankData,
       updateBuyCrypto,
+      changeBuyCryptoRoute,
       updateBuyFiat,
       resetBuyCryptoReviewAml,
       resetBuyFiatAml,

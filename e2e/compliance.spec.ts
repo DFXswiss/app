@@ -31,6 +31,11 @@ const TEST_TRANSACTION_WITHOUT_CUSTOMER_ID = '300';
 // (see canResume in transactions-tab.tsx). The standard test data has no stopped transaction, so
 // seed one before regenerating these baselines.
 const TEST_STOPPED_TX_UID = 'T2AC46F80RESUME01';
+// Requires a local BuyCrypto on this transaction uid, owned by TEST_USER_DATA_ID, not completed and with a
+// status before the payout (for example Created or MissingLiquidity) — that is what renders the change route
+// button (see canChangeBuyCryptoRoute). The customer needs at least two active buy routes so the dialog
+// shows a choice. Seed both before regenerating these baselines.
+const TEST_PENDING_TX_UID = 'T2AC46F80ROUTE001';
 
 const API_URL = process.env.REACT_APP_API_URL! + '/v1';
 
@@ -247,7 +252,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .first()
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-24-account-merge.png', {
+      await expect(page).toHaveScreenshot('compliance-user-32-account-merge.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -753,9 +758,252 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         maxDiffPixels: 5000,
       });
 
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/transaction/admin/*/resume', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Only transactions with passed AML check can be resumed' },
+        });
+      });
+      await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+      await expect(page.getByText('Only transactions with passed AML check can be resumed')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-33-resume-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
       // Close without confirming — visual test must not mutate server state
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByText('Transaktion fortsetzen')).not.toBeVisible();
+    });
+
+    test('shows the API refusal of a stop inside the dialog', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await transactionsTab.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      // Expand the pending transaction via its UID cell
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+
+      const stopButton = page.getByRole('button', { name: 'Stop', exact: true });
+      await expect(stopButton).toBeVisible({ timeout: 10000 });
+      await stopButton.scrollIntoViewIfNeeded();
+      await stopButton.click();
+      await expect(page.getByText('Transaktion stoppen')).toBeVisible();
+
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/transaction/admin/*/stop', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        await route.fulfill({ status: 400, json: { statusCode: 400, message: 'Transaction is already stopped' } });
+      });
+      await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+      await expect(page.getByText('Transaction is already stopped')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-34-stop-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Transaktion stoppen')).not.toBeVisible();
+    });
+
+    test('shows change route action for a pending BuyCrypto', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await transactionsTab.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      // Expand the pending transaction via its UID cell
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+
+      const changeRouteButton = page.getByRole('button', { name: 'Change route', exact: true });
+      await expect(changeRouteButton).toBeVisible({ timeout: 10000 });
+      await changeRouteButton.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-25-pending-tx-change-route-action.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await changeRouteButton.click();
+      await expect(page.getByText('Route ändern')).toBeVisible();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-26-change-route-dialog.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // A chosen route enables the confirm button
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-27-change-route-selected.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText('Cannot update route: payout already in progress or completed')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-28-change-route-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Route ändern')).not.toBeVisible();
+    });
+
+    test('shows the change route dialog without an active buy route', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const buyRoutes = Array.isArray(data.buyRoutes)
+          ? data.buyRoutes.map((buyRoute: Record<string, unknown>) => ({ ...buyRoute, active: false }))
+          : [];
+        await route.fulfill({ response, json: { ...data, buyRoutes } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText('Keine aktive Kaufroute vorhanden.')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-29-change-route-no-route.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+
+    test('shows the change route dialog once the reload after a refusal no longer allows the change', async ({
+      page,
+    }) => {
+      // The refusal is a stub; after it, every reloaded dossier reports the pending transaction as batched, the state
+      // a payout that started meanwhile leaves behind. Nothing on the server changes.
+      let refused = false;
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        refused = true;
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        if (!refused) return route.fulfill({ response, json: data });
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoStatus: 'Batched' } : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText(/Die Route kann nicht mehr geändert werden/)).toBeVisible({ timeout: 10000 });
+      await expect(routeSelect).toBeDisabled();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-35-change-route-not-offered.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+
+    test('shows the mail reset note and the running route change', async ({ page }) => {
+      // The pending transaction gets AML check Pending, the state in which the change resets the mail send date
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, amlCheck: 'Pending' } : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText(/setzt das Mail-Versanddatum zurück/)).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-30-change-route-mail-reset.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // The route change never gets an answer, so the dialog stays in its loading state and nothing changes
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+      });
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(routeSelect).toBeDisabled();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-31-change-route-loading.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
     });
 
     test('shows Users tab', async ({ page }) => {
