@@ -117,9 +117,10 @@ Each deploy job runs only on the branch of its row, also when it is started by h
 declares a GitHub Actions environment: `development`, `staging` and `production`; the handbook deploy
 (`.github/workflows/handbook-deploy.yaml`, `develop`) uses `handbook`. Administrators keep the deploy secrets in
 these environments, not at repository level, each with a deployment-branch policy limited to its branch. A
-Cloudflare Pages token cannot be limited to one Pages project, so `dfx-app-prd` lives in a Cloudflare account of its
-own: only `production` holds a token of that account, and `staging` and `development` hold tokens of the other
-account only.
+Cloudflare Pages token cannot be limited to one Pages project, so `dfx-app-prd` must live in a Cloudflare account of
+its own: only `production` may hold a token of that account, and `staging` and `development` may hold tokens of the
+other account only. Until the owner steps of the SEC-085 fix (#1761) are done, this split and the move of the secrets
+are still pending.
 
 DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
 host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
