@@ -211,6 +211,13 @@ describe('Passkey wallet dialogs', () => {
       return view;
     }
 
+    // fireEvent.click does not move focus; a browser focuses the clicked button first.
+    function clickFocused(element: HTMLElement): void {
+      element.focus();
+      expect(element).toHaveFocus();
+      fireEvent.click(element);
+    }
+
     function askedPosition(): number {
       const legend = within(screen.getByTestId('passkey-recovery-check')).getByText(/^Word no\. \d+\?$/);
       return Number((legend.textContent as string).replace(/\D/g, ''));
@@ -235,7 +242,8 @@ describe('Passkey wallet dialogs', () => {
     it('asks three positions by choice, hides the words, and says when an answer is wrong or right', () => {
       const props = sheetProps();
       revealWords(props);
-      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
+      // A real click focuses the button first; the button is gone afterwards, so the new heading must take focus.
+      clickFocused(screen.getByRole('button', { name: 'Check my words' }));
       expect(mockPickCalls[mockPickCalls.length - 1]).toEqual([twelve, 3]);
       expect(screen.getByRole('heading', { name: 'Check your words' })).toHaveFocus();
       expect(
@@ -276,9 +284,11 @@ describe('Passkey wallet dialogs', () => {
       expect(new Set(asked).size).toBe(3);
       expect([...asked].sort((a, b) => a - b)).toEqual(asked);
       expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
+      // Wrong choices were made on the way, so the end does not claim that every word was right.
       expect(screen.getByTestId('passkey-recovery-check-passed')).toHaveTextContent(
-        'All words you checked are correct.',
+        'You found every word, but not all at the first try. Correct those words on your paper.',
       );
+      expect(screen.queryByText('All words you checked are correct.')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-recovery-check-passed')).toHaveFocus();
       expect(screen.getByRole('status')).toHaveTextContent('');
       expect(props.onDone).not.toHaveBeenCalled();
@@ -286,11 +296,24 @@ describe('Passkey wallet dialogs', () => {
       expect(props.onDone).toHaveBeenCalledTimes(1);
     });
 
+    it('says all checked words are correct only when every first choice was right', () => {
+      revealWords(sheetProps());
+      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
+      for (let step = 0; step < 3; step++) {
+        const right = twelve[askedPosition() - 1];
+        fireEvent.click(options().find((option) => option.textContent === right) as HTMLElement);
+      }
+      expect(screen.getByTestId('passkey-recovery-check-passed')).toHaveTextContent(
+        'All words you checked are correct.',
+      );
+    });
+
     it('stops the check at any point: back to the words, or Done', () => {
       const props = sheetProps();
       revealWords(props);
-      fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Show the words again' }));
+      clickFocused(screen.getByRole('button', { name: 'Check my words' }));
+      expect(screen.getByRole('heading', { name: 'Check your words' })).toHaveFocus();
+      clickFocused(screen.getByRole('button', { name: 'Show the words again' }));
       expect(screen.queryByTestId('passkey-recovery-check')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 abandon');
       expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
@@ -307,7 +330,11 @@ describe('Passkey wallet dialogs', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check my words' }));
       expect(mockPickCalls[mockPickCalls.length - 1]).toEqual([['wolf', 'moon'], 2]);
       expect(askedPosition()).toBe(1);
-      expect(options().map((option) => option.textContent).sort()).toEqual(['moon', 'wolf']);
+      expect(
+        options()
+          .map((option) => option.textContent)
+          .sort(),
+      ).toEqual(['moon', 'wolf']);
 
       view.rerender(<PasskeyWordsSheet {...props} words={['wolf', 'moon']} busy />);
       options().forEach((option) => expect(option).toBeDisabled());
@@ -480,23 +507,22 @@ describe('Passkey wallet dialogs', () => {
     expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
 
     const currencies = screen.getByRole('group', { name: 'Currency' });
-    expect(within(currencies).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'CHF',
-      'EUR',
-      'USD',
-    ]);
+    expect(
+      within(currencies)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['CHF', 'EUR', 'USD']);
     expect(within(currencies).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(currencies).getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(currencies).getByRole('button', { name: 'USD' }));
     expect(onCurrencyChange).toHaveBeenCalledWith('USD');
 
     const languages = screen.getByRole('group', { name: 'Language' });
-    expect(within(languages).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Deutsch',
-      'English',
-      'Français',
-      'Italiano',
-    ]);
+    expect(
+      within(languages)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
     expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
     fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));

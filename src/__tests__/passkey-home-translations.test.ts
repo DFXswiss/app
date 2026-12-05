@@ -201,6 +201,7 @@ const addedHomeKeys = [
   'Correct.',
   'That is not right. Look at your paper again.',
   'All words you checked are correct.',
+  'You found every word, but not all at the first try. Correct those words on your paper.',
   'Show the words again',
 ];
 
@@ -231,15 +232,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Normal',
     ...sameEverywhere,
   ],
-  it: [
-    'EVM',
-    'Bitcoin',
-    'Spark',
-    'Wallet',
-    'Lightning (Spark)',
-    'Ethereum & EVM',
-    ...sameEverywhere,
-  ],
+  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
 };
 
 const paymentSimulationKeys = [

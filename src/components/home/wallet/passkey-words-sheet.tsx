@@ -1,5 +1,10 @@
-import { checkRecoveryWord, pickRecoveryChallenge, RECOVERY_CHALLENGE_SIZE, recoveryWordOptions } from '@dfx.swiss/wallet';
-import { useCallback, useState } from 'react';
+import {
+  checkRecoveryWord,
+  pickRecoveryChallenge,
+  RECOVERY_CHALLENGE_SIZE,
+  recoveryWordOptions,
+} from '@dfx.swiss/wallet';
+import { Fragment, useCallback, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 
@@ -13,6 +18,8 @@ interface SelfCheck {
   options: string[];
   // Number of choices made so far; keys the feedback so every answer is announced.
   answers: number;
+  // Whether any choice was wrong: then the end does not claim that every checked word was right at once.
+  missed: boolean;
   result?: 'right' | 'wrong';
 }
 
@@ -94,13 +101,13 @@ export default function PasskeyWordsSheet({
 
   function startCheck(list: string[]): void {
     const positions = pickRecoveryChallenge(list, Math.min(RECOVERY_CHALLENGE_SIZE, list.length));
-    setCheck({ positions, step: 0, options: recoveryWordOptions(list, positions[0]), answers: 0 });
+    setCheck({ positions, step: 0, options: recoveryWordOptions(list, positions[0]), answers: 0, missed: false });
   }
 
   function answer(list: string[], current: SelfCheck, option: string): void {
     const answers = current.answers + 1;
     if (!checkRecoveryWord(list, current.positions[current.step], option)) {
-      setCheck({ ...current, answers, result: 'wrong' });
+      setCheck({ ...current, answers, missed: true, result: 'wrong' });
       return;
     }
     const step = current.step + 1;
@@ -115,8 +122,10 @@ export default function PasskeyWordsSheet({
           {t(note)}
         </p>
       )}
+      {/* Keyed fragments: switching between the words and the check mounts a new heading, which takes the focus
+          (the clicked button is gone after the switch). */}
       {shown && check ? (
-        <>
+        <Fragment key="check">
           <h3 ref={focusOnMount} tabIndex={-1} className="mt-2 text-base font-semibold focus-visible:outline-none">
             {t('Check your words')}
           </h3>
@@ -153,10 +162,16 @@ export default function PasskeyWordsSheet({
               data-testid="passkey-recovery-check-passed"
               className="text-[15px] font-semibold focus-visible:outline-none"
             >
-              {t('All words you checked are correct.')}
+              {check.missed
+                ? t('You found every word, but not all at the first try. Correct those words on your paper.')
+                : t('All words you checked are correct.')}
             </p>
           )}
-          <p data-testid="passkey-recovery-check-feedback" role="status" className="mt-3 min-h-[20px] text-sm leading-5">
+          <p
+            data-testid="passkey-recovery-check-feedback"
+            role="status"
+            className="mt-3 min-h-[20px] text-sm leading-5"
+          >
             {/* A new node per answer, so a screen reader announces a second wrong answer as well. */}
             {check.result === 'wrong' && (
               <span key={check.answers} className="text-dfxRed-150">
@@ -168,7 +183,11 @@ export default function PasskeyWordsSheet({
             )}
           </p>
           <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
-            <button className={`${button} border border-dfxGray-600`} disabled={busy} onClick={() => setCheck(undefined)}>
+            <button
+              className={`${button} border border-dfxGray-600`}
+              disabled={busy}
+              onClick={() => setCheck(undefined)}
+            >
               {t('Show the words again')}
             </button>
             <button
@@ -179,9 +198,9 @@ export default function PasskeyWordsSheet({
               {t('Done')}
             </button>
           </div>
-        </>
+        </Fragment>
       ) : shown ? (
-        <>
+        <Fragment key="words">
           <h3 ref={focusOnMount} tabIndex={-1} className="mt-2 text-base font-semibold focus-visible:outline-none">
             {t('Your 12 recovery words')}
           </h3>
@@ -223,9 +242,9 @@ export default function PasskeyWordsSheet({
           >
             {t('Done')}
           </button>
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="warnings">
           <p className="my-3 text-sm leading-5 text-dfxGray-800">
             {t(
               'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
@@ -269,7 +288,7 @@ export default function PasskeyWordsSheet({
               {t('Show recovery phrase')}
             </button>
           </div>
-        </>
+        </Fragment>
       )}
     </PasskeySheet>
   );

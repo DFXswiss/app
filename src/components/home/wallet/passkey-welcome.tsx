@@ -109,12 +109,12 @@ export default function PasskeyWelcome({
       >
         {t(PASSKEY_WELCOME_HEADING)}
       </h2>
-      <div className="flex flex-col gap-2 text-left text-dfxGray-700">
+      <div className="flex flex-col gap-2 text-left text-dfxGray-800">
         <p>{t(PASSKEY_WELCOME_INTRO)}</p>
         <p>{t(PASSKEY_WELCOME_WHAT)}</p>
         <p>{t(PASSKEY_WELCOME_SECURE)}</p>
       </div>
-      <div data-testid="passkey-welcome-custody" className="flex flex-col gap-2 text-left text-dfxGray-700">
+      <div data-testid="passkey-welcome-custody" className="flex flex-col gap-2 text-left text-dfxGray-800">
         <p>{t(PASSKEY_WELCOME_CUSTODY)}</p>
         <p>{t(PASSKEY_WELCOME_WORDS)}</p>
         <a
@@ -154,7 +154,7 @@ export default function PasskeyWelcome({
             showError ? 'border-dfxRed-150' : 'border-dfxGray-500'
           }`}
         />
-        <p id="passkey-wallet-name-hint" className="text-xs text-dfxGray-700">
+        <p id="passkey-wallet-name-hint" className="text-xs text-dfxGray-800">
           {t(PASSKEY_WALLET_NAME_HINT, { max })}
         </p>
         {shownError !== undefined ? (
