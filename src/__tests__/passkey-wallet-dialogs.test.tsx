@@ -507,22 +507,23 @@ describe('Passkey wallet dialogs', () => {
     expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
 
     const currencies = screen.getByRole('group', { name: 'Currency' });
-    expect(
-      within(currencies)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['CHF', 'EUR', 'USD']);
+    expect(within(currencies).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'CHF',
+      'EUR',
+      'USD',
+    ]);
     expect(within(currencies).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(currencies).getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(currencies).getByRole('button', { name: 'USD' }));
     expect(onCurrencyChange).toHaveBeenCalledWith('USD');
 
     const languages = screen.getByRole('group', { name: 'Language' });
-    expect(
-      within(languages)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
+    expect(within(languages).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Deutsch',
+      'English',
+      'Français',
+      'Italiano',
+    ]);
     expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
     fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));

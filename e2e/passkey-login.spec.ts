@@ -215,12 +215,7 @@ const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
 
-const DESK_FEES = {
-  blockchain: 'BitcoinRegtest',
-  source: 'fallback',
-  unit: 'sat/vB',
-  rates: { fast: 3, normal: 2, slow: 1 },
-};
+const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat/vB', rates: { fast: 3, normal: 2, slow: 1 } };
 
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
@@ -285,9 +280,7 @@ function deskAccount(addresses: string[]): Record<string, unknown> {
 function postedAddresses(raw: string | null): string[] {
   try {
     const body = JSON.parse(raw ?? '{}') as { addresses?: unknown };
-    return Array.isArray(body.addresses)
-      ? body.addresses.filter((item): item is string => typeof item === 'string')
-      : [];
+    return Array.isArray(body.addresses) ? body.addresses.filter((item): item is string => typeof item === 'string') : [];
   } catch {
     return [];
   }
@@ -382,10 +375,7 @@ async function expectBitcoinOnlyRows(page: Page): Promise<void> {
   await expect(page.locator('li [title^="spark1"]')).toHaveCount(0);
 }
 
-async function registerUnlockedDesk(
-  page: Page,
-  options: { prepareError?: Record<string, unknown> } = {},
-): Promise<void> {
+async function registerUnlockedDesk(page: Page, options: { prepareError?: Record<string, unknown> } = {}): Promise<void> {
   await openDesk(page, 'unlocked', true, options);
   const account = page.waitForResponse((response) => response.url().endsWith('/bitcoin/BitcoinRegtest/account'));
   await registerThroughGuidance(page);

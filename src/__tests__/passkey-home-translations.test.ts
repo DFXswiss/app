@@ -232,7 +232,15 @@ const unchangedTranslations: Record<string, string[]> = {
     'Normal',
     ...sameEverywhere,
   ],
-  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
+  it: [
+    'EVM',
+    'Bitcoin',
+    'Spark',
+    'Wallet',
+    'Lightning (Spark)',
+    'Ethereum & EVM',
+    ...sameEverywhere,
+  ],
 };
 
 const paymentSimulationKeys = [
