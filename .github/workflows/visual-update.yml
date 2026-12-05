@@ -24,7 +24,7 @@
 # its tests anew, so every linux PNG present afterwards is one the gate takes (Playwright does not
 # rewrite a file that comes out identical, so a time stamp could not tell). A rendered file that the gate
 # would still accept as its committed baseline (Playwright's comparator at the gate's threshold,
-# scripts/visual/keep-matching.spec.ts) gets the committed bytes back: a page renders a few pixels
+# scripts/visual/keep-matching.cjs) gets the committed bytes back: a page renders a few pixels
 # differently on another runner machine, and that noise must not rewrite untouched baselines. The commit
 # then adds what is new or differs from the committed file, removes the linux files no test takes any
 # more, and removes the `*-chromium-darwin.png` baselines of every rendered spec (macOS baselines from

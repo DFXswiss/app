@@ -582,7 +582,7 @@ commit in your pull request:
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
   spec. A screenshot that the gate would still accept as its committed baseline
-  keeps the committed file (`scripts/visual/keep-matching.spec.ts`, Playwright's
+  keeps the committed file (`scripts/visual/keep-matching.cjs` with Playwright's
   comparator at the gate's threshold), so a few pixels of noise between runner
   machines never rewrite the baseline of a screen you did not touch. It commits through the GitHub API, so the commit is signed and verified,
   and it moves the branch only from the commit it rendered. The branch and its
