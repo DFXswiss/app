@@ -581,7 +581,10 @@ commit in your pull request:
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
-  spec. It commits through the GitHub API, so the commit is signed and verified,
+  spec. A screenshot that the gate would still accept as its committed baseline
+  keeps the committed file (`scripts/visual/keep-matching.spec.ts`, Playwright's
+  comparator at the gate's threshold), so a few pixels of noise between runner
+  machines never rewrite the baseline of a screen you did not touch. It commits through the GitHub API, so the commit is signed and verified,
   and it moves the branch only from the commit it rendered. The branch and its
   commit come from the event, never from the rendering jobs, and `main`,
   `develop` and `staging` are refused. The rendering jobs run the branch's code
