@@ -823,6 +823,24 @@ test.describe('Passkey login', () => {
     for (let index = 0; index < 6; index++) await boxes.nth(index).check();
     await expect(reveal).toBeEnabled();
     await expect(page).toHaveScreenshot('passkey-desk-recovery-confirmed.png', { fullPage: true });
+    // The first passkey prompt of the export is refused: the error note shows above the warnings, and the retry works.
+    await page.evaluate(() => {
+      const credentials = navigator.credentials;
+      const get = credentials.get.bind(credentials);
+      let refuse = true;
+      credentials.get = ((options?: CredentialRequestOptions) => {
+        if (!refuse) return get(options);
+        refuse = false;
+        return Promise.reject(new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'));
+      }) as CredentialsContainer['get'];
+    });
+    await reveal.click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+    await expect(reveal).toBeEnabled();
+    await dialog.getByRole('alert').scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole('alert')).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-error.png', { fullPage: true });
     await reveal.click();
     await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();

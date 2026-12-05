@@ -1028,6 +1028,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   stack does not start wallet-api.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome step.**
   The welcome shots fix Playwright's clock to 2026-11-28 09:05 local time so the prefilled name is stable; a green run does not prove the name at another time or time zone. Their linux baselines (`passkey-login-welcome.png`, `passkey-login-welcome-invalid.png`, the image of #1763) are committed; darwin baselines of the welcome step do not exist.
+- **`e2e/passkey-login.spec.ts`: refused export prompt.**
+  The recovery shot wraps `navigator.credentials.get` so that the first prompt after the confirmed warnings rejects with `NotAllowedError`, shows the export error (`passkey-desk-recovery-error.png`) and lets the retry through; a green run does not prove which error a real browser or passkey provider returns, nor the text for other export failures.
 - **`e2e/passkey-login.spec.ts`: fixed random source for the recovery self-check.**
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
