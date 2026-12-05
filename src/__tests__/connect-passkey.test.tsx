@@ -93,7 +93,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 import { RP_IDS } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createRef, useLayoutEffect, useState } from 'react';
+import { createRef, StrictMode, useLayoutEffect, useState } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import {
   PASSKEY_GENERIC_ERROR,
@@ -552,6 +552,27 @@ describe('ConnectPasskey', () => {
     view.unmount();
     await act(async () => fail(new Error('late')));
     expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('returns to the account choice after a dismissed login under StrictMode', async () => {
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    render(
+      <StrictMode>
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />
+      </StrictMode>,
+    );
+    await act(async () => undefined);
+    await click('Log in');
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(screen.getByText('Do you already have an account?')).toBeInTheDocument();
   });
 
   it('offers the account choice after a dismissed login and registers without an e-mail', async () => {

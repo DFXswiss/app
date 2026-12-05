@@ -147,6 +147,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // The header back button unmounts the screen and does not call cancel(). A passive effect is too late:
   // the wallet-api answer can settle before it.
   useLayoutEffect(() => {
+    // A re-run setup, as in StrictMode, starts mounted and with no abandoned ceremony.
+    unmountedRef.current = false;
+    abandonedRef.current = false;
     return () => {
       unmountedRef.current = true;
       abandonedRef.current = true;

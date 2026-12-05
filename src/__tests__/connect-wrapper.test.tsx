@@ -1,4 +1,42 @@
 import type { Blockchain } from '@dfx.swiss/react';
+import { readdirSync, readFileSync } from 'fs';
+import { join, relative, sep } from 'path';
+import * as ts from 'typescript';
+
+function moduleSpecifiers(file: string, text: string): string[] {
+  const scriptKind = file.endsWith('.tsx')
+    ? ts.ScriptKind.TSX
+    : file.endsWith('.ts')
+      ? ts.ScriptKind.TS
+      : file.endsWith('.jsx')
+        ? ts.ScriptKind.JSX
+        : ts.ScriptKind.JS;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind);
+  const specifiers: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    let specifier: ts.Expression | undefined;
+    if (ts.isImportDeclaration(node)) {
+      specifier = node.moduleSpecifier;
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      specifier = node.moduleReference.expression;
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      specifier = node.moduleSpecifier;
+    } else if (
+      ts.isCallExpression(node) &&
+      ((ts.isIdentifier(node.expression) && node.expression.text === 'require') ||
+        node.expression.kind === ts.SyntaxKind.ImportKeyword)
+    ) {
+      specifier = node.arguments[0];
+    }
+
+    if (specifier && ts.isStringLiteralLike(specifier)) specifiers.push(specifier.text);
+    ts.forEachChild(node, visit);
+  };
+
+  visit(source);
+  return specifiers;
+}
 
 const mockOnLogin = jest.fn();
 const mockOnCancel = jest.fn();
@@ -171,6 +209,56 @@ beforeEach(() => {
 });
 
 describe('ConnectWrapper', () => {
+  it('reads module specifiers from the syntax tree', () => {
+    const specifier = './wallet/connect-passkey';
+
+    expect(moduleSpecifiers('entry.ts', `import(/* webpackChunkName: "passkey" */ '${specifier}')`)).toEqual([
+      specifier,
+    ]);
+    expect(moduleSpecifiers('entry.tsx', `import ConnectPasskey from '${specifier}';\n<ConnectPasskey />;`)).toEqual([
+      specifier,
+    ]);
+    expect(moduleSpecifiers('entry.jsx', `export { default } from '${specifier}';\n<div />;`)).toEqual([specifier]);
+    expect(moduleSpecifiers('entry.ts', `import passkey = require('${specifier}');`)).toEqual([specifier]);
+    expect(moduleSpecifiers('entry.js', `require('${specifier}');`)).toEqual([specifier]);
+    expect(moduleSpecifiers('types.ts', `import type ConnectPasskey from '${specifier}';`)).toEqual([specifier]);
+    expect(
+      moduleSpecifiers(
+        'comments.js',
+        `// import x from '${specifier}'
+/* import x from '${specifier}' */
+const path = '${specifier}';
+import(path);
+require(path);`,
+      ),
+    ).toEqual([]);
+    expect(moduleSpecifiers('types.ts', 'import alias = Namespace.Value;\nexport { alias };')).toEqual([]);
+  });
+
+  it('pins ConnectWrapper as the only source entry point for connect-passkey', () => {
+    const srcDirectory = join(__dirname, '..');
+    const sourceExtension = /\.(?:ts|tsx|js|jsx)$/;
+    const connectPasskey = /(?:^|\/)connect-passkey(?:\.(?:ts|tsx|js|jsx))?$/;
+
+    function sourceFiles(directory: string): string[] {
+      return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        if (entry.isDirectory()) {
+          return entry.name === '__tests__' ? [] : sourceFiles(join(directory, entry.name));
+        }
+        return sourceExtension.test(entry.name) ? [join(directory, entry.name)] : [];
+      });
+    }
+
+    const importers = sourceFiles(srcDirectory)
+      .filter((file) => {
+        const source = readFileSync(file, 'utf8');
+        return moduleSpecifiers(file, source).some((specifier) => connectPasskey.test(specifier));
+      })
+      .map((file) => `src/${relative(srcDirectory, file).split(sep).join('/')}`);
+
+    expect(importers).toEqual(['src/components/home/connect-wrapper.tsx']);
+  });
+
   it.each((Object.values(WalletType) as WalletType[]).map((wallet) => [wallet, CONNECTOR[wallet]]))(
     'renders the %s connector',
     async (wallet, name) => {

@@ -5,10 +5,6 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-jest.mock('@dfx.swiss/react-components', () => ({
-  StyledVerticalStack: ({ children }: { children?: unknown }) => <div>{children as never}</div>,
-}));
-
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { PASSKEY_CARD_BACKGROUND } from '../components/home/wallet/passkey-wallet-card';
@@ -117,17 +113,10 @@ describe('PasskeyWelcome', () => {
   });
 
   it('shows a name the wallet package rejected on the field until the name changes', () => {
-    render(
-      <Harness
-        initial="Rejected name"
-        rejected="This wallet name cannot be used. Please choose another name."
-      />,
-    );
+    render(<Harness initial="Rejected name" rejected="This wallet name cannot be used. Please choose another name." />);
     expect(field()).toHaveFocus();
     expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).not.toHaveFocus();
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'This wallet name cannot be used. Please choose another name.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('This wallet name cannot be used. Please choose another name.');
     expect(field()).toHaveAttribute('aria-invalid', 'true');
     expect(field()).toHaveAttribute('aria-describedby', 'passkey-wallet-name-hint passkey-wallet-name-error');
 
