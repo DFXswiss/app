@@ -96,14 +96,23 @@ Every pull request targets `develop`. The branches have these roles:
 A release goes `develop` → `staging` → `main`. `.github/workflows/auto-release-pr.yaml`
 opens the release pull request `Release: develop -> staging` after a push to
 `develop` and `Release: staging -> main` after a push to `staging`, unless one is
-already open. People merge both release pull requests. CI rejects a pull request
+already open. People merge both release pull requests. The workflow opens them
+with `GITHUB_TOKEN`, and GitHub starts no workflow for a pull request opened that
+way: a person closes and reopens a new release pull request once to start its
+checks. Without that, `Release: develop -> staging` only gets checks at the next
+merge into `develop`, and `Release: staging -> main` not before the next release,
+because its head moves only then. Dispatching `pr.yml` by hand is not enough:
+`Release source branch` reads the pull request event. CI rejects a pull request
 into `staging` unless its head is this repository's `develop`, and a pull request
 into `main` unless its head is this repository's `staging` (check name
 `Release source branch`, `.github/workflows/release-source-branch.yml`).
 
 An AI agent may merge its own pull request into `develop` without a human
 review once the pull request has passed the reviews this file requires
-(see [A38](#a38)) and every CI check on its head is green. Release pull requests
+(see [A38](#a38)) and every CI check on its head is green. Where the A38 guard
+asks for an approval on the current head (it does so, for example, for a pull
+request that changes a workflow under `.github/workflows/`), a person with
+write access gives that approval before the agent merges. Release pull requests
 into `staging` and `main` are merged by people only.
 
 A release pull request into `staging` or `main` runs the full PR CI suite: the

@@ -4,7 +4,7 @@ Statische, deutschsprachige Übersichtsseite aller committeten Screenshot-Baseli
 Design-Tokens und Markdown-Dokumentation dieses Repos. Ausgeliefert von nginx in einem
 Docker-Image hinter Basic Auth unter [handbook-app.dfx.swiss](https://handbook-app.dfx.swiss).
 Der Host liegt bewusst nicht unter `app.dfx.swiss`: Code auf einer Subdomain der PRD-Passkey-RP-ID
-könnte den PRD-Passkey anfordern (siehe `CONTRIBUTING.md`, Abschnitt Staging).
+könnte den PRD-Passkey anfordern (siehe `CONTRIBUTING.md`, Abschnitt Branches and releases).
 
 ## Wie es funktioniert
 

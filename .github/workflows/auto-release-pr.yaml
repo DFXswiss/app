@@ -1,6 +1,9 @@
 # Opens the release pull requests of the branch flow develop -> staging -> main:
 # a push to develop opens "Release: develop -> staging", a push to staging opens
 # "Release: staging -> main". People merge both release pull requests.
+# A pull request opened with GITHUB_TOKEN starts no workflow, so its checks
+# (PR CI, Release source branch) only run after a person closes and reopens it,
+# or after a later push to its head branch.
 
 name: Auto Release PR
 
@@ -94,7 +97,11 @@ jobs:
             "" \
             "**Commits:** ${COMMIT_COUNT} new commit(s)" \
             "" \
+            "GitHub starts no workflow for a pull request opened with the workflow token." \
+            "Close and reopen this pull request once to start its checks." \
+            "" \
             "### Checklist" \
+            "- [ ] Close and reopen this PR to start its checks" \
             "- [ ] Review all changes" \
             "- [ ] Verify CI passes" \
             "- [ ] ${goal}" \
