@@ -476,6 +476,34 @@ describe('ConnectPasskey', () => {
     expect(screen.getByTestId('desk')).toBeInTheDocument();
   });
 
+  it('returns to the login card when a register fails after Cancel', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    mockRegister.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    await click('Log in');
+    await click('Open a new account');
+    await click('Create wallet');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    const before = getOpenPasskey();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'Creating your wallet' })).toBeInTheDocument();
+    await act(async () => fail(new Error('late')));
+    expect(getOpenPasskey()).toBe(before);
+    expect(screen.queryByRole('heading', { name: 'Creating your wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByText(PASSKEY_GENERIC_ERROR)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    const nextRing = keys();
+    const opened = session(nextRing);
+    mockLogin.mockResolvedValueOnce(opened);
+    await click('Log in');
+    expect(nextRing.wipe).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
   it('wipes a login result that arrives after Close', async () => {
     const ring = keys();
     let finish: (value: OpenPasskey) => void = () => undefined;
@@ -499,6 +527,21 @@ describe('ConnectPasskey', () => {
     expect(nextRing.wipe).not.toHaveBeenCalled();
     expect(getOpenPasskey()).toBe(opened);
     expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('stays on the login card when a login fails after Close', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    mockLogin.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    await renderReady();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    await act(async () => fail(new Error('late')));
+    expect(screen.queryByText(PASSKEY_GENERIC_ERROR)).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
 
   it('ignores a login error after unmount', async () => {

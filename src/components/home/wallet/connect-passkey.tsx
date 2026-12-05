@@ -235,8 +235,13 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       unknownOfferedRef.current = false;
       setView('idle');
     } catch (caught) {
-      // The abandoned ceremony's error is not shown. Unmount sets that mark too.
-      if (abandonedRef.current) return;
+      // An abandoned ceremony returns a mounted screen to idle without showing its error; unmount skips updates.
+      if (abandonedRef.current) {
+        if (unmountedRef.current) return;
+        unknownOfferedRef.current = false;
+        setView('idle');
+        return;
+      }
       applyCeremonyError(nextEntry, caught);
     } finally {
       busyRef.current = false;
