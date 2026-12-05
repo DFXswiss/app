@@ -14,8 +14,8 @@
 #
 # A develop PR without the ci:full label does not bring up the stack (mode=none
 # inside the job). That is what keeps a standard develop PR under 10 minutes.
-# PRs into main, a bare workflow_dispatch, and the ci:full label run the full
-# suite. PR CI passes the boolean `full` (derived from base branch and labels);
+# Release PRs (into staging or main), a bare workflow_dispatch, and the ci:full
+# label run the full suite. PR CI passes the boolean `full` (derived from base branch and labels);
 # the workflow_call path only reads that input. A PR whose own diff activates
 # e2e-companion.json takes mode=paired-attested instead: it waits for the
 # coordinator's commit status on its exact head and never starts a second stack.
@@ -42,7 +42,7 @@ on:
         required: false
         type: string
       full:
-        description: Bring up the stack (main / ci:full / bare dispatch)
+        description: Bring up the stack (staging / main / ci:full / bare dispatch)
         required: false
         type: boolean
         default: false
@@ -58,7 +58,7 @@ on:
   workflow_dispatch:
     inputs:
       api_ref:
-        description: 'Git ref of DFXswiss/backend to check out and build against (empty = staging when base_ref is staging, otherwise develop)'
+        description: 'Git ref of DFXswiss/backend to check out and build against (empty = staging when base_ref is staging, main when base_ref is main, otherwise develop)'
         required: false
         type: string
       pr_number:
@@ -226,7 +226,7 @@ jobs:
             EVENT_NAME=pull_request
           fi
 
-          # Release PRs into main (and any non-develop base) and manual dispatches always
+          # Release PRs into staging or main (and any non-develop base) and manual dispatches always
           # run everything: they are the last gate before a release, so no selection there.
           if [ "$EVENT_NAME" != 'pull_request' ] || [ "$BASE" != 'develop' ]; then
             echo "Scope: full (event=$EVENT_NAME, base=${BASE:-n/a})"
@@ -304,8 +304,9 @@ jobs:
             echo "E2E_API_CHECKOUT_KEY is not available to this run (typical for a fork pull request)."
           fi
 
-      # An empty api_ref follows the pull-request base, so staging checks out DFXswiss/backend
-      # at staging; every other base stays on develop; an explicit api_ref wins.
+      # An empty api_ref follows the pull-request base: a release PR into staging checks out
+      # DFXswiss/backend at staging, one into main at main (the backend is released first);
+      # every other base stays on develop; an explicit api_ref wins.
       - name: Choose the API ref
         id: api_ref
         if: steps.scope.outputs.mode != 'none' && steps.api_cred.outputs.available == 'yes'
@@ -316,11 +317,11 @@ jobs:
           set -euo pipefail
           ref="${API_REF:-}"
           if [ -z "$ref" ]; then
-            if [ "${BASE_REF:-}" = "staging" ]; then
-              ref=staging
-            else
-              ref=develop
-            fi
+            case "${BASE_REF:-}" in
+              staging) ref=staging ;;
+              main) ref=main ;;
+              *) ref=develop ;;
+            esac
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
@@ -438,7 +439,7 @@ jobs:
               exit 0
               ;;
             none)
-              echo 'E2E skipped: add the ci:full label to run the stack (or target main / dispatch).'
+              echo 'E2E skipped: add the ci:full label to run the stack (or target staging or main / dispatch).'
               exit 0
               ;;
             full)

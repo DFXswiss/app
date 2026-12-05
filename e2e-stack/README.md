@@ -190,12 +190,12 @@ job after Build and test. GitHub may hold fork runs as `action_required`.
 Ready does not start CI. After a fresh A38 enforce pass, `dfx pr guard`
 approves those waiting initial runs. A develop PR
 without `ci:full` and without a pair records `mode=none` and does
-not bring the stack up. There is no selected/partial mode: `ci:full`, PRs
-into `main`, and a bare `workflow_dispatch` (empty `base_ref`) force a full
+not bring the stack up. There is no selected/partial mode: `ci:full`, release PRs
+into `staging` or `main`, and a bare `workflow_dispatch` (empty `base_ref`) force a full
 run. A develop pull request that declares a pair instead records
 `mode=paired-attested`; the local job verifies the newest App status, and the
 coordinator reruns the local job once the shared run posts its result. A release
-pull request into `main` always runs the full stack. Both
+pull request into `staging` or `main` always runs the full stack. Both
 suites exist side by side and serve different purposes.
 
 ## Paired app and backend pull requests

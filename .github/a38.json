@@ -90,14 +90,14 @@
       "reason": "Ready is not a CI switch. The job is a no-op notice. Not a code test."
     },
     {
-      "workflow": ".github/workflows/main-from-develop.yml",
-      "job": "only-develop",
-      "reason": "Main-branch ancestry policy (head must be this repo's develop). External/policy gate, not a code or test suite."
+      "workflow": ".github/workflows/release-source-branch.yml",
+      "job": "release-source",
+      "reason": "Release-branch source policy (a PR into staging must come from this repo's develop, a PR into main from this repo's staging). External/policy gate, not a code or test suite."
     },
     {
       "workflow": ".github/workflows/auto-release-pr.yaml",
       "job": "create-release-pr",
-      "reason": "Housekeeping bot that opens the develop→main release PR. Not author CI."
+      "reason": "Housekeeping bot that opens the develop→staging and staging→main release PRs. Not author CI."
     },
     {
       "workflow": ".github/workflows/dev.yml",
@@ -107,7 +107,7 @@
     {
       "workflow": ".github/workflows/stg.yml",
       "job": "build",
-      "reason": "Deploy to STG (Cloudflare Pages). Production/credentials path; not local author CI."
+      "reason": "Deploy of develop to STG (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {
       "workflow": ".github/workflows/prd.yml",
