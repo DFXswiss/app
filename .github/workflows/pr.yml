@@ -11,9 +11,8 @@
 # When Build and test runs, develop PRs without the `ci:full` label run only
 # Jest `--findRelatedTests` on changed files under `src/**` and `functions/**`.
 # The full suite runs for release PRs (into staging or main), a bare
-# workflow_dispatch (empty
-# base_ref), the `ci:full` label, test/build infrastructure changes, unsafe
-# path characters, and any deleted (or renamed-as-deleted) source file under
+# workflow_dispatch (empty base_ref), the `ci:full` label, test/build
+# infrastructure changes, unsafe path characters, and any deleted (or renamed-as-deleted) source file under
 # `src/` or `functions/`. A workflow_dispatch with base_ref follows
 # pull-request scope. Lint, Markdown format check, `build:dev`, and
 # `widget:dev` always run in full.

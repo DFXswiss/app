@@ -108,8 +108,8 @@ into `main` unless its head is this repository's `staging` (check name
 `Release source branch`, `.github/workflows/release-source-branch.yml`).
 
 An AI agent may merge its own pull request into `develop` without a human
-review once the pull request has passed the reviews this file requires
-(see [A38](#a38)) and every CI check on its head is green. Where the A38 guard
+review once the pull request has passed the reviews this file requires on its
+current head (see [A38](#a38)) and every CI check on that head is green. Where the A38 guard
 asks for an approval on the current head (it does so, for example, for a pull
 request that changes a workflow under `.github/workflows/`), a person with
 write access gives that approval before the agent merges. Release pull requests
@@ -118,7 +118,8 @@ into `staging` and `main` are merged by people only.
 A release pull request into `staging` or `main` runs the full PR CI suite: the
 whole Jest suite, lint, Markdown format, `build:dev`, `widget:dev` and the
 full-stack harness. Into `staging` the harness is built against
-`DFXswiss/backend` at `staging`, into `main` against `develop`, unless a manual run
+`DFXswiss/backend` at `staging`, into `main` against `DFXswiss/backend` at `main`
+(the backend is released first, so its `main` is the counterpart), unless a manual run
 names another `api_ref`. The A38 guard does not enforce on release pull requests
 (`.github/pr-guard.json` excludes `staging` and `main`); their commits were
 reviewed on their way into `develop`.

@@ -58,7 +58,7 @@ on:
   workflow_dispatch:
     inputs:
       api_ref:
-        description: 'Git ref of DFXswiss/backend to check out and build against (empty = staging when base_ref is staging, otherwise develop)'
+        description: 'Git ref of DFXswiss/backend to check out and build against (empty = staging when base_ref is staging, main when base_ref is main, otherwise develop)'
         required: false
         type: string
       pr_number:
@@ -304,8 +304,9 @@ jobs:
             echo "E2E_API_CHECKOUT_KEY is not available to this run (typical for a fork pull request)."
           fi
 
-      # An empty api_ref follows the pull-request base, so staging checks out DFXswiss/backend
-      # at staging; every other base stays on develop; an explicit api_ref wins.
+      # An empty api_ref follows the pull-request base: a release PR into staging checks out
+      # DFXswiss/backend at staging, one into main at main (the backend is released first);
+      # every other base stays on develop; an explicit api_ref wins.
       - name: Choose the API ref
         id: api_ref
         if: steps.scope.outputs.mode != 'none' && steps.api_cred.outputs.available == 'yes'
@@ -316,11 +317,11 @@ jobs:
           set -euo pipefail
           ref="${API_REF:-}"
           if [ -z "$ref" ]; then
-            if [ "${BASE_REF:-}" = "staging" ]; then
-              ref=staging
-            else
-              ref=develop
-            fi
+            case "${BASE_REF:-}" in
+              staging) ref=staging ;;
+              main) ref=main ;;
+              *) ref=develop ;;
+            esac
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
