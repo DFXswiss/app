@@ -496,17 +496,38 @@ test.describe('RealUnit area', () => {
   });
 
   // fetchAccountSummary and fetchAccountHistory (realunit.context.tsx) both catch a failed request, so an
-  // address that never held REALU shows the empty state instead of an uncaught ApiException.
+  // address that never held REALU shows the empty state instead of an uncaught ApiException. The E2E API
+  // has no RealUnit graph URL, so GET /v1/realunit/account/:address and its /history answer 503. The
+  // browser line names no URL, so only one such line is dropped per counted account 503. pageerror stays
+  // strict: it is what the missing .catch() used to raise.
   test('/realunit/user/:address empty state for an address that never held REALU', async ({ page }) => {
     const { jwt } = await loginAs('RealUnit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
     const path = `/realunit/user/${NEVER_HELD_ADDRESS}`;
 
+    let account503 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 503 && response.url().includes('/v1/realunit/account/')) {
+        account503 += 1;
+      }
+    });
+
     await openScreen(page, path, jwt);
 
     await expect(page.getByText('No data available')).toBeVisible();
 
-    assertNoErrors(pageErrors, consoleErrors);
+    const account503Line = 'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
+    let remainingAccount503 = account503;
+    assertNoErrors(
+      pageErrors,
+      consoleErrors.filter((msg) => {
+        if (msg === account503Line && remainingAccount503 > 0) {
+          remainingAccount503 -= 1;
+          return false;
+        }
+        return true;
+      }),
+    );
   });
 
   test('/realunit/support list renders tabs, search, Open Issues (clean empty/scoped state)', async ({ page }) => {
