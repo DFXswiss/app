@@ -10,7 +10,8 @@
 #
 # When Build and test runs, develop PRs without the `ci:full` label run only
 # Jest `--findRelatedTests` on changed files under `src/**` and `functions/**`.
-# The full suite runs for PRs into main, a bare workflow_dispatch (empty
+# The full suite runs for release PRs (into staging or main), a bare
+# workflow_dispatch (empty
 # base_ref), the `ci:full` label, test/build infrastructure changes, unsafe
 # path characters, and any deleted (or renamed-as-deleted) source file under
 # `src/` or `functions/`. A workflow_dispatch with base_ref follows
@@ -24,7 +25,7 @@ on:
     branches:
       - main
       - develop
-      # Staging is an enforced base, and this workflow is a required check there.
+      # Release PRs develop -> staging run the full suite, like release PRs into main.
       - staging
     types:
       - opened
@@ -163,8 +164,8 @@ jobs:
             finish_scope full
           fi
 
-          if [[ "$BASE" == 'main' ]]; then
-            echo 'Full run: pull request targets main (release PR - the backstop for indirect regressions).'
+          if [[ "$BASE" == 'staging' || "$BASE" == 'main' ]]; then
+            echo "Full run: pull request targets $BASE (release PR - the backstop for indirect regressions)."
             finish_scope full
           fi
 
@@ -272,7 +273,7 @@ jobs:
         run: npm ci
 
       # One step for all three scope modes: the step always runs so the check cannot be
-      # defeated by a skip. Full suite for main/dispatch/ci:full/infra/unsafe/deleted;
+      # defeated by a skip. Full suite for staging/main/dispatch/ci:full/infra/unsafe/deleted;
       # related tests for develop PRs with changed src/ or functions/ files; none when
       # there is nothing under those trees to hand to Jest.
       - name: Run tests
@@ -320,5 +321,5 @@ jobs:
       called: true
       pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
       base_ref: ${{ github.base_ref || inputs.base_ref }}
-      full: ${{ (github.event_name == 'pull_request' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full'))) || (github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'main')) }}
+      full: ${{ (github.event_name == 'pull_request' && (github.base_ref == 'staging' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full'))) || (github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'staging' || inputs.base_ref == 'main')) }}
     secrets: inherit

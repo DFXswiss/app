@@ -4,6 +4,20 @@ Reusable web widget to buy, sell and swap crypto assets
 
 ![ ](https://dfx.swiss/images/app/iframe.png)
 
+## Branches and pull requests
+
+Open every pull request against `develop`.
+
+| Branch    | Role                                                            | Deploys to                                                                                                    |
+| --------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `develop` | Integration branch; every feature and fix pull request          | DEV ([dev-app.dfx.swiss](https://dev-app.dfx.swiss)) and STG ([stg-app.dfx.swiss](https://stg-app.dfx.swiss)) |
+| `staging` | Release candidate; only the release pull request from `develop` | nothing                                                                                                       |
+| `main`    | Production; only the release pull request from `staging`        | PRD ([app.dfx.swiss](https://app.dfx.swiss))                                                                  |
+
+A release goes `develop` → `staging` → `main`: a release pull request `develop` → `staging`, then a release pull
+request `staging` → `main`. People merge both. The binding rules, including when an AI agent may merge into `develop`,
+are in [CONTRIBUTING.md](CONTRIBUTING.md#branches-and-releases).
+
 ## Where wallet logic lives
 
 Wallet logic, data preparation, and calculations belong in

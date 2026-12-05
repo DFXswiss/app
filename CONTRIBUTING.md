@@ -81,37 +81,51 @@ granted in writing on the pull request.
 A follow-up that exists only as an intention is a follow-up nobody opens. The
 next reviewer then finds the same points again and the work is done twice.
 
-### Releases into main
+### Branches and releases
 
-Open feature pull requests against `develop`. CI rejects a pull request into
-`main` unless its head is this repository's `develop` (check name `Main only
-from develop`).
+Every pull request targets `develop`. The branches have these roles:
 
-### Staging
+- **`develop`** is the integration branch. Every feature and fix pull request
+  targets it, and it deploys the test environments DEV and STG.
+- **`staging`** is the release candidate between `develop` and `main`. It
+  receives only the release pull request `develop` → `staging` and deploys
+  nothing.
+- **`main`** is production. It receives only the release pull request
+  `staging` → `main`.
 
-The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
-`staging` is a separate branch: merging into `staging` is the exception a
-contributor consciously chooses; feature pull requests target `develop` by default
-(see above). Which state runs on staging is always a free choice — there
-is NO obligation to keep staging up to date. Staging users decide freely when to
-sync and rebase onto the latest `develop`. No branch protection on `staging`;
-rebasing with force-push to `staging` is allowed.
+A release goes `develop` → `staging` → `main`. `.github/workflows/auto-release-pr.yaml`
+opens the release pull request `Release: develop -> staging` after a push to
+`develop` and `Release: staging -> main` after a push to `staging`, unless one is
+already open. People merge both release pull requests. CI rejects a pull request
+into `staging` unless its head is this repository's `develop`, and a pull request
+into `main` unless its head is this repository's `staging` (check name
+`Release source branch`, `.github/workflows/release-source-branch.yml`).
 
-A pull request into `staging` runs PR CI like one into `develop`: Jest runs
-`--findRelatedTests` on the changed files under `src/` and `functions/` unless
-`ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. Unlike a `develop` pull request, it
-always brings up the full-stack harness, built against `DFXswiss/backend` at
-`staging` unless a manual run names another `api_ref`.
+An AI agent may merge its own pull request into `develop` without a human
+review once the pull request has passed the reviews this file requires
+(see [A38](#a38)) and every CI check on its head is green. Release pull requests
+into `staging` and `main` are merged by people only.
 
-The Pages project `dfx-app-stg` and its custom domain must exist before the first
-`staging` deploy runs.
+A release pull request into `staging` or `main` runs the full PR CI suite: the
+whole Jest suite, lint, Markdown format, `build:dev`, `widget:dev` and the
+full-stack harness. Into `staging` the harness is built against
+`DFXswiss/backend` at `staging`, into `main` against `develop`, unless a manual run
+names another `api_ref`. The A38 guard does not enforce on release pull requests
+(`.github/pr-guard.json` excludes `staging` and `main`); their commits were
+reviewed on their way into `develop`.
 
-| Branch    | URL                                            | Pages project | Workflow                    |
-| --------- | ---------------------------------------------- | ------------- | --------------------------- |
-| `develop` | [dev-app.dfx.swiss](https://dev-app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
-| `staging` | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
-| `main`    | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
+| Branch    | Environment | URL                                            | Pages project | Workflow                    |
+| --------- | ----------- | ---------------------------------------------- | ------------- | --------------------------- |
+| `develop` | DEV         | [dev-app.dfx.swiss](https://dev-app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
+| `develop` | STG         | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
+| `staging` | none        | —                                              | —             | —                           |
+| `main`    | PRD         | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
+
+DEV and STG build the same `develop` commit with their own API (`build:dev`
+against the DEV API, `build:stg` against the STG API). `stg.yml` still deploys
+with `--branch=staging`: that is the production branch of the Pages project
+`dfx-app-stg`, not the git branch, and a deploy under another branch name would
+only be a preview that `stg-app.dfx.swiss` does not serve.
 
 DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
 host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
@@ -447,7 +461,7 @@ ask a maintainer to approve workflow runs. When the job runs, develop PRs
 without `ci:full` run Jest `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
 `mode=none` and skips the suite without failing. Apply `ci:full` to force the
-full suite, as do PRs into `main`, a bare `workflow_dispatch`, unsafe path
+full suite, as do release PRs into `staging` or `main`, a bare `workflow_dispatch`, unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
 `build:dev` and `widget:dev` always run in full when the job runs. A standard
@@ -455,7 +469,7 @@ PR into `develop` (no `ci:full` and no active pair) must finish CI in under 10
 minutes wall-clock; the full-stack E2E job is an in-job no-op unless `ci:full`
 is set or the PR is paired. Full-stack E2E is called from PR CI after Build and
 test succeed, so it cannot start while unit tests are still queued. Full runs
-(`ci:full`, PRs into `main`, a bare `workflow_dispatch`, and paired runs) may
+(`ci:full`, release PRs into `staging` or `main`, a bare `workflow_dispatch`, and paired runs) may
 take longer.
 
 #### Coverage
@@ -659,10 +673,10 @@ the current head, `dfx pr guard` approves those waiting initial runs. Do not
 ask a maintainer to approve workflow runs. A develop PR without `ci:full`
 and without a pair records `mode=none` and does not bring the stack up (the job
 still runs). Apply
-`ci:full`, target `main`, or run a bare `workflow_dispatch` to force a full run.
+`ci:full`, target `staging` or `main`, or run a bare `workflow_dispatch` to force a full run.
 A develop pull request that declares a pair instead records
 `mode=paired-attested` after the trusted coordinator verified its exact pair; a
-release pull request into `main` always runs the full stack; see
+release pull request into `staging` or `main` always runs the full stack; see
 [Paired backend and app pull requests](#paired-backend-and-app-pull-requests).
 An active pair takes precedence over `ci:full`: the pair records
 `mode=paired-attested` and runs once in the coordinator instead of starting a
@@ -686,7 +700,7 @@ navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it on every pull
 request (step `Check route ownership`); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
-comes up (`ci:full`, a PR into `main`, a bare `workflow_dispatch`, or a verified
+comes up (`ci:full`, a release PR into `staging` or `main`, a bare `workflow_dispatch`, or a verified
 paired run); a standard develop PR without `ci:full` and without a pair does not
 enforce it. Opening a
 route satisfies only this route gate. It does not satisfy

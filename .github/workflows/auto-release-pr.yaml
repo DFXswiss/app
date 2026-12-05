@@ -1,8 +1,12 @@
+# Opens the release pull requests of the branch flow develop -> staging -> main:
+# a push to develop opens "Release: develop -> staging", a push to staging opens
+# "Release: staging -> main". People merge both release pull requests.
+
 name: Auto Release PR
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, staging]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +14,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: auto-release-pr
+  group: auto-release-pr-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -18,53 +22,86 @@ jobs:
     name: Create Release PR
     runs-on: ubuntu-latest
     steps:
+      - name: Choose the release target
+        id: target
+        env:
+          HEAD_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$HEAD_BRANCH" in
+            develop) base=staging ;;
+            staging) base=main ;;
+            *)
+              echo "::error::Release pull requests start from develop or staging, not '${HEAD_BRANCH}'."
+              exit 1
+              ;;
+          esac
+          echo "head=$HEAD_BRANCH" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Fetch main branch
-        run: git fetch origin main
+      - name: Fetch both branches
+        env:
+          HEAD_BRANCH: ${{ steps.target.outputs.head }}
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
+        run: git fetch origin "$HEAD_BRANCH" "$BASE_BRANCH"
 
       - name: Check for existing PR
         id: check-pr
-        run: |
-          PR_COUNT=$(gh pr list --base main --head develop --state open --json number --jq 'length')
-          echo "pr_exists=$([[ $PR_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
-          echo "::notice::Open PRs from develop to main: $PR_COUNT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: ${{ steps.target.outputs.head }}
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
+        run: |
+          PR_COUNT=$(gh pr list --base "$BASE_BRANCH" --head "$HEAD_BRANCH" --state open --json number --jq 'length')
+          echo "pr_exists=$([[ $PR_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
+          echo "::notice::Open PRs from ${HEAD_BRANCH} to ${BASE_BRANCH}: $PR_COUNT"
 
       - name: Check for differences
         id: check-diff
         if: steps.check-pr.outputs.pr_exists == 'false'
+        env:
+          HEAD_BRANCH: ${{ steps.target.outputs.head }}
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
         run: |
-          DIFF_COUNT=$(git rev-list --count origin/main..origin/develop)
+          DIFF_COUNT=$(git rev-list --count "origin/${BASE_BRANCH}..origin/${HEAD_BRANCH}")
           echo "has_changes=$([[ $DIFF_COUNT -gt 0 ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
           echo "commit_count=$DIFF_COUNT" >> $GITHUB_OUTPUT
-          echo "::notice::Commits ahead of main: $DIFF_COUNT"
+          echo "::notice::Commits ahead of ${BASE_BRANCH}: $DIFF_COUNT"
 
       - name: Create Release PR
         if: steps.check-pr.outputs.pr_exists == 'false' && steps.check-diff.outputs.has_changes == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMIT_COUNT: ${{ steps.check-diff.outputs.commit_count }}
+          HEAD_BRANCH: ${{ steps.target.outputs.head }}
+          BASE_BRANCH: ${{ steps.target.outputs.base }}
         run: |
+          if [ "$BASE_BRANCH" = main ]; then
+            goal='Approve and merge when ready for production'
+          else
+            goal='Approve and merge when ready for the release to main'
+          fi
+
           printf '%s\n' \
             "## Automatic Release PR" \
             "" \
-            "This PR was automatically created after changes were pushed to develop." \
+            "This PR was automatically created after changes were pushed to ${HEAD_BRANCH}." \
             "" \
             "**Commits:** ${COMMIT_COUNT} new commit(s)" \
             "" \
             "### Checklist" \
             "- [ ] Review all changes" \
             "- [ ] Verify CI passes" \
-            "- [ ] Approve and merge when ready for production" \
+            "- [ ] ${goal}" \
             > /tmp/pr-body.md
 
           gh pr create \
-            --base main \
-            --head develop \
-            --title "Release: develop -> main" \
+            --base "$BASE_BRANCH" \
+            --head "$HEAD_BRANCH" \
+            --title "Release: ${HEAD_BRANCH} -> ${BASE_BRANCH}" \
             --body-file /tmp/pr-body.md
