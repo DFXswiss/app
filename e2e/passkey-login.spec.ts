@@ -37,6 +37,60 @@ const LANGUAGES = [
   { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
 ];
 
+// The voluntary self-check (M-22) on the shown words, with one shot per state under `<prefix>-check…`. Zero bytes as
+// the random source make it repeatable: it asks positions 1, 2 and 3, and the choices for position 1 are words 4, 3,
+// 2 and 1 in this order. A first run makes one wrong choice (the end names it), a second run is right at once.
+async function runRecoverySelfCheck(page: Page, dialog: Locator, prefix: string, fullPage: boolean): Promise<void> {
+  const words = await page
+    .getByTestId('passkey-recovery-words')
+    .locator('li')
+    .evaluateAll((items) => items.map((item) => (item.textContent ?? '').replace(/^\s*\d+\s*/, '').trim()));
+  expect(words).toHaveLength(12);
+  await page.evaluate(() => {
+    Object.defineProperty(window.crypto, 'getRandomValues', {
+      configurable: true,
+      value: <T extends ArrayBufferView>(array: T): T => {
+        new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(0);
+        return array;
+      },
+    });
+  });
+  const check = dialog.getByTestId('passkey-recovery-check');
+  const feedback = dialog.getByTestId('passkey-recovery-check-feedback');
+  const end = dialog.getByTestId('passkey-recovery-check-passed');
+
+  await dialog.getByRole('button', { name: 'Check my words' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Check your words' })).toBeFocused();
+  await expect(check.getByText('Word no. 1?')).toBeVisible();
+  await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+  await expect(check.getByRole('button')).toHaveText([words[3], words[2], words[1], words[0]]);
+  await expect(page).toHaveScreenshot(`${prefix}-check.png`, { fullPage });
+  await check.getByRole('button', { name: words[1], exact: true }).click();
+  await expect(feedback).toHaveText('That is not right. Look at your paper again.');
+  await expect(check.getByText('Word no. 1?')).toBeVisible();
+  await expect(page).toHaveScreenshot(`${prefix}-check-wrong.png`, { fullPage });
+  await check.getByRole('button', { name: words[0], exact: true }).click();
+  await expect(feedback).toHaveText('Correct.');
+  await expect(check.getByText('Word no. 2?')).toBeFocused();
+  await expect(page).toHaveScreenshot(`${prefix}-check-right.png`, { fullPage });
+  await check.getByRole('button', { name: words[1], exact: true }).click();
+  await check.getByRole('button', { name: words[2], exact: true }).click();
+  await expect(end).toHaveText(
+    'You found every word, but not all at the first try. Correct those words on your paper.',
+  );
+  await expect(end).toBeFocused();
+  await expect(page).toHaveScreenshot(`${prefix}-check-missed.png`, { fullPage });
+
+  await dialog.getByRole('button', { name: 'Show the words again' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Your 12 recovery words' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Check my words' }).click();
+  for (const index of [0, 1, 2]) await check.getByRole('button', { name: words[index], exact: true }).click();
+  await expect(end).toHaveText('All words you checked are correct.');
+  await expect(page).toHaveScreenshot(`${prefix}-check-passed.png`, { fullPage });
+  await dialog.getByRole('button', { name: 'Show the words again' }).click();
+  await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
+}
+
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
@@ -769,10 +823,30 @@ test.describe('Passkey login', () => {
     for (let index = 0; index < 6; index++) await boxes.nth(index).check();
     await expect(reveal).toBeEnabled();
     await expect(page).toHaveScreenshot('passkey-desk-recovery-confirmed.png', { fullPage: true });
+    // The first passkey prompt of the export is refused: the error note shows above the warnings, and the retry works.
+    await page.evaluate(() => {
+      const credentials = navigator.credentials;
+      const get = credentials.get.bind(credentials);
+      let refuse = true;
+      credentials.get = ((options?: CredentialRequestOptions) => {
+        if (!refuse) return get(options);
+        refuse = false;
+        return Promise.reject(new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'));
+      }) as CredentialsContainer['get'];
+    });
+    await reveal.click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+    await expect(reveal).toBeEnabled();
+    await dialog.getByRole('alert').scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole('alert')).toBeInViewport();
+    await expect(page).toHaveScreenshot('passkey-desk-recovery-error.png', { fullPage: true });
     await reveal.click();
     await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true });
+
+    await runRecoverySelfCheck(page, dialog, 'passkey-desk-recovery', true);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-desk-recovery-hidden.png', { fullPage: true });
@@ -835,6 +909,13 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
+    await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
+    await expect(page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' })).toHaveAttribute(
+      'href',
+      'https://docs.dfx.swiss/en/wallet-exit.html',
+    );
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
 
     await page.getByLabel('Wallet name').fill('   ');
@@ -1219,6 +1300,7 @@ test.describe('Passkey wallet design', () => {
     await wordsDialog.getByRole('button', { name: 'Show recovery phrase' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-words.png');
+    await runRecoverySelfCheck(page, wordsDialog, 'passkey-wallet-words', false);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
