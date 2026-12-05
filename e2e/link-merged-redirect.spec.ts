@@ -1,4 +1,4 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, Page, test } from './visual/fixtures';
 import { fulfillJson, kycInfoFixture } from './helpers/merged-redirect-fixtures';
 
 const SLAVE_KYC_CODE = 'SLAVE_KYC_HASH_XYZ';
@@ -132,10 +132,12 @@ test.describe('Link screen merged-account redirect - Visual Regression Tests', (
     await expect(page.getByText('User is merged')).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/kyc\\?code=${MASTER_KYC_CODE}$`));
     await assertRedirectedToMasterKycAndLoggedOut(page);
+    // The /kyc screen loads its KYC info after the redirect; without this wait a slow runner caught the
+    // empty loading page (it did in a CI update run).
+    await expect(page.getByText('Trading limit')).toBeVisible();
 
     await expect(page).toHaveScreenshot('link-merged-redirect-01-kyc-destination.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

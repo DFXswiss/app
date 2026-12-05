@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 322190;
 
@@ -238,7 +238,6 @@ test.describe('Compliance review KYC and AML actions', () => {
     await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -260,7 +259,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-kyc-status-and-aml-reset.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     page.once('dialog', async (dialog) => {
@@ -327,7 +325,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-fail.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -341,7 +338,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -388,7 +384,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -401,7 +396,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -410,7 +404,7 @@ test.describe('Compliance review KYC and AML actions', () => {
   test('shows the monthly-limit acknowledgement row and the Reset warning', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1200 });
 
-    const pendingFixture = structuredClone(complianceFixture);
+    const pendingFixture: ComplianceFixture = structuredClone(complianceFixture);
     pendingFixture.transactions = [
       {
         id: 336963,
@@ -449,7 +443,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-monthly-limit.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     await page.locator('select').first().selectOption('Reset');
@@ -464,7 +457,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-monthly-limit-reset-hint.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -513,7 +505,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-scorechain-unavailable.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -562,7 +553,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-name-check-unavailable.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -604,7 +594,6 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     await expect(page).toHaveScreenshot('compliance-review-statutes-without-account-type.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

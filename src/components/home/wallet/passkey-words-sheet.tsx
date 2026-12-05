@@ -12,6 +12,10 @@ interface PasskeyWordsSheetProps {
   onClose: () => void;
 }
 
+// The recovery words are offered only here, when the user opens "Export recovery phrase" in the settings.
+// Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
+// backup in the passkey wallet" in CONTRIBUTING.md).
+//
 // Every point is confirmed on its own before the words are even requested from the passkey.
 // The order runs from what the words are, to who may ask for them, to how they are kept, to the
 // surroundings right now, to what happens when both ways in are gone.

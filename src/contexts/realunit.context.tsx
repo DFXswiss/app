@@ -96,9 +96,15 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
 
   const fetchAccountHistory = useCallback(
     (address: string, cursor?: string, direction?: PaginationDirection) => {
-      getAccountHistory(address, cursor, direction).then((accountHistory) => {
-        setHistory(accountHistory);
-      });
+      // A failed request (an unknown address answers 404) clears the history like fetchAccountSummary does,
+      // instead of an unhandled rejection.
+      getAccountHistory(address, cursor, direction)
+        .then((accountHistory) => {
+          setHistory(accountHistory);
+        })
+        .catch(() => {
+          setHistory(undefined);
+        });
     },
     [setHistory],
   );

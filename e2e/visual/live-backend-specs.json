@@ -1,0 +1,135 @@
+[
+  {
+    "file": "buy-bitcoin.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "buy-crypto-fail-refund.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "buy-ethereum-linked.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  { "file": "buy-info.spec.ts", "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)." },
+  {
+    "file": "buy-lightning-linked.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "buy-lightning.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "buy-process.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "compliance.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "compliance-bank-tx-return.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "compliance-chargeback-list.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "compliance-pending-merges.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "compliance-recommendation-graph.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "login-process.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  { "file": "login-redirect.spec.ts", "reason": "Logs in by mail against the local API (E2E_API_URL)." },
+  {
+    "file": "partner-onboarding-fee.spec.ts",
+    "reason": "Reads and writes the local API database (pg) and logs in against the local API."
+  },
+  {
+    "file": "refund-flow.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  { "file": "responsive.spec.ts", "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)." },
+  {
+    "file": "safe-accounts.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  { "file": "safe.spec.ts", "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)." },
+  {
+    "file": "sell-bitcoin.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "sell-ethereum-linked.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "sell-lightning-linked.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "sell-lightning.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "sell-process.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth). Its mocked KYC-0 test is the gate spec sell-kyc0-link.spec.ts."
+  },
+  {
+    "file": "sepolia-dual-wallet.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallets and reads Sepolia."
+  },
+  {
+    "file": "settings-add-bank-account-kyc-only.spec.ts",
+    "reason": "Reads and writes the local API database (pg) and logs in against the local API."
+  },
+  {
+    "file": "spar-place-map.spec.ts",
+    "reason": "Declared deviation: the API is answered by the spec, but the map renders the live OpenFreeMap style (style, glyphs, sprites, vector tiles) with WebGL in SwiftShader. Pinning it needs a copy of a whole map extract, and WebGL output is not guaranteed pixel-identical."
+  },
+  {
+    "file": "support-dashboard.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "support-dashboard-overview.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "support-issue-receiver-iban.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "support-kyc-file-transfer.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "support-limit-request.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "support-ticket-note.spec.ts",
+    "reason": "Signs in with an operator account of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "swap-process.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "test-simulation.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  {
+    "file": "trading-flows.spec.ts",
+    "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
+  },
+  { "file": "user-flows.spec.ts", "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)." }
+]

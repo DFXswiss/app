@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: Compliance Tag list page
@@ -136,6 +136,13 @@ async function installSyntheticApi(
       return;
     }
 
+    // The app reports a failed request to the API whenever it has an API address (as in the visual gate
+    // and in production): the error report is no data request of the screen.
+    if (request.method() === 'POST' && path === '/v1/log/clientError') {
+      await fulfillJson(route, {});
+      return;
+    }
+
     unexpectedRequests.push(`${request.method()} ${path}`);
     await route.fulfill({
       status: 501,
@@ -195,7 +202,6 @@ test.describe('Compliance Tag list - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-tag-list-01-loaded.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(seenGets).toContain('/v1/support/tag/example');
@@ -214,7 +220,6 @@ test.describe('Compliance Tag list - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-tag-list-02-empty.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(seenGets).toContain('/v1/support/tag/example');
@@ -233,7 +238,6 @@ test.describe('Compliance Tag list - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-tag-list-03-not-found.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(seenGets).toContain('/v1/support/tag/example');

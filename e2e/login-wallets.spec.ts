@@ -1,8 +1,8 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './visual/fixtures';
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
-// selection renders without a live API; the wallet tile images other than the DFX Wallet still load from
-// dfx.swiss. The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
+// selection renders without a live API; the wallet tile images other than the DFX Wallet come from their
+// copies in e2e/fixtures/external. The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
 // ?feature=Passkey. A green run does not prove the PRD rule (tile only with ?feature=Passkey); the Jest
 // suite feature-tree.test.tsx covers that, and e2e-stack/specs/auth.spec.ts runs on a non-test host.
 

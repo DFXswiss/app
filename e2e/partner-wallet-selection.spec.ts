@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: the wallet lists the partner sell flows show after Alby was removed, and the
@@ -126,7 +126,6 @@ test.describe('Partner wallet selection', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('partner-wallet-selection-01-bitcoinonly-sell.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -153,7 +152,6 @@ test.describe('Partner wallet selection', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('partner-wallet-selection-02-kevinsoell-sell.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -174,7 +172,6 @@ test.describe('Partner wallet selection', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('partner-wallet-selection-03-lightning-wallets.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

@@ -1,10 +1,23 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from './passkey-desk-authenticator';
+import { expect, test, type Locator, type Page } from './visual/fixtures';
+import {
+  DESK_CHALLENGE,
+  DESK_FIAT,
+  fulfillJson,
+  installLoginRoutes,
+  openDesk,
+  registerThroughGuidance,
+  waitForPlatform,
+  type DeskRouteOptions,
+} from './helpers/passkey-wallet';
+import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
 // answers regtest, so every Bitcoin address the device derives from DESK_PRF_BYTES starts with bcrt1q.
 const BCRT1_ADDRESS = /^bcrt1q[023456789acdefghjklmnpqrstuvwxyz]{38}$/;
-const WALLET_TOKEN = 'visual-wallet-token';
+
+// Every test opens its own page with its own routes, so the 42 tests of this file spread over the workers
+// and the CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
 
 type HistoryWindow = {
   __dfxHandbookPasskeyBalance?: { chf: number; eur: number };
@@ -29,44 +42,6 @@ type HistoryWindow = {
 // WebAuthn before navigation, so each variant settles on one platform report. The desk shots use a
 // fixed in-page authenticator and fulfil the wallet-api routes (config, passkey, Bitcoin account and
 // fees). They do not prove a real signature, a real wallet-api answer or a broadcast.
-
-const LANGUAGES = [
-  { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
-  { id: 2, name: 'English', symbol: 'EN', enable: true },
-  { id: 3, name: 'Français', symbol: 'FR', enable: true },
-  { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
-];
-
-async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
-  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-}
-
-async function installLoginRoutes(page: Page): Promise<void> {
-  await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
-
-  await page.route('**/v1/**', async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
-    if (request.method() === 'GET' && path === '/v1/fiat') {
-      return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
-    }
-    if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
-    if (request.method() === 'GET' && ['/v1/country', '/v1/asset', '/v1/bankAccount'].includes(path)) {
-      return fulfillJson(route, []);
-    }
-    return fulfillJson(route, []);
-  });
-
-  await page.route('**/v2/**', async (route) => {
-    // All account requests receive 401 so the login screen stays signed out.
-    await route.fulfill({
-      status: 401,
-      contentType: 'application/json',
-      body: JSON.stringify({ message: 'Unauthorized' }),
-    });
-  });
-}
 
 async function stubPasskeyPlatform(page: Page, available: boolean): Promise<void> {
   await page.addInitScript((isAvailable) => {
@@ -142,130 +117,6 @@ async function openLogin(page: Page): Promise<void> {
   await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
 }
 
-async function waitForPlatform(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
-  );
-}
-
-const DESK_CHALLENGE = {
-  challengeId: '11111111-1111-4111-8111-111111111111',
-  challenge: deskBase64Url(Array.from({ length: 32 }, (_, index) => index + 1)),
-  rpId: 'localhost',
-  timeout: 600000,
-};
-
-// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
-
-// wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
-const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
-
-const DESK_FEES = { blockchain: 'BitcoinRegtest', source: 'fallback', unit: 'sat/vB', rates: { fast: 3, normal: 2, slow: 1 } };
-
-// The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
-// case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
-const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
-
-// POST bitcoin/BitcoinRegtest/balance-history with { addresses, currency, period } (@dfx.swiss/core): two points,
-// the last one holding the account's 150 000 sats, marked as a test value as wallet-api does for regtest. The
-// wallet holds sats, so the desk never asks for the BTC price history and the spec does not answer it.
-function deskBalanceHistory(body: string | null): Record<string, unknown> {
-  let request: { currency?: unknown; period?: unknown } = {};
-  try {
-    request = JSON.parse(body ?? '{}') as typeof request;
-  } catch {
-    request = {};
-  }
-  const currency = typeof request.currency === 'string' ? request.currency.toLowerCase() : 'chf';
-  return {
-    blockchain: 'BitcoinRegtest',
-    currency,
-    period: typeof request.period === 'string' ? request.period : '1w',
-    points: [
-      { time: 1764201600, btc: '0', fiat: 0 },
-      { time: 1764288000, btc: '150000', fiat: DESK_FIAT[currency] ?? DESK_FIAT.chf },
-    ],
-    complete: true,
-    testValue: true,
-  };
-}
-
-// POST /account echoes the asked addresses; the first one received 0.0015 BTC in one confirmed transaction.
-function deskAccount(addresses: string[]): Record<string, unknown> {
-  return {
-    blockchain: 'BitcoinRegtest',
-    tipHeight: 210,
-    balance: { confirmed: 150000, unconfirmed: 0, total: 150000 },
-    addresses: addresses.map((address, index) => ({
-      address,
-      confirmed: index === 0 ? 150000 : 0,
-      unconfirmed: 0,
-      total: index === 0 ? 150000 : 0,
-      txCount: index === 0 ? 1 : 0,
-      used: index === 0,
-    })),
-    utxos: [],
-    history: [
-      {
-        txid: 'f'.repeat(64),
-        confirmed: true,
-        height: 205,
-        time: 1764288000,
-        confirmations: 6,
-        netAmount: 150000,
-        fee: 141,
-        direction: 'incoming',
-      },
-    ],
-    historyLimit: 50,
-    historyComplete: true,
-  };
-}
-
-function postedAddresses(raw: string | null): string[] {
-  try {
-    const body = JSON.parse(raw ?? '{}') as { addresses?: unknown };
-    return Array.isArray(body.addresses) ? body.addresses.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-// Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
-// passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
-async function installDeskRoutes(page: Page, options: { prepareError?: Record<string, unknown> } = {}): Promise<void> {
-  await page.route('**/v1/wallet/**', async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const path = url.pathname;
-    const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, BITCOIN_ONLY);
-    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
-    if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, DESK_SESSION);
-    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
-    if (method === 'POST' && path.endsWith('/authenticate/finish')) return fulfillJson(route, DESK_SESSION);
-    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
-    if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
-    if (method === 'GET' && path.endsWith('/credentials')) {
-      return fulfillJson(route, [{ credentialId: DESK_SESSION.credentialId }]);
-    }
-    if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
-    if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
-    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
-      return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
-    }
-    if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
-    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
-      return fulfillJson(route, deskBalanceHistory(request.postData()));
-    }
-    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepareError) {
-      return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
-    }
-    return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
-  });
-}
-
 // A 500 is not a 4xx, so the client retries begin and finish once. Both finish calls must stay 500.
 // Login posts authenticate/begin before credentials.get. An empty body there is a generic error
 // and never reaches the dismissed prompt that opens the account choice.
@@ -295,21 +146,6 @@ async function installRegisterErrorRoutes(page: Page): Promise<void> {
   });
 }
 
-async function openDesk(
-  page: Page,
-  mode: 'unlocked' | 'locked',
-  dismissFirstGet = false,
-  options: { prepareError?: Record<string, unknown> } = {},
-): Promise<void> {
-  await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
-  await installLoginRoutes(page);
-  await installDeskRoutes(page, options);
-  await page.goto('/login?feature=Passkey&lang=en');
-  await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
-  await page.locator('img[src$="login-passkey.jpg"]').click();
-  await waitForPlatform(page);
-}
-
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
 // index 0 is used), and no EVM or Spark row.
 async function expectBitcoinOnlyRows(page: Page): Promise<void> {
@@ -321,7 +157,7 @@ async function expectBitcoinOnlyRows(page: Page): Promise<void> {
   await expect(page.locator('li [title^="spark1"]')).toHaveCount(0);
 }
 
-async function registerUnlockedDesk(page: Page, options: { prepareError?: Record<string, unknown> } = {}): Promise<void> {
+async function registerUnlockedDesk(page: Page, options: DeskRouteOptions = {}): Promise<void> {
   await openDesk(page, 'unlocked', true, options);
   const account = page.waitForResponse((response) => response.url().endsWith('/bitcoin/BitcoinRegtest/account'));
   await registerThroughGuidance(page);
@@ -416,16 +252,6 @@ async function shoot(page: Page, name: string, controls: Locator[]): Promise<voi
     }
   }
   await expect(page).toHaveScreenshot(name, { fullPage: true });
-}
-
-// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
-// name; its "Create wallet" button starts the passkey ceremony.
-async function registerThroughGuidance(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have an account?')).toBeVisible();
-  await page.getByRole('button', { name: 'Open a new account' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-  await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 
 test.describe('Passkey login', () => {
@@ -829,7 +655,8 @@ test.describe('Passkey login', () => {
 
   test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {
     await openDesk(page, 'unlocked', true);
-    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
     await page.getByRole('button', { name: 'Open a new account' }).click();

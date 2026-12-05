@@ -1,0 +1,351 @@
+import { expect, type Page, type Route } from '@playwright/test';
+import * as bitcoin from 'bitcoinjs-lib';
+import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
+
+// Fixtures of the passkey wallet screenshots (passkey-login.spec.ts, passkey-wallet-states.spec.ts).
+// Bootstrap calls are mocked so the login screen renders without a live API. The desk uses a fixed
+// in-page authenticator and these wallet-api answers (config, passkey, Bitcoin account, fees, balance
+// history, prepare and submit). They do not prove a real signature, a real wallet-api answer or a
+// broadcast; the full-stack harness covers those.
+
+export const WALLET_TOKEN = 'visual-wallet-token';
+
+export const LANGUAGES = [
+  { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
+  { id: 2, name: 'English', symbol: 'EN', enable: true },
+  { id: 3, name: 'Français', symbol: 'FR', enable: true },
+  { id: 4, name: 'Italiano', symbol: 'IT', enable: true },
+];
+
+export async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
+  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+export async function installLoginRoutes(page: Page): Promise<void> {
+  await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
+    if (request.method() === 'GET' && path === '/v1/fiat') {
+      return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
+    }
+    if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    if (request.method() === 'GET' && ['/v1/country', '/v1/asset', '/v1/bankAccount'].includes(path)) {
+      return fulfillJson(route, []);
+    }
+    return fulfillJson(route, []);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    // All account requests receive 401 so the login screen stays signed out.
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Unauthorized' }),
+    });
+  });
+}
+
+export async function waitForPlatform(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
+  );
+}
+
+export const DESK_CHALLENGE = {
+  challengeId: '11111111-1111-4111-8111-111111111111',
+  challenge: deskBase64Url(Array.from({ length: 32 }, (_, index) => index + 1)),
+  rpId: 'localhost',
+  timeout: 600000,
+};
+
+export interface WalletConfigFixture {
+  families: { bitcoin: boolean; evm: boolean; spark: boolean };
+}
+
+// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
+export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, evm: false, spark: false } };
+
+// wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
+export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
+
+export const DESK_FEES = {
+  blockchain: 'BitcoinRegtest',
+  source: 'fallback',
+  unit: 'sat/vB',
+  rates: { fast: 3, normal: 2, slow: 1 },
+};
+
+// The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
+// case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
+export const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
+
+const DESK_BALANCE_SATS = 150000;
+
+function parseBody(body: string | null): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(body ?? '{}') as unknown;
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+// POST bitcoin/BitcoinRegtest/balance-history with { addresses, currency, period } (@dfx.swiss/core): two points,
+// the last one holding the account's 150 000 sats, marked as a test value as wallet-api does for regtest. An
+// empty wallet answers zero points, so the desk shows the BTC price history instead.
+export function deskBalanceHistory(body: string | null, empty = false): Record<string, unknown> {
+  const request = parseBody(body);
+  const currency = typeof request.currency === 'string' ? request.currency.toLowerCase() : 'chf';
+  const fiat = DESK_FIAT[currency] ?? DESK_FIAT.chf;
+  return {
+    blockchain: 'BitcoinRegtest',
+    currency,
+    period: typeof request.period === 'string' ? request.period : '1w',
+    points: [
+      { time: 1764201600, btc: '0', fiat: 0 },
+      { time: 1764288000, btc: empty ? '0' : String(DESK_BALANCE_SATS), fiat: empty ? 0 : fiat },
+    ],
+    complete: true,
+    testValue: true,
+  };
+}
+
+// The BTC price history an empty wallet charts (placeholder prices, not real ones).
+export function deskPriceHistory(): Record<string, unknown>[] {
+  return [
+    { timestamp: '2026-11-21T00:00:00.000Z', price: 78000 },
+    { timestamp: '2026-11-24T00:00:00.000Z', price: 80500 },
+    { timestamp: '2026-11-28T00:00:00.000Z', price: 79250 },
+  ];
+}
+
+export interface DeskHistoryRow {
+  txid: string;
+  confirmed: boolean;
+  height?: number;
+  time?: number;
+  confirmations?: number;
+  netAmount: number;
+  fee?: number;
+  direction: 'incoming' | 'outgoing' | 'self';
+}
+
+// The one confirmed transaction the account holds: 0.0015 BTC received.
+export const DESK_RECEIVED: DeskHistoryRow = {
+  txid: 'f'.repeat(64),
+  confirmed: true,
+  height: 205,
+  time: 1764288000,
+  confirmations: 6,
+  netAmount: DESK_BALANCE_SATS,
+  fee: 141,
+  direction: 'incoming',
+};
+
+// An outgoing payment of this wallet that has a fee.
+export const DESK_SENT: DeskHistoryRow = {
+  txid: 'e'.repeat(64),
+  confirmed: true,
+  height: 207,
+  time: 1764374400,
+  confirmations: 4,
+  netAmount: -50282,
+  fee: 282,
+  direction: 'outgoing',
+};
+
+// A payment the network has not put into a block yet.
+export const DESK_UNCONFIRMED: DeskHistoryRow = {
+  txid: 'd'.repeat(64),
+  confirmed: false,
+  netAmount: 25000,
+  direction: 'incoming',
+};
+
+export interface DeskAccountOptions {
+  history?: DeskHistoryRow[];
+  historyComplete?: boolean;
+  empty?: boolean;
+  // Every asked address is used, so discovery runs to its address limit and the desk reuses the last one.
+  allUsed?: boolean;
+}
+
+// POST /account echoes the asked addresses; the first one received the account's balance.
+export function deskAccount(addresses: string[], options: DeskAccountOptions = {}): Record<string, unknown> {
+  const balance = options.empty ? 0 : DESK_BALANCE_SATS;
+  const used = (index: number) => options.allUsed === true || (index === 0 && !options.empty);
+  return {
+    blockchain: 'BitcoinRegtest',
+    tipHeight: 210,
+    balance: { confirmed: balance, unconfirmed: 0, total: balance },
+    addresses: addresses.map((address, index) => ({
+      address,
+      confirmed: index === 0 ? balance : 0,
+      unconfirmed: 0,
+      total: index === 0 ? balance : 0,
+      txCount: used(index) ? 1 : 0,
+      used: used(index),
+    })),
+    utxos: [],
+    history: options.empty ? [] : (options.history ?? [DESK_RECEIVED]),
+    historyLimit: 50,
+    historyComplete: options.historyComplete ?? true,
+  };
+}
+
+export function postedAddresses(raw: string | null): string[] {
+  const body = parseBody(raw);
+  return Array.isArray(body.addresses) ? body.addresses.filter((item): item is string => typeof item === 'string') : [];
+}
+
+// The payment of the send flow shots: 50 000 sats to SEND_DESTINATION at the `normal` rate of 2 sat/vB.
+export const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
+export const SEND_AMOUNT = 50000;
+const SEND_FEE = 282; // 2 sat/vB × 141 vB: one P2WPKH input, two P2WPKH outputs.
+const SEND_VSIZE = 141;
+const SEND_INPUT_TXID = DESK_RECEIVED.txid;
+const REGTEST = bitcoin.networks.regtest;
+
+// A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
+// account's balance, the destination and the change to the requested change address.
+export function preparedPayment(raw: string | null): Record<string, unknown> {
+  const request = parseBody(raw);
+  const addresses = Array.isArray(request.addresses) ? (request.addresses as string[]) : [];
+  const from = addresses[0];
+  const changeAddress = String(request.changeAddress);
+  const destination = String(request.destination);
+  const change = DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: SEND_INPUT_TXID,
+    index: 0,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(from, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+  });
+  psbt.addOutput({ address: destination, value: BigInt(SEND_AMOUNT) });
+  psbt.addOutput({ address: changeAddress, value: BigInt(change) });
+  const txid = bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId();
+  return {
+    blockchain: 'BitcoinRegtest',
+    prepareId: '22222222-2222-4222-8222-222222222222',
+    psbt: psbt.toBase64(),
+    txid,
+    destination,
+    amount: String(SEND_AMOUNT),
+    inputs: [{ txid: SEND_INPUT_TXID, vout: 0, value: String(DESK_BALANCE_SATS), address: from }],
+    outputs: [
+      { address: destination, value: String(SEND_AMOUNT), kind: 'destination' },
+      { address: changeAddress, value: String(change), kind: 'change' },
+    ],
+    totalInput: String(DESK_BALANCE_SATS),
+    fee: String(SEND_FEE),
+    change: String(change),
+    feeRate: 2,
+    vsize: SEND_VSIZE,
+    changeAddedToFee: 0,
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  };
+}
+
+export interface DeskRouteOptions {
+  // wallet-api error answer of prepare (status in `statusCode`).
+  prepareError?: Record<string, unknown>;
+  // Answer prepare with a payment the SDK accepts (see preparedPayment).
+  prepare?: boolean;
+  // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
+  // or no answer at all (the payment stays at "Sending…").
+  submit?: 'ok' | 'already' | 'refused' | 'hold';
+  config?: WalletConfigFixture;
+  account?: DeskAccountOptions;
+  // Fee estimates fail.
+  feesFail?: boolean;
+  // The account holds an address of another seed.
+  foreignAddress?: boolean;
+}
+
+// Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
+// passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
+export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
+  let preparedTxid = '';
+  await page.route('**/v1/wallet/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, DESK_SESSION);
+    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/authenticate/finish')) return fulfillJson(route, DESK_SESSION);
+    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
+    if (method === 'GET' && path.endsWith('/credentials')) {
+      return fulfillJson(route, [{ credentialId: DESK_SESSION.credentialId }]);
+    }
+    if (path.endsWith('/addresses')) {
+      if (method !== 'GET') return fulfillJson(route, {});
+      // An address of another seed on the account: the SDK refuses the login as a seed mismatch.
+      return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
+    }
+    if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
+      return fulfillJson(route, deskAccount(postedAddresses(request.postData()), options.account));
+    }
+    if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
+      if (options.feesFail) {
+        return fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'No fee estimate' }, 502);
+      }
+      return fulfillJson(route, DESK_FEES);
+    }
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
+      return fulfillJson(route, deskBalanceHistory(request.postData(), options.account?.empty));
+    }
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepareError) {
+      return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
+    }
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
+      const prepared = preparedPayment(request.postData());
+      preparedTxid = String(prepared.txid);
+      return fulfillJson(route, prepared);
+    }
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit') && options.submit) {
+      if (options.submit === 'hold') return;
+      if (options.submit === 'refused') {
+        return fulfillJson(route, { statusCode: 400, code: 'TransactionRejected', message: 'Rejected' }, 400);
+      }
+      return fulfillJson(route, {
+        txid: preparedTxid,
+        ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
+      });
+    }
+    if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
+    return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
+  });
+}
+
+export async function openDesk(
+  page: Page,
+  mode: 'unlocked' | 'locked',
+  dismissFirstGet = false,
+  options: DeskRouteOptions = {},
+): Promise<void> {
+  await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
+  await installLoginRoutes(page);
+  await installDeskRoutes(page, options);
+  await page.goto('/login?feature=Passkey&lang=en');
+  await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+  await page.locator('img[src$="login-passkey.jpg"]').click();
+  await waitForPlatform(page);
+}
+
+// wallet-api registers without an e-mail. "Open a new account" opens the welcome step with the editable wallet
+// name; its "Create wallet" button starts the passkey ceremony.
+export async function registerThroughGuidance(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have an account?')).toBeVisible();
+  await page.getByRole('button', { name: 'Open a new account' }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+}
