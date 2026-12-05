@@ -15,7 +15,9 @@ export const PASSKEY_WELCOME_SECURE =
 // Creating the wallet never requires or nags for a backup (product owner decision, DFXswiss/app#1763).
 export const PASSKEY_WELCOME_CUSTODY = 'You alone hold your bitcoin. DFX can neither access it nor restore it.';
 export const PASSKEY_WELCOME_WORDS = 'You can find your 12 recovery words at any time under Settings → Security.';
-export const PASSKEY_WELCOME_LOSS_LINK = 'What happens if I lose my passkey or my device?';
+// The M-04 guide answers how to reach the funds with the 12 words; the help per loss case ("What happens if …") is
+// M-17 and does not exist yet, so the link says what its page is.
+export const PASSKEY_WELCOME_EXIT_LINK = 'How to open your wallet with your 12 words, without DFX';
 export const PASSKEY_WALLET_NAME_LABEL = 'Wallet name';
 export const PASSKEY_WALLET_NAME_HINT = 'Between 1 and {{max}} characters.';
 export const PASSKEY_CREATE_WALLET = 'Create wallet';
@@ -123,7 +125,7 @@ export default function PasskeyWelcome({
           rel="noopener noreferrer"
           className="self-start text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2"
         >
-          {t(PASSKEY_WELCOME_LOSS_LINK)}
+          {t(PASSKEY_WELCOME_EXIT_LINK)}
         </a>
       </div>
 
@@ -158,7 +160,7 @@ export default function PasskeyWelcome({
           {t(PASSKEY_WALLET_NAME_HINT, { max })}
         </p>
         {shownError !== undefined ? (
-          <p id="passkey-wallet-name-error" role="alert" className="text-sm text-dfxRed-150">
+          <p id="passkey-wallet-name-error" role="alert" className="text-sm text-[#C81E3C]">
             {t(shownError, { max })}
           </p>
         ) : null}

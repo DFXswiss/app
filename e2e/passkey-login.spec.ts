@@ -893,7 +893,7 @@ test.describe('Passkey login', () => {
     await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
     // Self-custody as plain text and a help link (M-22); nothing to tick before Create wallet.
     await expect(page.getByTestId('passkey-welcome-custody')).toContainText('You alone hold your bitcoin.');
-    await expect(page.getByRole('link', { name: 'What happens if I lose my passkey or my device?' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' })).toHaveAttribute(
       'href',
       'https://docs.dfx.swiss/en/wallet-exit.html',
     );

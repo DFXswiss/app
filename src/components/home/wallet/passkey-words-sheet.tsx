@@ -118,7 +118,7 @@ export default function PasskeyWordsSheet({
   return (
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
       {note && (
-        <p role="alert" className="my-3 text-dfxRed-150">
+        <p role="alert" className="my-3 text-[#C81E3C]">
           {t(note)}
         </p>
       )}
@@ -174,7 +174,7 @@ export default function PasskeyWordsSheet({
           >
             {/* A new node per answer, so a screen reader announces a second wrong answer as well. */}
             {check.result === 'wrong' && (
-              <span key={check.answers} className="text-dfxRed-150">
+              <span key={check.answers} className="text-[#C81E3C]">
                 {t('That is not right. Look at your paper again.')}
               </span>
             )}

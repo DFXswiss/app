@@ -192,7 +192,7 @@ const addedHomeKeys = [
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
   'You alone hold your bitcoin. DFX can neither access it nor restore it.',
   'You can find your 12 recovery words at any time under Settings → Security.',
-  'What happens if I lose my passkey or my device?',
+  'How to open your wallet with your 12 words, without DFX',
   'Would you like to check that you wrote them down correctly?',
   'Check my words',
   'Check your words',

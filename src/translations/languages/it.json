@@ -652,7 +652,7 @@
     "Your device protects it with Face ID, Touch ID or your PIN. DFX never sees your keys.": "Il dispositivo la protegge con Face ID, Touch ID o il PIN. DFX non vede mai le chiavi.",
     "You alone hold your bitcoin. DFX can neither access it nor restore it.": "I bitcoin sono custoditi solo dall’utente. DFX non può né accedervi né ripristinarli.",
     "You can find your 12 recovery words at any time under Settings → Security.": "Le 12 parole di recupero si trovano in qualsiasi momento in Impostazioni → Sicurezza.",
-    "What happens if I lose my passkey or my device?": "Cosa succede se perdo la passkey o il dispositivo?",
+    "How to open your wallet with your 12 words, without DFX": "Come aprire il wallet con le 12 parole, senza DFX",
     "Wallet name": "Nome del wallet",
     "Between 1 and {{max}} characters.": "Da 1 a {{max}} caratteri.",
     "Create wallet": "Creare il wallet",
