@@ -743,6 +743,12 @@ rules and the `*-opacity-*` combinations that `@dfx.swiss/react-components`
 ships. Tailwind scans only the `content` globs of `tailwind.config.js`
 (`source(none)` in `src/index.css`), as Tailwind 3 did. When you change it:
 
+- The display classes (`block`, `inline-block`, `inline`, `flex`,
+  `inline-flex`, `table`, `grid`, `contents`, `hidden`) come from
+  `src/styles/tailwind-v3-display.css` in the Tailwind 3 order, before the
+  generated utilities: v4 sorts them alphabetically, so `inline-block flex`
+  (the buttons of `@dfx.swiss/react-components`) would lose `flex` and a
+  `hidden` button would show. Another display class needs its entry there.
 - A new `space-*`, `divide-*`, outline width or thirds/twelfths fraction class
   (or a new variant of one, or a variant of `transition`/`transition-colors`)
   needs its v3 rule and an entry in an `@source not inline(...)` line of that

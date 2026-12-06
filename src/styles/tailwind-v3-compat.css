@@ -141,8 +141,11 @@
 @source not inline("w-1/3 basis-2/12 basis-5/12");
 
 @layer utilities {
+  /* Tailwind's minifier rounds a percentage to six digits. For the twelfths that lays out as v3 did (measured in
+     Chromium at 375, 390, 600 and 1280 px); 33.3333% does not (124.984 px instead of 125 px at 375 px), calc(100% / 3)
+     does at all four widths. The minifier folds calc(100% / 3) into 33.3333% as well, but cannot fold a variable. */
   .w-1\/3 {
-    width: 33.333333%;
+    width: calc(100% / var(--tw-v3-third, 3));
   }
   .basis-2\/12 {
     flex-basis: 16.666667%;
