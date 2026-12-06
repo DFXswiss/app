@@ -211,10 +211,6 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
-        path: 'wallet/pay',
-        element: <HomeScreen />,
-      },
-      {
         path: 'wallet/sell',
         element: <HomeScreen />,
       },

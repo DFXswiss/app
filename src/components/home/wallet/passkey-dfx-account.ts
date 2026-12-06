@@ -12,7 +12,7 @@ export const DFX_LOGIN_INDEX = 0;
 // login address, so nothing was signed.
 export const DFX_LOGIN_MISMATCH = 'The DFX login request does not match this wallet. Nothing was signed.';
 
-// Shown when a sell or swap would be paid from the open passkey wallet while the DFX session is not the
+// Shown when a sell would be paid from the open passkey wallet while the DFX session is not the
 // one signed in with this wallet's DFX login address (useTxHelper refuses to sign then).
 export const DFX_SESSION_MISMATCH = 'The DFX session does not belong to this wallet. Nothing was signed.';
 

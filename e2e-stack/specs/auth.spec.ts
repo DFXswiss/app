@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/pay, /wallet/sell, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -865,7 +865,7 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
@@ -876,7 +876,7 @@ test.describe('Auth area e2e', () => {
     await ensurePasskeyPage();
     await withOwnChromium(async (page, browser) => {
       await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/send?lang=en&feature=Passkey`);
-      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
       await installAndLaunchAtWallet(page, browser);
     });
   });
@@ -889,7 +889,7 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/tx/${txid}?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
   });
@@ -905,7 +905,7 @@ test.describe('Auth area e2e', () => {
     await tile.click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
 
     // The menu entry Wallet, opened from the start page.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
@@ -916,7 +916,7 @@ test.describe('Auth area e2e', () => {
     await menu.getByText('Wallet', { exact: true }).click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     await expect(page.getByRole('navigation')).toHaveCount(0);
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
 
   test('a third-party page that frames the app never gets the passkey wallet, also after in-app navigation', async ({
@@ -964,7 +964,7 @@ test.describe('Auth area e2e', () => {
       await expect(link).toBeVisible({ timeout: 20000 });
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('href', `${new URL(frontend).origin}/wallet`);
-      await expect(app.getByText('Log in with your device')).toHaveCount(0);
+      await expect(app.getByText('Log in with your passkey', { exact: true })).toHaveCount(0);
       await expect(app.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     };
 
@@ -1004,7 +1004,7 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(tab.url()).pathname)).toBe('/wallet');
     // Top-level, the wallet entry runs (on this stack host the platform check decides what it offers).
     await expect(
-      tab.getByText(/Log in with your device|This browser has no passkey support|Preparing your login/).first(),
+      tab.getByText(/Log in with your passkey|This browser has no passkey support|Preparing your login/).first(),
     ).toBeVisible({ timeout: 20000 });
     await expect(tab.getByRole('link', { name: 'Open in its own tab' })).toHaveCount(0);
     await tab.close();
@@ -1012,9 +1012,10 @@ test.describe('Auth area e2e', () => {
 
   // ---------------------------------------------------------------------------
   // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
-  // memory only) each one shows the unlock form and keeps its own route and query string, so the
-  // desk opens that same page after the unlock. The unlocked pages are covered by the Jest desk tests
-  // and the e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
+  // memory only) each one shows the unlock form and keeps its own route, so the desk opens that same
+  // page after the unlock. The language query is a one-shot configuration parameter and is removed
+  // after setup; `feature` stays. The unlocked pages are covered by the Jest desk tests and the
+  // e2e/passkey-wallet.spec.ts visual spec; this stack does not start wallet-api.
   // ---------------------------------------------------------------------------
 
   for (const subpage of [
@@ -1023,7 +1024,6 @@ test.describe('Auth area e2e', () => {
     '/wallet/buy',
     '/wallet/send',
     '/wallet/send/address',
-    '/wallet/pay',
     '/wallet/sell',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
@@ -1031,12 +1031,19 @@ test.describe('Auth area e2e', () => {
       await installVirtualPasskey(page);
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);
 
-      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
       await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
       const url = new URL(page.url());
       expect(normPath(url.pathname)).toBe(subpage);
       // `lang` is a one-shot parameter the app strips after start-up (urlParamsToRemove); `feature` stays.
       expect(url.searchParams.get('feature')).toBe('Passkey');
+      // Init strips one-shot params after paint, so the address bar can still show lang briefly.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('lang'), {
+          message: `expected lang to be removed from ${subpage} after setup`,
+          timeout: 15000,
+        })
+        .toBeNull();
     });
   }
 

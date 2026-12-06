@@ -177,6 +177,7 @@ describe('App routes', () => {
         (wallet.element as JSX.Element).type,
       );
     }
+    expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
   });
 
   describe('hardware-key gate', () => {

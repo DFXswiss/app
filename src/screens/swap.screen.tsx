@@ -667,12 +667,12 @@ export default function SwapScreen(): JSX.Element {
     setErrorMessage(undefined);
 
     try {
-      if (canSendTransaction() && !activeWallet) {
+      if (canSendTransaction('swap') && !activeWallet) {
         handOff({ type: CloseType.SWAP, isComplete: false, swap: paymentInfo });
         return;
       }
 
-      if (canSendTransaction()) {
+      if (canSendTransaction('swap')) {
         await sendTransaction(paymentInfo).then(setSwapTxId);
       }
 
@@ -906,7 +906,11 @@ export default function SwapScreen(): JSX.Element {
                       <>
                         {!walletDesign && quoteDisclosure}
 
-                        <PaymentInformationContent info={paymentInfo} infoText={getPaymentInfoString(paymentInfo)} />
+                        <PaymentInformationContent
+                          info={paymentInfo}
+                          infoText={getPaymentInfoString(paymentInfo)}
+                          order="swap"
+                        />
 
                         <SanctionHint />
 
@@ -924,7 +928,7 @@ export default function SwapScreen(): JSX.Element {
                             width={StyledButtonWidth.FULL}
                             label={translate(
                               'screens/sell',
-                              canSendTransaction()
+                              canSendTransaction('swap')
                                 ? 'Complete transaction in your wallet'
                                 : 'Click here once you have issued the transaction',
                             )}
