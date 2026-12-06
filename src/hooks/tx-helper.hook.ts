@@ -169,7 +169,7 @@ export function useTxHelper(): TxHelperInterface {
       case WalletType.PASSKEY: {
         if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the passkey wallet.');
         // The DFX session and type=Passkey can both come from the URL, so the session that created this
-        // sell or swap may belong to someone else. The open wallet pays only for its own DFX session: the
+        // sell may belong to someone else. The open wallet pays only for its own DFX session: the
         // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.
         const keys = getOpenPasskey()?.keys;
         if (!keys) throw new Error(PASSKEY_LOCKED);
