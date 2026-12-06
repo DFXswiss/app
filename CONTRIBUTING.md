@@ -219,9 +219,11 @@ the DFX API for the app's own screens. The frontend contains only what cannot li
 the device, rendering, collecting the user's intent and sending it, and showing what the API returns. Where a package
 documents a client protocol, the frontend follows it and adds nothing (see
 [Contracts with wallet-api and the DFX packages](#contracts-with-wallet-api-and-the-dfx-packages)). A pull request
-that puts such logic into the frontend is incomplete, also when the API does not expose it yet; it then states in its
-body what the API must provide (what it stores, which endpoint answers what, its error codes) and what the frontend
-only shows.
+that puts such logic into the frontend is incomplete, also when the API does not expose it yet: instead of building
+it, the pull request states in its body what the API must provide (what it stores, which endpoint answers what, its
+error codes) and what the frontend then only shows. Such logic that is already in the frontend stays until the API
+provides it; a pull request that keeps or changes it declares that as a deviation and names the API work that replaces
+it.
 
 For the wallet, that API is [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what it
 returns and sends the user's intent back. It does not talk to a chain node.

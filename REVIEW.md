@@ -91,10 +91,12 @@ Lightning-address lookups go through wallet-api and its sync service only.
 Logic and control belong in the API, as defined under
 [Where the logic lives](CONTRIBUTING.md#where-the-logic-lives) (owner decision of 2026-12-06). Check every pull
 request against it: reject one that adds or changes frontend code holding a state machine, a lock, a retry,
-idempotency, a validation, a calculation or a decision about what the user may do that the API could hold, unless the
+idempotency, a validation, a calculation, data preparation or a decision about what the user may do that the API
+could hold, unless the
 code is the unavoidable minimum (keys and signing on the device, rendering, the user's intent, showing the API's
 answer, a client protocol the package documents). Logic the API does not expose yet is no exception; the pull request
-names the required API work in its body instead of building it here.
+names the required API work in its body instead of building it here. Such logic that is already in the frontend may
+stay or be changed only as a declared deviation that names the API work replacing it.
 
 Wallet logic belongs in DFXswiss/wallet-api. Reject a pull request that prepares Bitcoin or EVM
 balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
