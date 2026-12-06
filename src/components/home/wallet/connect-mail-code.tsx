@@ -151,6 +151,7 @@ export default function ConnectMailCode({
             name="code"
             type="text"
             autocomplete="one-time-code"
+            label={translate('screens/home', '6-digit code')}
             placeholder={translate('screens/home', '6-digit code')}
             forceError={status === 'invalid'}
             forceErrorMessage={invalidMessage && translate('screens/home', invalidMessage)}
@@ -170,6 +171,7 @@ export default function ConnectMailCode({
             onClick={handleSubmit(submit)}
             width={StyledButtonWidth.MIN}
             isLoading={isSubmitting}
+            className="dfx-wallet-primary-action"
           />
         )}
 

@@ -467,6 +467,12 @@ test.describe('Passkey login', () => {
     await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
+    const originalViewport = page.viewportSize();
+    if (originalViewport === null) throw new Error('passkey visual test requires a viewport');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('heading', { name: 'Login to DFX Services', exact: true })).toBeInViewport();
+    await expect(page.locator('.dfx-wallet-auth-content')).toBeInViewport();
+    await page.setViewportSize(originalViewport);
     await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
   });
 

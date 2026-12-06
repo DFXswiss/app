@@ -36,8 +36,6 @@ const RESERVED_KEYS = new Set(['docs']);
 const KNOWN_ORPHANS = [
   'compliance-bank-tx-return',
   'compliance-pending-merges',
-  'home-wallet-tile',
-  'login-wallets',
   'support-kyc-file-transfer',
   'test-simulation',
 ];

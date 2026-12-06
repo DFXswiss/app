@@ -9,6 +9,7 @@ const mockStart = jest.fn();
 const mockReportClientError = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
+  KycLevel: { Completed: 50 },
   KycStepName: {
     RECOMMENDATION: 'Recommendation',
     CONTACT_DATA: 'ContactData',
@@ -43,19 +44,20 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
-  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
-    <button onClick={onClick} data-testid="styled-button">
+  StyledButton: ({ label, onClick, color }: { label: string; onClick: () => void; color?: string }) => (
+    <button onClick={onClick} data-testid="styled-button" data-color={color}>
       {label}
     </button>
   ),
+  StyledButtonColor: { BLUE: 'blue', RED: 'red' },
   StyledButtonWidth: {
     FULL: 'full',
   },
   StyledInfoText: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="styled-info-text">{children}</div>
   ),
-  StyledLink: ({ label, onClick }: { label: string; onClick: () => void }) => (
-    <a onClick={onClick} data-testid="styled-link">
+  StyledLink: ({ label, onClick, dark }: { label: string; onClick: () => void; dark?: boolean }) => (
+    <a onClick={onClick} data-testid="styled-link" data-dark={dark || undefined}>
       {label}
     </a>
   ),
@@ -105,9 +107,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { KycStepName, KycStepType, TransactionError, TransactionType } from '@dfx.swiss/react';
 import { QuoteErrorHint } from '../components/quote-error-hint';
+import { WalletDesignProvider } from '../contexts/wallet-design.context';
 
-function renderHint(ui: JSX.Element) {
-  return render(<MemoryRouter initialEntries={['/buy']}>{ui}</MemoryRouter>);
+function renderHint(ui: JSX.Element, walletDesign = false) {
+  return render(
+    <MemoryRouter initialEntries={['/buy']}>
+      <WalletDesignProvider enabled={walletDesign}>{ui}</WalletDesignProvider>
+    </MemoryRouter>,
+  );
 }
 
 async function expectReported(message: string) {
@@ -336,8 +343,9 @@ describe('QuoteErrorHint reporting', () => {
   });
 
   it('navigates to profile for KYC_DATA_REQUIRED', async () => {
-    renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_DATA_REQUIRED} />);
+    renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_DATA_REQUIRED} />, true);
 
+    expect(screen.getByTestId('styled-button')).toHaveAttribute('data-color', 'blue');
     fireEvent.click(screen.getByTestId('styled-button'));
     expect(mockNavigate).toHaveBeenCalledWith('/profile', { setRedirect: true });
   });
@@ -346,15 +354,17 @@ describe('QuoteErrorHint reporting', () => {
     renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} />);
 
     expect(screen.getByTestId('styled-button').textContent).toBe('Complete KYC');
+    expect(screen.getByTestId('styled-button')).not.toHaveAttribute('data-color');
     fireEvent.click(screen.getByTestId('styled-button'));
     expect(mockStart).toHaveBeenCalled();
   });
 
   it('navigates to the limit-request issue when complete on LIMIT_EXCEEDED', async () => {
     mockIsComplete = true;
-    renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.LIMIT_EXCEEDED} />);
+    renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.LIMIT_EXCEEDED} />, true);
 
     expect(screen.getByTestId('styled-button').textContent).toBe('Increase limit');
+    expect(screen.getByTestId('styled-button')).toHaveAttribute('data-color', 'blue');
     fireEvent.click(screen.getByTestId('styled-button'));
     expect(mockNavigate).toHaveBeenCalledWith({
       pathname: '/support/issue',
@@ -370,6 +380,45 @@ describe('QuoteErrorHint reporting', () => {
     expect(link.textContent).toBe('I am already verified with DFX');
     fireEvent.click(link);
     expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
+  });
+
+  it('keeps the already-verified action as a neutral link beneath the standalone KYC action', () => {
+    renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} />, true);
+
+    expect(screen.getByTestId('styled-button')).toHaveAttribute('data-color', 'red');
+    const link = screen.getByTestId('styled-link');
+    expect(link).toHaveTextContent('I am already verified with DFX');
+    expect(link).toHaveAttribute('data-dark', 'true');
+    fireEvent.click(link);
+    expect(mockNavigate).toHaveBeenCalledWith('/link', { setRedirect: true });
+  });
+
+  it('hides the already-verified action for a matched standalone identity at KYC level 20', () => {
+    renderHint(
+      <QuoteErrorHint
+        type={TransactionType.BUY}
+        error={TransactionError.KYC_REQUIRED}
+        alreadyVerifiedKycLevel={20}
+      />,
+      true,
+    );
+
+    expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('can omit only the embedded already-verified action', () => {
+    renderHint(
+      <QuoteErrorHint
+        type={TransactionType.BUY}
+        error={TransactionError.KYC_REQUIRED}
+        showAlreadyVerifiedLink={false}
+      />,
+      true,
+    );
+
+    expect(screen.getByTestId('styled-button')).toHaveTextContent('Complete KYC');
+    expect(screen.queryByTestId('styled-link')).not.toBeInTheDocument();
   });
 
   it('hides the already-verified link when kyc.level is not 0', async () => {

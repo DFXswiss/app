@@ -1320,8 +1320,8 @@ test.describe('Compliance area (overview)', () => {
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);

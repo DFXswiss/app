@@ -707,7 +707,7 @@ test.describe('KYC area e2e', () => {
       timeout: 20000,
     });
     await expect(page.getByRole('button', { name: 'Complete KYC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ })).toBeVisible();
   });
 
   test('/link navigates away when kycLevel is already > 0', async ({ page }) => {
@@ -741,7 +741,7 @@ test.describe('KYC area e2e', () => {
       ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start KYC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ })).toBeVisible();
   });
 
   // Real trigger: a KYC-gated staff endpoint answering 403 STAFF_KYC_REQUIRED, caught by
