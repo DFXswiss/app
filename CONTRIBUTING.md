@@ -212,10 +212,19 @@ reason to leave the bug unreported.
 
 ## Where the logic lives
 
-This repository stays a thin client for the wallet. Wallet logic, data preparation, and calculations belong in
-[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what that API returns and sends the
-user's intent back. It does not talk to a chain node. A pull request that does that work here is incomplete, including
-work the service does not expose yet.
+**Logic and control belong in the API; the frontend holds only what must be there.** This is binding for the whole
+app, decided by the owner on 2026-12-06. State machines, locks, retries, idempotency, validation, calculations, data
+preparation and decisions about what the user may do belong in the API that owns the data: wallet-api for the wallet,
+the DFX API for the app's own screens. The frontend contains only what cannot live anywhere else: keys and signing on
+the device, rendering, collecting the user's intent and sending it, and showing what the API returns. Where a package
+documents a client protocol, the frontend follows it and adds nothing (see
+[Contracts with wallet-api and the DFX packages](#contracts-with-wallet-api-and-the-dfx-packages)). A pull request
+that puts such logic into the frontend is incomplete, also when the API does not expose it yet; it then states in its
+body what the API must provide (what it stores, which endpoint answers what, its error codes) and what the frontend
+only shows.
+
+For the wallet, that API is [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what it
+returns and sends the user's intent back. It does not talk to a chain node.
 
 For Bitcoin and EVM, balances, prices, fees, input selection, destination checks, history, the unsigned payment, and
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
@@ -332,8 +341,9 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   credential ID, and HTTP 404 with `PasskeyCredentialNotFound` for a passkey the
   service never registered. Test each of these shapes.
 - **Use the package's protocol.** When the package offers the flow (for example
-  `LoginAutoSigner` for the DFX login signature), use it and handle its errors
-  instead of rebuilding the flow from lower-level calls.
+  `LoginAutoSigner` for the DFX login signature, or `BitcoinSend.submit()` of the
+  kept signed payment after a failed submit, never a new `send()`), use it and
+  handle its errors instead of rebuilding the flow from lower-level calls.
 - **Data the previous code wrote.** Before code reads a storage key, find out
   what earlier versions — of this app or of a package that uses the same key —
   stored there, and handle that shape: a legacy entry under the same key as the

@@ -88,8 +88,15 @@ Lightning-address lookups go through wallet-api and its sync service only.
 
 ## Where the logic lives
 
-Wallet logic belongs in DFXswiss/wallet-api, as defined under
-[Where the logic lives](CONTRIBUTING.md#where-the-logic-lives). Reject a pull request that prepares Bitcoin or EVM
+Logic and control belong in the API, as defined under
+[Where the logic lives](CONTRIBUTING.md#where-the-logic-lives) (owner decision of 2026-12-06). Check every pull
+request against it: reject one that adds or changes frontend code holding a state machine, a lock, a retry,
+idempotency, a validation, a calculation or a decision about what the user may do that the API could hold, unless the
+code is the unavoidable minimum (keys and signing on the device, rendering, the user's intent, showing the API's
+answer, a client protocol the package documents). Logic the API does not expose yet is no exception; the pull request
+names the required API work in its body instead of building it here.
+
+Wallet logic belongs in DFXswiss/wallet-api. Reject a pull request that prepares Bitcoin or EVM
 balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
 that submits that payment from here. Reject a pull request that moves the seed or the private key off the device.
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API; this rule does not move that work, and it
