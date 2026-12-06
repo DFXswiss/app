@@ -1,0 +1,129 @@
+/*
+ * Tailwind CSS 4 with the rendering of this app's Tailwind CSS 3 build. Every block names the v4 change it undoes and
+ * reproduces the CSS the v3 build generated. Most of it serves class names that @dfx.swiss/react-components ships in its
+ * own JavaScript and that this repository cannot rename. Imported by src/index.css.
+ */
+
+/* Only the theme of tailwind.config.js: theme.colors, theme.fontSize and theme.borderRadius replace Tailwind's defaults
+   there (CONTRIBUTING.md, "Colours come from the Tailwind theme"), so v4's default palette, text sizes (with their line
+   heights) and radii must not exist either. */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+}
+
+/* v4 renamed the shadow scale (v3 shadow-sm is v4 shadow-xs, v3 shadow is v4 shadow-sm) and gave drop-shadow-sm another
+   value; the class names keep their v3 values. */
+@theme {
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --drop-shadow-sm: 0 1px 1px rgb(0 0 0 / 0.05);
+}
+
+/* v4 applies hover: only on devices that can hover (@media (hover: hover)); v3 applied it on every device. */
+@custom-variant hover (&:hover);
+
+/* v4 sets space-* and divide-* on every child but the last (margin-bottom, border-bottom); v3 set them on every visible
+   child after the first (margin-top, border-top). Visible differences: hidden children, and which element owns the
+   divider when the children have backgrounds. The v4 utilities of these tokens are not generated; the rules below are
+   the v3 ones. These are all space-* and divide-* classes used here or in @dfx.swiss/react-components; a new one needs
+   its own rule. */
+@source not inline("space-x-2 space-y-1 space-y-4 space-y-6 divide-y divide-y-0 divide-y-0.5 divide-dfxGray-300 divide-dfxGray-400");
+
+@layer utilities {
+  .space-x-2 > :not([hidden]) ~ :not([hidden]) {
+    --tw-space-x-reverse: 0;
+    margin-right: calc(0.5rem * var(--tw-space-x-reverse));
+    margin-left: calc(0.5rem * calc(1 - var(--tw-space-x-reverse)));
+  }
+  .space-y-1 > :not([hidden]) ~ :not([hidden]) {
+    --tw-space-y-reverse: 0;
+    margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));
+    margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));
+  }
+  .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+    --tw-space-y-reverse: 0;
+    margin-top: calc(1rem * calc(1 - var(--tw-space-y-reverse)));
+    margin-bottom: calc(1rem * var(--tw-space-y-reverse));
+  }
+  .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+    --tw-space-y-reverse: 0;
+    margin-top: calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));
+    margin-bottom: calc(1.5rem * var(--tw-space-y-reverse));
+  }
+  .divide-y > :not([hidden]) ~ :not([hidden]) {
+    --tw-divide-y-reverse: 0;
+    border-top-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
+    border-bottom-width: calc(1px * var(--tw-divide-y-reverse));
+  }
+  .divide-y-0 > :not([hidden]) ~ :not([hidden]) {
+    --tw-divide-y-reverse: 0;
+    border-top-width: calc(0px * calc(1 - var(--tw-divide-y-reverse)));
+    border-bottom-width: calc(0px * var(--tw-divide-y-reverse));
+  }
+  .divide-y-0\.5 > :not([hidden]) ~ :not([hidden]) {
+    --tw-divide-y-reverse: 0;
+    border-top-width: calc(0.5px * calc(1 - var(--tw-divide-y-reverse)));
+    border-bottom-width: calc(0.5px * var(--tw-divide-y-reverse));
+  }
+  .divide-dfxGray-300 > :not([hidden]) ~ :not([hidden]) {
+    border-color: #f3f4f7;
+  }
+  .divide-dfxGray-400 > :not([hidden]) ~ :not([hidden]) {
+    border-color: #eaecf0;
+  }
+}
+
+/* v4 outline-none is outline-style: none; v3 drew a transparent outline, which forced-colours mode shows. The v4
+   utility is not generated; these are the v3 rules of the forms in use. */
+@source not inline("outline-none focus:outline-none focus-visible:outline-none");
+
+@layer utilities {
+  .outline-none {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+  .focus\:outline-none:focus {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+  .focus-visible\:outline-none:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
+
+/* v4 interpolates gradients in oklab; v3 used sRGB, the CSS default. The v4 utility is not generated. */
+@source not inline("bg-gradient-to-r");
+
+@layer utilities {
+  .bg-gradient-to-r {
+    --tw-gradient-position: to right;
+    background-image: linear-gradient(var(--tw-gradient-stops));
+  }
+}
+
+/* Classes that the Tailwind 3 build never generated, so they have no effect on screen today, and that v4 would
+   generate: v4 has `transparent` and `inherit` without a theme colour, any multiple of the spacing (w-62.5, py-0.25) and
+   shrink-1, and it scans more files (tab-1, isolate, border-dfxBlue-300 and [data-dfx-tile]:visible come from tests,
+   comments and CSS text). Generating them would change what users see; they stay without effect, as before. The ones
+   in components are reported in the pull request as existing defects. */
+@source not inline("bg-transparent border-transparent text-inherit after:text-inherit [&>textarea]:text-inherit py-0.25 shrink-1 w-62.5 tab-1 isolate border-dfxBlue-300 [data-dfx-tile]:visible");
+
+/* v3 *-opacity-* modified the colour class next to it; v4 has no such classes. These are the combinations in use. */
+@layer utilities {
+  .bg-white.bg-opacity-5 {
+    background-color: rgb(255 255 255 / 0.05);
+  }
+  .bg-black.bg-opacity-80 {
+    background-color: rgb(0 0 0 / 0.8);
+  }
+  .border-black.border-opacity-30 {
+    border-color: rgb(0 0 0 / 0.3);
+  }
+}
+/* v3 ring without a colour class was blue at 50 %; v4 uses currentColor. */
+@theme {
+  --default-ring-color: #3b82f680;
+}

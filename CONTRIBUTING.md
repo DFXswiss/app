@@ -706,8 +706,11 @@ from another language, is still checked in review.
 ## Colours come from the Tailwind theme
 
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
-replaces Tailwind's default colour palette. Only the colours defined there exist
-as named classes. A default colour class such as `text-red-600`, `bg-red-50` or
+replaces Tailwind's default colour palette; `src/styles/tailwind-v3-compat.css`
+clears Tailwind 4's default palette (`--color-*: initial`) for the same reason.
+Only the colours defined there exist as named classes, and the keywords
+`transparent` and `inherit` are not generated either (see below). A default
+colour class such as `text-red-600`, `bg-red-50` or
 `border-blue-500` generates no CSS, so the element shows the wrong colour instead
 of the intended one: text keeps its inherited colour, the background stays
 transparent and a border is drawn in `currentColor`.
@@ -722,6 +725,28 @@ transparent and a border is drawn in `currentColor`.
   The missing colour only shows in a screenshot, so check the colours in the
   baselines you regenerate for a UI change (see
   [Visual regression tests (Playwright)](#visual-regression-tests-playwright)).
+
+### Tailwind CSS 4 with the Tailwind 3 rendering
+
+The app builds with Tailwind CSS 4 (`@tailwindcss/postcss`, swapped in by
+`config-overrides.js`, because react-scripts ignores `postcss.config.js`) and
+keeps the rendering it was designed with in Tailwind 3. `src/index.css` imports
+Tailwind 4's theme and utilities, the Tailwind 3 Preflight
+(`src/styles/tailwind-v3-preflight.css`) and
+`src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, plain
+`hover:` (v4 applies it only on devices that can hover), the v3 `space-*`,
+`divide-*`, `outline-none` and `bg-gradient-to-r` rules and the `*-opacity-*`
+combinations that `@dfx.swiss/react-components` ships. When you change it:
+
+- A new `space-*` or `divide-*` class needs its v3 rule and an entry in the
+  `@source not inline(...)` line of that file; otherwise it renders with the v4
+  selector (margin and border on the other side).
+- Plain CSS of the app (`src/index.css`, `src/wallet-design.css`) stays in
+  `@layer utilities`: unlayered CSS beats every Tailwind 4 utility, whatever its
+  specificity.
+- `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
+  variables without the `@supports` guard, because the widget's shadow root
+  ignores `@property`; do not remove it.
 
 ## API access goes through the SDK
 

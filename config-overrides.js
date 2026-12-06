@@ -56,6 +56,26 @@ module.exports = function override(config, env) {
     }
   }
 
+  // Tailwind CSS 4: react-scripts ignores postcss.config.js and hard-wires the `tailwindcss` PostCSS plugin when
+  // tailwind.config.js exists (react-scripts/config/webpack.config.js). Tailwind 4 moved that plugin to
+  // @tailwindcss/postcss; scripts/tailwind-properties.js follows it for the widget's shadow root.
+  let tailwindLoaders = 0;
+  const swapTailwind = (rules) =>
+    rules.forEach((rule) => {
+      if (rule.oneOf) swapTailwind(rule.oneOf);
+      (Array.isArray(rule.use) ? rule.use : []).forEach((use) => {
+        const plugins = use && use.options && use.options.postcssOptions && use.options.postcssOptions.plugins;
+        if (!String(use && use.loader).includes('postcss-loader') || !Array.isArray(plugins)) return;
+        const index = plugins.indexOf('tailwindcss');
+        if (index < 0) return;
+        plugins.splice(index, 1, require('@tailwindcss/postcss'), require('./scripts/tailwind-properties'));
+        tailwindLoaders++;
+      });
+    });
+  swapTailwind(config.module.rules);
+  if (!tailwindLoaders)
+    throw new Error('react-scripts no longer adds the tailwindcss PostCSS plugin; update config-overrides.js');
+
   // add support for WASM
   const wasmExtensionRegExp = /\.wasm$/;
   config.resolve.extensions.push('.wasm');

@@ -1,20 +1,9 @@
-@tailwind base;
-
-.text-center-important {
-  text-align: center !important;
-}
-
-/* Chrome, Safari, Edge, Opera */
-input::-webkit-outer-spin-button,
-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-/* Firefox */
-input[type='number'] {
-  -moz-appearance: textfield;
-}
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import './styles/tailwind-v3-preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import './styles/tailwind-v3-compat.css';
+@config '../tailwind.config.js';
 
 @layer base {
   html,
@@ -70,23 +59,41 @@ input[type='number'] {
   }
 }
 
-@tailwind components;
-@tailwind utilities;
+/* The rules below were plain CSS next to the utilities in Tailwind 3, where specificity and order decided against a
+   utility. Tailwind 4 puts the utilities into a cascade layer, which plain CSS would always beat; in the utilities layer,
+   after the generated utilities, they keep the v3 cascade. */
+@layer utilities {
+  .text-center-important {
+    text-align: center !important;
+  }
 
-/* Scroll shadow — top + bottom, each visible only when content overflows in that direction */
-.scroll-shadow {
-  background:
-    linear-gradient(white 30%, transparent) center top,
-    linear-gradient(transparent, white 70%) center bottom,
-    radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.12), transparent) center top,
-    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.12), transparent) center bottom;
-  background-repeat: no-repeat;
-  background-size:
-    100% 40px,
-    100% 40px,
-    100% 10px,
-    100% 10px;
-  background-attachment: local, local, scroll, scroll;
+  /* Chrome, Safari, Edge, Opera */
+  input::-webkit-outer-spin-button,
+  input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Firefox */
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+
+  /* Scroll shadow — top + bottom, each visible only when content overflows in that direction */
+  .scroll-shadow {
+    background:
+      linear-gradient(white 30%, transparent) center top,
+      linear-gradient(transparent, white 70%) center bottom,
+      radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.12), transparent) center top,
+      radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.12), transparent) center bottom;
+    background-repeat: no-repeat;
+    background-size:
+      100% 40px,
+      100% 40px,
+      100% 10px,
+      100% 10px;
+    background-attachment: local, local, scroll, scroll;
+  }
 }
 
 /* Shadow DOM Animation */
