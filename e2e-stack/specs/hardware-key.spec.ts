@@ -96,7 +96,9 @@ async function keyStatus(id: number): Promise<string | undefined> {
 }
 
 async function keyCount(account: number): Promise<number> {
-  const row = await queryOne<{ n: string }>('SELECT count(*) AS n FROM hardware_key WHERE "userDataId" = $1', [account]);
+  const row = await queryOne<{ n: string }>('SELECT count(*) AS n FROM hardware_key WHERE "userDataId" = $1', [
+    account,
+  ]);
   return Number(row?.n ?? 0);
 }
 
@@ -236,7 +238,7 @@ test.describe('Staff hardware-key login', () => {
     test('a status error of the DFX YubiKey app asks to plug in the YubiKey and continues by itself', async ({
       page,
     }) => {
-      const staff = await staffWithHelper(page, 74,'Active', 'status-error');
+      const staff = await staffWithHelper(page, 74, 'Active', 'status-error');
 
       await confirmOnStaffSignIn(page, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Plug in your YubiKey' })).toBeVisible({ timeout: 15000 });
@@ -336,7 +338,9 @@ test.describe('Staff hardware-key login', () => {
       );
 
       await confirmOnStaffSignIn(page, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Your YubiKey was not approved' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'Your YubiKey was not approved' })).toBeVisible({
+        timeout: 15000,
+      });
       await page.getByRole('button', { name: 'Register another YubiKey' }).click();
 
       expect((await registration).status()).toBe(400);
