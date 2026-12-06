@@ -156,11 +156,12 @@ function HomeScreenContent(): JSX.Element {
         (tile.next != null &&
           getPage(tile.next.page)?.tiles.every((nextTile) => nextTile.disabled || isWalletChoice(nextTile)) === true),
     );
-  // An open passkey wallet is the wallet itself, not a sign-in step: it keeps its own frame.
+  // An open passkey wallet is the wallet itself, not a sign-in step: it keeps its own frame. The
+  // surface only drops its frame then, so the connect screen stays mounted when the wallet opens or
+  // closes (a revoked wallet keeps its notice on the login card).
   const openWallet = openPasskey != null && connectTo?.type === WalletType.PASSKEY;
   const usesAuthSurface =
     walletDesign &&
-    !openWallet &&
     ((specialMode != null && specialMode !== SpecialMode.WALLET) ||
       connectTo != null ||
       unfilteredCurrentPage?.id === 'login' ||
@@ -373,7 +374,7 @@ function HomeScreenContent(): JSX.Element {
       ) : (
         <div className="z-1 flex flex-grow flex-col items-center w-full">
           {usesAuthSurface ? (
-            <AuthSurface title={authTitle} description={connectTo ? undefined : authDescription}>
+            <AuthSurface title={authTitle} description={connectTo ? undefined : authDescription} bare={openWallet}>
               {connectContent ?? <AuthChoices tiles={visibleTiles} onSelect={handleNext} />}
             </AuthSurface>
           ) : connectContent ? (
@@ -422,14 +423,21 @@ function AuthSurface({
   children,
   title,
   description,
-}: PropsWithChildren<{ title: string; description?: string }>): JSX.Element {
+  bare,
+}: PropsWithChildren<{ title: string; description?: string; bare: boolean }>): JSX.Element {
+  // A bare surface keeps the same elements, so its content is not remounted, but draws no frame.
   return (
-    <section className="dfx-wallet-auth" aria-labelledby="dfx-wallet-auth-title">
-      <header className="dfx-wallet-auth-header">
-        <h1 id="dfx-wallet-auth-title">{title}</h1>
-        {description && <p>{description}</p>}
-      </header>
-      <div className="dfx-wallet-auth-content">{children}</div>
+    <section
+      className={bare ? 'contents' : 'dfx-wallet-auth'}
+      aria-labelledby={bare ? undefined : 'dfx-wallet-auth-title'}
+    >
+      {!bare && (
+        <header className="dfx-wallet-auth-header">
+          <h1 id="dfx-wallet-auth-title">{title}</h1>
+          {description && <p>{description}</p>}
+        </header>
+      )}
+      <div className={bare ? 'contents' : 'dfx-wallet-auth-content'}>{children}</div>
     </section>
   );
 }

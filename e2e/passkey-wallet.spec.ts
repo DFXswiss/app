@@ -771,9 +771,10 @@ test.describe('Passkey wallet design', () => {
     const card = page.locator('main header');
     const box = await card.boundingBox();
     if (box === null) throw new Error('wallet card is missing');
-    expect(Math.abs(box.x - 20)).toBeLessThan(2);
-    expect(Math.abs(box.y - 8)).toBeLessThan(2);
-    expect(Math.abs(box.width - 350)).toBeLessThan(2);
+    // The standalone design pads the page by 16 px on a phone.
+    expect(Math.abs(box.x - 16)).toBeLessThan(2);
+    expect(Math.abs(box.y - 4)).toBeLessThan(2);
+    expect(Math.abs(box.width - 358)).toBeLessThan(2);
     expect(box.height).toBeGreaterThan(200);
     expect(box.height).toBeLessThan(320);
     const pad = await card.evaluate((node) => {
@@ -826,16 +827,17 @@ test.describe('Passkey wallet design', () => {
     const wideSettings = await settings.boundingBox();
     if (wide === null || wideSettings === null) throw new Error('wide wallet card is missing');
     expect(Math.abs(wide.x - 380)).toBeLessThan(2);
-    expect(Math.abs(wide.y - 32)).toBeLessThan(2);
+    // ...and by 24 px at the top on a wide screen.
+    expect(Math.abs(wide.y - 36)).toBeLessThan(2);
     expect(Math.abs(wide.width - 520)).toBeLessThan(2);
     expect(wideSettings.width).toBeGreaterThan(80);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
     const restored = await card.boundingBox();
     if (restored === null) throw new Error('wallet card is missing after restoring 390');
-    expect(Math.abs(restored.x - 20)).toBeLessThan(2);
-    expect(Math.abs(restored.y - 8)).toBeLessThan(2);
-    expect(Math.abs(restored.width - 350)).toBeLessThan(2);
+    expect(Math.abs(restored.x - 16)).toBeLessThan(2);
+    expect(Math.abs(restored.y - 4)).toBeLessThan(2);
+    expect(Math.abs(restored.width - 358)).toBeLessThan(2);
     await expect(page).toHaveScreenshot('passkey-wallet-start.png');
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.getByTestId('passkey-chart')).toBeVisible();
