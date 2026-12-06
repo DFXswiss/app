@@ -743,7 +743,11 @@ combinations that `@dfx.swiss/react-components` ships. When you change it:
   selector (margin and border on the other side).
 - Plain CSS of the app (`src/index.css`, `src/wallet-design.css`) stays in
   `@layer utilities`: unlayered CSS beats every Tailwind 4 utility, whatever its
-  specificity.
+  specificity. A stylesheet that can come first in a bundle starts with the
+  layer order (`@layer properties, theme, base, components, utilities;`): the
+  widget bundle puts `src/wallet-design.css` before `src/index.css`, and the
+  first `@layer` a browser sees fixes the order, so without that line the
+  Preflight in `base` beats the utilities.
 - `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
   variables without the `@supports` guard, because the widget's shadow root
   ignores `@property`; do not remove it.

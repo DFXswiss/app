@@ -1,4 +1,5 @@
-@layer theme, base, components, utilities;
+/* The layer order; src/wallet-design.css repeats it because the widget bundle puts that file first. */
+@layer properties, theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import './styles/tailwind-v3-preflight.css' layer(base);
 @import 'tailwindcss/utilities.css' layer(utilities);

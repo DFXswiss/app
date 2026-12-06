@@ -1,5 +1,8 @@
-/* In the utilities layer, after the generated utilities: plain CSS there keeps the cascade it had next to the
-   Tailwind 3 utilities (specificity, then order), instead of beating every layered utility. */
+/* In the utilities layer: plain CSS there keeps the cascade it had next to the Tailwind 3 utilities (specificity,
+   then order), instead of beating every layered utility. The widget bundle puts this file before src/index.css, so
+   the first statement fixes the order of the layers here as well. */
+@layer properties, theme, base, components, utilities;
+
 @layer utilities {
 /*
  * Approved DFX wallet-glass skin. The Layout root adds this scope only for the
