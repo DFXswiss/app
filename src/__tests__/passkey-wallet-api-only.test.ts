@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { join, posix } from 'path';
 import * as ts from 'typescript';
 
 // The real clients are checked in DFXswiss/packages: every WalletApi call stays below `wallet/` of the API URL it is
@@ -27,9 +27,10 @@ import { Api } from '../config/api';
 // own connections, no DFX API client or hook other than WalletApi and useWalletApi. Its WalletApi addresses only
 // `<api>/v1/wallet/`.
 //
-// The one named exception is the DFX customer part around the wallet: buy, sell, swap, KYC and banking stay on the DFX
-// API (CONTRIBUTING.md, "Where the logic lives"), and passkey-dfx-account.ts signs the DFX login for them. It reads
-// the DFX session contexts, not wallet data.
+// The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
+// for the app's existing buy and sell flows and reads the DFX session contexts for it. Wallet data (balances, history,
+// prices, fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is
+// reported like any SDK with its own connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -44,16 +45,56 @@ const NETWORK_MODULES: RegExp[] = [
   /^@(reown|walletconnect)\//,
 ];
 
-/** Value imports of the DFX packages the wallet code may use. Type-only imports are free. */
-const ALLOWED_PACKAGE_IMPORTS: Record<string, Set<string>> = {
-  '@dfx.swiss/core': new Set(['WalletApi', 'DfxHttpClient', 'ApiException']),
+/**
+ * Value imports the wallet code may use, by module. Type-only imports are free. Modules of this app are named by their
+ * path below `src/` without extension; a module of the wallet folder itself is free when it is a wallet file. Every
+ * other import of `@dfx.swiss/core`, `@dfx.swiss/react` or of this app outside the wallet folder fails: the app's
+ * contexts and hooks wrap the DFX API (for example `hooks/blockchain-balance.hook` loads balances through `useApi`).
+ */
+const ALLOWED_IMPORTS: Record<string, Set<string>> = {
+  '@dfx.swiss/core': new Set(['WalletApi', 'ApiException']),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
+  'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
+  'hooks/navigation.hook': new Set(['useNavigation']),
+  'hooks/clipboard.hook': new Set(['useClipboard']),
+  'components/payment/qr-code': new Set(['QrBasic']),
+  'components/home/connect-shared': new Set(['ConnectProps']),
+  'config/api': new Set(['Api']),
 };
 
-/** The named exception above: the DFX login for buy, sell, swap, KYC and banking. */
-const DFX_CUSTOMER_PART: Record<string, Set<string>> = {
-  'passkey-dfx-account.ts': new Set(['useAuthContext', 'useSessionContext']),
+/** Modules whose imports this check governs (all others: only the network check applies). */
+const GOVERNED_PACKAGES = new Set(['@dfx.swiss/core', '@dfx.swiss/react']);
+
+/**
+ * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
+ * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
+ * and sell, with the DFX session contexts and the app's wallet context for it.
+ */
+const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
+  'wallet-client.ts': { '@dfx.swiss/core': new Set(['DfxHttpClient']) },
+  'passkey-dfx-account.ts': {
+    '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
+    'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
+  },
 };
+
+const WALLET_FOLDER = 'components/home/wallet';
+
+function isWalletFile(name: string): boolean {
+  return /^passkey-[^/]*$/.test(name) || name === 'wallet-client' || name === 'connect-passkey';
+}
+
+/** The module an import names, as checked here: a governed package, `wallet:<file>`, an app path, or undefined. */
+export function governedModule(specifier: string): string | undefined {
+  if (GOVERNED_PACKAGES.has(specifier)) return specifier;
+  if (!specifier.startsWith('.') && !specifier.startsWith('src/')) return undefined;
+  const path = specifier.startsWith('src/')
+    ? posix.normalize(specifier.slice('src/'.length))
+    : posix.normalize(posix.join(WALLET_FOLDER, specifier));
+  const module = path.replace(/\.(tsx?|jsx?)$/, '');
+  if (posix.dirname(module) === WALLET_FOLDER) return `wallet:${posix.basename(module)}`;
+  return module;
+}
 
 export function walletFiles(): string[] {
   return readdirSync(WALLET_DIR).filter(
@@ -108,29 +149,73 @@ export function findViolations(file: string, text: string): string[] {
     }
   };
 
+  const exceptions = FILE_EXCEPTIONS[file] ?? {};
+  // `names` are the imported value names; 'all' is a default, namespace or `export *`; 'runtime' an import() or require.
+  const checkImport = (node: ts.Node, specifier: ts.Expression | undefined, names: string[] | 'all' | 'runtime') => {
+    if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+    checkModule(node, specifier);
+    const module = governedModule(specifier.text);
+    if (!module) return;
+    if (module.startsWith('wallet:')) {
+      if (!isWalletFile(module.slice('wallet:'.length))) {
+        report(node, `imports '${specifier.text}' from the wallet folder, which is not a wallet file`);
+      }
+      return;
+    }
+    if (names === 'runtime') {
+      report(node, `loads '${specifier.text}' at runtime, outside the allowed imports`);
+      return;
+    }
+    const allowed = new Set([...(ALLOWED_IMPORTS[module] ?? []), ...(exceptions[module] ?? [])]);
+    if (allowed.size === 0) {
+      report(node, `imports '${specifier.text}', which is not an allowed module for the wallet`);
+      return;
+    }
+    if (names === 'all') {
+      report(node, `imports all of '${specifier.text}', not only its allowed names`);
+      return;
+    }
+    names
+      .filter((name) => !allowed.has(name))
+      .forEach((name) => report(node, `uses ${name} of '${specifier.text}', not wallet-api`));
+  };
+
   const visit = (node: ts.Node) => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+    if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
-      if (!clause?.isTypeOnly) {
-        checkModule(node, node.moduleSpecifier);
-        const allowed = ALLOWED_PACKAGE_IMPORTS[node.moduleSpecifier.text];
-        const bindings = clause?.namedBindings;
-        if (allowed && bindings && ts.isNamedImports(bindings)) {
-          const exception = DFX_CUSTOMER_PART[file] ?? new Set<string>();
-          bindings.elements
-            .filter((element) => !element.isTypeOnly)
-            .map((element) => (element.propertyName ?? element.name).text)
-            .filter((name) => !allowed.has(name) && !exception.has(name))
-            .forEach((name) => report(node, `uses ${name} of ${node.moduleSpecifier.getText(source)}, not wallet-api`));
-        } else if (allowed && (clause?.name || (bindings && ts.isNamespaceImport(bindings)))) {
-          report(node, `imports all of ${node.moduleSpecifier.getText(source)}, not only its wallet-api client`);
+      if (!clause) {
+        checkImport(node, node.moduleSpecifier, 'all'); // side-effect import
+      } else if (!clause.isTypeOnly) {
+        const bindings = clause.namedBindings;
+        if (clause.name || (bindings && ts.isNamespaceImport(bindings))) {
+          checkImport(node, node.moduleSpecifier, 'all');
+        }
+        if (bindings && ts.isNamedImports(bindings)) {
+          checkImport(
+            node,
+            node.moduleSpecifier,
+            bindings.elements
+              .filter((element) => !element.isTypeOnly)
+              .map((element) => (element.propertyName ?? element.name).text),
+          );
         }
       }
-    } else if (ts.isExportDeclaration(node)) {
-      if (!node.isTypeOnly) checkModule(node, node.moduleSpecifier);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && !node.isTypeOnly) {
+      const clause = node.exportClause;
+      checkImport(
+        node,
+        node.moduleSpecifier,
+        clause && ts.isNamedExports(clause)
+          ? clause.elements
+              .filter((element) => !element.isTypeOnly)
+              .map((element) => (element.propertyName ?? element.name).text)
+          : 'all',
+      );
     } else if (ts.isCallExpression(node)) {
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-      if (isRequire || node.expression.kind === ts.SyntaxKind.ImportKeyword) checkModule(node, node.arguments[0]);
+      if (isRequire || node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        checkImport(node, node.arguments[0], 'runtime');
+      }
     }
     if (ts.isIdentifier(node) && NETWORK_GLOBALS.has(node.text) && isGlobalReference(node)) {
       report(node, `uses the network global ${node.text}`);
@@ -198,16 +283,79 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "const sdk = await import('@breeztech/breez-sdk-spark');",
       "a.ts:1: imports '@breeztech/breez-sdk-spark', which opens its own connections",
     ],
+    // App modules outside the wallet folder wrap the DFX API; only the listed ones are allowed.
+    [
+      'passkey-desk.tsx',
+      "import { useBlockchainBalance } from '../../../hooks/blockchain-balance.hook';",
+      "passkey-desk.tsx:1: imports '../../../hooks/blockchain-balance.hook', which is not an allowed module for the wallet",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import { useBlockchainBalance } from 'src/hooks/blockchain-balance.hook';",
+      "passkey-desk.tsx:1: imports 'src/hooks/blockchain-balance.hook', which is not an allowed module for the wallet",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import { useSettingsContext, useFiat } from '../../../contexts/settings.context';",
+      "passkey-desk.tsx:1: uses useFiat of '../../../contexts/settings.context', not wallet-api",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import { useWalletContext } from '../../../contexts/wallet.context';",
+      "passkey-desk.tsx:1: imports '../../../contexts/wallet.context', which is not an allowed module for the wallet",
+    ],
+    [
+      'passkey-desk.tsx',
+      "import ConnectMetaMask from './connect-metamask';",
+      "passkey-desk.tsx:1: imports './connect-metamask' from the wallet folder, which is not a wallet file",
+    ],
+    // Every way of loading or passing on a governed module is checked, not only named imports.
+    [
+      'a.ts',
+      "import * as react from '@dfx.swiss/react';",
+      "a.ts:1: imports all of '@dfx.swiss/react', not only its allowed names",
+    ],
+    [
+      'a.ts',
+      "import core from '@dfx.swiss/core';",
+      "a.ts:1: imports all of '@dfx.swiss/core', not only its allowed names",
+    ],
+    [
+      'a.ts',
+      "const { useApi } = await import('@dfx.swiss/react');",
+      "a.ts:1: loads '@dfx.swiss/react' at runtime, outside the allowed imports",
+    ],
+    [
+      'a.ts',
+      "const client = require('@dfx.swiss/core').DfxApiClient;",
+      "a.ts:1: loads '@dfx.swiss/core' at runtime, outside the allowed imports",
+    ],
+    ['a.ts', "export { useApi } from '@dfx.swiss/react';", "a.ts:1: uses useApi of '@dfx.swiss/react', not wallet-api"],
+    [
+      'a.ts',
+      "export * from '@dfx.swiss/core';",
+      "a.ts:1: imports all of '@dfx.swiss/core', not only its allowed names",
+    ],
+    [
+      'a.ts',
+      "import { DfxHttpClient } from '@dfx.swiss/core';",
+      "a.ts:1: uses DfxHttpClient of '@dfx.swiss/core', not wallet-api",
+    ],
   ])('reports %s %s', (file, text, violation) => {
     expect(findViolations(file, text)).toContain(violation);
   });
 
   it.each([
     ['a.ts', "import { useWalletApi } from '@dfx.swiss/react';"],
-    ['a.ts', "import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';"],
+    ['wallet-client.ts', "import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';"],
     ['a.ts', "import type { DfxApiClient } from '@dfx.swiss/core';"],
     ['a.ts', "const link = 'https://mempool.space/tx/';"],
     ['passkey-dfx-account.ts', "import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';"],
+    ['passkey-dfx-account.ts', "import { WalletType, useWalletContext } from '../../../contexts/wallet.context';"],
+    ['passkey-desk.tsx', "import { useSettingsContext } from '../../../contexts/settings.context';"],
+    ['passkey-desk.tsx', "import PasskeyTxDetail from './passkey-tx-detail';"],
+    ['passkey-desk.tsx', "import type { Fiat } from '../../../hooks/blockchain-balance.hook';"],
+    ['a.ts', "import { useEffect } from 'react';"],
   ])('accepts %s %s', (file, text) => {
     expect(findViolations(file, text)).toEqual([]);
   });
