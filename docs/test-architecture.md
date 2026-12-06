@@ -1721,11 +1721,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
   stand-in, a helper whose status route fails (asks to plug in the YubiKey, continues by itself), a helper that refuses
   the signature with an error status (its own screen, asked again only with "Try again"), the end of the sign-in
-  token with "Sign in again", and the renewal shortly before the proof runs out. The self-registration runs through the
-  real API up to its attestation check: "Register this YubiKey" and "Register another YubiKey" fetch the stand-in's
-  `/attestation` (placeholder certificates), sign the API's enrollment challenge and send the registration, which the
-  API refuses with `HardwareKeyAttestationInvalid`, and no key is written. An accepted registration needs an
-  attestation the API trusts, which the stack cannot produce yet. The menu entries "Staff sign-in" (pending session)
+  token with "Sign in again", and the renewal shortly before the proof runs out. The self-registration runs for real:
+  every `scripts/up.sh` generates a fresh PIV attestation test chain in memory (`scripts/piv-test-chain.mjs`, never
+  committed) and passes its root certificate to the API, whose local environment alone trusts it, and its f9
+  certificate and key to the tests. The stand-in's `/attestation` then answers a slot certificate signed with that f9
+  key (`specs/fixtures/hardware-key-attestation.ts`), the API checks it and stores the key as Pending, another admin
+  approves it through the API, and the waiting screen signs in with it. With placeholder certificates the API refuses
+  the registration with `HardwareKeyAttestationInvalid` and writes no key, also after "Register another YubiKey". A
+  green run does not prove that a real YubiKey's attestation chains to a Yubico root. The menu entries "Staff sign-in" (pending session)
   and "Hardware keys" (proven admin) are clicked, not opened by URL. The
   last two move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not
   prove that the API refuses a token that ran out. The admin role check runs in every position: while the API

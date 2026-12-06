@@ -26,6 +26,7 @@ import {
   serveFakeHelper,
   tokenClaims,
 } from './fixtures/hardware-key';
+import { testChainAttestation } from './fixtures/hardware-key-attestation';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 
 // the screen of the gate (one per state); the staff screen behind it is hardware-key-gate-content
@@ -269,6 +270,39 @@ test.describe('Staff hardware-key login', () => {
       await expectComplianceDashboard(page);
       expect(staff.signed).toEqual(['login@api.dfx.swiss']);
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
+    test('registers the plugged-in YubiKey, waits for the approval and signs in with it', async ({ page }) => {
+      const { jwt, account } = await loginStaff(75);
+      const key = createFakeHardwareKey();
+      const serial = 31000000 + account;
+      const helper: FakeHelperState = { key, mode: 'ok', attestation: testChainAttestation(key, serial) };
+      const signed = await serveFakeHelper(page, helper);
+      // the actor of the approval is another admin, with a proven session of their own
+      const admin = await loginStaff(76);
+      const adminJwt = await proveAnyStaffSession(admin.jwt);
+
+      await confirmOnStaffSignIn(page, jwt);
+      await expect(page.getByRole('heading', { name: 'Register this YubiKey' })).toBeVisible({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Register this YubiKey' }).click();
+
+      // the API checked the attestation against this run's test chain and stored the key as Pending
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(GATE_SCREEN)).toContainText(key.fingerprint);
+      const stored = await queryOne<{ id: number; status: string; serial: string }>(
+        'SELECT id, status, serial FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
+        [account, key.fingerprint],
+      );
+      if (!stored) throw new Error('the registration stored no key');
+      expect(stored.status).toBe('Pending');
+      expect(Number(stored.serial)).toBe(serial);
+
+      await apiPut(`hardwareKey/${stored.id}/approve`, undefined, { jwt: adminJwt });
+
+      // the waiting screen checks again by itself and signs in with the approved key
+      await expectComplianceDashboard(page);
+      expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      await expect.poll(() => loginRecorded(stored.id)).toBe(true);
     });
 
     test('a registration the API refuses shows why and writes no key', async ({ page }) => {
