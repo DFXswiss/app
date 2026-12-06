@@ -541,13 +541,24 @@ describe('HardwareKeyGate', () => {
       ['HardwareKeyPending', 'Waiting for approval'],
       ['HardwareKeyRejected', 'Your YubiKey was not approved'],
       ['HardwareKeyRevoked', 'Your YubiKey was blocked'],
-    ])('%s leads to "%s"', async (code, title) => {
-      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, code));
+    ])('%s of the challenge leads to "%s"', async (code, title) => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, code));
       renderGate();
       await confirm();
 
       expect(await heading(title)).toBeInTheDocument();
     });
+
+    it.each(['HardwareKeyPending', 'HardwareKeyRejected', 'HardwareKeyRevoked'])(
+      '%s of the verification after an active status means an older key signed',
+      async (code) => {
+        mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, code));
+        renderGate();
+        await confirm();
+
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+      },
+    );
 
     it('offers the registration when the challenge finds no key of the account', async () => {
       mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));

@@ -57,6 +57,14 @@ export const HARDWARE_KEY_POLL_MS: Partial<Record<HardwareKeyGateStep, number>> 
   error: 15000,
 };
 
+// Refusals of the verification that name the state of the key that signed, not of the account's active key.
+const OTHER_KEY_CODES: string[] = [
+  HardwareKeyErrorCode.NOT_REGISTERED,
+  HardwareKeyErrorCode.PENDING,
+  HardwareKeyErrorCode.REJECTED,
+  HardwareKeyErrorCode.REVOKED,
+];
+
 // The answer of an attempt that a newer attempt replaced, or that ended with the gate.
 const STALE = Symbol('stale');
 
@@ -239,8 +247,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           } catch (e) {
             const code = (e as Partial<ApiError>)?.code;
             if (retry === 0 && code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
-            // the account has an active key (status above), so a valid signature of an unknown key is another YubiKey
-            if (code === HardwareKeyErrorCode.NOT_REGISTERED) return update({ step: 'wrong-key' });
+            // the account has an active key (status above): a valid signature of an unknown key, or of an older key of
+            // the account (pending, rejected, revoked), comes from another YubiKey than the active one
+            if (OTHER_KEY_CODES.includes(code as string)) return update({ step: 'wrong-key' });
             throw e;
           }
         }
