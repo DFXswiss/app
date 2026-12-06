@@ -45,6 +45,7 @@ import {
   createUser,
   trackRow,
 } from './fixtures/factories';
+import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1296,8 +1297,13 @@ test.describe('Compliance area (overview)', () => {
 
     // Provision the compliance wallet's role and staff KYC clearance. The browser logs in itself
     // below with the same wallet; the JWT returned here is deliberately not handed to the page.
-    const { userId } = await loginAs('Compliance');
+    const { userId, jwt: provisionedJwt } = await loginAs('Compliance');
     await ensureStaffKycComplete(userId);
+    // While the API requires the hardware-key proof, the browser's own login gives a pending token and the gate of
+    // /compliance asks for the YubiKey: the stand-in helper answers with the account's key, which loginAs planted.
+    const account = tokenClaims(provisionedJwt).account;
+    if (account == null) throw new Error('the compliance token has no account');
+    await serveFakeHelper(page, deterministicHardwareKey(`account-${account}`));
 
     const master = await createUser({ tag: 'cmp-pending-merge-master', kycLevel: 30, completePersonalData: true });
     const slave = await createUser({ tag: 'cmp-pending-merge-slave', kycLevel: 30, completePersonalData: true });
@@ -1348,7 +1354,11 @@ test.describe('Compliance area (overview)', () => {
     // Visitor path: compliance dashboard → quick link → pending merges.
     await page.goto('/compliance');
     await page.waitForLoadState('networkidle');
-    await expect(page.getByText('Quick links', { exact: true })).toBeVisible({ timeout: 20000 });
+    const quickLinks = page.getByText('Quick links', { exact: true });
+    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
+    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
+    if (await confirm.isVisible()) await confirm.click();
+    await expect(quickLinks).toBeVisible({ timeout: 20000 });
     await page.getByText('Pending Merges', { exact: true }).click();
 
     await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);

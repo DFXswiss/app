@@ -24,6 +24,7 @@ import {
   waitForRow,
   withDb,
 } from './fixtures';
+import { proveStaffSession } from './fixtures/hardware-key-proof';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -761,7 +762,8 @@ test.describe('KYC area e2e', () => {
     // createUser's returned jwt was minted before the role update above (see factories.ts createUser:
     // role is set via SQL after the initial signatureLogin); it still carries the old "User" role claim.
     // Re-login so the JWT reflects the elevated role, matching what loginAs() does for the same reason.
-    const staffJwt = await signatureLogin(staff.wallet);
+    // While the API requires the hardware-key proof, that login gives a pending token, proven as the starting session.
+    const staffJwt = await proveStaffSession(await signatureLogin(staff.wallet));
 
     await openScreen(page, '/kyc/log', staffJwt);
     await expect(page.getByText('UserData ID', { exact: true })).toBeVisible({ timeout: 15000 });

@@ -23,6 +23,45 @@ export const ROLE_WALLET_INDEX = {
   Partner: 7,
 } as const;
 
+/**
+ * HD wallet indices of hardware-key.spec.ts with the staff role of their case, one account per case. global.setup
+ * gives them that role and a verified name, so the API's staff KYC clearance (rebuilt every minute from the staff
+ * accounts with a verified name) keeps them.
+ */
+export const HARDWARE_KEY_STAFF_WALLETS = {
+  80: 'Compliance',
+  81: 'Compliance',
+  82: 'Admin',
+  83: 'Compliance',
+  84: 'Admin',
+  85: 'Compliance',
+  86: 'Admin',
+  87: 'Compliance',
+  88: 'Support',
+  89: 'Compliance',
+  90: 'Compliance',
+  91: 'Admin',
+  92: 'Compliance',
+  93: 'Compliance',
+  94: 'Compliance',
+  95: 'Compliance',
+  96: 'Compliance',
+  97: 'Compliance',
+  98: 'Compliance',
+  99: 'Compliance',
+  // 100 and above belong to the factory wallets (factories.ts)
+  70: 'Compliance',
+  71: 'Compliance',
+  72: 'Compliance',
+  73: 'Admin',
+  74: 'Compliance',
+  75: 'Compliance',
+  76: 'Admin',
+  77: 'Compliance',
+} as const;
+
+export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
+
 let testEmailCounter = 0;
 
 /** Build a unique test email so concurrent calls and separate process runs against the same DB

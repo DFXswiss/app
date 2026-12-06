@@ -155,7 +155,11 @@ const sections: PageSection[] = [
   },
   {
     title: 'Admin',
-    pages: [{ path: '/sitemap', label: 'Sitemap' }],
+    pages: [
+      { path: '/sitemap', label: 'Sitemap' },
+      { path: '/admin/hardware-keys', label: 'Hardware keys' },
+      { path: '/hardware-key', label: 'Staff sign-in' },
+    ],
   },
 ];
 
