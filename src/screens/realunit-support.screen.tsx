@@ -1,6 +1,6 @@
 import { SupportIssueInternalState, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { FilterSelect, GroupedIssueTable, IssueTable, TabButton } from 'src/components/support/issue-table';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -10,7 +10,6 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
 import { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
 import { countOpenIssueGroups, groupOpenIssues, typeLabel } from 'src/util/support-helpers';
-import type { JSX } from 'react';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
 type Tab = 'open' | PagedTab;

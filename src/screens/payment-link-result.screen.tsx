@@ -1,13 +1,12 @@
 import { PaymentLinkPaymentStatus } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PaymentStatusTile from 'src/components/pl/payment-status-tile';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
-import type { JSX } from 'react';
 
 export default function PaymentLinkResultScreen(): JSX.Element {
   const { params, closeServices } = useAppHandlingContext();

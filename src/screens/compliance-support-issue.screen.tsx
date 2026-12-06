@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -7,7 +7,6 @@ import { SupportIssueInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import type { JSX } from 'react';
 
 export default function ComplianceSupportIssueScreen(): JSX.Element {
   useComplianceGuard();

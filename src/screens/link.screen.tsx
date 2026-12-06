@@ -25,7 +25,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from '../components/error-hint';
 import { AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
@@ -38,7 +38,6 @@ import { APP_PARAM_URL_NAMES } from '../util/app-param-names';
 import { LOGIN_PARAMS } from '../util/login-params';
 import { loginRedirectParams } from '../util/login-redirect';
 import { relativeUrl } from '../util/utils';
-import type { JSX } from 'react';
 
 type ContactDataWithReturn = KycContactData & { redirectUri?: string };
 

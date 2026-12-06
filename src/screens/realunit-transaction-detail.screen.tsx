@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { useRealunitContext } from 'src/contexts/realunit.context';
@@ -8,7 +8,6 @@ import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export default function RealunitTransactionDetailScreen(): JSX.Element {
   useRealunitGuard();

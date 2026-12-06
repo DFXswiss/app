@@ -33,7 +33,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown, StyledSearchDropdown } from '../components/react19-dropdowns';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { BankAccountSelector } from 'src/components/order/bank-account-selector';
 import { AddressSwitch } from 'src/components/payment/address-switch';
@@ -65,7 +65,6 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { getKycErrorFromMessage } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
-import type { JSX } from 'react';
 
 enum Side {
   SPEND = 'SPEND',

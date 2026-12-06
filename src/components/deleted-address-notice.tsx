@@ -7,14 +7,13 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { Router } from '@remix-run/router';
-import { PropsWithChildren, useRef, useState, useSyncExternalStore } from 'react';
+import { PropsWithChildren, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { Service } from 'src/App';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { carriesLogin, isDeletedSessionAddress, shouldHoldForUser } from 'src/util/deleted-address';
 import { loginTarget } from 'src/util/login-redirect';
 import { relativeUrl } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface DeletedAddressGateProps extends PropsWithChildren {
   router: Router;

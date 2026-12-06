@@ -1,5 +1,4 @@
-import { ReactNode } from 'react';
-import type { JSX } from 'react';
+import { ReactNode, type JSX } from 'react';
 
 interface SummaryCardProps {
   label: string;

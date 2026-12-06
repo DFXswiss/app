@@ -1,6 +1,6 @@
 import { SupportIssueInternalState, SupportIssueType, useAuthContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
 import { ErrorHint } from 'src/components/error-hint';
 import { FilterSelect, GroupedIssueTable, IssueTable, TabButton } from 'src/components/support/issue-table';
@@ -13,7 +13,6 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { typeLabel, visibleDepartmentsForRole } from 'src/util/support-helpers';
 import { countOpenIssueGroups, groupOpenIssues } from 'src/util/support-stats';
-import type { JSX } from 'react';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
 // 'limit' is a dedicated view of the open limit-increase requests (same open states, same

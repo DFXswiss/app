@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useAccountReactivation, UserDataStatusInfo } from 'src/hooks/account-reactivation.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
-import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

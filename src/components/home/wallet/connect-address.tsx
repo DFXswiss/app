@@ -8,7 +8,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../../react19-dropdowns';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConnectProps } from 'src/components/home/connect-shared';
@@ -22,7 +22,6 @@ import { useReportDisplayedError } from 'src/hooks/report-displayed-error.hook';
 import { KnownRejectionType } from 'src/util/known-rejections';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { sortAddressesByBlockchain } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export const CustodyAssets = ['ZCHF', 'FPS', 'DEPSPresale'];
 

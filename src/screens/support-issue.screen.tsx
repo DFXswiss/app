@@ -29,7 +29,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../components/react19-dropdowns';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -46,7 +46,6 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
-import type { JSX } from 'react';
 
 const IssueReasons: { [t in SupportIssueType]: SupportIssueReason[] } = {
   [SupportIssueType.GENERIC_ISSUE]: [SupportIssueReason.OTHER],

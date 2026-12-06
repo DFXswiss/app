@@ -46,7 +46,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { StyledDropdown, StyledSearchDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useParams } from 'react-router-dom';
 import CoinTracking from 'src/components/cointracking';
@@ -66,7 +66,6 @@ import { getStoredPaymentDetailErrorMessage } from '../util/personal-iban';
 import { canOpenInvoice, revealInvoicePdf } from '../util/transaction-invoice';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from '../util/utils';
 import { ZipValidation } from '../util/validation-rules';
-import type { JSX } from 'react';
 
 export enum ExportType {
   COMPACT = 'Compact',

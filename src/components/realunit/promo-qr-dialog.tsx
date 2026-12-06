@@ -1,7 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import QRCode from 'react-qr-code';
 import { downloadQrRaster, downloadQrSvg, promoQrFilename } from 'src/util/promo-landing-url';
-import type { JSX } from 'react';
 
 interface PromoQrDialogProps {
   code: string;

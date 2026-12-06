@@ -6,7 +6,7 @@ import {
   StyledInfoText,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { RiExternalLinkFill } from 'react-icons/ri';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -14,7 +14,6 @@ import { getStoredPaymentDetailErrorMessage } from 'src/util/personal-iban';
 import { revealInvoicePdf } from 'src/util/transaction-invoice';
 import { ErrorHint } from '../error-hint';
 import { QrBasic } from './qr-code';
-import type { JSX } from 'react';
 
 interface GiroCodeProps {
   /** When absent, the QR image is unavailable (fail-closed rewrite) but the PDF invoice stays available. */

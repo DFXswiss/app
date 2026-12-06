@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { BuyVolumeChart } from 'src/components/realunit/buy-volume-chart';
 import { HolderCountChart } from 'src/components/realunit/holder-count-chart';
@@ -10,7 +10,6 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Timeframe } from 'src/util/chart';
-import type { JSX } from 'react';
 
 export default function RealunitInsightsScreen(): JSX.Element {
   useRealunitGuard();

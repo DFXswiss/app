@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { BankDataAlternative, BankDataInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { statusBadge } from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
 import { StaffIdentityBlock } from './staff-identity';
-import type { JSX } from 'react';
 
 interface BankDataReviewPanelProps {
   bankDatas: BankDataInfo[];

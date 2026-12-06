@@ -18,13 +18,12 @@ import {
   StyledSpacer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import React, { useState } from 'react';
+import React, { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useNavigation } from '../../hooks/navigation.hook';
 import { ErrorHint } from '../error-hint';
-import type { JSX } from 'react';
 
 interface AddBankAccountProps {
   onSubmit: (bankAccount: BankAccount) => void;

@@ -1,6 +1,6 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
@@ -47,7 +47,6 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
-import type { JSX } from 'react';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
 type WelcomeOrigin = 'choice' | 'unknown';

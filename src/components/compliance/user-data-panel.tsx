@@ -1,5 +1,5 @@
 import { useAuthContext } from '@dfx.swiss/react';
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState, type JSX } from 'react';
 import { useInRouterContext } from 'react-router-dom';
 import { AccountAccessToggles } from 'src/components/compliance/account-access-toggles';
 import { AccountMergeEditor } from 'src/components/compliance/account-merge-editor';
@@ -20,7 +20,6 @@ import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName
 import { canManageOnboardingFee } from 'src/util/onboarding-fee.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
-import type { JSX } from 'react';
 
 interface UserDataPanelProps {
   userData: UserDataDetail;

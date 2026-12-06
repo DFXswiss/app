@@ -1,5 +1,5 @@
 import { ApiError, PaymentLink, PaymentLinkPaymentStatus, useApi } from '@dfx.swiss/react';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ExtendedPaymentLinkStatus,
@@ -9,7 +9,6 @@ import {
 } from 'src/dto/payment-link.dto';
 import { Lnurl } from 'src/util/lnurl';
 import { fetchJson, url } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface PaymentPosContextType {
   isLoading: boolean;

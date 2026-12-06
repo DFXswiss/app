@@ -1,6 +1,6 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type JSX } from 'react';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
 import { RecallModal } from 'src/components/compliance/recall-modal';
@@ -17,7 +17,6 @@ import {
 } from 'src/hooks/compliance.hook';
 import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } from 'src/util/compliance-helpers';
 import { PdfLang } from 'src/util/pdf/support-pdf-common';
-import type { JSX } from 'react';
 
 interface TransactionsTableProps {
   transactions: TransactionInfo[];

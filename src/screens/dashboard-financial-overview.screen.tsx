@@ -1,6 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { AgeBadge } from 'src/components/dashboard/age-badge';
 import { BalanceBarChart } from 'src/components/dashboard/latest-balance-bar-chart';
 import { SummaryCard } from 'src/components/dashboard/summary-card';
@@ -11,7 +11,6 @@ import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { getFromDateByTimeframe, isDailySample, Timeframe, TimeRange } from 'src/util/chart';
 import { formatChfOrDash } from 'src/util/utils';
-import type { JSX } from 'react';
 
 const TIMEFRAME_OPTIONS = [
   Timeframe.DAY,

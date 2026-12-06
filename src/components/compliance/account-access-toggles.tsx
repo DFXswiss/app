@@ -1,11 +1,10 @@
 import { useAuthContext } from '@dfx.swiss/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { type AccountAccessInfo, useAccountAccess } from 'src/hooks/account-access.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { canManageAccountAccess, isOnboardingIncomplete, VIP_ROLE } from 'src/util/account-access.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
-import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

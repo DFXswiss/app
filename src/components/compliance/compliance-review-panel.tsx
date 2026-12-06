@@ -1,11 +1,10 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState, type JSX } from 'react';
 import { KycFile, KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { extractLegalEntity, statusBadge, todayAsString } from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
 import { CheckItemConfig } from './compliance-review-configs';
 import { StaffIdentityBlock } from './staff-identity';
-import type { JSX } from 'react';
 
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 

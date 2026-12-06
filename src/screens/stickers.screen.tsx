@@ -12,7 +12,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../components/react19-dropdowns';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -22,7 +22,6 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { downloadFile, filenameDateFormat, url } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface StickerConfig {
   id: string;

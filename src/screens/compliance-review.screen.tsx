@@ -1,6 +1,6 @@
 import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ComplianceReviewHeader } from 'src/components/compliance/compliance-review-header';
 import {
@@ -22,7 +22,6 @@ import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
-import type { JSX } from 'react';
 
 function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
   return kycSteps.filter((s) => s.name === stepName).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];

@@ -7,11 +7,10 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectError } from '../connect-shared';
-import type { JSX } from 'react';
 
 const MAX_CODE_ATTEMPTS = 5;
 const CODE_VALIDITY_MS = 10 * 60 * 1000;

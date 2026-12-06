@@ -7,7 +7,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../../react19-dropdowns';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { BitcoinAddressType } from '../../../config/key-path';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -24,7 +24,6 @@ import {
   ConnectInstructions,
   ConnectProps,
 } from '../connect-shared';
-import type { JSX } from 'react';
 
 interface Props extends ConnectProps {
   wallet: LedgerWallet;

@@ -8,10 +8,9 @@ import {
   StyledButtonWidth,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import { useSettingsContext } from '../../contexts/settings.context';
-import type { JSX } from 'react';
 
 // TODO (later): Refactor completion components into a common component
 // See buy-completion.tsx, sell-completion.tsx & swap-completion.tsx

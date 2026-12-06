@@ -1,6 +1,6 @@
 import { useAuthContext, UserRole } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -11,7 +11,6 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { quoteIsDeactivated } from 'src/dto/realunit.dto';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 const CONFIRM_PAYMENT_ROLES = [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE];
 

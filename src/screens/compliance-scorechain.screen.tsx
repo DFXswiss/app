@@ -1,6 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
@@ -17,7 +17,6 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useScorechain } from 'src/hooks/scorechain.hook';
 import { boolBadge, formatDateTime } from 'src/util/compliance-helpers';
 import { isSentinelSeverity, parseScorechainHighlight, screeningMatchesHighlight } from 'src/util/scorechain.util';
-import type { JSX } from 'react';
 
 // Risk-band text colors. Sentinels (NoCoverage/NotFound/NotSupported) are handled separately as neutral.
 const severityTextColors: Record<string, string> = {

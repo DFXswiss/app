@@ -1,6 +1,5 @@
-import { PropsWithChildren, useEffect, useRef } from 'react';
+import { PropsWithChildren, useEffect, useRef, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import type { JSX } from 'react';
 
 // The dialog is focused on open unless a child, such as an auto-focused field, already has the cursor.
 export function focusSheetUnlessInside(node: HTMLElement | null): void {

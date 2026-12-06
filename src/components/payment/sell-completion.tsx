@@ -11,14 +11,13 @@ import {
   StyledHorizontalStack,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useWindowContext } from 'src/contexts/window.context';
 import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { blankedAddress } from '../../util/utils';
 import { SimulatePayout } from './test-simulation';
-import type { JSX } from 'react';
 
 interface SellCompletionProps {
   paymentInfo: Sell;

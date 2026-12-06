@@ -1,6 +1,15 @@
 import { Blockchain, useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { DfxIcon, IconVariant, SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, PropsWithChildren, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Fragment,
+  PropsWithChildren,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
@@ -22,7 +31,6 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { loginTarget } from '../util/login-redirect';
 import { Stack } from '../util/stack';
-import type { JSX } from 'react';
 
 export default function HomeScreen(): JSX.Element {
   const { key, pathname } = useLocation();

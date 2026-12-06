@@ -1,12 +1,11 @@
 import { SpinnerSize, StyledLoadingSpinner, StyledSearchInput } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { RealUnitCodeKind, RealUnitManualReviewStatus, RealUnitReferralRelation } from 'src/dto/realunit-referral.dto';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 import { REVIEW_STATUS_LABEL } from 'src/util/referral-labels';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface ReferralRelationsProps {
   kind: RealUnitCodeKind;

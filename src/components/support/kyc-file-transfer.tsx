@@ -1,9 +1,8 @@
 import { useAuthContext, UserRole } from '@dfx.swiss/react';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboard } from 'src/hooks/support-dashboard.hook';
-import type { JSX } from 'react';
 
 // Survives unmount: ticket switch remounts this component (`key={id}` + spinner), and a PUT
 // started on A must still block a second transfer after A→B→A. Notify so a remount during the

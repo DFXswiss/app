@@ -8,9 +8,8 @@ import {
   StyledDataTableRow,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import type { JSX } from 'react';
 
 interface Item {
   key: string | number;

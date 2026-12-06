@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { RefUserKycClearResult, useRefUserKycClear } from 'src/hooks/ref-user-kyc.hook';
-import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

@@ -15,12 +15,11 @@ import {
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useStore } from '../hooks/store.hook';
 import { useAppHandlingContext } from './app-handling.context';
-import type { JSX } from 'react';
 
 const ValidationErrors: Record<string, string> = {
   required: 'Mandatory field',

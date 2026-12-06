@@ -1,6 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { CallQueueSummaryEntry } from '@dfx.swiss/react';
@@ -9,7 +9,6 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { callQueueLabel } from 'src/util/call-queue.util';
-import type { JSX } from 'react';
 
 export default function ComplianceCallQueuesScreen(): JSX.Element {
   useComplianceGuard();

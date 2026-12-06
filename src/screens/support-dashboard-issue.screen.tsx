@@ -1,6 +1,6 @@
 import { Department, SupportIssueInternalState, useAuthContext, UserRole } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { LimitRequestDecisionForm } from 'src/components/compliance/limit-request-decision-form';
@@ -31,7 +31,6 @@ import { writeDraft } from 'src/util/support-draft';
 import { detectPlaceholders, requiresArraySelection, resolvePlaceholders } from 'src/util/template-placeholders';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();

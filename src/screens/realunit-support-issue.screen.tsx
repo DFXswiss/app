@@ -1,6 +1,6 @@
 import { SupportIssueInternalState } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { ErrorHint } from 'src/components/error-hint';
@@ -20,7 +20,6 @@ import { isSendShortcut } from 'src/util/message-composer';
 import { writeDraft } from 'src/util/support-draft';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export default function RealunitSupportIssueScreen(): JSX.Element {
   useRealunitGuard();

@@ -1,6 +1,6 @@
 import { SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
@@ -11,7 +11,6 @@ import { ASSIGNABLE_DEPARTMENTS, UserSearchResult, useSupportDashboard } from 's
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { toBase64 } from 'src/util/utils';
-import type { JSX } from 'react';
 
 const ISSUE_TYPES = Object.values(SupportIssueType);
 const ISSUE_REASONS = Object.values(SupportIssueReason);

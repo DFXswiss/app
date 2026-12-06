@@ -1,14 +1,6 @@
 import { Blockchain, Buy, Sell, Swap, useSessionContext } from '@dfx.swiss/react';
 import { Router } from '@remix-run/router';
-import {
-  PropsWithChildren,
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
@@ -17,7 +9,6 @@ import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
 import { launchCredentials } from '../util/session-renewal';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
-import type { JSX } from 'react';
 
 const HAND_OFF_BUSY_MS = 3000;
 

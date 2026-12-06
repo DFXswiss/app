@@ -1,7 +1,7 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Router } from '@remix-run/router';
-import { ComponentType, Suspense, lazy, useRef } from 'react';
+import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import { LayoutWrapper } from './components/layout-wrapper';
@@ -19,7 +19,6 @@ import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
-import type { JSX } from 'react';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 

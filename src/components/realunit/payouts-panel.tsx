@@ -6,7 +6,7 @@ import {
   StyledButtonWidth,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -14,7 +14,6 @@ import { RealUnitAdminPayout, RealUnitLegalBasis } from 'src/dto/realunit-referr
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 import { downloadCsv, toSemicolonCsv } from 'src/util/semicolon-csv';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 const CSV_HEADERS = [
   'Datum',

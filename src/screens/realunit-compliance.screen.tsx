@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -16,7 +16,6 @@ import {
   isBalanceFilter,
   isInsiderFilter,
 } from 'src/util/realunit-customer-filter';
-import type { JSX } from 'react';
 
 type PendingConfirm = { type: 'row'; id: number } | { type: 'all' };
 

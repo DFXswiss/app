@@ -37,7 +37,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown, StyledSearchDropdown } from '../components/react19-dropdowns';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-buy';
 import { useWindowContext } from 'src/contexts/window.context';
@@ -81,7 +81,6 @@ import {
   isVerifiedYapealPersonalIbanResponse,
   personalIbanMismatchSentence,
 } from '../util/personal-iban';
-import type { JSX } from 'react';
 
 enum Side {
   SPEND = 'SPEND',

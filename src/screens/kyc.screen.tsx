@@ -69,7 +69,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { StyledDropdown, StyledDropdownMultiChoice, StyledSearchDropdown } from '../components/react19-dropdowns';
 import SumsubWebSdk from '@sumsub/websdk-react';
-import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
+import { ReactNode, RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import { isMobile } from 'react-device-detect';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
@@ -102,7 +102,6 @@ import {
   normalizeApostrophes,
 } from '../util/validation-rules';
 import { IframeMessageType } from './kyc-redirect.screen';
-import type { JSX } from 'react';
 
 enum Mode {
   KYC = 'KYC',

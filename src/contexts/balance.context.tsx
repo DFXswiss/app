@@ -1,8 +1,7 @@
 import { Asset, useAsset } from '@dfx.swiss/react';
-import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useState, type JSX } from 'react';
 import { useStore } from '../hooks/store.hook';
 import { isDefined } from '../util/utils';
-import type { JSX } from 'react';
 
 export interface AssetBalance {
   asset: Asset;

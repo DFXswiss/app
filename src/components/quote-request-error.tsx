@@ -1,10 +1,9 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useNavigation } from '../hooks/navigation.hook';
 import { ErrorHint } from './error-hint';
-import type { JSX } from 'react';
 
 // Stored in a screen's error state in place of the raw API message when a quote request is
 // rejected with 401: a retry would resend the rejected request, so the customer signs in again.

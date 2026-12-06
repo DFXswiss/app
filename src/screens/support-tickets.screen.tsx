@@ -9,7 +9,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { MdKeyboardArrowRight } from 'react-icons/md';
 import { ErrorHint } from 'src/components/error-hint';
 import { IssueReasonLabels, IssueTypeLabels } from 'src/config/labels';
@@ -18,7 +18,6 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { formatSwissDate } from '../util/utils';
-import type { JSX } from 'react';
 
 export default function SupportTicketsScreen(): JSX.Element {
   useUserGuard('/login');

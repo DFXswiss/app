@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type JSX } from 'react';
 import { MdClose } from 'react-icons/md';
 import { TemplateComposer } from 'src/components/support-templates/template-composer';
 import { TemplateList } from 'src/components/support-templates/template-list';
@@ -6,7 +6,6 @@ import { ErrorHint } from 'src/components/error-hint';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { SupportIssueTemplateInfo, useTemplateOnlyOwn, useTemplates } from 'src/hooks/support-templates.hook';
-import type { JSX } from 'react';
 
 export default function TemplatesScreen(): JSX.Element {
   useSupportDashboardGuard();

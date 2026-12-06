@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { useRealunitContext } from 'src/contexts/realunit.context';
@@ -9,7 +9,6 @@ import { useRealunitQuotesGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export default function RealunitQuotesScreen(): JSX.Element {
   useRealunitQuotesGuard();

@@ -1,4 +1,4 @@
-import { ChangeEvent, useRef, useState } from 'react';
+import { ChangeEvent, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
@@ -10,7 +10,6 @@ import {
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { toBase64 } from 'src/util/utils';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
-import type { JSX } from 'react';
 
 interface Props {
   limitRequestId: number;

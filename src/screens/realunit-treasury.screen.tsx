@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { QrCopy } from 'src/components/payment/qr-code';
 import { RealunitBuyLimitPanel } from 'src/components/realunit/buy-limit-panel';
@@ -10,7 +10,6 @@ import { RealUnitPrizeWallet } from 'src/dto/realunit-referral.dto';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
-import type { JSX } from 'react';
 
 export default function RealunitTreasuryScreen(): JSX.Element {
   useRealunitGuard();

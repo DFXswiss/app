@@ -1,5 +1,5 @@
 import { useAuthContext } from '@dfx.swiss/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { NavigateFunction } from 'react-router-dom';
 import { KycStepInfo, useCompliance, UserInfo } from 'src/hooks/compliance.hook';
 import { formatDate, statusBadge } from 'src/util/compliance-helpers';
@@ -12,7 +12,6 @@ import {
 import { canEditUsedRef, usedRefGroups } from 'src/util/used-ref.util';
 import { RecommendationReset } from './recommendation-reset';
 import { UsedRefEditor } from './used-ref-editor';
-import type { JSX } from 'react';
 
 interface RecommendationPanelProps {
   kycSteps: KycStepInfo[];

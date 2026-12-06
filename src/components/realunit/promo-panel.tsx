@@ -1,12 +1,11 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { PromoQrDialog } from 'src/components/realunit/promo-qr-dialog';
 import { RealUnitPromoCode } from 'src/dto/realunit-referral.dto';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 import { formatPromoDate, promoCodeList, promoCodeStatus, PromoCodeStatus } from 'src/util/promo-code-status';
 import { promoLandingUrl } from 'src/util/promo-landing-url';
-import type { JSX } from 'react';
 
 const STATUS_BADGE: Record<PromoCodeStatus, string> = {
   [PromoCodeStatus.ACTIVE]: 'bg-dfxGreen-100/20 text-dfxGreen-300',

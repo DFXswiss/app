@@ -1,11 +1,10 @@
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { ComplianceUserData, IpLogInfo, KycFile, KycStepInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { display, formatBirthday, refName, statusBadge, todayAsString } from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
 import { renderResultTable } from './compliance-review-panel';
 import { StaffIdentityBlock } from './staff-identity';
-import type { JSX } from 'react';
 
 interface IdentPanelProps {
   data: ComplianceUserData;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { NavigateFunction } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import type { UserInfo } from 'src/hooks/compliance.hook';
@@ -6,7 +6,6 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { USED_REF_PATTERN, useUsedRef } from 'src/hooks/used-ref.hook';
 import { usedRefGroups } from 'src/util/used-ref.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
-import type { JSX } from 'react';
 
 interface Props {
   userDataId: string;

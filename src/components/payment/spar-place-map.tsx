@@ -1,8 +1,7 @@
 import { Map, Marker, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import type { JSX } from 'react';
 
 // Webpack rewrites MapLibre's default worker URL to a chunk that never loads,
 // so vector tiles never arrive. The file is copied into public/ at startup.

@@ -1,6 +1,6 @@
 import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { WalletSwitchError } from 'src/util/wallet-switch-error';
 import { BitcoinAddressType } from '../../config/key-path';
 import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } from '../../contexts/wallet.context';
@@ -8,7 +8,6 @@ import { AbortError } from '../../util/abort-error';
 import { Account, ConnectContentProps, ConnectProps } from './connect-shared';
 import { InstallHint } from './install-hint';
 import { SignHint } from './sign-hint';
-import type { JSX } from 'react';
 
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;

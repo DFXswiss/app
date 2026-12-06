@@ -11,7 +11,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledSearchDropdown } from '../react19-dropdowns';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
@@ -21,7 +21,6 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionRefundData, useCompliance } from 'src/hooks/compliance.hook';
 import { mapRefundApiError } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
-import type { JSX } from 'react';
 
 interface ChargebackModalProps {
   readonly isOpen: boolean;

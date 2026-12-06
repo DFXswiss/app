@@ -34,7 +34,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RecommendationsSection } from 'src/components/account/recommendations-section';
 import { KycStatus } from 'src/components/kyc-status';
@@ -58,7 +58,6 @@ import {
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
-import type { JSX } from 'react';
 
 function formatAddress(address: NonNullable<UserProfile['address']>): string {
   return [

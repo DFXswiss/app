@@ -7,14 +7,13 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { WalletType } from 'src/contexts/wallet.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useDeferredPromise } from '../../../hooks/deferred-promise.hook';
 import { QrCopy } from '../../payment/qr-code';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
-import type { JSX } from 'react';
 
 // the API's cleanup job removes LNURL challenges once they are older than 5 minutes; keep in sync with the API
 const LNURL_CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;

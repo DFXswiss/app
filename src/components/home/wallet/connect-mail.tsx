@@ -7,7 +7,7 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation } from 'react-router-dom';
 import { useAppParams } from 'src/hooks/app-params.hook';
@@ -20,7 +20,6 @@ import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../ut
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import ConnectMailCode from './connect-mail-code';
-import type { JSX } from 'react';
 
 interface FormData {
   mail: string;

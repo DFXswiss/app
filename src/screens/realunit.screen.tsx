@@ -1,5 +1,5 @@
 import { CopyButton, IconColor, SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { PayoutsPanel } from 'src/components/realunit/payouts-panel';
 import { useRealunitContext } from 'src/contexts/realunit.context';
@@ -10,7 +10,6 @@ import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 const thClass = 'px-3 py-2 text-left text-xs font-semibold text-dfxBlue-800 whitespace-nowrap bg-dfxGray-300';
 const tdClass = 'px-3 py-2 text-left text-sm text-dfxBlue-800 whitespace-nowrap';

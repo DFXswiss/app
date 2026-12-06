@@ -1,10 +1,9 @@
 import { Blockchain } from '@dfx.swiss/react';
-import type { RefObject } from 'react';
+import type { RefObject, JSX } from 'react';
 import { BitcoinAddressType } from '../../config/key-path';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { useReportDisplayedError } from '../../hooks/report-displayed-error.hook';
-import type { JSX } from 'react';
 
 export type Account =
   | {

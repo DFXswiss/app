@@ -42,7 +42,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { StyledDropdown, StyledDropdownMultiChoice, StyledSearchDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -61,7 +61,6 @@ import { Lnurl } from 'src/util/lnurl';
 import { blankedAddress, formatLocationAddress, isEmpty, removeNullFields, url } from 'src/util/utils';
 import { ErrorHint } from '../components/error-hint';
 import { StyledLinkButton } from '../components/styled-link-button';
-import type { JSX } from 'react';
 
 interface FormData {
   routeId: RouteIdSelectData;

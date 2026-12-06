@@ -1,8 +1,7 @@
-import { PropsWithChildren, useRef } from 'react';
+import { PropsWithChildren, useRef, type JSX } from 'react';
 import { LayoutConfigProvider } from '../contexts/layout-config.context';
 import { LayoutContextProvider } from '../contexts/layout.context';
 import { Layout } from './layout';
-import type { JSX } from 'react';
 
 export function LayoutWrapper({ children }: PropsWithChildren): JSX.Element {
   const modalRootRef = useRef<HTMLDivElement | null>(null);

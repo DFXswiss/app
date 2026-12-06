@@ -1,10 +1,9 @@
 import { Form, StyledDropdown } from '@dfx.swiss/react-components';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { CustodyAccount } from 'src/dto/safe.dto';
 import { canActOn } from 'src/util/safe-account';
-import type { JSX } from 'react';
 
 interface AccountSelectorFormData {
   account: CustodyAccount;

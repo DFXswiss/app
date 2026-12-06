@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import {
@@ -15,7 +15,6 @@ import { formatDateTime } from 'src/util/compliance-helpers';
 import { BilingualContentEditor, BilingualContentEditorHandle } from './bilingual-content-editor';
 import { CharRemainingHint } from './char-remaining-hint';
 import { TokenPickerPanel } from './token-picker-panel';
-import type { JSX } from 'react';
 
 interface Props {
   templates: SupportIssueTemplateInfo[];

@@ -15,7 +15,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -23,7 +23,6 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { LOGIN_PARAMS } from 'src/util/login-params';
 import { launchCredentials } from 'src/util/session-renewal';
-import type { JSX } from 'react';
 
 // The answers the API gives for a request that can no longer be confirmed or rejected.
 const EXPIRED_MESSAGE = 'Merge request is expired';

@@ -1,8 +1,7 @@
 import { StyledButton, StyledButtonColor, StyledButtonSize, StyledButtonWidth } from '@dfx.swiss/react-components';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
-import type { JSX } from 'react';
 
 interface BuyLimitPanelProps {
   translate: (ns: string, key: string) => string;

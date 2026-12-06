@@ -1,6 +1,6 @@
 import { CallQueue, CallQueueItem, useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -15,7 +15,6 @@ import {
   isPastDeadline,
 } from 'src/util/call-queue.util';
 import { formatSwissDate } from 'src/util/utils';
-import type { JSX } from 'react';
 
 function isCallQueue(value: string | undefined): value is CallQueue {
   return value != null && (Object.values(CallQueue) as string[]).includes(value);

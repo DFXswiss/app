@@ -1,4 +1,4 @@
-import { PropsWithChildren, createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { PropsWithChildren, createContext, useCallback, useContext, useMemo, useRef, useState, type JSX } from 'react';
 import {
   AccountHistory,
   AccountSummary,
@@ -17,7 +17,6 @@ import {
 } from 'src/dto/realunit.dto';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
 import { Timeframe } from 'src/util/chart';
-import type { JSX } from 'react';
 
 const RealunitContext = createContext<RealunitContextInterface>(undefined as any);
 

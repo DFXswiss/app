@@ -1,9 +1,8 @@
 import { StyledButton, StyledButtonColor, StyledButtonSize, StyledButtonWidth } from '@dfx.swiss/react-components';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { RealUnitPrizeWalletAlert, RealUnitPrizeWalletAlertAsset } from 'src/dto/realunit-referral.dto';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
-import type { JSX } from 'react';
 
 interface PrizeWalletAlertPanelProps {
   translate: (ns: string, key: string) => string;

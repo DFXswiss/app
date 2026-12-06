@@ -11,12 +11,11 @@ import {
   StyledTabContainer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { getOfferableCollectionIban, toCollectionIbanGiroCode } from '../../util/personal-iban';
 import { PaymentQrCode } from './payment-qr-code';
-import type { JSX } from 'react';
 
 interface PaymentInformationContentProps {
   info: Buy;

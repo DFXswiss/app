@@ -7,7 +7,7 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -23,7 +23,6 @@ import {
   parseOnboardingFeeAmount,
 } from 'src/util/onboarding-fee.util';
 import { formatChf as formatSwissNumber } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface AssignFormData {
   address: string;

@@ -23,7 +23,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { StyledDropdown, StyledDropdownMultiChoice } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import ActionableList from 'src/components/actionable-list';
@@ -42,7 +42,6 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { blankedAddress, sortAddressesByBlockchain } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface FormData {
   language: Language;

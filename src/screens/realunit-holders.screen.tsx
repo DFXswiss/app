@@ -6,7 +6,7 @@ import {
   StyledButtonWidth,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { AdminHolder, HolderRegistration, PageInfo, PaginationDirection } from 'src/dto/realunit.dto';
 import { useClipboard } from 'src/hooks/clipboard.hook';
@@ -15,7 +15,6 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
 import { blankedAddress } from 'src/util/utils';
-import type { JSX } from 'react';
 
 const emptyPageInfo: PageInfo = {
   hasNextPage: false,

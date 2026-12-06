@@ -1,7 +1,6 @@
-import { PropsWithChildren, useEffect, useRef, useState } from 'react';
+import { PropsWithChildren, useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useLayoutContext } from 'src/contexts/layout.context';
-import type { JSX } from 'react';
 
 interface ModalProps extends PropsWithChildren {
   isOpen: boolean;

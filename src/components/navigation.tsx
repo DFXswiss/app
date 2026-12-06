@@ -10,7 +10,15 @@ import {
   StyledButtonWidth,
   StyledLink,
 } from '@dfx.swiss/react-components';
-import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
+import {
+  forwardRef,
+  MouseEventHandler,
+  PropsWithChildren,
+  SetStateAction,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+} from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
 import { Urls } from '../config/urls';
@@ -23,7 +31,6 @@ import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
-import type { JSX } from 'react';
 
 interface BackButtonProps extends PropsWithChildren {
   onBack?: () => void;

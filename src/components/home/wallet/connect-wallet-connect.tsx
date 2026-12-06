@@ -8,7 +8,7 @@ import {
   StyledSearchInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { WalletType } from 'src/contexts/wallet.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useResizeObserver } from '../../../hooks/resize-observer.hook';
@@ -16,7 +16,6 @@ import { DeepWallet, useWalletConnect } from '../../../hooks/wallets/wallet-conn
 import { QrCopy } from '../../payment/qr-code';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
-import type { JSX } from 'react';
 
 export default function ConnectWalletConnect(props: ConnectProps): JSX.Element {
   const { connect, signMessage, wallets } = useWalletConnect();

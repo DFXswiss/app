@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { NoteComposer } from 'src/components/compliance/note-composer';
 import { NoteList } from 'src/components/compliance/note-list';
@@ -7,7 +7,6 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { SupportNoteInfo, SupportNoteScope, SupportNoteUser, useCompliance } from 'src/hooks/compliance.hook';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import type { JSX } from 'react';
 
 type Scope = Extract<SupportNoteScope, 'All' | 'Free'>;
 

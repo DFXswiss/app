@@ -1,5 +1,5 @@
 import { AmlReason, CallQueue, CheckStatus, useAuthContext } from '@dfx.swiss/react';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import type { ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -17,7 +17,6 @@ import { hasNameCheckUnavailable } from 'src/util/name-check.util';
 import { hasRefUserKycHold } from 'src/util/ref-user-kyc.util';
 import { hasScorechainHighRisk, scorechainHighlightValue, scorechainHold } from 'src/util/scorechain.util';
 import { formatSwissDate } from 'src/util/utils';
-import type { JSX } from 'react';
 
 function callQueueForReason(reason: string | undefined): CallQueue | undefined {
   return reason && (Object.values(CallQueue) as string[]).includes(reason) ? (reason as CallQueue) : undefined;

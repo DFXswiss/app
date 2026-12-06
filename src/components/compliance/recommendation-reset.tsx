@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { KycStepInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { buildKycLogMessage } from 'src/util/compliance-helpers';
 import { RESET_RECOMMENDATION_STATUS, recommendationResetComment } from 'src/util/recommendation-step.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
-import type { JSX } from 'react';
 
 interface Props {
   userDataId: string;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import type { UserInfo } from 'src/hooks/compliance.hook';
 import { useOnboardingFee } from 'src/hooks/onboarding-fee.hook';
@@ -12,7 +12,6 @@ import {
 } from 'src/util/onboarding-fee.util';
 import { formatChf as formatSwissNumber } from 'src/util/utils';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
-import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

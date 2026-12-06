@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { isInlinePreviewType, normalizeContentType, PDF_TYPE } from 'src/util/safe-file-preview';
-import type { JSX } from 'react';
 
 interface FilePreviewPanelProps {
   // url is absent when the file is no inline type (see createFilePreview): only Download is offered

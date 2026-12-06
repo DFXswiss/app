@@ -1,6 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type JSX } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { PendingMergeAccount, PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { useCompliance } from 'src/hooks/compliance.hook';
@@ -8,7 +8,6 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDateTime } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export default function CompliancePendingMergesScreen(): JSX.Element {
   useComplianceGuard();

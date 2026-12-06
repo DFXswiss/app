@@ -1,9 +1,8 @@
 import { KycStatus } from '@dfx.swiss/react';
-import { ReactNode, useRef, useState } from 'react';
+import { ReactNode, useRef, useState, type JSX } from 'react';
 import { KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { buildAddress, display, extractLegalEntity, formatBirthday, refName } from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
-import type { JSX } from 'react';
 
 interface ComplianceReviewHeaderProps {
   userData: UserDataDetail;

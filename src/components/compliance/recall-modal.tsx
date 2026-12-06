@@ -8,7 +8,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../react19-dropdowns';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
@@ -16,7 +16,6 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RecallReason } from 'src/dto/recall.dto';
 import { useCompliance } from 'src/hooks/compliance.hook';
-import type { JSX } from 'react';
 
 interface RecallModalProps {
   readonly isOpen: boolean;
