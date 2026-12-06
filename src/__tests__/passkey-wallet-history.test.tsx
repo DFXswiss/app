@@ -49,7 +49,9 @@ describe('Passkey wallet history', () => {
     const title = screen.getByText('Transaction 0');
     const row = title.parentElement?.parentElement;
     expect(row?.querySelector('svg path')).toHaveAttribute('d', path);
-    expect(row?.querySelector('svg')?.parentElement).toHaveClass('bg-dfxGray-300', 'rounded-[10px]');
+    expect(row?.querySelector('svg')).toHaveAttribute('stroke-width', '1.75');
+    expect(row?.querySelector('svg')?.parentElement).toHaveClass('h-10', 'w-10', 'bg-dfxGray-300', 'rounded-[12px]');
+    expect(row).toHaveClass('min-h-[64px]', 'items-center', 'gap-3', 'grid-cols-[40px_minmax(0,1fr)_auto]', 'py-3');
     const value = screen.getByText(amount);
     expect(value).toHaveClass('font-semibold');
     if (color) expect(value).toHaveClass(color);
@@ -59,6 +61,8 @@ describe('Passkey wallet history', () => {
   it('shows that history is not available without a source and an honest empty state', () => {
     const { container, rerender } = render(<PasskeyWalletHistory />);
     expect(screen.getByText('Not available yet')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'History' })).toHaveClass('mt-[32px]');
+    expect(screen.getByRole('heading', { name: 'History' })).toHaveClass('text-[20px]', 'font-bold', 'leading-[1.3]');
     expect(screen.queryByLabelText('Loading transactions')).toBeNull();
     expect(container.querySelector('.animate-pulse')).toBeNull();
     rerender(<PasskeyWalletHistory history={{ items: [], hasMore: false, loadMore: async () => undefined }} />);
@@ -162,8 +166,11 @@ describe('Passkey wallet history', () => {
         />,
       );
       expect(screen.getByText('Payout pending')).toBeInTheDocument();
-      expect(screen.getByText('Payout pending')).toHaveClass('text-[#8A5A00]');
-      expect(screen.getByText('1 BTC')).toHaveClass('text-[#8A5A00]');
+      expect(screen.getByText('Payout pending')).toHaveClass('text-dfxYellow-700', 'font-semibold');
+      expect(screen.getByText('1 BTC')).toHaveClass('text-dfxYellow-700');
+      expect(
+        screen.getByText('Transaction 0').parentElement?.parentElement?.querySelector('svg')?.parentElement,
+      ).toHaveClass('bg-[#fcf6e1]', 'text-dfxYellow-700', 'rounded-[12px]');
       expect(screen.getByText('Transaction 0').parentElement?.parentElement?.querySelector('svg path')).toHaveAttribute(
         'd',
         'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z',

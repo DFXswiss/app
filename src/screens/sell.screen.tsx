@@ -18,12 +18,13 @@ import {
   useFiat,
   useSell,
   useSessionContext,
+  useUserContext,
 } from '@dfx.swiss/react';
 import {
   AssetIconVariant,
-  Form,
   SpinnerSize,
   StyledButton,
+  StyledButtonColor,
   StyledButtonWidth,
   StyledDropdown,
   StyledHorizontalStack,
@@ -45,7 +46,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { AlreadyVerifiedLink } from '../components/already-verified-link';
-import { ExchangeRate } from '../components/exchange-rate';
+import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { SellCompletion } from '../components/payment/sell-completion';
 import { QuoteErrorHint } from '../components/quote-error-hint';
 import { QuoteRequestError, SESSION_EXPIRED_ERROR } from '../components/quote-request-error';
@@ -55,6 +56,8 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { TradeForm } from '../components/trade-form';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import useDebounce from '../hooks/debounce.hook';
@@ -101,7 +104,8 @@ export default function SellScreen(): JSX.Element {
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
   const { isInitialized, handOff, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, isLoggedIn } = useAuthContext();
+  const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
   const { bankAccounts, updateAccount } = useBankAccountContext();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
@@ -127,6 +131,11 @@ export default function SellScreen(): JSX.Element {
   const sellableCurrencies = useMemo(() => currencies?.filter((c) => c.sellable), [currencies]);
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
+  const walletDesign = useWalletDesign();
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
+  const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
@@ -631,14 +640,42 @@ export default function SellScreen(): JSX.Element {
     currency: Validations.Required,
     amount: Validations.Required,
   });
+  const handleFormSubmit = handleSubmit(onSubmit);
 
   useLayoutOptions({
     title: bankAccountSelection
       ? translate('screens/sell', 'Select payment account')
-      : translate('navigation/links', 'Sell'),
+      : isTxDone
+        ? translate('screens/buy', 'Done!')
+        : showsSwitchScreen
+          ? translate('screens/buy', 'Switch address')
+          : translate('navigation/links', 'Sell'),
     onBack: bankAccountSelection ? () => setBankAccountSelection(false) : undefined,
     textStart: true,
   });
+
+  const hasVisibleQuoteDisclosure =
+    paymentInfo != null &&
+    !kycError &&
+    !errorMessage &&
+    !customAmountError?.hideInfos &&
+    !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
+
+  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
+    <ExchangeRate
+      exchangeRate={1 / paymentInfo.exchangeRate}
+      rate={1 / paymentInfo.rate}
+      fees={paymentInfo.feesTarget}
+      feeCurrency={paymentInfo.currency}
+      from={paymentInfo.currency}
+      to={paymentInfo.asset}
+      steps={paymentInfo.priceSteps}
+      amountIn={paymentInfo.amount}
+      amountOut={paymentInfo.estimatedAmount}
+      type={TransactionType.SELL}
+      walletDesign={walletDesign}
+    />
+  ) : null;
 
   return (
     <>
@@ -647,127 +684,124 @@ export default function SellScreen(): JSX.Element {
       ) : isTxDone && confirmedPaymentInfo ? (
         <SellCompletion paymentInfo={confirmedPaymentInfo} navigateOnClose={true} txId={sellTxId} />
       ) : (
-        <form
-          className="w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSubmit();
-          }}
-        >
-        <Form
-          control={control}
-          rules={rules}
-          errors={{}}
-          onSubmit={handleSubmit(onSubmit)}
-          translate={translateError}
-          hasFormElement={false}
-        >
+        <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
           {availableAssets && sellableCurrencies && bankAccounts && (
-            <StyledVerticalStack gap={8} full center className="relative">
+            <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack relative">
               <SellAddressCheckHint blockchain={selectedAsset?.blockchain} />
-              <StyledVerticalStack gap={2} full>
-                <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
-                <StyledHorizontalStack gap={1}>
-                  <div className="flex-[3_1_9rem]">
-                    <StyledInput
-                      type="number"
-                      placeholder="0.00"
-                      prefix={selectedAsset && selectedAsset.name}
-                      name="amount"
-                      buttonLabel={availableBalance ? 'MAX' : undefined}
-                      buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
-                      forceError={
-                        (kycError &&
-                          [
-                            TransactionError.BANK_TRANSACTION_MISSING,
-                            TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
-                          ].includes(kycError)) ||
-                        customAmountError != null
-                      }
-                      forceErrorMessage={
-                        customAmountError &&
-                        translate(
-                          customAmountError.key,
-                          customAmountError.defaultValue,
-                          customAmountError.interpolation,
-                        )
-                      }
-                      loading={isLoading === Side.SPEND}
-                      disabled={isLoading === Side.SPEND}
-                      full
-                    />
-                  </div>
+              <div className="dfx-wallet-amount-card">
+                <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                  <h2 className="text-dfxGray-700">{translate('screens/buy', 'You spend')}</h2>
+                  <StyledHorizontalStack gap={1}>
+                    <div className="flex-[3_1_9rem]">
+                      <StyledInput
+                        type="number"
+                        placeholder="0.00"
+                        prefix={selectedAsset && selectedAsset.name}
+                        name="amount"
+                        buttonLabel={availableBalance ? 'MAX' : undefined}
+                        buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
+                        forceError={
+                          (kycError &&
+                            [
+                              TransactionError.BANK_TRANSACTION_MISSING,
+                              TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
+                            ].includes(kycError)) ||
+                          customAmountError != null
+                        }
+                        forceErrorMessage={
+                          customAmountError &&
+                          translate(
+                            customAmountError.key,
+                            customAmountError.defaultValue,
+                            customAmountError.interpolation,
+                          )
+                        }
+                        loading={isLoading === Side.SPEND}
+                        disabled={isLoading === Side.SPEND}
+                        full
+                      />
+                    </div>
 
-                  <div className="flex-[1_0_9rem]">
-                    <StyledSearchDropdown<Asset>
+                    <div className="flex-[1_0_9rem]">
+                      <StyledSearchDropdown<Asset>
+                        rootRef={rootRef}
+                        name="asset"
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={availableAssets.sort((a, b) => {
+                          const balanceA = findBalance(a) || 0;
+                          const balanceB = findBalance(b) || 0;
+                          return balanceB - balanceA;
+                        })}
+                        labelFunc={(item) => item.name}
+                        balanceFunc={findBalanceString}
+                        assetIconFunc={(item) => item.name as AssetIconVariant}
+                        descriptionFunc={(item) => toString(item.blockchain)}
+                        filterFunc={(item: Asset, search?: string | undefined) =>
+                          !search || item.name.toLowerCase().includes(search.toLowerCase())
+                        }
+                        hideBalanceWhenClosed
+                        full
+                      />
+                    </div>
+                  </StyledHorizontalStack>
+                  {!hideTargetSelection && (
+                    <StyledDropdown<Address>
                       rootRef={rootRef}
-                      name="asset"
-                      placeholder={translate('general/actions', 'Select') + '...'}
-                      items={availableAssets.sort((a, b) => {
-                        const balanceA = findBalance(a) || 0;
-                        const balanceB = findBalance(b) || 0;
-                        return balanceB - balanceA;
-                      })}
-                      labelFunc={(item) => item.name}
-                      balanceFunc={findBalanceString}
-                      assetIconFunc={(item) => item.name as AssetIconVariant}
-                      descriptionFunc={(item) => toString(item.blockchain)}
-                      filterFunc={(item: Asset, search?: string | undefined) =>
-                        !search || item.name.toLowerCase().includes(search.toLowerCase())
-                      }
-                      hideBalanceWhenClosed
+                      name="address"
+                      items={addressItems}
+                      labelFunc={(item) => displayWalletAddress(item.address, { width })}
+                      descriptionFunc={(item) => item.label}
                       full
+                      forceEnable
                     />
-                  </div>
-                </StyledHorizontalStack>
-                {!hideTargetSelection && (
-                  <StyledDropdown<Address>
-                    rootRef={rootRef}
-                    name="address"
-                    items={addressItems}
-                    labelFunc={(item) => displayWalletAddress(item.address, { width })}
-                    descriptionFunc={(item) => item.label}
-                    full
-                    forceEnable
+                  )}
+                </StyledVerticalStack>
+
+                <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
+                  <h2 className="text-dfxGray-700">
+                    {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
+                  </h2>
+                  <StyledHorizontalStack gap={1}>
+                    <div className="flex-[3_1_9rem]">
+                      <StyledInput
+                        type="number"
+                        name="targetAmount"
+                        loading={isLoading === Side.GET}
+                        disabled={isLoading === Side.GET}
+                        full
+                      />
+                    </div>
+                    <div className="flex-[1_0_9rem]">
+                      <StyledDropdown<Fiat>
+                        rootRef={rootRef}
+                        name="currency"
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={sellableCurrencies}
+                        labelFunc={(item) => item.name}
+                        descriptionFunc={(item) => toDescription(item)}
+                        full
+                      />
+                    </div>
+                  </StyledHorizontalStack>
+                  <BankAccountSelector
+                    value={selectedBankAccount}
+                    onChange={(account) => setVal('bankAccount', account)}
+                    placeholder={translate('screens/sell', 'Add or select your IBAN')}
+                    isModalOpen={bankAccountSelection}
+                    onModalToggle={setBankAccountSelection}
                   />
-                )}
-              </StyledVerticalStack>
+                  {!isLoading && !paymentInfo && !kycError && !errorMessage && <AlreadyVerifiedLink />}
+                </StyledVerticalStack>
 
-              <StyledVerticalStack gap={2} full>
-                <h2 className="text-dfxGray-700">
-                  {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
-                </h2>
-                <StyledHorizontalStack gap={1}>
-                  <div className="flex-[3_1_9rem]">
-                    <StyledInput
-                      type="number"
-                      name="targetAmount"
-                      loading={isLoading === Side.GET}
-                      disabled={isLoading === Side.GET}
-                      full
-                    />
-                  </div>
-                  <div className="flex-[1_0_9rem]">
-                    <StyledDropdown<Fiat>
-                      rootRef={rootRef}
-                      name="currency"
-                      placeholder={translate('general/actions', 'Select') + '...'}
-                      items={sellableCurrencies}
-                      labelFunc={(item) => item.name}
-                      descriptionFunc={(item) => toDescription(item)}
-                      full
-                    />
-                  </div>
-                </StyledHorizontalStack>
-                <BankAccountSelector
-                  value={selectedBankAccount}
-                  onChange={(account) => setVal('bankAccount', account)}
-                  placeholder={translate('screens/sell', 'Add or select your IBAN')}
-                  isModalOpen={bankAccountSelection}
-                  onModalToggle={setBankAccountSelection}
-                />
-                {!isLoading && !paymentInfo && !kycError && !errorMessage && <AlreadyVerifiedLink />}
-              </StyledVerticalStack>
+                {walletDesign &&
+                  (hasVisibleQuoteDisclosure && paymentInfo ? (
+                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
+                      {quoteDisclosure}
+                    </div>
+                  ) : (
+                    <UnavailableFeeDisclosure />
+                  ))}
+              </div>
 
               {isLoading && !paymentInfo ? (
                 <StyledVerticalStack center>
@@ -775,7 +809,20 @@ export default function SellScreen(): JSX.Element {
                 </StyledVerticalStack>
               ) : (
                 <>
-                  {kycError && !customAmountError && <QuoteErrorHint type={TransactionType.SELL} error={kycError} />}
+                  {kycError && !customAmountError && (
+                    <QuoteErrorHint
+                      type={TransactionType.SELL}
+                      error={kycError}
+                      showAlreadyVerifiedLink={
+                        !walletDesign ||
+                        (hasAuthenticatedCustomer &&
+                          !isActiveUserLoading &&
+                          activeUser !== undefined &&
+                          activeUser.kyc.level === 0)
+                      }
+                      alreadyVerifiedKycLevel={walletDesign ? activeUser?.kyc.level : undefined}
+                    />
+                  )}
 
                   {errorMessage && (
                     <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
@@ -789,18 +836,7 @@ export default function SellScreen(): JSX.Element {
                       <PrivateAssetHint asset={selectedAsset} />
                     ) : (
                       <>
-                        <ExchangeRate
-                          exchangeRate={1 / paymentInfo.exchangeRate}
-                          rate={1 / paymentInfo.rate}
-                          fees={paymentInfo.feesTarget}
-                          feeCurrency={paymentInfo.currency}
-                          from={paymentInfo.currency}
-                          to={paymentInfo.asset}
-                          steps={paymentInfo.priceSteps}
-                          amountIn={paymentInfo.amount}
-                          amountOut={paymentInfo.estimatedAmount}
-                          type={TransactionType.SELL}
-                        />
+                        {!walletDesign && quoteDisclosure}
 
                         <PaymentInformationContent
                           info={paymentInfo}
@@ -830,8 +866,9 @@ export default function SellScreen(): JSX.Element {
                             onClick={() => onSubmit()}
                             disabled={!isQuoteFinal}
                             caps={false}
-                            className="mt-4"
+                            className="mt-4 dfx-wallet-primary-action"
                             isLoading={isProcessing || isHandingOff}
+                            color={walletDesign ? StyledButtonColor.BLUE : undefined}
                           />
                         </div>
                       </>
@@ -840,8 +877,7 @@ export default function SellScreen(): JSX.Element {
               )}
             </StyledVerticalStack>
           )}
-        </Form>
-        </form>
+        </TradeForm>
       )}
     </>
   );

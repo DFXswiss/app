@@ -8,7 +8,14 @@
 
 import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, required, test, waitForRow } from './fixtures';
-import { cleanupCreatedData, createPaymentLink, createUser, e2eMail, TEST_IBAN } from './fixtures/factories';
+import {
+  cleanupCreatedData,
+  createPaymentLink,
+  createUser,
+  e2eMail,
+  TEST_COUNTERPARTY_IBAN,
+  TEST_IBAN,
+} from './fixtures/factories';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
 // in-process counter starting at FACTORY_WALLET_INDEX_BASE (100) unless `walletIndex` is
@@ -258,7 +265,7 @@ test.describe('SEPA + misc e2e', () => {
       accountOwner: 'DFX AG',
       accountBank: 'Raiffeisenbank',
       counterpartyName: 'E2E Sender',
-      counterpartyIban: 'CH3908704016075473007',
+      counterpartyIban: TEST_COUNTERPARTY_IBAN,
       remittanceInfo: remittance,
     });
 
@@ -350,8 +357,7 @@ test.describe('SEPA + misc e2e', () => {
     const remittanceTag = e2eMail('manual').split('@')[0];
     await fillSepaManualRequiredFields(page, {
       accountIban: TEST_IBAN,
-      // Second known-valid CH IBAN (checksum-verified) for the counterparty field.
-      counterpartyIban: 'CH3908704016075473007',
+      counterpartyIban: TEST_COUNTERPARTY_IBAN,
     });
     // Overwrite remittance with a unique marker for DB lookup.
     const remittanceInput = page.getByPlaceholder('XXXX-XXXX-XXXX');

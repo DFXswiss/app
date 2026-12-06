@@ -12,7 +12,15 @@
  * Run: npx playwright test --config=playwright.synpress.config.ts
  */
 
-import { test, expect, connectWallet, initiateSellTransaction, SUPPORTED_CHAINS, TEST_WALLET_ADDRESS } from './custom-fixtures';
+import {
+  test,
+  expect,
+  connectWallet,
+  expectDfxAuthenticated,
+  initiateSellTransaction,
+  SUPPORTED_CHAINS,
+  TEST_WALLET_ADDRESS,
+} from './custom-fixtures';
 
 test.describe('MetaMask Connection', () => {
   test('should launch Chrome with MetaMask extension loaded', async ({ page, metamask, extensionId }) => {
@@ -42,9 +50,7 @@ test.describe('MetaMask Connection', () => {
     // Connect wallet using helper
     await connectWallet(page, metamask);
 
-    // Verify page is still functional after connection
-    const pageContent = await page.textContent('body');
-    expect(pageContent).toBeTruthy();
+    await expectDfxAuthenticated(page);
   });
 });
 
