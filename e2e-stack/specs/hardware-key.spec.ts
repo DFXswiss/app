@@ -9,7 +9,8 @@
  *
  * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
  * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
- * requires the proof; the cases for both positions skip in the other one. See docs/test-architecture.md.
+ * requires the proof: its case skips while the switch is off, and the pass-through case skips while it is on (the
+ * paired stack runs with it on). See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
@@ -104,10 +105,12 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
-    const { jwt } = await loginStaff(89);
-    test.skip(await proofRequired(jwt), 'with the proof required the gate asks first; the role check is the same');
+    const staff = await staffWithKey(page, 89);
+    const required = await proofRequired(staff.jwt);
 
-    await gotoWithSession(page, '/admin/hardware-keys', jwt);
+    await gotoWithSession(page, '/admin/hardware-keys', staff.jwt);
+    // while the API requires the proof, the gate asks first; the page's role check follows the proof
+    if (required) await proveWithHardwareKey(page);
 
     await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
   });

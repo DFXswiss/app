@@ -1716,8 +1716,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending or Active, placeholder
   attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject and revoke
   in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's `hardwareKeyLogin`
-  switch; the gate of another staff area is covered only while the switch is on, the pass-through and the admin role
-  check only while it is off. All of them need an API that serves the hardware-key routes. A green run does not
+  switch, and so does the admin role check; the gate of another staff area is covered only while the switch is on,
+  the pass-through of a staff area only while it is off. The paired stack runs the backend's local environment with
+  the switch on, so a green paired run does not prove the pass-through. All of them need an API that serves the
+  hardware-key routes. A green run does not
   prove the helper program, Chrome's access to the loopback port, a YubiKey or its Yubico attestation, and it does not
   cover the self-registration, which needs an attestation the stack cannot produce.
 - **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
