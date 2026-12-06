@@ -162,7 +162,21 @@
     "production": [
       ">0.2%",
       "not dead",
-      "not op_mini all"
+      "not op_mini all",
+      "not chrome < 111",
+      "not edge < 111",
+      "not firefox < 128",
+      "not and_ff < 128",
+      "not safari < 16.4",
+      "not ios_saf < 16.4",
+      "not samsung < 22",
+      "not opera < 97",
+      "not android < 111",
+      "not and_uc >= 0",
+      "not op_mob >= 0",
+      "not and_qq >= 0",
+      "not baidu >= 0",
+      "not kaios >= 0"
     ],
     "development": [
       "last 1 chrome version",
