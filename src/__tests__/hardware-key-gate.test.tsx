@@ -235,7 +235,9 @@ describe('HardwareKeyGate', () => {
     it('confirms, signs the challenge and opens the screen with the proven token', async () => {
       renderGate();
 
-      expect(await heading('Confirm with your YubiKey')).toHaveFocus();
+      await heading('Confirm with your YubiKey');
+      // the focus moves in an effect after the heading rendered
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Confirm with your YubiKey' })).toHaveFocus());
       expect(
         screen.getByText('For the staff area, your sign-in needs your YubiKey. Plug it in and confirm.'),
       ).toBeVisible();

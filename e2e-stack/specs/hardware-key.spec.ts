@@ -16,6 +16,7 @@ import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { createFakeHardwareKey, loginStaff, plantHardwareKey, serveFakeHelper } from './fixtures/hardware-key';
+import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 
 async function proofRequired(jwt: string): Promise<boolean> {
   let status = 0;
@@ -32,8 +33,8 @@ async function waitForPath(page: Page, expected: string, message: string): Promi
 }
 
 /** A staff session with an approved key in the stand-in helper of this page. */
-async function staffWithKey(page: Page, role: 'Admin' | 'Compliance', walletIndex: number) {
-  const session = await loginStaff(role, walletIndex);
+async function staffWithKey(page: Page, walletIndex: HardwareKeyStaffWallet) {
+  const session = await loginStaff(walletIndex);
   const key = createFakeHardwareKey();
   const keyId = await plantHardwareKey(session.account, key, 'Active');
   const signed = await serveFakeHelper(page, key);
@@ -71,7 +72,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('/hardware-key leads a staff member through the proof to the staff area', async ({ page }) => {
-    const staff = await staffWithKey(page, 'Compliance', 80);
+    const staff = await staffWithKey(page, 80);
 
     await gotoWithSession(page, '/hardware-key', staff.jwt);
     await proveWithHardwareKey(page);
@@ -82,7 +83,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('the gate of a staff area signs in with the approved key while the API requires the proof', async ({ page }) => {
-    const staff = await staffWithKey(page, 'Compliance', 81);
+    const staff = await staffWithKey(page, 81);
     test.skip(!(await proofRequired(staff.jwt)), 'the API of this stack does not require the hardware-key proof');
 
     await gotoWithSession(page, '/compliance', staff.jwt);
@@ -93,7 +94,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
-    const { jwt } = await loginStaff('Support', 88);
+    const { jwt } = await loginStaff(88);
     test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
 
     await openScreen(page, '/support/dashboard', jwt);
@@ -103,7 +104,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
-    const { jwt } = await loginStaff('Compliance', 89);
+    const { jwt } = await loginStaff(89);
     test.skip(await proofRequired(jwt), 'with the proof required the gate asks first; the role check is the same');
 
     await gotoWithSession(page, '/admin/hardware-keys', jwt);
@@ -112,8 +113,8 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test.describe('admin page', () => {
-    async function openAsProvenAdmin(page: Page, walletIndex: number): Promise<void> {
-      const admin = await staffWithKey(page, 'Admin', walletIndex);
+    async function openAsProvenAdmin(page: Page, walletIndex: HardwareKeyStaffWallet): Promise<void> {
+      const admin = await staffWithKey(page, walletIndex);
 
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await proveWithHardwareKey(page);
@@ -121,10 +122,10 @@ test.describe('Staff hardware-key login', () => {
     }
 
     async function plantStaffKey(
-      walletIndex: number,
+      walletIndex: HardwareKeyStaffWallet,
       status: 'Pending' | 'Active',
     ): Promise<{ id: number; fingerprint: string }> {
-      const { account } = await loginStaff('Compliance', walletIndex);
+      const { account } = await loginStaff(walletIndex);
       const key = createFakeHardwareKey();
       return { id: await plantHardwareKey(account, key, status), fingerprint: key.fingerprint };
     }

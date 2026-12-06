@@ -7,6 +7,7 @@ import type { Page, Route } from '@playwright/test';
 import { signatureLogin, testWallet } from './auth';
 import { withDb } from './db';
 import { FakeHardwareKey, tokenClaims } from './hardware-key-proof';
+import { HARDWARE_KEY_STAFF_WALLETS, HardwareKeyStaffWallet } from './test-data';
 
 export { createFakeHardwareKey, plantHardwareKey } from './hardware-key-proof';
 export type { FakeHardwareKey } from './hardware-key-proof';
@@ -21,7 +22,8 @@ export interface StaffSession {
  * guided proof itself. Each case uses its own wallet (index), because an account holds at most one pending and one
  * active key.
  */
-export async function loginStaff(role: 'Admin' | 'Compliance' | 'Support', walletIndex: number): Promise<StaffSession> {
+export async function loginStaff(walletIndex: HardwareKeyStaffWallet): Promise<StaffSession> {
+  const role = HARDWARE_KEY_STAFF_WALLETS[walletIndex];
   const wallet = testWallet(walletIndex);
   await signatureLogin(wallet);
   await withDb(async (client) => {

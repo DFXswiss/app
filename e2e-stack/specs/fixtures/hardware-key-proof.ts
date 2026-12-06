@@ -102,13 +102,13 @@ export function tokenClaims(jwt: string): Claims {
  * The starting session of a staff case that is not about the hardware-key login: while the API requires the proof,
  * the first factor of a staff account gives a pending account token, and this turns it into the proven role token
  * through the API's own challenge and verification, signed by the account's deterministic key (planted once, Active;
- * every worker computes the same key, so parallel workers share it). Any other token comes back unchanged.
+ * every worker and every later login of the account computes the same key). Any other token comes back unchanged.
  */
-export async function proveStaffSession(jwt: string, name: string): Promise<string> {
+export async function proveStaffSession(jwt: string): Promise<string> {
   const claims = tokenClaims(jwt);
   if (claims.hardwareKeyUser == null || claims.account == null) return jwt;
 
-  const key = deterministicHardwareKey(name);
+  const key = deterministicHardwareKey(`account-${claims.account}`);
   await queryOne(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status)
      SELECT $1, $2, $3, '5.7.4', 31000002, 'e2e placeholder', 'e2e placeholder', 'Active'

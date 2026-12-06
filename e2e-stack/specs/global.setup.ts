@@ -99,8 +99,8 @@ async function seedDepositAddresses(): Promise<void> {
 }
 
 /**
- * Staff KYC clearance is seeded for the six harness roles listed below. The Partner routes do
- * not require it.
+ * Staff KYC clearance is seeded for the six harness roles listed below and for the staff wallets of
+ * hardware-key.spec.ts (HARDWARE_KEY_STAFF_WALLETS). The Partner routes do not require it.
  *
  * Elevated endpoints (Admin/Compliance/Support/RealUnit/Debug) require both a non-empty
  * user_data.verifiedName (set by loginAs) AND the account's user_data.id in the in-memory
@@ -134,10 +134,18 @@ async function seedStaffKycClearance(): Promise<void> {
   }
 
   // hardware-key.spec.ts gives each case its own staff wallet (an account holds one pending and one active key);
-  // those accounts need the clearance as well.
-  for (const index of HARDWARE_KEY_STAFF_WALLETS) {
-    const wallet = testWallet(index);
+  // those accounts need the clearance as well. They get their staff role and a verified name here, because the
+  // API's clearance job rebuilds the list every minute from exactly those accounts.
+  for (const [index, role] of Object.entries(HARDWARE_KEY_STAFF_WALLETS)) {
+    const wallet = testWallet(Number(index));
     await signatureLogin(wallet);
+    await withDb(async (client) => {
+      await client.query('UPDATE "user" SET role = $1 WHERE address = $2', [role, wallet.address]);
+      await client.query(
+        `UPDATE user_data SET "verifiedName" = $1 WHERE id = (SELECT "userDataId" FROM "user" WHERE address = $2)`,
+        ['E2E Test Staff', wallet.address],
+      );
+    });
     const row = await queryOne<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
       [wallet.address],
