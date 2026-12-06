@@ -17,6 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { sortStrings, listPngFiles, resolveGroupKeys } = require('./groups');
 
 // --- Floor guards (today's counts minus a small buffer; never exact) ---
 const MIN_SCREENSHOTS = 170;
@@ -25,12 +26,6 @@ const MIN_PNG_BYTES = 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MARKED_INSTALL =
   'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7';
-
-const SORT_LOCALE = 'en';
-
-function sortStrings(a, b) {
-  return a.localeCompare(b, SORT_LOCALE);
-}
 
 function fail(message) {
   console.error(message);
@@ -182,15 +177,6 @@ function copyFile(src, dest) {
   fs.copyFileSync(src, dest);
 }
 
-function listPngFiles(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.toLowerCase().endsWith('.png'))
-    .map((d) => d.name)
-    .sort(sortStrings);
-}
-
 function listSvgFiles(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -278,68 +264,6 @@ function assertValidPng(filePath) {
         'Possible incomplete checkout or LFS pointer.',
     );
   }
-}
-
-/**
- * Round-1 candidate group key from filename:
- * - Playwright snapshots: part before ".spec.ts-"
- * - Manual screenshots: shared prefix before a numeric step, else first segment
- */
-function candidateKeyFromFilename(filename) {
-  const base = filename.replace(/\.png$/i, '');
-  const specMatch = base.match(/^(.+?)\.spec\.ts-/);
-  if (specMatch) return specMatch[1];
-  const stepMatch = base.match(/^(.+?)-\d+(?:-|$)/);
-  if (stepMatch) return stepMatch[1];
-  const dash = base.indexOf('-');
-  if (dash > 0) return base.slice(0, dash);
-  return base;
-}
-
-/**
- * Comparison base for round-2 longest-prefix matching.
- * Playwright: full raw name before ".spec.ts-"; manual: full basename.
- */
-function comparisonBaseFromFilename(filename) {
-  const base = filename.replace(/\.png$/i, '');
-  const specMatch = base.match(/^(.+?)\.spec\.ts-/);
-  if (specMatch) return specMatch[1];
-  return base;
-}
-
-/**
- * Two-pass deterministic group assignment.
- * Round 1: collect candidate keys (spec / numbered step / first dash).
- * Round 2: assign each file the longest candidate that equals its base or
- * is a `<key>-` prefix; equal length → alphabetical (smaller string wins).
- */
-function resolveGroupKeys(filenames) {
-  const candidates = new Set();
-  for (const name of filenames) {
-    candidates.add(candidateKeyFromFilename(name));
-  }
-  // Longer first; equal length → locale-stable ascending so first match wins.
-  const sortedCandidates = Array.from(candidates).sort((a, b) => {
-    if (b.length !== a.length) return b.length - a.length;
-    return sortStrings(a, b);
-  });
-
-  const groupsByName = new Map();
-  for (const name of filenames) {
-    const base = comparisonBaseFromFilename(name);
-    let best = null;
-    for (const key of sortedCandidates) {
-      if (base === key || base.startsWith(key + '-')) {
-        best = key;
-        break;
-      }
-    }
-    groupsByName.set(
-      name,
-      best !== null ? best : candidateKeyFromFilename(name),
-    );
-  }
-  return groupsByName;
 }
 
 /** Project / platform badges from Playwright naming conventions. */

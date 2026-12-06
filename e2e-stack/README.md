@@ -136,9 +136,10 @@ The `/wallet` unlock-form cases and the payment simulation cases start a second 
 
 The API encrypts some columns at rest, for example `notification.data`, `support_log.message`,
 `kyc_step.comment` and `support_message.fileUrl`; the authoritative list is
-`src/shared/pii/pii-encrypted-columns.ts` in the backend repository. SQL returns `enc:v1:…` for them.
-Tests read such a column only through `decryptPii` (`fixtures/pii.ts`) and never compare it in SQL:
-select the rows by unencrypted columns and compare the decrypted value in the test, waiting with
+`src/shared/pii/pii-encrypted-columns.ts` in the backend repository. Check that list for every column
+you match, because it grows. SQL returns `enc:v1:…` for the listed columns. Tests read such a
+column only through `decryptPii` (`fixtures/pii.ts`) and never compare it in SQL — a `LIKE` or `=`
+on it in a `WHERE` clause matches nothing (#1696): select the rows by unencrypted columns and compare the decrypted value in the test, waiting with
 `waitForMatchingRow` (`fixtures/db.ts`) where needed. Values without the prefix are plaintext, so
 fixtures may still insert plaintext. The key comes from `E2E_PII_ENCRYPTION_KEYS`, set in
 `compose.tests.yml`, and must match `PII_ENCRYPTION_KEYS` in `env/api.env`.
@@ -159,6 +160,26 @@ on, and `expectUnavailableQuoteOnScreen` checks that the swap screen shows the A
 payment information (it also serves the sell case that pauses sell at runtime). A swap quote or
 payment-info case asserts the answer it got and ends there; its other assertions run only once the API
 serves swaps. The swap cases that only render the swap form or its asset lists do not depend on it.
+
+### Switches
+
+- The API reads its feature flags and service switches from its own `loc` environment configuration,
+  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Switch it on in
+  the backend's `loc` configuration through the backend companion pull request. Do not add a
+  variable for it to `env/api.env`: the API ignores it, and the test then runs against the switched-off
+  route (#1685, #1686). A route whose backend guard also checks a process additionally needs
+  `!<Process>` in `DISABLED_PROCESSES` here. The status code does not tell the two apart: the
+  risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
+  gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
+- When you change `DISABLED_PROCESSES` in `env/api.env`, update in the same pull request every
+  place that names the enabled processes: its comment there, this README,
+  `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
+  `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
+  not have (#1684).
+- A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
+  ends at a paused or switched-off answer does not test what its title says: move it to a path that
+  is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
+  the allowed values, take them from that endpoint instead of a hard-coded value (#1686).
 
 ## Relation to the existing suite under `e2e/`
 
@@ -184,7 +205,9 @@ The app repository hosts the trusted coordinator in
 uses `e2e-companion.json` in the root of each repository to pair one app pull
 request with one backend pull request. The file is active only when that pull
 request's own diff changes it, including `added`, `modified`, `renamed`,
-`copied`, and `changed` rows; `removed` and `unchanged` are inactive. Both files
+`copied`, and `changed` rows; `removed` and `unchanged` are inactive. An open
+app pull request's file also names that pull request as `app_pull_request`, so
+it never equals a pointer left on `develop`. Both files
 must name each other and both pull requests must target `develop`. Every open side must carry
 its own repository's complete A38 review state at its exact head before the
 coordinator runs any pull-request code. Each repository is checked with its
