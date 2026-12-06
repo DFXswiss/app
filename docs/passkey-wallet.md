@@ -304,7 +304,8 @@ beiden Fällen reicht **Try again** dieselbe signierte Zahlung noch einmal ein (
 Vorbereitung) und bereitet keine neue vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder der
 Fehler. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
 kehrst du über den Browserverlauf zur Seite zurück, steht nur noch die Meldung; über **Send** auf der Startseite
-oder nach einem Neuladen ist auch sie weg, denn die App hält die Zahlung nirgends fest. Ob eine zweite Zahlung abgelehnt
+oder nach einem Neuladen ist auch sie weg: **Send** verwirft das festgehaltene Ergebnis, und die App hält es nur im
+Speicher des Tabs, nicht im Browserspeicher. Ob eine zweite Zahlung abgelehnt
 wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
 the logic lives»).
 

@@ -2064,7 +2064,7 @@ describe('PasskeySendPanel', () => {
   });
 
   it("keeps wallet-api's InsufficientFunds refusal on the amount step by its code, whatever its message", async () => {
-    // The shape of ApiException of @dfx.swiss/core: status, the service's message and the documented code.
+    // The shape of ApiException of @dfx.swiss/core: status, a placeholder message and the documented code.
     const refusal = Object.assign(new Error('The confirmed balance does not cover this payment.'), {
       statusCode: 422,
       code: 'InsufficientFunds',

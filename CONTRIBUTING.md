@@ -222,8 +222,7 @@ documents a client protocol, the frontend follows it and adds nothing (see
 that puts such logic into the frontend is incomplete, also when the API does not expose it yet: instead of building
 it, the pull request states in its body what the API must provide (what it stores, which endpoint answers what, its
 error codes) and what the frontend then only shows. Such logic that is already in the frontend stays until the API
-provides it; a pull request that keeps or changes it declares that as a deviation and names the API work that replaces
-it.
+provides it; a pull request that changes it declares that as a deviation and names the API work that replaces it.
 
 For the wallet, that API is [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what it
 returns and sends the user's intent back. It does not talk to a chain node.
