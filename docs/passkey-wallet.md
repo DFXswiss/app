@@ -96,7 +96,8 @@ Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffne
 vollständige Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt. Einen eigenen Hinweistext
 neben dem QR-Code gibt es im Erfolgsfall nicht.
 
-Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur DFX-Kaufseite. Sie bleibt in jedem Zustand
+Die Kachel **Bank purchase** führt nach erfolgreicher DFX-Anmeldung zur DFX-Kaufseite (/buy), als neuer Eintrag im
+Verlauf: **Zurück** im Browser führt wieder hierher. Sie bleibt in jedem Zustand
 dieser Seite im Bild. Solange die Wallet noch lädt, gibt es keine Adresskarte, und **Bank purchase** ist
 sichtbar und deaktiviert. Kann die Adresse nicht gelesen werden, fehlt die Adresskarte, über der Fläche steht die
 Fehlermeldung rot, und **Bank purchase** bleibt sichtbar und deaktiviert.
@@ -132,7 +133,8 @@ Wähle **Send**. Die Seite öffnet direkt die Kamera mit dem Hinweis **Point the
 Darunter stehen genau vier Kacheln in einer Reihe: **Paste**, **Enter**, **Contacts** und **To bank**.
 **Contacts** ist sichtbar und immer deaktiviert. **Back** in der Kopfzeile führt zur Wallet-Startseite zurück.
 
-**To bank** öffnet den Verkauf über dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
+**To bank** öffnet nach der DFX-Anmeldung den Verkauf (/sell) als neuen Eintrag im Verlauf; bezahlt wird er über
+dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
 die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort steht die Einzahlungsadresse für
 die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
@@ -310,6 +312,10 @@ abgeschickt, bleibt der Satz **This payment was already submitted.**
 ![Payment sent bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h667-chromium-darwin.png)
 
 ![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-darwin.png)
+
+Die früheren Adressen /wallet/buy und /wallet/sell sind keine eigenen Seiten mehr: Sie zeigen Empfangen bzw. Senden,
+melden sich beim Öffnen bei DFX an und ersetzen sich danach durch /buy bzw. /sell. Schlägt die Anmeldung fehl, bleibt
+die Seite stehen und zeigt **DFX could not be reached** wie die Kacheln.
 
 Während eine bestätigte Zahlung gesendet wird, bleiben auf der Startseite **Settings**, **Receive** und
 **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert. Ein Swap wird mit der
