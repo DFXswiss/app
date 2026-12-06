@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 
 test.describe('Swap Process - UI Flow', () => {
@@ -11,8 +12,9 @@ test.describe('Swap Process - UI Flow', () => {
   });
 
   test('should load swap page with session token', async ({ page }) => {
+    await installHandbookApiFixtures(page, { trade: 'swap' });
     // Use ETH as source (consistent with sell) - default amount 0.1 will be set automatically
-    await page.goto(`/swap?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=USDT`);
+    await page.goto(`/swap?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=USDT&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);
 
@@ -45,8 +47,9 @@ test.describe('Swap Process - UI Flow', () => {
   });
 
   test('should handle swap flow with default amount', async ({ page }) => {
+    await installHandbookApiFixtures(page, { trade: 'swap' });
     // ETH source should auto-fill 0.1 as default amount (like sell page)
-    await page.goto(`/swap?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=USDT`);
+    await page.goto(`/swap?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=USDT&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     // Wait for assets to load
     await page.waitForSelector('text=ETH', { timeout: 10000 });

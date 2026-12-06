@@ -36,8 +36,6 @@ const RESERVED_KEYS = new Set(['docs']);
 const KNOWN_ORPHANS = [
   'compliance-bank-tx-return',
   'compliance-pending-merges',
-  'home-wallet-tile',
-  'login-wallets',
   // declared deviation of #1758: its baselines need macOS, which was not available
   'special-code-confirmation',
   'support-kyc-file-transfer',

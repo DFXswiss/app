@@ -29,6 +29,7 @@ import { isSendShortcut } from 'src/util/message-composer';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { writeDraft } from 'src/util/support-draft';
 import { detectPlaceholders, requiresArraySelection, resolvePlaceholders } from 'src/util/template-placeholders';
+import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
@@ -83,12 +84,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const [pendingTemplateContent, setPendingTemplateContent] = useState<string>();
 
   // File preview state
-  const [filePreview, setFilePreview] = useState<{
-    url: string;
-    contentType: string;
-    name: string;
-    messageId: number;
-  }>();
+  const [filePreview, setFilePreview] = useState<FilePreviewSource & { name: string; messageId: number }>();
   // Internal customer note in progress (undefined = composer closed). Screen-level so it survives the
   // reload spinner after Update. noteGenRef invalidates an in-flight create after a ticket change
   // (including A→B→A) without blocking onCreated for a same-ticket reload spinner.
@@ -211,7 +207,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     setUserDataDetail(undefined);
     setUserTransactions([]);
     setFilePreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
+      if (prev?.url) URL.revokeObjectURL(prev.url);
       return undefined;
     });
   }, [id]);
@@ -379,19 +375,18 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     const gen = requestGenRef.current;
     const seq = ++filePreviewSeqRef.current;
     try {
-      const { data, contentType } = await getMessageFile(uid, msg.id, 'View');
+      const { data } = await getMessageFile(uid, msg.id, 'View');
       if (requestGenRef.current !== gen || filePreviewSeqRef.current !== seq) return;
       if (!data || data.type !== 'Buffer' || !Array.isArray(data.data)) {
         setActionError('Invalid file type');
         return;
       }
       setFilePreview((prev) => {
-        if (prev) URL.revokeObjectURL(prev.url);
+        if (prev?.url) URL.revokeObjectURL(prev.url);
         return undefined;
       });
-      const blob = new Blob([new Uint8Array(data.data)], { type: contentType });
-      const url = URL.createObjectURL(blob);
-      setFilePreview({ url, contentType, name: msg.fileName, messageId: msg.id });
+      // The attachment is customer content: its bytes, not the declared type, decide the preview (SEC-073)
+      setFilePreview({ ...createFilePreview(data.data), name: msg.fileName, messageId: msg.id });
     } catch (e: unknown) {
       if (requestGenRef.current !== gen || filePreviewSeqRef.current !== seq) return;
       setActionError(e instanceof Error ? e.message : 'Error loading file');
@@ -417,7 +412,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   useEffect(() => {
     return () => {
-      if (filePreview) URL.revokeObjectURL(filePreview.url);
+      if (filePreview?.url) URL.revokeObjectURL(filePreview.url);
     };
   }, [filePreview]);
 
@@ -813,7 +808,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
           preview={filePreview}
           label="File Preview"
           onClose={() => {
-            if (filePreview) URL.revokeObjectURL(filePreview.url);
+            if (filePreview?.url) URL.revokeObjectURL(filePreview.url);
             setFilePreview(undefined);
           }}
           onDownload={() => downloadPreview(issueData.uid)}
