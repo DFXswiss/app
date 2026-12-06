@@ -166,12 +166,12 @@ export async function loginWithRealMetaMask(
   const apiOrigin = requireApiOrigin();
   await page.bringToFront();
   if (entry === 'crypto-wallet') {
-    const cryptoWallet = page.locator('img[src*="cryptowallet"]');
+    const cryptoWallet = page.locator('[data-dfx-tile="login-with-crypto-wallet"]');
     await expect(cryptoWallet).toBeVisible({ timeout: 30_000 });
     await cryptoWallet.click();
     await page.bringToFront();
   }
-  const metaMaskTile = page.locator('img[src*="metamaskrabby"]');
+  const metaMaskTile = page.locator('[data-dfx-tile="metamask"]');
   await expect(metaMaskTile).toBeVisible({ timeout: 30_000 });
   await metaMaskTile.click();
 

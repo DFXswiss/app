@@ -1,0 +1,78 @@
+import type { CSSProperties } from 'react';
+
+const mockCopy = jest.fn();
+
+jest.mock('copy-to-clipboard', () => ({
+  __esModule: true,
+  default: (value: string) => mockCopy(value),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  CopyButton: ({ onCopy }: { onCopy: () => void }) => (
+    <button type="button" onClick={onCopy}>
+      Copy
+    </button>
+  ),
+}));
+
+jest.mock('react-qr-code', () => ({
+  __esModule: true,
+  default: ({
+    value,
+    fgColor,
+    bgColor,
+    className,
+    style,
+  }: {
+    value: string;
+    fgColor?: string;
+    bgColor?: string;
+    className?: string;
+    style?: CSSProperties;
+  }) => (
+    <svg data-testid="qr" data-value={value} data-fg={fgColor} data-bg={bgColor} className={className} style={style} />
+  ),
+}));
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QrBasic, QrCopy } from '../components/payment/qr-code';
+
+describe('QrBasic', () => {
+  it('keeps the framed SVG rendering', () => {
+    render(<QrBasic data="<svg><path /></svg>" />);
+
+    const image = screen.getByRole('img', { name: 'Swiss QR Bill' });
+    expect(image).toHaveAttribute('src', expect.stringContaining('data:image/svg+xml;utf8,'));
+    expect(image.parentElement).toHaveClass('p-2', 'border-dfxGray-500');
+  });
+
+  it('keeps the framed QR rendering and loading appearance', () => {
+    const view = render(<QrBasic data="bitcoin:address" />);
+    expect(screen.getByTestId('qr')).toHaveAttribute('data-fg', '#072440');
+    expect(screen.getByTestId('qr')).toHaveClass('rounded-sm');
+
+    view.rerender(<QrBasic data="bitcoin:address" isLoading />);
+    expect(screen.getByTestId('qr')).toHaveAttribute('data-fg', '#0000000A');
+    expect(screen.getByTestId('qr').parentElement).toHaveClass('animate-pulse', 'border-dfxGray-300');
+  });
+
+  it('renders only the full-size QR when the frame is disabled', () => {
+    const { container } = render(<QrBasic data="bc1qaddress" frame={false} />);
+
+    const qr = screen.getByTestId('qr');
+    expect(container.firstElementChild).toBe(qr);
+    expect(qr).toHaveAttribute('data-fg', '#072440');
+    expect(qr).toHaveAttribute('data-bg', '#ffffff');
+    expect(qr).toHaveStyle({ width: '100%', height: '100%' });
+  });
+});
+
+describe('QrCopy', () => {
+  it('copies the framed QR value', () => {
+    render(<QrCopy data="copy-me" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenCalledWith('copy-me');
+    expect(screen.getByTestId('qr').parentElement).toHaveClass('p-2');
+  });
+});
