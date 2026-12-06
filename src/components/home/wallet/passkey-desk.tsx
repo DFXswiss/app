@@ -957,7 +957,8 @@ export default function PasskeyDesk({
             if (busyRef.current || getDeskSend()?.operation) return;
             openSheet('revoke');
           }}
-          onCancel={onCancel}
+          // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
+          onCancel={requestCloseSheet}
           onClose={requestCloseSheet}
         />
       )}

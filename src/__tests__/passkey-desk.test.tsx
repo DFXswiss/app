@@ -2379,16 +2379,20 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
   });
 
-  it('opens the home link and closes the desk from settings', async () => {
+  it('opens the home link, and the bottom Close of settings closes only the sheet', async () => {
     const onHome = jest.fn();
-    open();
+    const session = open();
     await renderDesk({ onHome });
     fireEvent.click(screen.getByRole('link', { name: 'DFX home' }));
     expect(onHome).toHaveBeenCalledTimes(1);
     await click('Settings');
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     const closes = screen.getAllByRole('button', { name: 'Close' });
     fireEvent.click(closes[closes.length - 1]);
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument());
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(getOpenPasskey()).toMatchObject({ token: session.token, keys: session.keys });
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
   });
 
   it('starts with the currency stored on this device', async () => {
