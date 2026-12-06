@@ -1726,7 +1726,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   committed) and passes its root certificate to the API, whose local environment alone trusts it, and its f9
   certificate and key to the tests. The stand-in's `/attestation` then answers a slot certificate signed with that f9
   key (`specs/fixtures/hardware-key-attestation.ts`), the API checks it and stores the key as Pending, another admin
-  approves it through the API, and the waiting screen signs in with it. With placeholder certificates the API refuses
+  approves it through the API, and the waiting screen signs in with it; "Register the plugged-in YubiKey instead" on
+  the waiting screen stores the other key as Pending and the API revokes the one it replaces. With placeholder certificates the API refuses
   the registration with `HardwareKeyAttestationInvalid` and writes no key, also after "Register another YubiKey". A
   green run does not prove that a real YubiKey's attestation chains to a Yubico root. The menu entries "Staff sign-in" (pending session)
   and "Hardware keys" (proven admin) are clicked, not opened by URL. The

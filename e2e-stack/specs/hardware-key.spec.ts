@@ -307,6 +307,31 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginRecorded(stored.id)).toBe(true);
     });
 
+    test('"Register the plugged-in YubiKey instead" replaces the key waiting for approval', async ({ page }) => {
+      const staff = await staffWithHelper(page, 77, 'Pending');
+      const plugged = createFakeHardwareKey();
+      staff.helper.key = plugged;
+      staff.helper.attestation = testChainAttestation(plugged, 31000000 + staff.account);
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(GATE_SCREEN)).toContainText(staff.key.fingerprint);
+      await expect(page.getByText('The YubiKey plugged in is not the one waiting for approval.')).toBeVisible();
+      await page.getByRole('button', { name: 'Register the plugged-in YubiKey instead' }).click();
+
+      // the API stores the plugged-in key as Pending and revokes the one it replaces
+      await expect(page.locator(GATE_SCREEN)).toContainText(plugged.fingerprint, { timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
+      await expect(page.getByText('The YubiKey plugged in is not the one waiting for approval.')).toHaveCount(0);
+      const replacement = await queryOne<{ status: string }>(
+        'SELECT status FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
+        [staff.account, plugged.fingerprint],
+      );
+      expect(replacement?.status).toBe('Pending');
+      expect(await keyStatus(staff.keyId)).toBe('Revoked');
+      expect(staff.signed).toEqual(['enrollment@api.dfx.swiss']);
+    });
+
     test('a registration the API refuses shows why and writes no key', async ({ page }) => {
       const { jwt, account } = await loginStaff(70);
       const helper: FakeHelperState = { key: createFakeHardwareKey(), mode: 'ok' };

@@ -57,6 +57,7 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   74: 'Compliance',
   75: 'Compliance',
   76: 'Admin',
+  77: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
