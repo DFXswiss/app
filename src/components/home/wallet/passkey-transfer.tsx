@@ -701,10 +701,6 @@ function insufficientFunds(message: string): boolean {
   return message === 'InsufficientFunds' || message === 'Insufficient funds';
 }
 
-function totalSats(amount: number | string, fee: number | string): string {
-  return (BigInt(amount) + BigInt(fee)).toString();
-}
-
 function DangerNotice({
   title,
   hint,
@@ -1307,7 +1303,6 @@ export function PasskeySendPanel({
       ? [
           [t('To'), <GroupedAddress key="to" address={review.destination} />],
           [t('Network fee'), <span key="fee">{`${review.fee} ${t('sats')}`}</span>],
-          [t('Total'), <span key="total">{`${totalSats(review.amount, review.fee)} ${t('sats')}`}</span>],
         ]
       : [];
     return (

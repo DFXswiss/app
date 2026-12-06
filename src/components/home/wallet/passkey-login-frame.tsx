@@ -5,14 +5,17 @@ import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 // The host layout already adds 20px and a 56px bar. Pulling the column back by that padding keeps
 // the 20px gutters. Below 640px the column is only as tall as its content, and the buttons sit 24px
 // under that content. From 640px the column stays content-sized, 560px at most, with the desktop spacing.
-const SHELL = '-mt-5 flex w-[calc(100%+2.5rem)] flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none';
+// Inside the sign-in card of the standalone design the card already frames the column: no pull-back and
+// no own gutters there ([.dfx-wallet-auth-content_&] variants; Tailwind needs them written out), so the
+// column stays centred in the card.
+const SHELL = '-mt-5 flex w-[calc(100%+2.5rem)] flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none [.dfx-wallet-auth-content_&]:mt-0 [.dfx-wallet-auth-content_&]:w-full sm:[.dfx-wallet-auth-content_&]:mb-0';
 const COLUMN =
   'mx-auto flex w-full min-w-0 max-w-[560px] flex-col [font-family:var(--passkey-font)] [will-change:opacity] sm:flex-none';
-const BOTTOM = 'grid w-full gap-2 px-5 pt-6 sm:pt-5';
+const BOTTOM = 'grid w-full gap-2 px-5 pt-6 sm:pt-5 [.dfx-wallet-auth-content_&]:px-0';
 const GROW = {
-  start: 'grid content-start gap-6 px-5 pt-6 sm:flex-none',
-  signup: 'grid content-start gap-5 px-5 pt-5 sm:flex-none',
-  preparing: 'grid content-start justify-items-center gap-4 px-5 pt-8 sm:flex-none sm:content-start',
+  start: 'grid content-start gap-6 px-5 pt-6 sm:flex-none [.dfx-wallet-auth-content_&]:px-0',
+  signup: 'grid content-start gap-5 px-5 pt-5 sm:flex-none [.dfx-wallet-auth-content_&]:px-0',
+  preparing: 'grid content-start justify-items-center gap-4 px-5 pt-8 sm:flex-none sm:content-start [.dfx-wallet-auth-content_&]:px-0',
 };
 
 const PRIMARY_BUTTON =

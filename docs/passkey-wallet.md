@@ -2,7 +2,7 @@
 
 ## Wallet öffnen
 
-Wähle beim DFX-Login **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+Wähle beim DFX-Login **DFX Wallet** und entsperre die Wallet über die Passkey-Anmeldung.
 
 ![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-darwin.png)
 
@@ -252,7 +252,7 @@ das Guthaben im Client und eine Höchstzahl gibt es nicht.
 Betrag in Sats ist die grosse Zahl, ohne Fiat. **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
 mit dem sat/vB von wallet-api. Darunter stehen **To** (die gruppierte volle Adresse; bei einer
 Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle
-Adresse), **Network fee** in Sats und **Total** in Sats.
+Adresse) und **Network fee** in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
 Die Schaltflächen sind **Back** und **Confirm and send**.
 
 ![Zahlungsprüfung am Desktop mit Normal, 15000 sats und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
@@ -279,7 +279,7 @@ Während die bestätigte Zahlung gesendet wird, ist die Schaltfläche **Sending�
 
 Schlägt die Vorbereitung fehl, bevor du bestätigst, steht **The payment could not be prepared** mit **Nothing
 was sent. Try again.** und der Schaltfläche **Try again**. Das gilt auch nach einem Wechsel der Gebühr oder
-einem geänderten Betrag: Betrag, Gebühr und Total der vorherigen Prüfung stehen dann nicht mehr da. Jede Meldung von wallet-api oder vom Passkey
+einem geänderten Betrag: Betrag und Gebühr der vorherigen Prüfung stehen dann nicht mehr da. Jede Meldung von wallet-api oder vom Passkey
 erscheint darunter als eigener Satz, ausser **Something went wrong. Please try again.**, das den Hinweis nur
 wiederholen würde.
 

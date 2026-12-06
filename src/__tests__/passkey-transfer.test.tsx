@@ -1676,7 +1676,8 @@ describe('PasskeySendPanel', () => {
     );
     expect(screen.getByText('15000 sats')).toBeInTheDocument();
     expect(screen.getByText('141 sats')).toBeInTheDocument();
-    expect(screen.getByText('15141 sats')).toBeInTheDocument();
+    // The review shows what wallet-api returns; it adds up no total of its own.
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
     expect(screen.getByLabelText(ADDR).querySelector('.addr-long')).toHaveTextContent('bcrt 1qqq');
     expect(screen.getByLabelText(ADDR).querySelector('.addr-short')).toHaveTextContent(SHORT_ADDR);
     expect(screen.getAllByText('Network fee').length).toBeGreaterThan(1);
@@ -2263,14 +2264,14 @@ describe('PasskeySendPanel', () => {
     await screen.findByTestId('passkey-send-review');
     expect(screen.getByText('15000 sats')).toBeInTheDocument();
     expect(screen.getByText('141 sats')).toBeInTheDocument();
-    expect(screen.getByText('15141 sats')).toBeInTheDocument();
+    // The review shows what wallet-api returns; it adds up no total of its own.
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The payment could not be prepared');
     expect(alert).toHaveTextContent('Nothing was sent. Try again.');
     expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
     expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
-    expect(screen.queryByText('15141 sats')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Fast/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
@@ -2311,7 +2312,6 @@ describe('PasskeySendPanel', () => {
     expect(alert).toHaveTextContent('AmountBelowDust');
     expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
     expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
-    expect(screen.queryByText('15141 sats')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Normal/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
@@ -2384,7 +2384,8 @@ describe('PasskeySendPanel', () => {
     expect(alert).not.toHaveTextContent('Nothing was sent');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.getByLabelText(ADDR)).toBeInTheDocument();
-    expect(screen.getByText('15141 sats')).toBeInTheDocument();
+    // The review shows what wallet-api returns; it adds up no total of its own.
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
     expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
     expect(screen.queryByText(/sat\/vB/)).not.toBeInTheDocument();
   });
@@ -2448,7 +2449,7 @@ describe('PasskeySendPanel', () => {
 
     enterAmount(ADDR, '15000');
     const amountHeading = screen.getByRole('heading', { level: 1, name: 'Send' });
-    expect(amountHeading.closest('section')).toHaveClass('sm:mt-1');
+    expect(amountHeading.closest('section')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
     expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByText(SHORT_ADDR)).toBeInTheDocument();
@@ -2457,7 +2458,7 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
-    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
 
     enterAmount(ADDR, '15000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));

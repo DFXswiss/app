@@ -126,19 +126,19 @@ describe('PasskeyWalletPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'scan' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('t:Send');
-    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
     expect(document.title).toBe('t:Send · DFX t:Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'scan-flat' }));
-    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
 
     fireEvent.click(screen.getByRole('button', { name: 'amount' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('leading-[1.3]');
-    expect(screen.getByRole('region')).toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
 
     fireEvent.click(screen.getByRole('button', { name: 'review' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('t:Check the payment');
-    expect(screen.getByRole('region')).toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
 
     fireEvent.click(screen.getByRole('button', { name: 'override' }));
     fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
@@ -151,12 +151,12 @@ describe('PasskeyWalletPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'done' }));
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
-    expect(screen.getByRole('region')).toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
     expect(document.title).toBe('t:Payment sent · DFX t:Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'restore' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Send Bitcoin to an address');
-    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-1');
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
     expect(document.title).toBe('Send Bitcoin to an address · DFX t:Wallet');
   });
 });

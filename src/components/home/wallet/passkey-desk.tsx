@@ -792,7 +792,7 @@ export default function PasskeyDesk({
       sendProgress?.status === 'submitting';
     return (
       <main
-        className={`relative text-left text-dfxBlue-800 max-sm:-mt-5 ${
+        className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
           receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
@@ -812,7 +812,7 @@ export default function PasskeyDesk({
   }
 
   return (
-    <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:-mt-3 sm:mt-8 sm:[.p-5_&]:mt-3 [font-family:var(--passkey-font)] [will-change:opacity]">
+    <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
       <PasskeyWalletCard
         onHome={onHome}
         total={total}

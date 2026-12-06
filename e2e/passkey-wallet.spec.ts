@@ -676,6 +676,29 @@ test.describe('Passkey wallet', () => {
     await captureManualRecipient(page, 'phone');
   });
 
+  test('keeps the wallet page bars inside a 390 phone without sideways scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCameraFixture(page);
+    await registerUnlockedDesk(page);
+    // The scroll container of the layout, not only the document, must not scroll sideways.
+    const scroller = page.locator('#app-root > div.overflow-auto');
+    const expectBar = async (title: string): Promise<void> => {
+      const bar = walletPage(page, title).getByRole('button', { name: 'Back' }).locator('..');
+      const box = await bar.boundingBox();
+      if (box === null) throw new Error(`page bar of ${title} is missing`);
+      expect(box.x).toBeGreaterThanOrEqual(-0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(390.5);
+      expect(await scroller.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    };
+    await openReceive(page);
+    await expectBar(RECEIVE_PAGE);
+    await walletPage(page, RECEIVE_PAGE).getByRole('button', { name: 'Back' }).click();
+    await openSend(page);
+    await expectBar(SEND_PAGE);
+    await openSendAmount(page);
+    await expectBar(SEND_PAGE);
+  });
+
   test('shows the revocation error inside the dialog when wallet-api rejects it', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.route('**/v1/wallet/**/revoke/finish', (route) =>
@@ -771,9 +794,9 @@ test.describe('Passkey wallet design', () => {
     const card = page.locator('main header');
     const box = await card.boundingBox();
     if (box === null) throw new Error('wallet card is missing');
-    // The standalone design pads the page by 16 px on a phone.
+    // The standalone design pads the page by 16 px on a phone; the card keeps its top offset.
     expect(Math.abs(box.x - 16)).toBeLessThan(2);
-    expect(Math.abs(box.y - 4)).toBeLessThan(2);
+    expect(Math.abs(box.y - 8)).toBeLessThan(2);
     expect(Math.abs(box.width - 358)).toBeLessThan(2);
     expect(box.height).toBeGreaterThan(200);
     expect(box.height).toBeLessThan(320);
@@ -827,8 +850,7 @@ test.describe('Passkey wallet design', () => {
     const wideSettings = await settings.boundingBox();
     if (wide === null || wideSettings === null) throw new Error('wide wallet card is missing');
     expect(Math.abs(wide.x - 380)).toBeLessThan(2);
-    // ...and by 24 px at the top on a wide screen.
-    expect(Math.abs(wide.y - 36)).toBeLessThan(2);
+    expect(Math.abs(wide.y - 32)).toBeLessThan(2);
     expect(Math.abs(wide.width - 520)).toBeLessThan(2);
     expect(wideSettings.width).toBeGreaterThan(80);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -836,7 +858,7 @@ test.describe('Passkey wallet design', () => {
     const restored = await card.boundingBox();
     if (restored === null) throw new Error('wallet card is missing after restoring 390');
     expect(Math.abs(restored.x - 16)).toBeLessThan(2);
-    expect(Math.abs(restored.y - 4)).toBeLessThan(2);
+    expect(Math.abs(restored.y - 8)).toBeLessThan(2);
     expect(Math.abs(restored.width - 358)).toBeLessThan(2);
     await expect(page).toHaveScreenshot('passkey-wallet-start.png');
     await page.getByRole('button', { name: 'Show wallet' }).first().click();

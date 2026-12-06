@@ -71,8 +71,10 @@ export default function PasskeyWalletPage({
       ? title
       : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading);
   const visibleHeading = headingText ?? title;
-  // The column is already 20px from the viewport. Amount, review and the sent result move down 4px
-  // from sm so the stage matches the 24px desktop inset. Camera stays put; Receive has its own offset.
+  // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
+  // design). From sm, amount, review and the sent result move down by what the top padding lacks to the
+  // 24px desktop inset (4px at 20px, none at the 24px of the standalone design). Camera stays put;
+  // Receive has its own offset.
   const deskStageInset = stepHeading !== undefined && stepInset;
   const titleLeading = fit || (deskStageInset && stepHeading !== null);
   // aria-labelledby wins over aria-label, so a shorter visible heading names the page from the title alone.
@@ -97,13 +99,13 @@ export default function PasskeyWalletPage({
         ref={section}
         {...(splitName ? { 'aria-label': title } : { 'aria-labelledby': 'passkey-wallet-page-title' })}
         className={`${fit ? 'flex min-h-0 flex-1 flex-col overflow-x-hidden' : ''}${
-          deskStageInset ? ' sm:mt-1' : ''
+          deskStageInset ? ' sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]' : ''
         } text-left text-dfxBlue-800`}
       >
         {sendBarHidden ? null : (
           <div
             className={`relative z-10 flex min-h-[52px] items-center gap-2 px-2${
-              fit ? ' shrink-0' : ' max-sm:[.p-5_&]:-mx-5'
+              fit ? ' shrink-0' : ' max-sm:[.p-5_&]:-mx-[var(--dfx-page-padding-inline,1.25rem)]'
             }`}
           >
             <button

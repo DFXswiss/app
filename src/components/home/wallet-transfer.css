@@ -299,7 +299,7 @@ section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
   [data-standalone-layout] .passkey-amount-view .passkey-amount-actions {
     background: none;
     border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
-      max(1.25rem, (100vw - 520px) / 2);
+      max(var(--dfx-page-padding-inline, 1.25rem), (100vw - 520px) / 2);
   }
 }
 .dfx-layout-content:has(.passkey-send-done[data-send-desk]),
@@ -343,7 +343,7 @@ section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
   [data-standalone-layout] .passkey-send-done-actions {
     background: none;
     border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
-      max(1.25rem, (100vw - 520px) / 2);
+      max(var(--dfx-page-padding-inline, 1.25rem), (100vw - 520px) / 2);
   }
 }
 .dfx-layout-content:has(.passkey-send-review[data-send-desk]),
@@ -402,7 +402,7 @@ section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
     /* Paint the page gutters without widening the review scrollport. */
     background: none;
     border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
-      max(1.25rem, (100vw - 520px) / 2);
+      max(var(--dfx-page-padding-inline, 1.25rem), (100vw - 520px) / 2);
   }
 }
 

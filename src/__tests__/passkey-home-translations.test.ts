@@ -149,7 +149,6 @@ const addedHomeKeys = [
   'Unconfirmed',
   'Amount (sats)',
   'sats',
-  'Total',
   'To',
   'Change',
   'Available {{amount}} sats',
@@ -242,7 +241,6 @@ const unchangedTranslations: Record<string, string[]> = {
     'Lightning (Spark)',
     'Ethereum & EVM',
     'Normal',
-    'Total',
     ...sameEverywhere,
   ],
   it: [

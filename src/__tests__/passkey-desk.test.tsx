@@ -717,8 +717,8 @@ describe('PasskeyDesk', () => {
       'max-w-[520px]',
       'mt-2',
       'sm:mt-8',
-      '[.p-5_&]:-mt-3',
-      'sm:[.p-5_&]:mt-3',
+      '[.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))]',
+      'sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))]',
     );
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     const discovered = mockGetAccount.mock.calls.at(-1)?.[1].addresses;

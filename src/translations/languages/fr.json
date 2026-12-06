@@ -597,7 +597,6 @@
     "Amount": "Montant",
     "Amount (sats)": "Montant (sats)",
     "sats": "sats",
-    "Total": "Total",
     "To": "À",
     "Change": "Modifier",
     "Available {{amount}} sats": "Disponible : {{amount}} sats",

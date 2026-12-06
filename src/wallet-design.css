@@ -73,7 +73,11 @@
   color: var(--wallet-ink);
 }
 
+/* The page padding is published as custom properties, so full-bleed parts (the passkey wallet's page bar
+   and action gutters) can cancel exactly this padding; the inline padding is the p-5 of the layout. */
 .dfx-wallet-shell .dfx-wallet-content[data-dfx-padding='default'] {
+  --dfx-page-padding-top: 24px;
+  --dfx-page-padding-inline: 20px;
   padding-block: 24px;
 }
 
@@ -680,6 +684,8 @@
   }
 
   .dfx-wallet-shell .dfx-wallet-content[data-dfx-padding='default'] {
+    --dfx-page-padding-top: 16px;
+    --dfx-page-padding-inline: 16px;
     padding: 16px;
   }
 
