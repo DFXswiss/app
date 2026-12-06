@@ -63,7 +63,7 @@ const mockAssetsMap = () =>
 const mockTxHelper = {
   getBalances: (...args: unknown[]) => mockGetBalances(...args),
   sendTransaction: (...args: unknown[]) => mockSendTransaction(...args),
-  canSendTransaction: () => mockCanSendTransaction(),
+  canSendTransaction: (...args: unknown[]) => mockCanSendTransaction(...args),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -276,7 +276,11 @@ jest.mock('../components/payment/address-switch', () => ({
   ),
 }));
 jest.mock('../components/payment/payment-info-sell', () => ({
-  PaymentInformationContent: ({ info }: any) => <div data-testid="payment-info">{info.amount}</div>,
+  PaymentInformationContent: ({ info, order }: any) => (
+    <div data-testid="payment-info" data-order={order}>
+      {info.amount}
+    </div>
+  ),
 }));
 jest.mock('../components/payment/swap-completion', () => {
   const { SwapCompletion } = jest.requireActual('../components/payment/swap-completion');
@@ -697,6 +701,8 @@ describe('SwapScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('input-amount')).toHaveValue('0.1');
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    // The payment block is asked for a swap, so a wallet that pays no swap (passkey) keeps the QR code.
+    expect(screen.getByTestId('payment-info')).toHaveAttribute('data-order', 'swap');
 
     const callsBeforeClear = mockReceiveFor.mock.calls.length;
     await act(async () => {
@@ -943,6 +949,9 @@ describe('SwapScreen', () => {
     expect(mockHandOff).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'Swap', isComplete: false, swap: expect.anything() }),
     );
+    // The swap screen always asks for a swap, so a wallet that pays no swap (passkey) is not offered.
+    expect(mockCanSendTransaction).toHaveBeenCalled();
+    expect(mockCanSendTransaction.mock.calls.every((call) => call.length === 1 && call[0] === 'swap')).toBe(true);
   });
 
   it('keeps the confirm button busy during a hand-off', async () => {

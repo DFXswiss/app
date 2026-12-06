@@ -73,6 +73,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   return (
     <div
       id="app-root"
+      data-standalone-layout={!webComponent && !borderless ? '' : undefined}
       className={`h-full flex flex-col ${webComponent ? 'relative' : ''} ${usesWalletDesign ? 'dfx-wallet-shell' : ''}`}
       data-dfx-wallet={usesWalletDesign ? 'standalone' : undefined}
       ref={rootRef}
@@ -107,7 +108,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
       >
         <div className="flex flex-grow justify-center">
           <div
-            className={`dfx-wallet-content relative w-full ${
+            className={`dfx-wallet-content dfx-layout-content relative w-full ${
               !noMaxWidth && !isRealunitWorkspace && 'max-w-screen-md'
             } flex flex-grow flex-col items-center ${
               textStart || isRealunitWorkspace ? 'text-start' : 'text-center'
