@@ -29,6 +29,7 @@ import { ComplianceUserData, KycFile, useCompliance } from 'src/hooks/compliance
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
+import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
 type TabType =
@@ -65,13 +66,7 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [failure, setFailure] = useState<{ userDataId?: string; message: string }>();
   // The dossier is kept with the route id it was requested for and only shown while that id is open.
   const [loaded, setLoaded] = useState<{ userDataId: string; data: ComplianceUserData }>();
-  const [preview, setPreview] = useState<{
-    userDataId?: string;
-    url: string;
-    contentType: string;
-    name: string;
-    uid?: string;
-  }>();
+  const [preview, setPreview] = useState<FilePreviewSource & { userDataId?: string; name: string; uid?: string }>();
   const [fileFailure, setFileFailure] = useState<{ userDataId?: string; message: string }>();
   const [activeTab, setActiveTab] = useState<TabType>('transactions');
   const [expandedBankTxId, setExpandedBankTxId] = useState<number>();
@@ -128,7 +123,7 @@ export default function ComplianceUserScreen(): JSX.Element {
   async function openFile(file: KycFile): Promise<void> {
     const request = ++latestFileRequestRef.current;
     try {
-      const { content, contentType } = await getKycFile(file.uid, 'View');
+      const { content } = await getKycFile(file.uid, 'View');
       // Ignore file responses that a newer click or another customer has superseded.
       if (request !== latestFileRequestRef.current) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
@@ -136,11 +131,8 @@ export default function ComplianceUserScreen(): JSX.Element {
         return;
       }
 
-      const blob = new Blob([new Uint8Array(content.data)], { type: contentType });
-      const url = URL.createObjectURL(blob);
-
       setFileFailure(undefined);
-      setPreview({ userDataId, url, contentType, name: file.name, uid: file.uid });
+      setPreview({ userDataId, ...createFilePreview(content.data), name: file.name, uid: file.uid });
     } catch (e: unknown) {
       if (request !== latestFileRequestRef.current) return;
       setFileFailure({ userDataId, message: e instanceof Error ? e.message : 'Error loading file' });
@@ -200,7 +192,9 @@ export default function ComplianceUserScreen(): JSX.Element {
   }, [userDataId]);
 
   useEffect(() => {
-    return () => preview && URL.revokeObjectURL(preview.url);
+    return () => {
+      if (preview?.url) URL.revokeObjectURL(preview.url);
+    };
   }, [preview]);
 
   useEffect(() => {

@@ -310,6 +310,15 @@ describe('useNavigation', () => {
     expect(screen.getByTestId('search').textContent).toBe('?wallet=RealUnit&client=Aktionariat');
   });
 
+  it('clears selected params when navigating to an object path', () => {
+    renderAt('/sell?lightning=lnurl&key=secret&session=abc');
+    act(() => {
+      navigation.navigate({ pathname: '/buy' }, { clearParams: ['lightning', 'key'] });
+    });
+    expect(screen.getByTestId('pathname').textContent).toBe('/buy');
+    expect(screen.getByTestId('search').textContent).toBe('?session=abc');
+  });
+
   it('clears a named query param and replaces the current entry', () => {
     renderAt('/kyc?wallet=RealUnit&client=Aktionariat');
     act(() => {

@@ -43,7 +43,22 @@ import {
   apiUrl,
   relativeUrl,
   saveBufferedFile,
+  isNode,
+  readFileAsText,
+  openPdfFromString,
+  downloadPdfFromString,
+  handleOpenFile,
+  sortAddressesByBlockchain,
+  fetchJson,
+  findCustodyBalanceString,
+  url,
+  formatAmountForDisplay,
+  toBase64,
+  isAsset,
+  timeout,
 } from '../util/utils';
+import { Asset, Fiat, KycFile, UserAddress, Utils } from '@dfx.swiss/react';
+import { CustodyAsset, CustodyAssetBalance } from 'src/dto/safe.dto';
 
 describe('utils', () => {
   describe('isDefined', () => {
@@ -467,10 +482,222 @@ describe('utils', () => {
     });
 
     it('creates an anchor with the original filename and does not throw', () => {
-      expect(() =>
-        saveBufferedFile({ type: 'Buffer', data: [1, 2, 3] }, 'image/jpeg', 'selfie.jpg'),
-      ).not.toThrow();
+      expect(() => saveBufferedFile({ type: 'Buffer', data: [1, 2, 3] }, 'image/jpeg', 'selfie.jpg')).not.toThrow();
       expect(created[0].download).toBe('selfie.jpg');
+    });
+  });
+
+  describe('isNode', () => {
+    it('accepts DOM nodes only', () => {
+      expect(isNode(document.body)).toBe(true);
+      expect(isNode(null)).toBe(false);
+      expect(isNode(new EventTarget())).toBe(false);
+    });
+  });
+
+  describe('readFileAsText', () => {
+    it('reads the text of a file', async () => {
+      await expect(readFileAsText(new File(['hello'], 'a.txt'))).resolves.toBe('hello');
+    });
+  });
+
+  describe('opening files', () => {
+    const PDF = Array.from(Buffer.from('%PDF-1.7\n'));
+    const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
+    const SVG_WITH_SCRIPT = Array.from(
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+    );
+    const blobs = new Map<string, Blob>();
+    const originalOpen = window.open;
+    let open: jest.Mock;
+    let anchorClicks: HTMLAnchorElement[];
+    let clickSpy: jest.SpyInstance;
+
+    function kycFile(data: unknown, contentType = 'image/svg+xml'): KycFile {
+      return {
+        uid: 'file-1',
+        name: 'ausweis.svg',
+        contentType,
+        content: data === undefined ? undefined : { type: 'Buffer', data },
+      } as unknown as KycFile;
+    }
+
+    beforeEach(() => {
+      blobs.clear();
+      anchorClicks = [];
+      document.body.innerHTML = '';
+      open = jest.fn();
+      window.open = open;
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        writable: true,
+        value: (blob: Blob) => {
+          const blobUrl = `blob:${blobs.size + 1}`;
+          blobs.set(blobUrl, blob);
+          return blobUrl;
+        },
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });
+      clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        anchorClicks.push(this);
+      });
+    });
+
+    afterEach(() => {
+      clickSpy.mockRestore();
+      window.open = originalOpen;
+    });
+
+    it('opens a PDF string in a new tab or full-screen', () => {
+      openPdfFromString(btoa('%PDF-1.7'));
+      expect(open).toHaveBeenCalledWith('blob:1');
+      expect(blobs.get('blob:1')?.type).toBe('application/pdf');
+
+      openPdfFromString(btoa('%PDF-1.7'), false);
+      expect(document.body.querySelector('embed')?.getAttribute('src')).toBe('blob:2#toolbar=1&navpanes=1&scrollbar=1');
+    });
+
+    it('downloads a PDF string', () => {
+      downloadPdfFromString(btoa('%PDF-1.7'), 'invoice.pdf');
+      expect(anchorClicks[0].download).toBe('invoice.pdf');
+      expect(blobs.get(anchorClicks[0].href)?.type).toBe('application/pdf');
+    });
+
+    it('reports a file without buffer content', () => {
+      const setError = jest.fn();
+      handleOpenFile(kycFile(undefined), setError);
+      handleOpenFile(kycFile('not-an-array'), setError);
+      expect(setError).toHaveBeenCalledTimes(2);
+      expect(setError).toHaveBeenCalledWith('Invalid file type');
+      expect(blobs.size).toBe(0);
+    });
+
+    // SEC-073: an SVG blob of the app origin opened in a tab runs its script as the app
+    it.each(['image/svg+xml', 'image/png', 'application/pdf'])(
+      'downloads an SVG declared as %s with an inert type instead of opening it',
+      (contentType) => {
+        handleOpenFile(kycFile(SVG_WITH_SCRIPT, contentType), jest.fn());
+        handleOpenFile(kycFile(SVG_WITH_SCRIPT, contentType), jest.fn(), false);
+
+        expect(open).not.toHaveBeenCalled();
+        expect(document.body.querySelector('img, embed')).toBeNull();
+        expect(anchorClicks.map((anchor) => anchor.download)).toEqual(['ausweis.svg', 'ausweis.svg']);
+        expect(anchorClicks.map((anchor) => blobs.get(anchor.href)?.type)).toEqual([
+          'application/octet-stream',
+          'application/octet-stream',
+        ]);
+      },
+    );
+
+    it.each([
+      ['a PDF', PDF, 'application/pdf', 'embed'],
+      ['a PNG', PNG, 'image/png', 'img'],
+    ])('opens %s with its sniffed type in a new tab or full-screen', (_name, data, type, tag) => {
+      handleOpenFile(kycFile(data), jest.fn());
+      expect(open).toHaveBeenCalledWith('blob:1');
+      expect(blobs.get('blob:1')?.type).toBe(type);
+
+      handleOpenFile(kycFile(data), jest.fn(), false);
+      expect(document.body.querySelector(tag)?.getAttribute('src')).toMatch(/^blob:2/);
+      expect(blobs.get('blob:2')?.type).toBe(type);
+      expect(anchorClicks).toHaveLength(0);
+    });
+  });
+
+  describe('sortAddressesByBlockchain', () => {
+    it('sorts by the first blockchain', () => {
+      const a = { blockchains: ['Bitcoin'] } as unknown as UserAddress;
+      const b = { blockchains: ['Ethereum'] } as unknown as UserAddress;
+      expect([b, a].sort(sortAddressesByBlockchain)).toEqual([a, b]);
+    });
+  });
+
+  describe('fetchJson', () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+
+    it('returns the parsed JSON body', async () => {
+      global.fetch = jest.fn().mockResolvedValue({ json: () => Promise.resolve({ ok: 1 }) });
+      await expect(fetchJson('https://example.com/data.json')).resolves.toEqual({ ok: 1 });
+      expect(global.fetch).toHaveBeenCalledWith('https://example.com/data.json');
+    });
+  });
+
+  describe('more formatting branches', () => {
+    it('returns undefined for a content-disposition without filename', () => {
+      expect(extractFilename('attachment')).toBeUndefined();
+    });
+
+    it('shows tiny amounts as < 0.01 and formats the TINY style', () => {
+      expect(formatCurrency(0.004)).toBe('< 0.01');
+      expect(formatCurrency(12.345, 0, 2, FormatType.TINY)).toBe('12.35');
+      expect(formatCurrency(-12.3, 0, 2, FormatType.TINY)).toBe('-12.30');
+      expect(formatCurrency(12345.6, 0, 2, FormatType.TINY)).toMatch(/^12\s346$/);
+      expect(formatCurrency('12.5', 0, 2, FormatType.US)).toBe('12.5');
+      expect(formatCurrency(5, 0, 2, 99 as FormatType)).toBeUndefined();
+    });
+
+    it('covers the remaining default and edge branches', () => {
+      expect(url({ path: 'https://example.com/a', params: new URLSearchParams({ p: '1' }) })).toBe(
+        'https://example.com/a/?p=1',
+      );
+      expect(relativeUrl({ path: 'https://example.com/a' })).toBe('https://example.com/a/');
+      expect(blankedAddress('short')).toBe('short');
+      expect(formatBytes(2048, -1)).toBe('2 KB');
+      expect(formatAmountForDisplay(undefined)).toBe('');
+      expect(deepEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+      expect(isAsset({ chainId: '1' } as unknown as Asset)).toBe(true);
+      expect(isAsset({ name: 'CHF' } as unknown as Fiat)).toBe(false);
+    });
+
+    it('rejects a promise that outlasts its timeout', async () => {
+      await expect(timeout(new Promise(() => undefined), 1)).rejects.toThrow('Timeout');
+      await expect(timeout(Promise.resolve('done'), 1000)).resolves.toBe('done');
+    });
+  });
+
+  describe('toBase64', () => {
+    const OriginalFileReader = global.FileReader;
+
+    function fakeReader(result: string | null, fail = false) {
+      return class {
+        result = result;
+        onload?: () => void;
+        onerror?: (e: unknown) => void;
+        readAsDataURL() {
+          setTimeout(() => (fail ? this.onerror?.('read failed') : this.onload?.()));
+        }
+      } as unknown as typeof FileReader;
+    }
+
+    afterEach(() => {
+      global.FileReader = OriginalFileReader;
+    });
+
+    it('resolves the data URL, undefined for an empty result, and rejects a read error', async () => {
+      global.FileReader = fakeReader('data:text/plain;base64,aGk=');
+      await expect(toBase64(new File(['hi'], 'a.txt'))).resolves.toBe('data:text/plain;base64,aGk=');
+
+      global.FileReader = fakeReader(null);
+      await expect(toBase64(new File([], 'a.txt'))).resolves.toBeUndefined();
+
+      global.FileReader = fakeReader(null, true);
+      await expect(toBase64(new File([], 'a.txt'))).rejects.toBe('read failed');
+    });
+
+    it('finds the custody balance of an asset', () => {
+      (Utils.formatAmountCrypto as jest.Mock).mockReturnValue('1.5');
+      const asset = { name: 'BTC' } as CustodyAsset;
+      const balances = [{ asset: { name: 'BTC' }, balance: 1.5 }] as unknown as CustodyAssetBalance[];
+
+      expect(findCustodyBalanceString(asset, balances)).toBe('1.5');
+      expect(Utils.formatAmountCrypto).toHaveBeenCalledWith(1.5);
+      expect(findCustodyBalanceString({ name: 'ETH' } as CustodyAsset, balances)).toBe('');
     });
   });
 });

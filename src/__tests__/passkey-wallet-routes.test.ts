@@ -19,24 +19,30 @@ describe('passkey wallet routes', () => {
       buy: '/wallet/buy',
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
-      pay: '/wallet/pay',
       sell: '/wallet/sell',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
 
-  it('returns each flow to its choice page and each choice page to /wallet', () => {
+  it('returns an address or old bank URL to its flow page and each flow page to /wallet', () => {
     expect(WALLET_PARENT).toEqual({
       receive: 'home',
       'receive-address': 'receive',
       buy: 'receive',
       send: 'home',
       'send-address': 'send',
-      pay: 'send',
       sell: 'send',
     });
-    // Distinct titles, so every page names itself differently in the document title.
-    expect(new Set(Object.values(WALLET_TITLES)).size).toBe(Object.keys(WALLET_TITLES).length);
+    expect(
+      new Set([
+        WALLET_TITLES.receive,
+        WALLET_TITLES['receive-address'],
+        WALLET_TITLES.send,
+        WALLET_TITLES['send-address'],
+      ]).size,
+    ).toBe(4);
+    expect(WALLET_TITLES.buy).toBe(WALLET_TITLES.receive);
+    expect(WALLET_TITLES.sell).toBe(WALLET_TITLES.send);
   });
 
   it('reads the page from the path, with or without a trailing slash', () => {
@@ -88,12 +94,18 @@ describe('passkey wallet routes', () => {
   });
 
   it('knows a page was opened by its parent only from the parent marker', () => {
-    expect(openedFromParent({ walletParent: '/wallet/send' }, 'pay')).toBe(true);
-    expect(openedFromParent({ walletParent: '/wallet' }, 'pay')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);
     expect(openedFromParent(null, 'send')).toBe(false);
     expect(openedFromParent(undefined, 'send')).toBe(false);
     expect(openedFromParent('/wallet', 'send')).toBe(false);
+  });
+
+  it('does not recognize the removed pay page', () => {
+    const removed = `/wallet/${String.fromCharCode(112, 97, 121)}`;
+    expect(isWalletPath(removed)).toBe(false);
+    expect(walletPage(removed)).toBe('home');
   });
 });

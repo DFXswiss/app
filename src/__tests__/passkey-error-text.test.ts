@@ -334,7 +334,7 @@ describe('texts', () => {
   // These modules import the SDKs at load, which this Jest setup does not transform, so the test reads their
   // sources: each text stands there exactly as this module repeats it.
   const SOURCES: [string, string[]][] = [
-    ['passkey-frame-note.tsx', [PASSKEY_ERROR_FRAMED]],
+    ['../passkey-frame-note.tsx', [PASSKEY_ERROR_FRAMED]],
     ['connect-passkey.tsx', [PASSKEY_ERROR_DID_NOT_UNLOCK]],
     [
       'passkey-send-review.ts',
@@ -358,7 +358,7 @@ describe('texts', () => {
   });
 
   it('lists every text the wallet modules throw themselves', () => {
-    const thrown = SOURCES.filter(([file]) => !['passkey-frame-note.tsx', 'connect-passkey.tsx'].includes(file))
+    const thrown = SOURCES.filter(([file]) => !['../passkey-frame-note.tsx', 'connect-passkey.tsx'].includes(file))
       .flatMap(([, texts]) => texts)
       .concat(PASSKEY_SEED_MISMATCH);
     expect([...PASSKEY_APP_ERROR_TEXTS].sort()).toEqual(thrown.sort());
