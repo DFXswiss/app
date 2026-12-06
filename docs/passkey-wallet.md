@@ -290,12 +290,30 @@ wiederholen würde.
 
 ![Vorbereitung fehlgeschlagen auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-error-chromium-darwin.png)
 
-Schlägt es nach der Bestätigung fehl, ist die echte Meldung der Titel. Es gibt keinen Hinweis und kein
-**Try again**. **Back** führt zum Betrag zurück.
+Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist die echte Meldung der Titel.
+Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
 
 ![Fehler nach der Bestätigung am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-confirmed-error-chromium-darwin.png)
 
 ![Fehler nach der Bestätigung auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-confirmed-error-chromium-darwin.png)
+
+Schlägt das Einreichen der signierten Zahlung fehl, richtet sich die Seite nach dem Code, den `@dfx.swiss/wallet`
+dafür dokumentiert. Bei `submit-unknown` steht **The payment may have been sent.** mit **Try again submits this same
+payment again.**, bei `submit-refused` **The payment was refused.** mit der Antwort von wallet-api darunter. In
+beiden Fällen reicht **Try again** dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben
+Vorbereitung) und bereitet keine neue vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder der
+Fehler. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
+nach dem Verlassen der Seite oder einem Neuladen zeigt sie nur noch die Meldung. Ob eine zweite Zahlung abgelehnt
+wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
+the logic lives»).
+
+![submit-unknown am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-unknown-chromium-darwin.png)
+
+![submit-unknown auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-unknown-chromium-darwin.png)
+
+![submit-refused am Desktop mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-chromium-darwin.png)
+
+![submit-refused auf dem Telefon mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-darwin.png)
 
 ### Zahlungsbestätigung
 

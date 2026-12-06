@@ -1,11 +1,30 @@
 import { bitcoinBlockchain, satsFromBtc, sendAddresses, type PasskeyBitcoinBlockchain } from './passkey-bitcoin';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
+import { submitFailureCode } from './passkey-submit';
 import type { SendFees, SendInput } from './passkey-transfer';
-import { createWalletClient, type BitcoinSendParams, type PreparedBitcoinSend } from './wallet-client';
+import {
+  createWalletClient,
+  type BitcoinSendParams,
+  type BitcoinSubmitFailure,
+  type PreparedBitcoinSend,
+} from './wallet-client';
 
 export const PASSKEY_LOCKED = 'Open your passkey wallet first.';
 export const PASSKEY_PAYMENT_IN_FLIGHT = 'Another payment from this wallet is still being sent.';
+// Submits the kept signed transaction of a failed payment again under its prepareId, as BitcoinSend documents
+// for both codes; it never prepares a new payment. A new BitcoinSend does not know that an earlier attempt had an
+// unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes.
+export async function passkeyResubmit(failure: unknown): Promise<{ txid: string; alreadySubmitted?: boolean }> {
+  const code = submitFailureCode(failure);
+  const kept = failure as Partial<BitcoinSubmitFailure>;
+  if (!code || !kept.prepared || !kept.signed) throw failure;
+  const session = getOpenPasskey();
+  if (!session?.keys) throw new Error(PASSKEY_LOCKED);
+  return createWalletClient()
+    .bitcoinSend(session, session.keys)
+    .submit(kept.prepared, kept.signed, { outcomeUnknown: code === 'submit-unknown' });
+}
 
 export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<SendFees>;
 

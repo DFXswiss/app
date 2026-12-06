@@ -20,6 +20,13 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_REFUSED,
+  PAYMENT_RESUBMIT_HINT,
+  refusalDetail,
+  submitFailureCode,
+} from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 
@@ -63,6 +70,16 @@ export interface SendResult {
 }
 
 export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Promise<boolean>) => Promise<SendResult>;
+// Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
+export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
+
+// The text of a payment error: the two documented submit codes by their code, any other error by its message.
+export function paymentErrorText(error: unknown): string {
+  const code = submitFailureCode(error);
+  if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
+  if (code === 'submit-refused') return PAYMENT_REFUSED;
+  return passkeyMessage(error);
+}
 
 export type SendProgress =
   | { status: 'submitting'; input: SendInput; review: SendReview }
@@ -757,6 +774,7 @@ export function PasskeySendPanel({
   scrollRef,
   loadFees,
   send,
+  resubmit,
   progress,
   onDone,
   onSell,
@@ -769,6 +787,7 @@ export function PasskeySendPanel({
   scrollRef?: RefObject<HTMLDivElement>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
+  resubmit?: ResubmitPayment;
   progress?: SendProgress;
   onDone: () => void;
   onSell?: () => void;
@@ -807,6 +826,9 @@ export function PasskeySendPanel({
   const [sendError, setSendError] = useState<string | undefined>(
     progress?.status === 'failed' ? progress.error : undefined,
   );
+  // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
+  // transaction again. A restored outcome (remount) carries only its text and offers no retry.
+  const [submitFailure, setSubmitFailure] = useState<unknown>();
   const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
@@ -948,6 +970,7 @@ export function PasskeySendPanel({
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
     setSendError(undefined);
+    setSubmitFailure(undefined);
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
@@ -966,12 +989,13 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setRefreshingReview(false);
-      const message = passkeyMessage(caught);
+      const message = paymentErrorText(caught);
       setSendError(message);
       if (insufficientFunds(message)) {
         confirmedRef.current = false;
         setStage('amount');
       } else if (confirmedRef.current) {
+        if (submitFailureCode(caught)) setSubmitFailure(caught);
         setStage('send-failed');
       } else {
         setReview(undefined);
@@ -987,6 +1011,7 @@ export function PasskeySendPanel({
       sendGenerationRef.current += 1;
       setRefreshingReview(false);
       setSendError(undefined);
+      setSubmitFailure(undefined);
       confirmedRef.current = false;
       setStage('amount');
     } else {
@@ -998,6 +1023,26 @@ export function PasskeySendPanel({
 
   function backToAmount(): void {
     decide(false);
+  }
+
+  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
+  async function retrySubmit(retry: ResubmitPayment, failed: SendReview): Promise<void> {
+    const generation = ++sendGenerationRef.current;
+    const input: SendInput = { destination: destination.trim(), amount: (sendMax ? 'max' : parseSats(amount)) as string, feeRate };
+    setSendError(undefined);
+    setStage('submitting');
+    try {
+      const sent = await retry(submitFailure, input, failed);
+      if (generation !== sendGenerationRef.current) return;
+      setSubmitFailure(undefined);
+      setResult(sent);
+      setStage('done');
+    } catch (caught) {
+      if (generation !== sendGenerationRef.current) return;
+      setSendError(paymentErrorText(caught));
+      setSubmitFailure(submitFailureCode(caught) ? caught : undefined);
+      setStage('send-failed');
+    }
   }
 
   function changeFee(choice: FeeChoice): void {
@@ -1299,6 +1344,7 @@ export function PasskeySendPanel({
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_GENERIC_ERROR ? t(sendError) : undefined;
+    const failureCode = submitFailureCode(submitFailure);
     const rows: [string, JSX.Element][] = review
       ? [
           [t('To'), <GroupedAddress key="to" address={review.destination} />],
@@ -1329,7 +1375,12 @@ export function PasskeySendPanel({
           />
         ) : null}
         {stage === 'send-failed' ? (
-          <DangerNotice testId="passkey-send-confirmed-error" title={t(sendError as string)} />
+          <DangerNotice
+            testId="passkey-send-confirmed-error"
+            title={t(sendError as string)}
+            hint={failureCode === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
+            extra={failureCode === 'submit-refused' ? refusalDetail(submitFailure) : undefined}
+          />
         ) : null}
         {review ? (
           <>
@@ -1388,7 +1439,17 @@ export function PasskeySendPanel({
             >
               {t('Try again')}
             </button>
-          ) : stage === 'send-failed' ? null : (
+          ) : stage === 'send-failed' ? (
+            failureCode && resubmit ? (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void retrySubmit(resubmit, review as SendReview)}
+              >
+                {t('Try again')}
+              </button>
+            ) : null
+          ) : (
             <button type="button" className={primary} disabled={busyReview} onClick={() => decide(true)}>
               {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
             </button>

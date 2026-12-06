@@ -1,5 +1,6 @@
 const mockSend = jest.fn();
-const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({ send: mockSend }));
+const mockSubmit = jest.fn();
+const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({ send: mockSend, submit: mockSubmit }));
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ bitcoinSend: mockBitcoinSend }),
@@ -8,6 +9,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 import {
   PASSKEY_LOCKED,
   PASSKEY_PAYMENT_IN_FLIGHT,
+  passkeyResubmit,
   passkeySend,
   sendAmount,
   sendPasskeyPayment,
@@ -59,7 +61,8 @@ describe('passkey payment', () => {
   beforeEach(() => {
     // CRA's Jest config resets mock implementations before each test.
     mockSend.mockReset();
-    mockBitcoinSend.mockImplementation(() => ({ send: mockSend }));
+    mockSubmit.mockReset();
+    mockBitcoinSend.mockImplementation(() => ({ send: mockSend, submit: mockSubmit }));
     const pending = getDeskSend();
     if (pending?.operation) {
       if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
@@ -293,5 +296,51 @@ describe('passkey payment', () => {
       'Invalid amount in sats',
     );
     expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  describe('passkeyResubmit', () => {
+    const keptPrepared = { prepare: { prepareId: 'prep-1' } };
+    const keptSigned = { txid: 'b'.repeat(64), hex: '02ab' };
+    const failure = (code: string) =>
+      Object.assign(new Error('submit failed'), { code, prepared: keptPrepared, signed: keptSigned });
+
+    it('submits the kept signed transaction again and passes on an unknown outcome', async () => {
+      setOpenPasskey(session);
+      mockSubmit.mockResolvedValue({ txid: keptSigned.txid, alreadySubmitted: true });
+      await expect(passkeyResubmit(failure('submit-unknown'))).resolves.toEqual({
+        txid: keptSigned.txid,
+        alreadySubmitted: true,
+      });
+      expect(mockBitcoinSend).toHaveBeenCalledWith(session, keys);
+      expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: true });
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('submits a refused payment again without an unknown outcome', async () => {
+      setOpenPasskey(session);
+      const refused = Object.assign(new Error('refused again'), { code: 'submit-refused' });
+      mockSubmit.mockRejectedValue(refused);
+      await expect(passkeyResubmit(failure('submit-refused'))).rejects.toBe(refused);
+      expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: false });
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it('throws any other error back and never prepares a payment', async () => {
+      setOpenPasskey(session);
+      const plain = new Error('Broadcast failed');
+      await expect(passkeyResubmit(plain)).rejects.toBe(plain);
+      const withoutSigned = Object.assign(new Error('x'), { code: 'submit-unknown', prepared: keptPrepared });
+      await expect(passkeyResubmit(withoutSigned)).rejects.toBe(withoutSigned);
+      const withoutPrepared = Object.assign(new Error('x'), { code: 'submit-unknown', signed: keptSigned });
+      await expect(passkeyResubmit(withoutPrepared)).rejects.toBe(withoutPrepared);
+      expect(mockBitcoinSend).not.toHaveBeenCalled();
+    });
+
+    it('refuses without an unlocked passkey wallet', async () => {
+      await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
+      setOpenPasskey({ ...session, keys: undefined });
+      await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
+      expect(mockBitcoinSend).not.toHaveBeenCalled();
+    });
   });
 });

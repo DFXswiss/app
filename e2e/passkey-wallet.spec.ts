@@ -638,6 +638,32 @@ test.describe('Passkey wallet', () => {
       await expect(page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true })).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-confirmed-error'), page.getByTestId('passkey-send-review'));
     });
+
+    for (const submit of [
+      { mode: 'submit-unknown', title: 'The payment may have been sent.', detail: 'Try again submits this same payment again.' },
+      { mode: 'submit-refused', title: 'The payment was refused.', detail: 'PrepareExpired' },
+    ] as const) {
+      test(`offers Try again of the signed payment after ${submit.mode} at ${viewport.width}×${viewport.height}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await openCameraFixture(page);
+        await installHandbookSend(page, submit.mode);
+        await registerUnlockedDesk(page);
+        await openSend(page);
+        const amount = await openSendAmount(page);
+        await amount.getByLabel('Amount (sats)').fill('15000');
+        await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+        const review = page.getByTestId('passkey-send-review');
+        await review.getByRole('button', { name: 'Confirm and send' }).click();
+        const notice = page.getByTestId('passkey-send-confirmed-error');
+        await expect(notice).toContainText(submit.title);
+        await expect(notice).toContainText(submit.detail);
+        await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+        await expect(review.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+        await shootFitted(page, sendShot(viewport.tag, `send-${submit.mode}`), review);
+      });
+    }
   }
 
   for (const viewport of [

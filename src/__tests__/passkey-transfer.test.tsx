@@ -51,6 +51,7 @@ import {
   receiveMainStyle,
   scanFrameStale,
   sendStageMinHeight,
+  type ResubmitPayment,
   type SendFees,
   type SendInput,
   type SendPayment,
@@ -78,7 +79,7 @@ async function renderSend(
   send: SendPayment,
   loadFees: () => Promise<SendFees> = async () => FEES,
   onDone: () => void = jest.fn(),
-  extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled'>,
+  extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled' | 'resubmit'>,
 ) {
   const view = render(
     <PasskeySendPanel loadFees={loadFees} send={send} onDone={onDone} network="regtest" {...extra} />,
@@ -2595,5 +2596,115 @@ describe('PasskeySendPanel', () => {
     );
     expect(screen.getByRole('heading', { level: 1, name: 'Send Bitcoin to an address' })).toBeInTheDocument();
     expect(screen.getByText('left the send flow')).toBeInTheDocument();
+  });
+});
+
+describe('PasskeySendPanel after a failed submit', () => {
+  // What BitcoinSend throws after signing: the documented code with the kept payment.
+  const submitError = (code: string, cause?: unknown) =>
+    Object.assign(new Error('submit failed'), {
+      code,
+      prepared: { prepare: { prepareId: 'prep-1' } },
+      signed: { txid: 'b'.repeat(64), hex: '02ab' },
+      cause,
+    });
+  type Resubmit = jest.Mock<ReturnType<ResubmitPayment>, Parameters<ResubmitPayment>>;
+
+  async function failAfterConfirm(error: unknown, resubmit?: Resubmit, everything = false) {
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw error;
+    });
+    const view = await renderSend(send, undefined, undefined, resubmit ? { resubmit } : undefined);
+    enterAmount(ADDR, everything ? '' : '15000');
+    if (everything) fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const notice = await screen.findByTestId('passkey-send-confirmed-error');
+    return { send, view, notice };
+  }
+
+  it('submits the same signed payment again after an unknown outcome and never starts a second send', async () => {
+    const failure = submitError('submit-unknown');
+    const resubmit: Resubmit = jest.fn(async () => ({ txid: 'c'.repeat(64), alreadySubmitted: true }));
+    const { send, notice } = await failAfterConfirm(failure, resubmit);
+    expect(notice).toHaveTextContent('The payment may have been sent.');
+    expect(notice).toHaveTextContent('Try again submits this same payment again.');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+    expect(resubmit).toHaveBeenCalledTimes(1);
+    expect(resubmit).toHaveBeenCalledWith(failure, INPUT, REVIEW);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows wallet-api's refusal, retries the next refusal and offers no retry once nothing is kept", async () => {
+    const resubmit: Resubmit = jest
+      .fn()
+      .mockRejectedValueOnce(submitError('submit-refused', new Error('PrepareExpired')))
+      .mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+    const { send, notice } = await failAfterConfirm(
+      submitError('submit-refused', new Error('InvalidTransaction')),
+      resubmit,
+    );
+    expect(notice).toHaveTextContent('The payment was refused.');
+    expect(notice).toHaveTextContent('InvalidTransaction');
+    expect(notice).not.toHaveTextContent('Try again submits');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('PrepareExpired'));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your passkey wallet first.'),
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(resubmit).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('hands the send-everything payment to the resubmit as it was confirmed', async () => {
+    const failure = submitError('submit-unknown');
+    const resubmit: Resubmit = jest.fn(async () => ({ txid: 'c'.repeat(64) }));
+    const { send } = await failAfterConfirm(failure, resubmit, true);
+    expect(send).toHaveBeenCalledWith({ ...INPUT, amount: 'max' }, expect.any(Function));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    expect(resubmit).toHaveBeenCalledWith(failure, { ...INPUT, amount: 'max' }, REVIEW);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no Try again for a failure without a kept payment or without a resubmit', async () => {
+    const plain = await failAfterConfirm(new Error('Broadcast failed'), jest.fn());
+    expect(plain.notice).toHaveTextContent('Broadcast failed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    plain.view.unmount();
+
+    const without = await failAfterConfirm(submitError('submit-unknown'));
+    expect(without.notice).toHaveTextContent('The payment may have been sent.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a resubmit that settles after the panel unmounted', async () => {
+    const success = deferred<SendResult>();
+    const failure = deferred<SendResult>();
+    const resubmit: Resubmit = jest.fn().mockReturnValueOnce(success.promise).mockReturnValueOnce(failure.promise);
+
+    const first = await failAfterConfirm(submitError('submit-unknown'), resubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    first.view.unmount();
+    await act(async () => success.resolve({ txid: 'late' }));
+
+    const second = await failAfterConfirm(submitError('submit-unknown'), resubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    second.view.unmount();
+    await act(async () => failure.reject(new Error('late')));
+    expect(resubmit).toHaveBeenCalledTimes(2);
   });
 });

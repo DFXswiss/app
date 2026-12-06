@@ -27,7 +27,7 @@ import {
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
-import { PASSKEY_LOCKED, passkeySend } from './passkey-payment';
+import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
@@ -49,9 +49,11 @@ import PasskeySettingsSheet from './passkey-settings-sheet';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
+  paymentErrorText,
   RECEIVE_FAMILIES,
   receiveAddress,
   type ReceiveFamily,
+  type ResubmitPayment,
   type SendPayment,
   type SendProgress,
   type SendResult,
@@ -614,9 +616,34 @@ export default function PasskeyDesk({
           status: 'failed',
           input,
           review: held.review,
-          error: passkeyMessage(caught),
+          error: paymentErrorText(caught),
         });
       }
+      throw caught;
+    }
+  };
+  // Try again after a payment failed with its signed transaction kept: passkeyResubmit submits that transaction
+  // again and prepares nothing. It holds the send slot and settles the same progress as the first attempt.
+  const resubmitPayment: ResubmitPayment = async (failure, input, review) => {
+    const paymentSession = getOpenPasskey();
+    if (!paymentSession) throw new Error(PASSKEY_LOCKED);
+    const slot: { operation?: Promise<SendResult> } = {};
+    const operation = Promise.resolve().then(() => {
+      const reserved = slot.operation as Promise<SendResult>;
+      if (!reserveDeskSend(paymentSession, reserved, { status: 'submitting', input, review })) {
+        throw new Error(SEND_IN_FLIGHT);
+      }
+      return passkeyResubmit(failure);
+    });
+    slot.operation = operation;
+    try {
+      const sent = await operation;
+      settleDeskSend(paymentSession, operation, { status: 'done', input, review, result: sent });
+      const session = getOpenPasskey();
+      if (session) reloadWallet(session).catch(() => undefined);
+      return sent;
+    } catch (caught) {
+      settleDeskSend(paymentSession, operation, { status: 'failed', input, review, error: paymentErrorText(caught) });
       throw caught;
     }
   };
@@ -769,6 +796,7 @@ export default function PasskeyDesk({
           scrollRef={scrollRef}
           loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
           send={handbookSend ?? sendPayment}
+          resubmit={resubmitPayment}
           progress={handbookSend ? undefined : sendProgress}
           onSell={() => onBank('/sell')}
           sellDisabled={busy || submissionPending}

@@ -515,7 +515,14 @@ export const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 export const SEND_TXID = 'a'.repeat(64);
 export const PREPARE_CHECK = 'The network fee rate of this payment is above the current fast rate.';
 
-type HandbookSendMode = 'complete' | 'sending' | 'prepare-error' | 'confirmed-error' | 'insufficient';
+type HandbookSendMode =
+  | 'complete'
+  | 'sending'
+  | 'prepare-error'
+  | 'confirmed-error'
+  | 'submit-unknown'
+  | 'submit-refused'
+  | 'insufficient';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
 export async function installHandbookSend(page: Page, mode: HandbookSendMode): Promise<void> {
@@ -542,6 +549,14 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       });
       if (!accepted) throw new Error('Payment cancelled');
       if (next === 'confirmed-error') throw new Error('Broadcast failed');
+      // The shape of a BitcoinSubmitError after signing: its documented code and, when refused, wallet-api's answer.
+      if (next === 'submit-unknown') throw Object.assign(new Error('submit failed'), { code: 'submit-unknown' });
+      if (next === 'submit-refused') {
+        throw Object.assign(new Error('wallet-api refused the transaction'), {
+          code: 'submit-refused',
+          cause: new Error('PrepareExpired'),
+        });
+      }
       if (next === 'sending') return new Promise(() => undefined);
       return { txid: 'a'.repeat(64) };
     };

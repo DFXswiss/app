@@ -8,6 +8,7 @@ const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
 const mockPasskeySend = jest.fn();
+const mockPasskeyResubmit = jest.fn();
 const mockClient = {
   syncAddresses: jest.fn(),
   revoke: jest.fn(),
@@ -52,6 +53,7 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
+  passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
@@ -206,6 +208,7 @@ function preparedFor(input: unknown) {
 
 type SendPanelProps = {
   send: (input: unknown, confirm: (review: unknown) => Promise<boolean>) => Promise<{ txid: string }>;
+  resubmit: (failure: unknown, input: unknown, review: unknown) => Promise<{ txid: string }>;
   progress?: { status: string; input?: unknown; result?: { txid: string }; error?: string };
 };
 
@@ -1665,6 +1668,81 @@ describe('PasskeyDesk', () => {
       input: { destination: PAY, amount: '1', feeRate: 'normal' },
       error: 'Broadcast failed',
     });
+  });
+
+  it('submits a kept signed payment again through the send slot and never prepares a second one', async () => {
+    const failure = Object.assign(new Error('submit failed'), { code: 'submit-unknown', prepared: {}, signed: {} });
+    mockPasskeySend.mockImplementation(async (_input: unknown, check: ReviewCheck) => {
+      await check(preparedPayment(), CHANGE);
+      throw failure;
+    });
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    const input = { destination: PAY, amount: '1', feeRate: 'normal' };
+    await act(async () => {
+      await expect(props.send(input, async () => true)).rejects.toBe(failure);
+    });
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', input, error: 'The payment may have been sent.' } });
+    const review = (getDeskSend()?.progress as { review: unknown }).review;
+
+    let finish: (result: { txid: string }) => void = () => undefined;
+    mockPasskeyResubmit.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const accountCalls = mockGetAccount.mock.calls.length;
+    let retried!: Promise<unknown>;
+    await act(async () => {
+      retried = props.resubmit(failure, input, review);
+      await Promise.resolve();
+    });
+    expect(mockPasskeyResubmit).toHaveBeenCalledWith(failure);
+    expect(getDeskSend()).toMatchObject({ operation: expect.any(Promise), progress: { status: 'submitting', input, review } });
+
+    // While the resubmit holds the slot, another resubmit is refused and submits nothing.
+    await act(async () => {
+      await expect(props.resubmit(failure, input, review)).rejects.toThrow('Sending…');
+    });
+    expect(mockPasskeyResubmit).toHaveBeenCalledTimes(1);
+
+    // A failed wallet reload after the resubmit does not turn the sent payment into an error.
+    mockGetAccount.mockRejectedValueOnce(new Error('wallet-api offline'));
+    await act(async () => finish({ txid: 'resubmitted' }));
+    await expect(retried).resolves.toEqual({ txid: 'resubmitted' });
+    expect(getDeskSend()?.operation).toBeUndefined();
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'done', input, review, result: { txid: 'resubmitted' } } });
+    await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(accountCalls));
+    expect(mockPasskeySend).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles a failed resubmit with its text, skips the reload once the wallet closed and needs an open wallet', async () => {
+    open();
+    await renderDesk({}, '/wallet/send/address');
+    const props = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    const input = { destination: PAY, amount: '1', feeRate: 'normal' };
+    const review = { destination: PAY, amount: 1, fee: 1, feeRate: 1, change: 0 };
+    const refused = Object.assign(new Error('refused'), { code: 'submit-refused' });
+
+    mockPasskeyResubmit.mockRejectedValueOnce(refused);
+    await act(async () => {
+      await expect(props.resubmit(refused, input, review)).rejects.toBe(refused);
+    });
+    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', input, review, error: 'The payment was refused.' } });
+
+    let finish: (result: { txid: string }) => void = () => undefined;
+    mockPasskeyResubmit.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    let late!: Promise<unknown>;
+    await act(async () => {
+      late = props.resubmit(refused, input, review);
+      await Promise.resolve();
+    });
+    act(() => setOpenPasskey(undefined));
+    const accountCalls = mockGetAccount.mock.calls.length;
+    await act(async () => finish({ txid: 'late' }));
+    await expect(late).resolves.toEqual({ txid: 'late' });
+    expect(mockGetAccount.mock.calls.length).toBe(accountCalls);
+    expect(getDeskSend()).toBeUndefined();
+
+    await expect(props.resubmit(refused, input, review)).rejects.toThrow('Open your passkey wallet first.');
+    expect(mockPasskeyResubmit).toHaveBeenCalledTimes(2);
   });
 
   it('stores no progress for a declined payment or preparation error and resolves a result after unmount', async () => {
