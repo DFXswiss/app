@@ -79,7 +79,8 @@ export default function PasskeyWordsSheet({
     (node: HTMLParagraphElement | null) => node?.scrollIntoView?.({ block: 'nearest' }),
     [],
   );
-  const button = 'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  const button =
+    'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
   function confirm(index: number, value: boolean): void {
     setConfirmed((previous) => previous.map((item, position) => (position === index ? value : item)));
@@ -108,7 +109,10 @@ export default function PasskeyWordsSheet({
                 key={index}
                 className="grid grid-cols-[20px_1fr] gap-2 rounded-[12px] bg-dfxGray-300 p-3 font-mono text-base leading-[1.43]"
               >
-                <span className="text-right text-xs leading-[1.33] text-dfxBlue-400 [font-family:var(--passkey-font)]">{index + 1}</span> {word}
+                <span className="text-right text-xs leading-[1.33] text-dfxBlue-400 [font-family:var(--passkey-font)]">
+                  {index + 1}
+                </span>{' '}
+                {word}
               </li>
             ))}
           </ol>
