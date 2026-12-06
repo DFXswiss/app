@@ -111,7 +111,7 @@ export function parseSats(input: string): string | undefined {
   return value.toFixed(0);
 }
 
-// A sell or swap quote is in BTC with at most 8 decimals; wallet-api takes whole sats.
+// A sell quote is in BTC with at most 8 decimals; wallet-api takes whole sats.
 export function satsFromBtc(amount: number | string): string {
   return new BigNumber(amount).shiftedBy(8).integerValue(BigNumber.ROUND_DOWN).toFixed(0);
 }
