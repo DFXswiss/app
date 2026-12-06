@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getLinkedEvmAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 /**
  * E2E Tests for Buy process with Ethereum wallet linked to Bitcoin account.
@@ -14,11 +15,12 @@ import { getLinkedEvmAuth } from './helpers/auth-cache';
 test.describe('Buy Process - Ethereum Linked to Bitcoin Account', () => {
   test('should link Ethereum address to Bitcoin account and load buy page', async ({ page, request }) => {
     const { token, credentials, primaryToken } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
     console.log(`Primary Bitcoin token obtained`);
     console.log(`Linked Ethereum address: ${credentials.address}`);
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=300`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
 
@@ -69,8 +71,9 @@ test.describe('Buy Process - Ethereum Linked to Bitcoin Account', () => {
 
   test('should handle buy flow with pre-filled amount for linked Ethereum', async ({ page, request }) => {
     const { token } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=100`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -95,8 +98,9 @@ test.describe('Buy Process - Ethereum Linked to Bitcoin Account', () => {
 
   test('should display exchange rate for linked Ethereum purchase', async ({ page, request }) => {
     const { token } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=100`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -162,11 +166,12 @@ test.describe('Buy Process - Ethereum Linked Full UI Flow', () => {
     test.setTimeout(60000);
 
     const { token, credentials } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
     console.log(`Testing buy flow with linked Ethereum address: ${credentials.address}`);
 
     // Step 1: Navigate to buy page
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=300`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 

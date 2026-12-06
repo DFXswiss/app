@@ -24,6 +24,7 @@ import {
   waitForRow,
   withDb,
 } from './fixtures';
+import { proveStaffSession } from './fixtures/hardware-key-proof';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -707,7 +708,7 @@ test.describe('KYC area e2e', () => {
       timeout: 20000,
     });
     await expect(page.getByRole('button', { name: 'Complete KYC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ })).toBeVisible();
   });
 
   test('/link navigates away when kycLevel is already > 0', async ({ page }) => {
@@ -741,7 +742,7 @@ test.describe('KYC area e2e', () => {
       ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start KYC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ })).toBeVisible();
   });
 
   // Real trigger: a KYC-gated staff endpoint answering 403 STAFF_KYC_REQUIRED, caught by
@@ -761,7 +762,8 @@ test.describe('KYC area e2e', () => {
     // createUser's returned jwt was minted before the role update above (see factories.ts createUser:
     // role is set via SQL after the initial signatureLogin); it still carries the old "User" role claim.
     // Re-login so the JWT reflects the elevated role, matching what loginAs() does for the same reason.
-    const staffJwt = await signatureLogin(staff.wallet);
+    // While the API requires the hardware-key proof, that login gives a pending token, proven as the starting session.
+    const staffJwt = await proveStaffSession(await signatureLogin(staff.wallet));
 
     await openScreen(page, '/kyc/log', staffJwt);
     await expect(page.getByText('UserData ID', { exact: true })).toBeVisible({ timeout: 15000 });

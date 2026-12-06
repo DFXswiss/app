@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import PasskeySheet from '../components/home/wallet/passkey-sheet';
+import PasskeySheet, { focusSheetUnlessInside } from '../components/home/wallet/passkey-sheet';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_: string, text: string) => text }),
@@ -37,6 +37,29 @@ describe('PasskeySheet', () => {
     previous.remove();
   });
 
+  it('does nothing when the sheet node is missing', () => {
+    const before = document.activeElement;
+    expect(() => focusSheetUnlessInside(null)).not.toThrow();
+    expect(document.activeElement).toBe(before);
+  });
+
+  it('keeps an auto-focused child and focuses the dialog when nothing inside has focus', () => {
+    const { unmount } = render(
+      <PasskeySheet title="Enter address" onClose={() => undefined}>
+        <input aria-label="Bitcoin address" autoFocus />
+      </PasskeySheet>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Bitcoin address' })).toHaveFocus();
+    unmount();
+
+    render(
+      <PasskeySheet title="Receive" onClose={() => undefined}>
+        <button>First</button>
+      </PasskeySheet>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Receive' })).toHaveFocus();
+  });
+
   it('closes on backdrop and close button, but not on the dialog', () => {
     const onClose = jest.fn();
     render(
@@ -66,5 +89,27 @@ describe('PasskeySheet', () => {
     const { unmount } = render(<PasskeySheet title="Settings" onClose={() => undefined} />);
     active.mockRestore();
     expect(() => unmount()).not.toThrow();
+  });
+
+  it('does not focus an origin that was removed with the underlying screen', () => {
+    const previous = document.createElement('button');
+    document.body.appendChild(previous);
+    previous.focus();
+    const focus = jest.spyOn(previous, 'focus');
+    const { unmount } = render(<PasskeySheet title="Enter recipient" onClose={() => undefined} />);
+    previous.remove();
+    unmount();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('restores an explicitly supplied focus target', () => {
+    const origin = document.createElement('button');
+    document.body.appendChild(origin);
+    const { unmount } = render(
+      <PasskeySheet title="Address book" onClose={() => undefined} returnFocus={origin} />,
+    );
+    unmount();
+    expect(origin).toHaveFocus();
+    origin.remove();
   });
 });

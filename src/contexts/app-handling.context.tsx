@@ -13,7 +13,7 @@ import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
 import { useStore } from '../hooks/store.hook';
-import { APP_PARAM_URL_NAMES } from '../util/app-param-names';
+import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
 import { storageRemove } from '../util/safe-storage';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
@@ -31,6 +31,7 @@ const LEGACY_LAUNCH_CREDENTIALS_KEY = 'dfx.srv.launchCredentials';
 // non-secret customer intent selector and the durable source of truth for the current purchase
 // (visible in the address bar for the whole lifetime of the selection).
 const urlParamsToRemove = [
+  TRADE_RESET.queryParam,
   'headless',
   'borderless',
   'hide-target-selection',
@@ -337,12 +338,26 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function loadQueryParams(): AppParams {
-    const queryParams = extractUrlParams(props.params);
-    const storeParams = removeNonStorageParams(queryParams);
+    let queryParams = extractUrlParams(props.params);
+    const urlStoreParams = removeNonStorageParams(queryParams);
 
     const storedParams = storeQueryParams.get();
-    if (paramsIsNotEmpty(storeParams)) {
-      storeQueryParams.set(removeRedirectUri(storeParams));
+    const resetsTrade =
+      !props.params &&
+      query.get(TRADE_RESET.queryParam) === TRADE_RESET.queryValue &&
+      TRADE_RESET.paths.some((path) => path === props.router.state.location.pathname);
+    if (resetsTrade) {
+      const suppliedParams = Object.fromEntries(
+        Object.entries(queryParams).filter(([, value]) => value !== undefined),
+      ) as AppParams;
+      queryParams = {
+        ...removeRedirectUri(storedParams ?? {}),
+        ...suppliedParams,
+        ...TRADE_RESET.appParams,
+      };
+      storeQueryParams.set(removeRedirectUri(removeNonStorageParams(queryParams)));
+    } else if (paramsIsNotEmpty(urlStoreParams)) {
+      storeQueryParams.set(removeRedirectUri(urlStoreParams));
     } else {
       Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
     }

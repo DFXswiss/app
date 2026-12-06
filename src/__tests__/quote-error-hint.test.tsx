@@ -8,6 +8,7 @@ const mockStart = jest.fn();
 
 // Mock @dfx.swiss/react
 jest.mock('@dfx.swiss/react', () => ({
+  KycLevel: { Completed: 50 },
   KycStepName: {
     RECOMMENDATION: 'Recommendation',
     CONTACT_DATA: 'ContactData',
@@ -51,6 +52,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
   StyledButtonWidth: {
     FULL: 'full',
   },
+  StyledButtonColor: { BLUE: 'blue', RED: 'red' },
   StyledInfoText: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="styled-info-text">{children}</div>
   ),
