@@ -173,7 +173,6 @@
       "not opera < 97",
       "not android < 111",
       "not and_uc >= 0",
-      "not op_mob >= 0",
       "not and_qq >= 0",
       "not baidu >= 0",
       "not kaios >= 0"
@@ -201,6 +200,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/react-lazy-load-image-component": "^1.6.4",
     "babel-plugin-named-exports-order": "^0.0.2",
+    "camelcase": "^6.3.0",
     "dotenv": "^17.2.3",
     "postcss": "^8.4.19",
     "prettier": "^3.9.6",
