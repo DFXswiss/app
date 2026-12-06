@@ -158,6 +158,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           return update({ step: 'error', errorKind: 'signature' });
         case HardwareKeyErrorCode.CHALLENGE_INVALID:
           return update({ step: 'error', errorKind: 'network' });
+        case HardwareKeyErrorCode.SESSION_MISMATCH:
+          // a session of another role (for example from before a promotion): only a new sign-in helps
+          return update({ step: 'session-expired' });
         case HardwareKeyErrorCode.NOT_REQUIRED:
           return update({ step: 'open', renewal: false });
         case HardwareKeyErrorCode.ALREADY_ACTIVE:

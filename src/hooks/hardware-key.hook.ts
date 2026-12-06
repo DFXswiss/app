@@ -16,6 +16,7 @@ export enum HardwareKeyState {
 // The `code` of the refusals of the hardware-key routes that the gate acts on (the API's HardwareKeyErrorCode).
 export enum HardwareKeyErrorCode {
   NOT_REQUIRED = 'HardwareKeyNotRequired',
+  SESSION_MISMATCH = 'HardwareKeySessionMismatch', // the session was not opened for the role of its user
   USER_INACTIVE = 'HardwareKeyUserInactive',
   NOT_REGISTERED = 'HardwareKeyNotRegistered',
   PENDING = 'HardwareKeyPending',

@@ -672,6 +672,14 @@ describe('HardwareKeyGate', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
     });
 
+    it('asks for a new sign-in when the session was opened for another role', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeySessionMismatch'));
+      renderGate();
+      await confirm();
+
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+    });
+
     it('shows the sign-in screen for a staff token that already ran out', async () => {
       renderGate(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(-5) }));
       expect(await heading('Please sign in again')).toBeInTheDocument();
