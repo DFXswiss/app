@@ -115,6 +115,43 @@
   }
 }
 
+/* v4 `transition-colors` and `transition` also animate outline-color and the gradient variables (`transition` also
+   display and others), so a focus outline would fade in. These are the v3 property lists; `transition` keeps
+   translate, scale and rotate, the properties v4 transforms use instead of transform (v3 animated those through
+   transform). Duration and easing utilities still apply through their variables. The v4 utilities are not generated. */
+@source not inline("transition transition-colors");
+
+@layer utilities {
+  .transition {
+    transition-property:
+      color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform,
+      translate, scale, rotate, filter, backdrop-filter;
+    transition-timing-function: var(--tw-ease, cubic-bezier(0.4, 0, 0.2, 1));
+    transition-duration: var(--tw-duration, 150ms);
+  }
+  .transition-colors {
+    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+    transition-timing-function: var(--tw-ease, cubic-bezier(0.4, 0, 0.2, 1));
+    transition-duration: var(--tw-duration, 150ms);
+  }
+}
+
+/* v4 computes fractions as calc(n/d * 100%), v3 used rounded percentages; for thirds and twelfths that moves a box by
+   a fraction of a pixel. These are the v3 values of the forms in use; halves and quarters are exact in both. */
+@source not inline("w-1/3 basis-2/12 basis-5/12");
+
+@layer utilities {
+  .w-1\/3 {
+    width: 33.333333%;
+  }
+  .basis-2\/12 {
+    flex-basis: 16.666667%;
+  }
+  .basis-5\/12 {
+    flex-basis: 41.666667%;
+  }
+}
+
 /* v4 interpolates gradients in oklab; v3 used sRGB, the CSS default. The v4 utility is not generated. */
 @source not inline("bg-gradient-to-r");
 

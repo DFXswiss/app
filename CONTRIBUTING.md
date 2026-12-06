@@ -737,14 +737,18 @@ Tailwind 3. `src/index.css` imports Tailwind 4's theme and utilities, the
 Tailwind 3 Preflight (`src/styles/tailwind-v3-preflight.css`) and
 `src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, plain
 `hover:` (v4 applies it only on devices that can hover), the v3 `space-*`,
-`divide-*`, `outline`, `outline-2`, `outline-none` and `bg-gradient-to-r` rules
-and the `*-opacity-*` combinations that `@dfx.swiss/react-components` ships.
-When you change it:
+`divide-*`, `outline`, `outline-2`, `outline-none`, `transition`,
+`transition-colors`, fraction (`w-1/3`, `basis-*/12`) and `bg-gradient-to-r`
+rules and the `*-opacity-*` combinations that `@dfx.swiss/react-components`
+ships. Tailwind scans only the `content` globs of `tailwind.config.js`
+(`source(none)` in `src/index.css`), as Tailwind 3 did. When you change it:
 
-- A new `space-*`, `divide-*` or outline width class (or a new variant of one)
+- A new `space-*`, `divide-*`, outline width or thirds/twelfths fraction class
+  (or a new variant of one, or a variant of `transition`/`transition-colors`)
   needs its v3 rule and an entry in an `@source not inline(...)` line of that
   file; otherwise it renders with the v4 meaning (margin and border on the other
-  side, an outline width that also draws the outline).
+  side, an outline width that also draws the outline, a sub-pixel width, a
+  transition that also fades the outline colour).
 - Plain CSS of the app (`src/index.css`, `src/wallet-design.css`,
   `src/components/home/wallet-transfer.css`) stays in `@layer utilities`:
   unlayered CSS beats every Tailwind 4 utility, whatever its specificity. The
