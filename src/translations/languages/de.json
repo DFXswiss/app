@@ -909,7 +909,7 @@
     "The network fee would be higher than the amount.": "Die Netzwerkgebühr wäre höher als der Betrag.",
     "This amount needs too many coins for one payment. Please send a smaller amount.": "Für diesen Betrag sind zu viele Coins für eine Zahlung nötig. Bitte sende einen kleineren Betrag.",
     "This is not a valid Bitcoin address.": "Dies ist keine gültige Bitcoin-Adresse.",
-    "This address belongs to another Bitcoin network.": "Diese Adresse gehört zu einem anderen Bitcoin-Netzwerk.",
+    "This address belongs to another Bitcoin network.": "Diese Adresse gehört zu einem anderen Bitcoin-Netz.",
     "This is an address of your own wallet.": "Dies ist eine Adresse Deiner eigenen Wallet.",
     "The wallet addresses are not valid for this network.": "Die Wallet-Adressen sind für dieses Netzwerk ungültig.",
     "An address of this wallet belongs to another wallet.": "Eine Adresse dieser Wallet gehört zu einer anderen Wallet.",
