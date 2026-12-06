@@ -1,0 +1,39 @@
+import { useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { useEffect } from 'react';
+import { HardwareKeyGate } from 'src/components/hardware-key/hardware-key-gate';
+import { useWalletContext } from 'src/contexts/wallet.context';
+import { useNavigation } from 'src/hooks/navigation.hook';
+
+// The first staff screen of each role, where the staff sign-in leads after the proof.
+export const STAFF_HOME: Record<string, string> = {
+  Admin: '/sitemap',
+  Compliance: '/compliance',
+  Support: '/support/dashboard',
+  Marketing: '/support/dashboard',
+  RealUnit: '/realunit',
+};
+
+// The staff sign-in: the hardware-key gate on its own, for a person who signed in on the home page. After the
+// proof it opens the staff area of the role; without a staff role it goes back to the home page.
+export default function HardwareKeyScreen(): JSX.Element {
+  return (
+    <HardwareKeyGate>
+      <StaffHomeRedirect />
+    </HardwareKeyGate>
+  );
+}
+
+function StaffHomeRedirect(): null {
+  const { session } = useAuthContext();
+  const { isLoggedIn } = useSessionContext();
+  const { isInitialized } = useWalletContext();
+  const { navigate } = useNavigation();
+
+  useEffect(() => {
+    if (!isInitialized) return;
+    if (!isLoggedIn) return navigate('/login', { setRedirect: true });
+    navigate((session?.role && STAFF_HOME[session.role]) ?? '/', { replace: true });
+  }, [isInitialized, isLoggedIn, session, navigate]);
+
+  return null;
+}
