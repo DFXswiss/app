@@ -4,7 +4,7 @@ import { Fragment, PropsWithChildren, Suspense, useEffect, useRef, useState, use
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
-import PasskeyFrameNote from 'src/components/home/wallet/passkey-frame-note';
+import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { isWalletPath, isWalletTxPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';

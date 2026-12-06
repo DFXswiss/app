@@ -1,6 +1,9 @@
 import { lazy } from 'react';
+import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { ConnectProps } from './connect-shared';
+import PasskeyFrameNote from './passkey-frame-note';
+import './passkey-fonts.css';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
@@ -19,6 +22,8 @@ const ConnectAddress = lazy(() => import('./wallet/connect-address'));
 const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
+  const { isEmbedded } = useAppHandlingContext();
+
   switch (props.wallet) {
     case WalletType.META_MASK:
       return <ConnectMetaMask {...props} />;
@@ -79,6 +84,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectAddress {...props} />;
 
     case WalletType.PASSKEY:
+      if (isEmbedded) return <PasskeyFrameNote />;
       return <ConnectPasskey {...props} />;
   }
 }

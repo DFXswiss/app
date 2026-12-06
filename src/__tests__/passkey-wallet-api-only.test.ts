@@ -369,13 +369,42 @@ const LOADING_ELEMENTS = new Set([
 /** Elements that fetch their `src` (or `poster`, `srcset`, `data`) when it is set. */
 const MEDIA_ELEMENTS = new Set(['img', 'audio', 'video', 'source', 'track', 'input', 'image', 'feImage']);
 
+function srcsetUrls(value: string): string[] {
+  const urls: string[] = [];
+  let position = 0;
+
+  while (position < value.length) {
+    while (position < value.length && /[\t\n\f\r ,]/.test(value[position])) position++;
+    if (position === value.length) break;
+
+    const urlStart = position;
+    while (position < value.length && !/[\t\n\f\r ]/.test(value[position])) position++;
+    const url = value.slice(urlStart, position);
+    if (url.endsWith(',')) {
+      urls.push(url.replace(/,+$/, ''));
+      continue;
+    }
+    urls.push(url);
+
+    let inParentheses = false;
+    while (position < value.length) {
+      if (value[position] === '(') inParentheses = true;
+      if (value[position] === ')') inParentheses = false;
+      if (value[position++] === ',' && !inParentheses) break;
+    }
+  }
+
+  return urls;
+}
+
 /**
- * A URL that stays in the app: a path of the app, a fragment, or inline data. `/` followed by `\` or whitespace is not
- * one: browsers read `/\host` like `//host`. A `srcset` (`list`) stays in the app only when every candidate does; any
- * other URL is one, commas included (`data:image/png;base64,…`).
+ * A URL that stays in the app is an app path, a fragment, or inline data. `/` followed by `\` or whitespace is not
+ * one: browsers read `/\host` like `//host`. A `srcset` (`list`) stays in the app only when every candidate does;
+ * browsers read its candidates so a comma inside a `data:` URL does not split one. Every other attribute is one URL,
+ * commas included.
  */
 function isLocalUrl(value: string, list = false): boolean {
-  return (list ? value.split(',') : [value])
+  return (list ? srcsetUrls(value) : [value])
     .map((candidate) => candidate.trim())
     .every((candidate) => /^(\/(?![/\\\s])|\.\.?\/|data:|blob:|#)/.test(candidate));
 }
@@ -1270,6 +1299,16 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       'const a = <img srcSet="/a.png 1x, https://x.example/b.png 2x" />;',
       'passkey-x.tsx:1: loads <img srcSet> from a URL that may leave the app',
     ],
+    [
+      'passkey-x.tsx',
+      'const a = <img srcSet="data:image/png;base64,iVBORw0KGgo= 1x, https://x.example/b.png 2x" />;',
+      'passkey-x.tsx:1: loads <img srcSet> from a URL that may leave the app',
+    ],
+    [
+      'passkey-x.tsx',
+      'const a = <img srcSet="/a.png 1x,https://x.example/b.png 2x" />;',
+      'passkey-x.tsx:1: loads <img srcSet> from a URL that may leave the app',
+    ],
     ['a.ts', 'await caches.open(name);', 'a.ts:1: uses the network global caches'],
     ['a.ts', 'const a = new Audio(u);', 'a.ts:1: uses the network global Audio'],
     ['a.ts', 'const i = new window.Image();', 'a.ts:1: uses the network global window.Image'],
@@ -1389,6 +1428,9 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "export { type Alchemy } from 'alchemy-sdk';"],
     ['a.ts', "import { x } from './passkey-desk.tsx';"],
     ['passkey-x.tsx', 'const a = <img srcSet="/a.png 1x, /b.png 2x" alt="" />;'],
+    ['passkey-x.tsx', 'const a = <img srcSet="data:image/png;base64,iVBORw0KGgo= 1x, /b.png 2x" alt="" />;'],
+    ['passkey-x.tsx', 'const a = <img srcSet=",, /a.png,,  " alt="" />;'],
+    ['passkey-x.tsx', 'const a = <img srcSet="/a.png calc(1,2), /b.png 2x" alt="" />;'],
     ['a.ts', 'window.setTimeout(() => done(), 0);'],
     ['a.ts', "stream.write('x');"],
     ['a.ts', 'const f: Function = () => undefined;'],
