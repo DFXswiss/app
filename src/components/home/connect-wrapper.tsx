@@ -1,9 +1,11 @@
 import { lazy } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
+import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import './passkey-fonts.css';
+import './wallet-transfer.css';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
@@ -23,6 +25,7 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded } = useAppHandlingContext();
+  const { scrollRef } = useLayoutContext();
 
   switch (props.wallet) {
     case WalletType.META_MASK:
@@ -85,6 +88,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
 
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote />;
-      return <ConnectPasskey {...props} />;
+      return <ConnectPasskey {...props} scrollRef={scrollRef} />;
   }
 }

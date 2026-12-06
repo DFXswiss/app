@@ -16,6 +16,20 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
   const props = { currency: 'CHF' as const, expanded: false, onExpandedChange, onSettings, onHome };
   const view = render(<PasskeyWalletCard {...props} testValue />);
   expect(screen.getByText('Not available yet')).toBeVisible();
+  expect(screen.getByText('Not available yet')).toHaveClass('text-lg', 'font-semibold', 'text-white/80');
+  expect(screen.getByRole('banner')).toHaveClass('rounded-[20px]', 'p-[20px]', '[container-type:inline-size]');
+  expect(within(screen.getByRole('heading', { level: 1 })).getByText('Wallet')).toHaveClass(
+    'text-[20px]',
+    'font-semibold',
+  );
+  const settings = screen.getByRole('button', { name: 'Settings' });
+  expect(settings).toHaveClass('min-h-[44px]', 'rounded-md', '[@container(max-width:359px)]:!w-11');
+  expect(settings.querySelector('span')).toHaveClass('[@container(max-width:359px)]:sr-only');
+  expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveClass(
+    'min-h-[48px]',
+    'mt-[20px]',
+    'font-normal',
+  );
   // Without a total there is nothing to call a test value.
   expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   expect(view.container.querySelector('.animate-pulse')).toBeNull();
@@ -30,10 +44,15 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
   expect(onExpandedChange).toHaveBeenCalledWith(true);
 
   view.rerender(<PasskeyWalletCard {...props} currency="EUR" expanded total={99.25} />);
-  expect(screen.getByText('€')).toBeInTheDocument();
-  expect(screen.getByText('99')).toBeInTheDocument();
-  expect(screen.getByText('.25')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Total balance.*99.*\.25/ })).toBeInTheDocument();
+  const whole = screen.getByText('99');
+  const fraction = screen.getByText('.25');
+  const symbol = screen.getByText('€');
+  expect(whole.compareDocumentPosition(fraction)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(fraction.compareDocumentPosition(symbol)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(whole).toHaveClass('text-4xl', 'font-bold', 'leading-[1.1]', 'sm:text-5xl');
+  expect(whole.parentElement).toHaveClass('items-baseline', 'gap-1');
+  expect(fraction.parentElement).toHaveClass('text-xl', 'font-normal', 'leading-normal');
+  expect(screen.getByRole('button', { name: /Total balance.*99.*\.25.*€/ })).toBeInTheDocument();
   expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Hide wallet' }));
   expect(onExpandedChange).toHaveBeenLastCalledWith(false);
@@ -51,20 +70,23 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
 });
 
 it('renders the chart it is given under the total, inside the card', () => {
-  render(
-    <PasskeyWalletCard
-      currency="CHF"
-      total={12}
-      expanded={false}
-      chart={<div data-testid="chart-slot" />}
-      onExpandedChange={jest.fn()}
-      onSettings={jest.fn()}
-      onHome={jest.fn()}
-    />,
-  );
+  const props = {
+    currency: 'CHF' as const,
+    total: 12,
+    chart: <div data-testid="chart-slot" />,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+  };
+  const view = render(<PasskeyWalletCard {...props} expanded={false} />);
+  expect(screen.queryByTestId('chart-slot')).not.toBeInTheDocument();
+  view.rerender(<PasskeyWalletCard {...props} expanded />);
   const total = screen.getByRole('button', { name: /^Total balance/ });
-  expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('chart-slot'));
-  expect(total.compareDocumentPosition(screen.getByTestId('chart-slot'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const chart = screen.getByTestId('chart-slot');
+  const hide = screen.getByRole('button', { name: 'Hide wallet' });
+  expect(screen.getByRole('banner')).toContainElement(chart);
+  expect(total.compareDocumentPosition(chart)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(chart.compareDocumentPosition(hide)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 it('navigates home only on an unmodified left click', () => {
@@ -121,8 +143,12 @@ it('offers exactly Receive and Send and disables both while busy', () => {
   const view = render(<PasskeyWalletActions onAction={onAction} />);
   const actions = within(screen.getByRole('navigation', { name: 'Actions' })).getAllByRole('button');
   expect(actions.map((action) => action.textContent)).toEqual(['Receive', 'Send']);
+  expect(screen.getByRole('navigation', { name: 'Actions' })).toHaveClass('justify-center', 'mt-[20px]', 'gap-8');
   for (const name of ['Receive', 'Send']) {
     const action = screen.getByRole('button', { name });
+    expect(action).toHaveClass('min-h-[80px]', 'min-w-[80px]', 'gap-2', 'font-normal');
+    expect(action.querySelector('svg')).toHaveClass('h-6', 'w-6');
+    expect(action.querySelector('svg')?.parentElement).toHaveClass('h-14', 'w-14', 'rounded-[16px]');
     expect(action).toBeEnabled();
     expect(action).not.toHaveFocus();
     // Each action opens a page now, not a dialog.

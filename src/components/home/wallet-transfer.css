@@ -1,0 +1,481 @@
+/* Inter faces and --passkey-font come from passkey-fonts.css. */
+
+section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(:has(.passkey-camera-surface [role='dialog']))
+  :is(#passkey-wallet-page-title, .passkey-camera-text, .passkey-camera-text + [role='status'], .passkey-camera-tools button),
+section:has(.passkey-camera-surface .passkey-camera-hint):not(:has(.passkey-camera-surface [role='dialog']))
+  :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-tools button) {
+  font-family: var(--passkey-font);
+}
+
+.passkey-camera-surface {
+  --passkey-camera-background:
+    radial-gradient(120% 70% at 30% 35%, rgba(90, 129, 187, 0.35), transparent 60%),
+    radial-gradient(90% 60% at 80% 80%, rgba(18, 67, 112, 0.55), transparent 65%),
+    linear-gradient(180deg, #0a1c2f, #04121f);
+}
+
+.passkey-camera-backdrop {
+  background: var(--passkey-camera-stage-background, var(--passkey-camera-background));
+}
+
+.passkey-camera-surface:not(:has([role='dialog'])) .passkey-camera-hint {
+  z-index: 0;
+}
+
+@media (min-width: 640px) {
+  .dfx-layout-content:has(.passkey-camera-surface .passkey-camera-hint):not(
+      :has(.passkey-camera-surface [role='dialog'], .passkey-camera-surface [role='status'])
+    ) {
+    /* Keep the desktop gradient and translucent camera controls in one compositing layer. */
+    will-change: opacity;
+  }
+
+  .passkey-camera-surface:has(.passkey-camera-hint):not(:has([role='dialog'], [role='status']))
+    .passkey-camera-stage {
+    --passkey-camera-stage-background: none;
+
+    background: var(--passkey-camera-background);
+  }
+}
+
+section:has(.passkey-camera-sheet)
+  :is(#passkey-wallet-page-title, .passkey-camera-hint, .passkey-camera-sheet, .passkey-camera-sheet :is(button, input)) {
+  font-family: var(--passkey-font);
+}
+
+.passkey-camera-surface:has(.passkey-camera-sheet) .passkey-camera-hint {
+  z-index: 0;
+}
+
+.passkey-camera-sheet .passkey-manual-submit {
+  font-weight: 400;
+}
+
+@media (min-width: 640px) and (min-height: 441px) {
+  /* Paint the desktop camera and its dialog scrim together above the page background. */
+  [data-standalone-layout] .dfx-layout-content:has(.passkey-camera-sheet) {
+    position: fixed;
+    inset: 0;
+    max-width: none;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  [data-standalone-layout] main:has(.passkey-camera-sheet),
+  [data-standalone-layout] .passkey-camera-surface:has(.passkey-camera-sheet) {
+    position: static;
+  }
+
+  [data-standalone-layout] .passkey-camera-surface:has(.passkey-camera-sheet) .passkey-camera-stage {
+    --passkey-camera-stage-background: none;
+
+    background: var(--passkey-camera-background);
+  }
+
+  [data-standalone-layout] .passkey-camera-sheet > div {
+    position: absolute;
+  }
+}
+/* Receive-address stage only. The outer card matches the reference address card; the QR frame stays separate. */
+
+@font-face {
+  font-family: 'Source Code Pro';
+  font-style: normal;
+  font-weight: 400;
+  src: url('../../static/assets/passkey/SourceCodePro-Regular.woff2') format('woff2');
+}
+
+.dfx-layout-content:has(main.passkey-receive-main .passkey-receive-fit) {
+  will-change: opacity;
+}
+
+main.passkey-receive-main:has(.passkey-receive-fit) {
+  overflow: hidden;
+}
+
+main.passkey-receive-main:has(.passkey-receive-fit) #passkey-wallet-page-title,
+main.passkey-receive-main .passkey-receive-tile {
+  font-family: var(--passkey-font);
+}
+
+main.passkey-receive-main {
+  container-type: inline-size;
+  container-name: passkey-receive;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: visible;
+  width: 100%;
+  max-width: 560px;
+  margin-left: auto;
+  margin-right: auto;
+  height: calc(100dvh - 24px);
+}
+
+/* Phone keeps the utility top margin that cancels layout padding. A margin here would override it. */
+@media (min-width: 640px) {
+  main.passkey-receive-main {
+    margin-top: 4px;
+  }
+}
+
+@media (max-width: 639px) {
+  .dfx-layout-content:has(main.passkey-receive-main .passkey-receive-fit) {
+    will-change: auto;
+  }
+
+  main.passkey-receive-main {
+    height: 100dvh;
+  }
+
+  main.passkey-receive-main:has(.passkey-receive-fit) {
+    will-change: opacity;
+  }
+}
+
+.passkey-receive-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.passkey-receive-fit {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 0 20px 24px;
+}
+
+.passkey-receive-card {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 0;
+  width: 100%;
+  padding: 20px;
+  border: 1px solid #eaecf0;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.passkey-receive-qr {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-height: 232px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  align-self: center;
+  padding: 10px;
+  border: 1px solid #eaecf0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.passkey-receive-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.passkey-receive-address {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: center;
+  column-gap: 12px;
+  max-width: 100%;
+  margin: 0;
+  font-family:
+    'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
+  font-size: 15px;
+  line-height: 1.6;
+  color: #072440;
+  font-feature-settings: 'calt' 0;
+  text-align: center;
+}
+
+.passkey-receive-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Keep the action width when the three-column row has to wrap. */
+.passkey-receive-tile {
+  width: 111px;
+  max-width: 100%;
+  flex: 0 1 111px;
+}
+
+.passkey-receive-tiles > .passkey-receive-tile {
+  flex-shrink: 1;
+}
+
+/* The three tiles first fit at 389px: 3 × 111px, 2 × 8px gaps and 40px padding. */
+@container passkey-receive (389px <= width < 560px) {
+  .passkey-receive-tiles[data-columns='3'] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .passkey-receive-tiles[data-columns='3'] > .passkey-receive-tile {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@container passkey-receive (min-width: 560px) {
+  .passkey-receive-tiles[data-columns='3'] .passkey-receive-tile {
+    width: 168px;
+    flex-basis: 168px;
+  }
+
+  .passkey-receive-tiles[data-columns='2'] .passkey-receive-tile {
+    width: 256px;
+    flex-basis: 256px;
+  }
+}
+.dfx-layout-content:has(.passkey-amount-view[data-send-desk]),
+[data-standalone-layout] .dfx-layout-content:has(.passkey-amount-view) {
+  will-change: opacity;
+}
+
+section:has(.passkey-amount-view[data-send-desk]) #passkey-wallet-page-title,
+[data-standalone-layout] section:has(.passkey-amount-view) #passkey-wallet-page-title,
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view),
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) :is(button, input) {
+  font-family: var(--passkey-font);
+}
+
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-address {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-person {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.passkey-amount-field {
+  box-sizing: border-box;
+  height: 96px;
+  container-type: inline-size;
+}
+
+.passkey-amount-field input {
+  padding: 0 52px 0 12px;
+  font-size: 48px;
+  line-height: 1;
+}
+
+/* Same box as the amount input. Two lines at most; the field height stays on .passkey-amount-field. */
+.passkey-send-all-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+:is(.passkey-amount-view[data-send-desk], [data-standalone-layout] .passkey-amount-view) .passkey-amount-continue {
+  font-weight: 400;
+}
+
+@media (max-width: 639px) {
+  [data-standalone-layout] .passkey-amount-view .passkey-amount-actions {
+    background: none;
+    border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
+      max(1.25rem, (100vw - 520px) / 2);
+  }
+}
+.dfx-layout-content:has(.passkey-send-done[data-send-desk]),
+[data-standalone-layout] .dfx-layout-content:has(.passkey-send-done) {
+  will-change: opacity;
+}
+
+:is(.passkey-send-done[data-send-desk], [data-standalone-layout] .passkey-send-done),
+:is(.passkey-send-done[data-send-desk], [data-standalone-layout] .passkey-send-done) button {
+  font-family: var(--passkey-font);
+}
+
+:is(.passkey-send-done[data-send-desk], [data-standalone-layout] .passkey-send-done) .font-mono {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
+:is(.passkey-send-done[data-send-desk], [data-standalone-layout] .passkey-send-done) button {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+:is(.passkey-send-done[data-send-desk], [data-standalone-layout] .passkey-send-done) .passkey-send-done-check {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.passkey-send-done-amount {
+  font-size: clamp(36px, 11cqw, 52px);
+}
+
+@media (max-width: 639px) {
+  [data-standalone-layout] .passkey-send-done-content {
+    padding-bottom: 2rem;
+  }
+
+  [data-standalone-layout] .passkey-send-done-amount {
+    font-size: clamp(36px, 11vw, 52px);
+  }
+
+  [data-standalone-layout] .passkey-send-done-actions {
+    background: none;
+    border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
+      max(1.25rem, (100vw - 520px) / 2);
+  }
+}
+.dfx-layout-content:has(.passkey-send-review[data-send-desk]),
+[data-standalone-layout] .dfx-layout-content:has(.passkey-send-review) {
+  will-change: opacity;
+}
+
+section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
+[data-standalone-layout] section:has(.passkey-send-review) #passkey-wallet-page-title,
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review),
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review) button {
+  font-family: var(--passkey-font);
+}
+
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review)
+  :is(.passkey-review-address, .passkey-review-to) {
+  font-family: 'Source Code Pro', ui-monospace, monospace;
+}
+
+.passkey-review-to .addr-short {
+  display: none;
+}
+
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review)
+  :is(button, .passkey-review-speeds button span) {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review) .passkey-review-speeds {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+:is(.passkey-send-review[data-send-desk], [data-standalone-layout] .passkey-send-review)
+  .passkey-review-speeds
+  button[aria-pressed='true'] {
+  transform: translate(0);
+}
+
+.passkey-review-value {
+  font-size: clamp(36px, 11cqw, 52px);
+}
+
+@media (max-width: 639px) {
+  [data-standalone-layout] .passkey-send-review .passkey-review-value {
+    font-size: clamp(36px, 11vw, 52px);
+  }
+
+  [data-standalone-layout] .passkey-send-review legend {
+    margin-bottom: 16px;
+  }
+
+  [data-standalone-layout] .passkey-send-review .passkey-review-actions {
+    /* Paint the page gutters without widening the review scrollport. */
+    background: none;
+    border-image: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 24%) 0 fill / 0 / 0
+      max(1.25rem, (100vw - 520px) / 2);
+  }
+}
+
+/* Short viewports keep one page: tighter rhythm, a shorter amount field, and the short address. */
+@media (max-height: 700px) {
+  .passkey-amount-field {
+    height: 80px;
+  }
+
+  .passkey-receive-fit {
+    gap: 12px;
+    padding-bottom: 16px;
+  }
+
+  .passkey-receive-card {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  div.passkey-amount-view,
+  div.passkey-send-review {
+    gap: 12px;
+  }
+
+  .passkey-send-tiles {
+    padding-bottom: 12px;
+  }
+
+  button.passkey-send-tile,
+  button.passkey-receive-tile {
+    min-height: 0;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .passkey-review-to .addr-long {
+    display: none;
+  }
+
+  .passkey-review-to .addr-short {
+    display: inline;
+  }
+}
+
+@media (max-height: 600px) {
+  .passkey-amount-field {
+    height: 68px;
+  }
+
+  .passkey-receive-fit {
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+
+  .passkey-receive-card {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  div.passkey-amount-view,
+  div.passkey-send-review {
+    gap: 8px;
+  }
+
+  .passkey-amount-actions,
+  .passkey-review-actions,
+  .passkey-send-done-actions {
+    padding-bottom: 12px;
+  }
+
+  button.passkey-send-tile,
+  button.passkey-receive-tile {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
