@@ -94,6 +94,27 @@
   }
 }
 
+/* v3 `outline` set only the style (solid, at the default width) and `outline-2` only the width. v4 `outline` also sets
+   a width of 1px, and every v4 outline width also sets the style (solid through @property), so the light-theme fields
+   of @dfx.swiss/react-components (`outline-2 outline-dfxBlue-400`) would show an outline at rest. The v4 utilities of
+   these forms are not generated; these are the v3 rules. A new outline width or variant needs its rule here. */
+@source not inline("outline outline-2 focus-visible:outline focus-visible:outline-2");
+
+@layer utilities {
+  .outline {
+    outline-style: solid;
+  }
+  .outline-2 {
+    outline-width: 2px;
+  }
+  .focus-visible\:outline:focus-visible {
+    outline-style: solid;
+  }
+  .focus-visible\:outline-2:focus-visible {
+    outline-width: 2px;
+  }
+}
+
 /* v4 interpolates gradients in oklab; v3 used sRGB, the CSS default. The v4 utility is not generated. */
 @source not inline("bg-gradient-to-r");
 
@@ -104,12 +125,12 @@
   }
 }
 
-/* Classes that the Tailwind 3 build never generated, so they have no effect on screen today, and that v4 would
-   generate: v4 has `transparent` and `inherit` without a theme colour, any multiple of the spacing (w-62.5, py-0.25) and
-   shrink-1, and it scans more files (tab-1, isolate, border-dfxBlue-300 and [data-dfx-tile]:visible come from tests,
-   comments and CSS text). Generating them would change what users see; they stay without effect, as before. The ones
-   in components are reported in the pull request as existing defects. */
-@source not inline("bg-transparent border-transparent text-inherit after:text-inherit [&>textarea]:text-inherit py-0.25 shrink-1 w-62.5 tab-1 isolate border-dfxBlue-300 [data-dfx-tile]:visible");
+/* Classes in components that the Tailwind 3 build never generated, so they have no effect on screen today, and that v4
+   generates: `transparent` and `inherit` exist without a theme colour, and any multiple of the spacing (w-62.5, py-0.25)
+   and shrink-1 exist. Generating them would change what users see; they stay without effect, as before, and are
+   reported as existing defects. Only these class names are listed: a class v4 generates that no element carries
+   changes nothing. */
+@source not inline("bg-transparent border-transparent text-inherit after:text-inherit [&>textarea]:text-inherit py-0.25 shrink-1 w-62.5");
 
 /* v3 *-opacity-* modified the colour class next to it; v4 has no such classes. These are the combinations in use. */
 @layer utilities {

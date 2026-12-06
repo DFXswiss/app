@@ -1,3 +1,9 @@
+/* In the utilities layer: plain CSS there keeps the cascade it had next to the Tailwind 3 utilities (specificity,
+   then order), instead of beating every layered utility. The first statement fixes the order of the layers in
+   case this file comes first in a bundle. */
+@layer properties, theme, base, components, utilities;
+
+@layer utilities {
 /* Inter faces and --passkey-font come from passkey-fonts.css. */
 
 section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(:has(.passkey-camera-surface [role='dialog']))
@@ -480,4 +486,5 @@ section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
     padding-top: 4px;
     padding-bottom: 4px;
   }
+}
 }

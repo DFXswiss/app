@@ -708,8 +708,10 @@ from another language, is still checked in review.
 `tailwind.config.js` sets `theme.colors`, not `theme.extend.colors`, so it
 replaces Tailwind's default colour palette; `src/styles/tailwind-v3-compat.css`
 clears Tailwind 4's default palette (`--color-*: initial`) for the same reason.
-Only the colours defined there exist as named classes, and the keywords
-`transparent` and `inherit` are not generated either (see below). A default
+Only the colours defined there exist as named classes. Tailwind 4 generates
+`transparent` and `inherit` without a theme colour; the classes with them that
+existing components carry are listed there as not generated, because they never
+had an effect. A default
 colour class such as `text-red-600`, `bg-red-50` or
 `border-blue-500` generates no CSS, so the element shows the wrong colour instead
 of the intended one: text keeps its inherited colour, the background stays
@@ -729,25 +731,30 @@ transparent and a border is drawn in `currentColor`.
 ### Tailwind CSS 4 with the Tailwind 3 rendering
 
 The app builds with Tailwind CSS 4 (`@tailwindcss/postcss`, swapped in by
-`config-overrides.js`, because react-scripts ignores `postcss.config.js`) and
-keeps the rendering it was designed with in Tailwind 3. `src/index.css` imports
-Tailwind 4's theme and utilities, the Tailwind 3 Preflight
-(`src/styles/tailwind-v3-preflight.css`) and
+`scripts/tailwind-postcss.js` from `config-overrides.js`, because react-scripts
+ignores `postcss.config.js`) and keeps the rendering it was designed with in
+Tailwind 3. `src/index.css` imports Tailwind 4's theme and utilities, the
+Tailwind 3 Preflight (`src/styles/tailwind-v3-preflight.css`) and
 `src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, plain
 `hover:` (v4 applies it only on devices that can hover), the v3 `space-*`,
-`divide-*`, `outline-none` and `bg-gradient-to-r` rules and the `*-opacity-*`
-combinations that `@dfx.swiss/react-components` ships. When you change it:
+`divide-*`, `outline`, `outline-2`, `outline-none` and `bg-gradient-to-r` rules
+and the `*-opacity-*` combinations that `@dfx.swiss/react-components` ships.
+When you change it:
 
-- A new `space-*` or `divide-*` class needs its v3 rule and an entry in the
-  `@source not inline(...)` line of that file; otherwise it renders with the v4
-  selector (margin and border on the other side).
-- Plain CSS of the app (`src/index.css`, `src/wallet-design.css`) stays in
-  `@layer utilities`: unlayered CSS beats every Tailwind 4 utility, whatever its
-  specificity. A stylesheet that can come first in a bundle starts with the
-  layer order (`@layer properties, theme, base, components, utilities;`): the
-  widget bundle puts `src/wallet-design.css` before `src/index.css`, and the
-  first `@layer` a browser sees fixes the order, so without that line the
-  Preflight in `base` beats the utilities.
+- A new `space-*`, `divide-*` or outline width class (or a new variant of one)
+  needs its v3 rule and an entry in an `@source not inline(...)` line of that
+  file; otherwise it renders with the v4 meaning (margin and border on the other
+  side, an outline width that also draws the outline).
+- Plain CSS of the app (`src/index.css`, `src/wallet-design.css`,
+  `src/components/home/wallet-transfer.css`) stays in `@layer utilities`:
+  unlayered CSS beats every Tailwind 4 utility, whatever its specificity. A
+  stylesheet that can come first in a bundle starts with the layer order
+  (`@layer properties, theme, base, components, utilities;`): the widget bundle
+  puts `src/wallet-design.css` before `src/index.css`, and the first `@layer` a
+  browser sees fixes the order, so without that line the Preflight in `base`
+  beats the utilities. `passkey-fonts.css` holds only font faces and a variable.
+  Stylesheets of npm packages (MapLibre, React Flow) stay unlayered; their class
+  selectors do not compete with the utilities on the same elements today.
 - `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
   variables without the `@supports` guard, because the widget's shadow root
   ignores `@property`; do not remove it.
