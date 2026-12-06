@@ -96,7 +96,8 @@ could hold, unless the
 code is the unavoidable minimum (keys and signing on the device, rendering, the user's intent, showing the API's
 answer, a client protocol the package documents). Logic the API does not expose yet is no exception; the pull request
 names the required API work in its body instead of building it here. Such logic that is already in the frontend may
-stay; a change to it only as a declared deviation that names the API work replacing it.
+stay until the API provides it; a pull request that changes it, other than removing it, declares that as a deviation
+and names the API work that replaces it.
 
 Wallet logic belongs in DFXswiss/wallet-api. Reject a pull request that prepares Bitcoin or EVM
 balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
