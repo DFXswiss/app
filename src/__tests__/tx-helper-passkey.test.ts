@@ -96,6 +96,8 @@ describe('useTxHelper with the passkey wallet', () => {
     expect(mockUseWalletApi).toHaveBeenLastCalledWith('wallet-token');
 
     expect(result.current.canSendTransaction()).toBe(true);
+    // The same open wallet with its own DFX session pays no swap.
+    expect(result.current.canSendTransaction('swap')).toBe(false);
     await expect(result.current.sendTransaction(sell)).resolves.toBe('txid-1');
     expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.001, expect.any(Function));
     const loadFees = mockSendPasskeyPayment.mock.calls[0][2] as (blockchain: string) => Promise<unknown>;

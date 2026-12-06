@@ -359,7 +359,7 @@ function HomeScreenContent(): JSX.Element {
   ) : undefined;
 
   useLayoutOptions({
-    noHeader: Boolean(openPasskey && connectTo?.type === WalletType.PASSKEY),
+    noHeader: openWallet,
     title: isEmbedded ? title : undefined,
     backButton: hasBackButton,
     onBack: connectTo || (specialMode === SpecialMode.CONNECT && isLoggedIn) || currentPageId ? handleBack : undefined,

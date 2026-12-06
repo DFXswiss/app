@@ -63,7 +63,7 @@ const mockAssetsMap = () =>
 const mockTxHelper = {
   getBalances: (...args: unknown[]) => mockGetBalances(...args),
   sendTransaction: (...args: unknown[]) => mockSendTransaction(...args),
-  canSendTransaction: () => mockCanSendTransaction(),
+  canSendTransaction: (...args: unknown[]) => mockCanSendTransaction(...args),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -943,6 +943,9 @@ describe('SwapScreen', () => {
     expect(mockHandOff).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'Swap', isComplete: false, swap: expect.anything() }),
     );
+    // The swap screen always asks for a swap, so a wallet that pays no swap (passkey) is not offered.
+    expect(mockCanSendTransaction).toHaveBeenCalled();
+    expect(mockCanSendTransaction.mock.calls.every((call) => call.length === 1 && call[0] === 'swap')).toBe(true);
   });
 
   it('keeps the confirm button busy during a hand-off', async () => {

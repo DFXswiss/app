@@ -74,7 +74,7 @@ export default function PasskeyWalletPage({
   // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
   // design). From sm, amount, review and the sent result move down by what the top padding lacks to the
   // 24px desktop inset (4px at 20px, none at the 24px of the standalone design). Camera stays put;
-  // Receive has its own offset.
+  // Receive has its own offset in wallet-transfer.css, from the same padding.
   const deskStageInset = stepHeading !== undefined && stepInset;
   const titleLeading = fit || (deskStageInset && stepHeading !== null);
   // aria-labelledby wins over aria-label, so a shorter visible heading names the page from the title alone.

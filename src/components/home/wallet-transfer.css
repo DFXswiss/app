@@ -112,10 +112,12 @@ main.passkey-receive-main {
   height: calc(100dvh - 24px);
 }
 
-/* Phone keeps the utility top margin that cancels layout padding. A margin here would override it. */
+/* Phone keeps the utility top margin that cancels layout padding. A margin here would override it.
+   From 640px the page sits 24px below the top: the page padding plus what it lacks to 24px (4px at
+   20px, none at the 24px of the standalone design), which the height above subtracts. */
 @media (min-width: 640px) {
   main.passkey-receive-main {
-    margin-top: 4px;
+    margin-top: calc(24px - var(--dfx-page-padding-top, 20px));
   }
 }
 

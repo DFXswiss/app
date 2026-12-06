@@ -27,7 +27,8 @@ type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
   getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
-  canSendTransaction: () => boolean;
+  // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap.
+  canSendTransaction: (order?: 'swap') => boolean;
 }
 
 // CAUTION: This is a helper hook for all blockchain transaction functionalities. Think about lazy loading, as soon as it gets bigger.
@@ -183,7 +184,7 @@ export function useTxHelper(): TxHelperInterface {
     }
   }
 
-  function canSendTransaction(): boolean {
+  function canSendTransaction(order?: 'swap'): boolean {
     if (!activeWallet) return canClose;
 
     switch (activeWallet) {
@@ -194,6 +195,9 @@ export function useTxHelper(): TxHelperInterface {
         return true;
 
       case WalletType.PASSKEY: {
+        // The passkey wallet pays no swap (sendTransaction refuses it), so the swap screen offers the
+        // manual transfer instead of a payment that always fails.
+        if (order === 'swap') return false;
         // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
         // survives, the key ring does not) or with a session of someone else, the screen offers the manual
         // transfer instead of a payment that sendTransaction would refuse.

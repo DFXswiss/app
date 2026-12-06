@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 
-// The host layout already adds 20px and a 56px bar. Pulling the column back by that padding keeps
-// the 20px gutters. Below 640px the column is only as tall as its content, and the buttons sit 24px
+// Outside the sign-in card the host layout adds 20px and a 56px bar. Pulling the column back by that
+// padding keeps the 20px gutters. Below 640px the column is only as tall as its content, and the buttons sit 24px
 // under that content. From 640px the column stays content-sized, 560px at most, with the desktop spacing.
 // Inside the sign-in card of the standalone design the card already frames the column: no pull-back and
 // no own gutters there ([.dfx-wallet-auth-content_&] variants; Tailwind needs them written out), so the

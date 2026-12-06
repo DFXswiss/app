@@ -133,7 +133,8 @@ Darunter stehen genau vier Kacheln in einer Reihe: **Paste**, **Enter**, **Conta
 **Contacts** ist sichtbar und immer deaktiviert. **Back** in der Kopfzeile führt zur Wallet-Startseite zurück.
 
 **To bank** öffnet den Verkauf über dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
-die Wallet nicht an. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
+die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort steht die Einzahlungsadresse für
+die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
 übernommen. Danach steht sie wieder auf **To bank**.
 
