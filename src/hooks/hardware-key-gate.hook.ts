@@ -51,6 +51,9 @@ export const HARDWARE_KEY_POLL_MS: Partial<Record<HardwareKeyGateStep, number>> 
   error: 15000,
 };
 
+// The answer of an attempt that a newer attempt replaced, or that ended with the gate.
+const STALE = Symbol('stale');
+
 // Tokens for which the API said that no proof is needed; the gate of the next staff screen does not ask again.
 const openTokens = new Set<string>();
 
@@ -71,7 +74,7 @@ export interface HardwareKeyGate {
 }
 
 export function useHardwareKeyGate(): HardwareKeyGate {
-  const { getAuthToken, setAuthToken, session } = useAuthContext();
+  const { getAuthToken, setAuthToken } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
   const { isInitialized } = useWalletContext();
   const { navigate } = useNavigation();
@@ -83,14 +86,15 @@ export function useHardwareKeyGate(): HardwareKeyGate {
   const renewalRef = useRef(false);
   renewalRef.current = state.renewal;
 
-  // the session object changes with every new token, so this render reads the current one
-  const token = session ? getAuthToken() : undefined;
+  // a new token changes the session state of the auth context, so every render reads the current token
+  const token = getAuthToken();
   const hardwareKeySession = useMemo(() => readHardwareKeySession(token), [token]);
 
   const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
 
   const fail = useCallback(
     (error: unknown, action: RetryAction) => {
+      if (error === STALE) return;
       retryAction.current = action;
 
       if (error instanceof HardwareKeyHelperError) {
@@ -111,6 +115,8 @@ export function useHardwareKeyGate(): HardwareKeyGate {
           return update({ step: 'revoked' });
         case HardwareKeyErrorCode.SIGNATURE_INVALID:
           return update({ step: 'wrong-key' });
+        case HardwareKeyErrorCode.CHALLENGE_EXPIRED:
+          return update({ step: 'error', errorKind: 'network' });
       }
 
       if (apiError?.statusCode === 401) return update({ step: 'session-expired' });
@@ -128,21 +134,34 @@ export function useHardwareKeyGate(): HardwareKeyGate {
     [setAuthToken, update],
   );
 
+  // Starts a new attempt and returns its guard: a promise passed through the guard fails with STALE once a newer
+  // attempt started or the gate went away, so an old answer never moves the gate.
+  const startAttempt = useCallback(() => {
+    const id = ++attempt.current;
+    return <T>(promise: Promise<T>): Promise<T> =>
+      promise.then(
+        (value) => {
+          if (id !== attempt.current) throw STALE;
+          return value;
+        },
+        (error) => {
+          throw id !== attempt.current ? STALE : error;
+        },
+      );
+  }, []);
+
   // helper status -> account status -> challenge -> signature -> verification. quiet: a re-check by the gate
   // itself, which keeps the current screen until there is something new to show.
   const run = useCallback(
     async (quiet: boolean) => {
-      const id = ++attempt.current;
-      const isCurrent = () => id === attempt.current;
+      const guard = startAttempt();
       if (!quiet) update({ step: 'working' });
 
       try {
-        const helper = await getHelperStatus();
-        if (!isCurrent()) return;
+        const helper = await guard(getHelperStatus());
         if (!helper.keyPresent) return update({ step: 'key-missing' });
 
-        const status = await api.getStatus();
-        if (!isCurrent()) return;
+        const status = await guard(api.getStatus());
         update({ fingerprint: status.fingerprint, helperFingerprint: helper.fingerprint });
 
         switch (status.keyState) {
@@ -162,56 +181,50 @@ export function useHardwareKeyGate(): HardwareKeyGate {
 
         // a challenge that ran out between the request and the answer is asked for once more, silently
         for (let retry = 0; ; retry++) {
-          const challenge = await api.createLoginChallenge();
-          if (!isCurrent()) return;
-          const signature = await signWithHelper(challenge.message, challenge.namespace);
-          if (!isCurrent()) return;
+          const challenge = await guard(api.createLoginChallenge());
+          const signature = await guard(signWithHelper(challenge.message, challenge.namespace));
 
           try {
-            const { accessToken } = await api.verifyLogin(challenge.challenge, signature);
-            if (isCurrent()) finish(accessToken);
-            return;
+            const { accessToken } = await guard(api.verifyLogin(challenge.challenge, signature));
+            return finish(accessToken);
           } catch (e) {
             if (retry === 0 && (e as Partial<ApiError>)?.code === HardwareKeyErrorCode.CHALLENGE_EXPIRED) continue;
             throw e;
           }
         }
       } catch (e) {
-        if (isCurrent()) fail(e, 'run');
+        fail(e, 'run');
       }
     },
-    [api, fail, finish, update],
+    [api, fail, finish, startAttempt, update],
   );
 
   const register = useCallback(async () => {
-    const id = ++attempt.current;
-    const isCurrent = () => id === attempt.current;
+    const guard = startAttempt();
     update({ step: 'registering' });
 
     try {
-      const attestation = await getHelperAttestation();
-      if (!isCurrent()) return;
-      const challenge = await api.createEnrollmentChallenge();
-      if (!isCurrent()) return;
-      const signature = await signWithHelper(challenge.message, challenge.namespace);
-      if (!isCurrent()) return;
-      const key = await api.enroll({
-        challenge: challenge.challenge,
-        signature,
-        publicKey: attestation.publicKey,
-        attestation: attestation.attestation,
-        attestationIntermediate: attestation.attestationIntermediate,
-      });
-      if (isCurrent()) update({ step: 'pending', fingerprint: key.fingerprint });
+      const attestation = await guard(getHelperAttestation());
+      const challenge = await guard(api.createEnrollmentChallenge());
+      const signature = await guard(signWithHelper(challenge.message, challenge.namespace));
+      const key = await guard(
+        api.enroll({
+          challenge: challenge.challenge,
+          signature,
+          publicKey: attestation.publicKey,
+          attestation: attestation.attestation,
+          attestationIntermediate: attestation.attestationIntermediate,
+        }),
+      );
+      update({ step: 'pending', fingerprint: key.fingerprint });
     } catch (e) {
-      if (isCurrent()) fail(e, 'register');
+      fail(e, 'register');
     }
-  }, [api, fail, update]);
+  }, [api, fail, startAttempt, update]);
 
   // Does this session need the proof at all?
   const check = useCallback(async () => {
-    const id = ++attempt.current;
-    const isCurrent = () => id === attempt.current;
+    const guard = startAttempt();
 
     if (!isInitialized) return update({ step: 'checking' });
     if (!token || !hardwareKeySession) return update({ step: 'open', renewal: false });
@@ -225,13 +238,11 @@ export function useHardwareKeyGate(): HardwareKeyGate {
 
     update({ step: 'checking' });
     try {
-      const status = await api.getStatus();
-      if (!isCurrent()) return;
+      const status = await guard(api.getStatus());
       if (status.required && !status.proven) return update({ step: 'confirm', fingerprint: status.fingerprint });
       openTokens.add(token);
       update({ step: 'open' });
     } catch (e) {
-      if (!isCurrent()) return;
       // an API without the hardware-key routes needs no proof; it enforces the roles itself
       if ((e as Partial<ApiError>)?.statusCode === 404) {
         openTokens.add(token);
@@ -239,7 +250,7 @@ export function useHardwareKeyGate(): HardwareKeyGate {
       }
       fail(e, 'check');
     }
-  }, [api, fail, hardwareKeySession, isInitialized, isLoggedIn, token, update]);
+  }, [api, fail, hardwareKeySession, isInitialized, isLoggedIn, startAttempt, token, update]);
 
   useEffect(() => {
     check();

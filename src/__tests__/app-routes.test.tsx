@@ -58,6 +58,9 @@ jest.mock('../components/deleted-address-notice', () => ({
 jest.mock('../components/layout-wrapper', () => ({
   LayoutWrapper: ({ children }: PropsWithChildren) => children,
 }));
+jest.mock('../components/hardware-key/hardware-key-gate', () => ({
+  HardwareKeyGate: ({ children }: PropsWithChildren) => children,
+}));
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
@@ -174,6 +177,68 @@ describe('App routes', () => {
         (wallet.element as JSX.Element).type,
       );
     }
+  });
+
+  describe('hardware-key gate', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
+
+    function isGated(element: unknown): boolean {
+      if (!element || typeof element !== 'object') return false;
+      const node = element as { type?: unknown; props?: { children?: unknown } };
+      if (node.type === HardwareKeyGate) return true;
+      const children = node.props?.children;
+      return Array.isArray(children) ? children.some(isGated) : isGated(children);
+    }
+
+    function gatedPaths(routes: RouteObject[], parent = '', parentGated = false): string[] {
+      return routes.flatMap((route) => {
+        const path = route.path === undefined ? parent : [parent, route.path].filter(Boolean).join('/');
+        const gated = parentGated || isGated(route.element);
+        return [
+          ...(route.path !== undefined && gated ? [path] : []),
+          ...(route.children ? gatedPaths(route.children, path, gated) : []),
+        ];
+      });
+    }
+
+    const gated = gatedPaths(Routes as RouteObject[]).map((path) => path.replace(/^\/+/, ''));
+
+    it.each([
+      'compliance',
+      'compliance/user/:id',
+      'compliance/*',
+      'support/user/:id',
+      'support/dashboard',
+      'support/dashboard/issue/:id',
+      'notes',
+      'templates',
+      'realunit',
+      'realunit/treasury',
+      'dashboard',
+      'dashboard/financial/kundengelder/lines',
+      'sitemap',
+      'sepa',
+      'sepa/manual',
+      'blockchain/tx',
+      'buyCrypto/update',
+      'kyc/log',
+      'file/download',
+      'admin/hardware-keys',
+    ])('puts the staff route %s behind the gate', (path) => {
+      expect(gated).toContain(path);
+    });
+
+    it.each(['buy', 'sell', 'kyc', 'account', 'support', 'support/chat', 'tx/:id', 'partner/onboarding-fee'])(
+      'leaves the customer route %s without the gate',
+      (path) => {
+        expect(gated).not.toContain(path);
+      },
+    );
+
+    it('serves the staff sign-in screen itself without a second gate', () => {
+      expect(gated).not.toContain('hardware-key');
+    });
   });
 
   it('shows the loading spinner while a lazy screen is loading', () => {
