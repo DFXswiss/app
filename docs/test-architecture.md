@@ -1699,6 +1699,24 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
+  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
+  unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,
+  `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign, attestation) or
+  refuses the connection. A green run proves that each state of the gate and the admin lists and dialogs render
+  those fixtures. It does not prove that the API returns those states or error codes, that a helper signs, that
+  Chrome lets the page reach the loopback helper, or that a signature or attestation is valid.
+- **The hardware-key unit tests replace the SDK, the API client and the helper.**
+  `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
+  stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
+  renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
+  renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+- **The full-stack hardware-key cases run against an API without the proof requirement.** The stack's API runs with
+  its `hardwareKeyLogin` switch off, so `e2e-stack/specs/hardware-key.spec.ts` proves the staff sign-in redirect,
+  the pass-through of the gate and the admin role check, not the guided proof itself. The admin-page case is skipped
+  while the API does not serve the hardware-key routes, and has no pending key to approve until a fixture can plant
+  one in the backend's `hardware_key` table. A green run does not prove the challenge, the signature check, the
+  self-registration or the approval.
 
 ## Known gaps
 

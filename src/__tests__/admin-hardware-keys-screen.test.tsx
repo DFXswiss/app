@@ -9,7 +9,7 @@ const mockAdmin = { getKeys: jest.fn(), approveKey: jest.fn(), rejectKey: jest.f
 jest.mock('@dfx.swiss/react', () => ({ useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn }) }));
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
-  StyledButtonColor: { STURDY_WHITE: 'sturdy-white', RED: 'red' },
+  StyledButtonColor: { STURDY_WHITE: 'sturdy-white', RED: 'red', BLUE: 'blue' },
   StyledButtonWidth: { MIN: 'min' },
   StyledLoadingSpinner: () => <div data-testid="spinner" />,
   StyledVerticalStack: ({ children }: { children: JSX.Element }) => <div>{children}</div>,

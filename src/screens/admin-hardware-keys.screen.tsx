@@ -143,6 +143,7 @@ export default function AdminHardwareKeysScreen(): JSX.Element {
               label={t('Approve')}
               onClick={() => setDialog({ action: 'approve', key })}
               width={StyledButtonWidth.MIN}
+              color={StyledButtonColor.BLUE}
             />
             <StyledButton
               label={t('Reject')}

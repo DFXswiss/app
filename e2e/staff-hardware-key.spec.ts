@@ -1,0 +1,323 @@
+import { expect, Page, Route, test } from '@playwright/test';
+
+/**
+ * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
+ *
+ * Routes: /compliance (as the example of a staff area behind the gate), /sitemap (renewal over an open screen),
+ * /admin/hardware-keys.
+ *
+ * Every API answer and the local signing helper (http://127.0.0.1:48217) are SYNTHETIC: the spec answers them with
+ * page.route(...) only to bring each screen into the state it photographs. It proves nothing about the API; the real
+ * test of the functions is e2e-stack/specs/hardware-key.spec.ts.
+ */
+
+const STAFF_ACCOUNT = 9001;
+const FINGERPRINT = 'SHA256:q3H7Vb2kTq9N0yJm4sXcW1zLr8Pf6EaGd5UuKo2iBhY';
+const OTHER_FINGERPRINT = 'SHA256:Zx9Lm2Qp7Rt4Vw1Ny6Bc3Df8Gh5Jk0Ls2Ae4Io6Uy8T';
+const HELPER = 'http://127.0.0.1:48217';
+
+type KeyState = 'None' | 'Pending' | 'Active' | 'Rejected' | 'Revoked';
+
+interface Scenario {
+  keyState?: KeyState;
+  helper?: 'down' | 'no-key' | 'other-key';
+  challenge?: number; // HTTP status of the login challenge
+  enroll?: number; // HTTP status of the registration
+}
+
+function jwt(claims: Record<string, unknown>): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: STAFF_ACCOUNT,
+    user: STAFF_ACCOUNT,
+    ...claims,
+  })}.synthetic`;
+}
+
+const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
+const pendingToken = () => jwt({ role: 'Account', hardwareKeyUser: STAFF_ACCOUNT, exp: inSeconds(600) });
+const provenAdminToken = (seconds: number) => jwt({ role: 'Admin', hardwareKey: 1, exp: inSeconds(seconds) });
+
+async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
+  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+const staffKeys = {
+  Pending: [
+    {
+      id: 11,
+      userDataId: 4101,
+      name: 'Test Compliance',
+      mail: 'compliance@example.com',
+      fingerprint: FINGERPRINT,
+      serial: 31234567,
+      firmware: '5.7.1',
+      status: 'Pending',
+      created: '2026-12-06T08:15:00.000Z',
+    },
+  ],
+  Active: [
+    {
+      id: 7,
+      userDataId: 4102,
+      name: 'Test Support',
+      mail: 'support@example.com',
+      fingerprint: OTHER_FINGERPRINT,
+      serial: 31234001,
+      firmware: '5.7.2',
+      status: 'Active',
+      created: '2026-11-20T09:00:00.000Z',
+      lastUsed: '2026-12-06T07:45:00.000Z',
+    },
+  ],
+};
+
+async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffKeys): Promise<void> {
+  const keyState = scenario.keyState ?? 'Active';
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+
+    if (method === 'GET' && path === '/v1/auth/hardwareKey/status') {
+      return fulfillJson(route, {
+        required: true,
+        keyState,
+        fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
+        proven: false,
+      });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/challenge') {
+      if (scenario.challenge && scenario.challenge !== 201) {
+        return fulfillJson(route, { statusCode: scenario.challenge, message: 'synthetic' }, scenario.challenge);
+      }
+      return fulfillJson(route, {
+        challenge: 'synthetic-challenge',
+        message: 'synthetic message',
+        namespace: 'login@api.dfx.swiss',
+        expiry: new Date(Date.now() + 60_000).toISOString(),
+      });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/enrollment/challenge') {
+      return fulfillJson(route, {
+        challenge: 'synthetic-enrollment',
+        message: 'synthetic enrollment message',
+        namespace: 'enroll@api.dfx.swiss',
+        expiry: new Date(Date.now() + 60_000).toISOString(),
+      });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey') {
+      if (scenario.enroll && scenario.enroll !== 201) {
+        return fulfillJson(route, { statusCode: scenario.enroll, message: 'synthetic' }, scenario.enroll);
+      }
+      return fulfillJson(route, { ...staffKeys.Pending[0], userDataId: STAFF_ACCOUNT });
+    }
+    if (method === 'GET' && path === '/v1/hardwareKey') {
+      return fulfillJson(route, keys[url.searchParams.get('status') as 'Pending' | 'Active'] ?? []);
+    }
+    if (
+      method === 'GET' &&
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
+    ) {
+      return fulfillJson(route, []);
+    }
+    if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+
+    return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        id: STAFF_ACCOUNT,
+        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+        addresses: [],
+        kyc: { level: 50, status: 'Completed' },
+        language: { id: 1, name: 'German', symbol: 'DE' },
+      });
+    }
+    return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);
+  });
+
+  await page.route(`${HELPER}/**`, async (route) => {
+    if (scenario.helper === 'down') return route.abort('connectionrefused');
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/status') {
+      return fulfillJson(route, {
+        version: '1.0.0',
+        keyPresent: scenario.helper !== 'no-key',
+        publicKey: scenario.helper === 'no-key' ? undefined : 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
+        fingerprint:
+          scenario.helper === 'no-key' ? undefined : scenario.helper === 'other-key' ? OTHER_FINGERPRINT : FINGERPRINT,
+      });
+    }
+    if (path === '/sign') return fulfillJson(route, { signature: '-----BEGIN SSH SIGNATURE-----\nsynthetic' });
+    if (path === '/attestation') {
+      return fulfillJson(route, {
+        publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
+        attestation: '-----BEGIN CERTIFICATE-----\nsynthetic',
+        attestationIntermediate: '-----BEGIN CERTIFICATE-----\nsynthetic',
+      });
+    }
+    return fulfillJson(route, {}, 404);
+  });
+}
+
+async function openGate(page: Page, scenario: Scenario): Promise<void> {
+  await installSyntheticApi(page, scenario);
+  await page.goto(`/compliance?session=${pendingToken()}`);
+  await expect(page.getByRole('heading', { name: 'Mit deinem YubiKey bestätigen' })).toBeVisible();
+}
+
+async function confirm(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  await expect(page).toHaveScreenshot(name, { fullPage: true, maxDiffPixels: 5000 });
+}
+
+test.describe('Staff hardware-key gate', () => {
+  test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
+
+  test('01 the gate asks for the YubiKey before the staff area opens', async ({ page }) => {
+    await openGate(page, {});
+    await expect(page.getByRole('heading', { name: 'Mit deinem YubiKey bestätigen' })).toBeFocused();
+    await shot(page, 'hardware-key-01-confirm.png');
+  });
+
+  test('02 the DFX YubiKey app is not running', async ({ page }) => {
+    await openGate(page, { helper: 'down' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Die DFX-YubiKey-App läuft nicht' })).toBeVisible();
+    await shot(page, 'hardware-key-02-helper-missing.png');
+  });
+
+  test('03 no YubiKey plugged in', async ({ page }) => {
+    await openGate(page, { helper: 'no-key' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Stecke deinen YubiKey ein' })).toBeVisible();
+    await shot(page, 'hardware-key-03-key-missing.png');
+  });
+
+  test('04 no key registered: register this YubiKey', async ({ page }) => {
+    await openGate(page, { keyState: 'None' });
+    await confirm(page);
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey registrieren' })).toBeVisible();
+    await shot(page, 'hardware-key-04-register.png');
+  });
+
+  test('05 waiting for approval with the code to read to the administrator', async ({ page }) => {
+    await openGate(page, { keyState: 'Pending' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Warten auf Freigabe' })).toBeVisible();
+    await expect(page.getByText(FINGERPRINT)).toBeVisible();
+    await shot(page, 'hardware-key-05-pending.png');
+  });
+
+  test('06 waiting for approval while another YubiKey is plugged in', async ({ page }) => {
+    await openGate(page, { keyState: 'Pending', helper: 'other-key' });
+    await confirm(page);
+    await expect(
+      page.getByRole('button', { name: 'Stattdessen den eingesteckten YubiKey registrieren' }),
+    ).toBeVisible();
+    await shot(page, 'hardware-key-06-pending-other-key.png');
+  });
+
+  test('07 the key was rejected', async ({ page }) => {
+    await openGate(page, { keyState: 'Rejected' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Dein YubiKey wurde nicht freigegeben' })).toBeVisible();
+    await shot(page, 'hardware-key-07-rejected.png');
+  });
+
+  test('08 the key was revoked', async ({ page }) => {
+    await openGate(page, { keyState: 'Revoked' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Dein YubiKey wurde gesperrt' })).toBeVisible();
+    await shot(page, 'hardware-key-08-revoked.png');
+  });
+
+  test('09 another YubiKey than the registered one is plugged in', async ({ page }) => {
+    await openGate(page, { helper: 'other-key' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await shot(page, 'hardware-key-09-wrong-key.png');
+  });
+
+  test('10 the sign-in ran out', async ({ page }) => {
+    await openGate(page, { challenge: 401 });
+    await confirm(page);
+    await expect(page.getByRole('button', { name: 'Erneut anmelden' })).toBeVisible();
+    await shot(page, 'hardware-key-10-session-expired.png');
+  });
+
+  test('11 network or API error', async ({ page }) => {
+    await openGate(page, { challenge: 500 });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Verbindungsproblem' })).toBeVisible();
+    await shot(page, 'hardware-key-11-error.png');
+  });
+
+  test('12 the registration was refused', async ({ page }) => {
+    await openGate(page, { keyState: 'None', enroll: 400 });
+    await confirm(page);
+    await page.getByRole('button', { name: 'Diesen YubiKey registrieren' }).click();
+    await expect(page.getByRole('heading', { name: 'Der YubiKey konnte nicht registriert werden' })).toBeVisible();
+    await shot(page, 'hardware-key-12-registration-error.png');
+  });
+
+  test('13 the proof runs out soon: the gate returns over the open screen', async ({ page }) => {
+    await installSyntheticApi(page, {});
+    await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
+    await expect(page.getByRole('heading', { name: 'Mit deinem YubiKey bestätigen' })).toBeVisible();
+    await expect(page.getByText('Deine YubiKey-Bestätigung läuft bald ab.', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-13-renewal.png');
+  });
+});
+
+test.describe('Admin page of the staff YubiKeys', () => {
+  test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
+
+  async function openAdmin(page: Page, keys = staffKeys): Promise<void> {
+    await installSyntheticApi(page, {}, keys);
+    await page.goto(`/admin/hardware-keys?session=${provenAdminToken(12 * 3600)}`);
+    await expect(page.getByRole('heading', { name: 'Warten auf Freigabe' })).toBeVisible();
+  }
+
+  test('01 pending and active keys', async ({ page }) => {
+    await openAdmin(page);
+    await expect(page.getByText('Test Compliance')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-01-lists.png');
+  });
+
+  test('02 approval names the person and the code', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Freigeben', exact: true }).first().click();
+    await expect(page.getByText('Diesen YubiKey freigeben?')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-02-approve.png');
+  });
+
+  test('03 rejection names the person and the code', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Ablehnen', exact: true }).first().click();
+    await expect(page.getByText('Diesen YubiKey ablehnen?')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-03-reject.png');
+  });
+
+  test('04 revocation of an active key', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Sperren', exact: true }).first().click();
+    await expect(page.getByText('Diesen YubiKey sperren?')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-04-revoke.png');
+  });
+
+  test('05 no keys', async ({ page }) => {
+    await openAdmin(page, { Pending: [], Active: [] });
+    await expect(page.getByText('Kein YubiKey wartet auf Freigabe.')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-05-empty.png');
+  });
+});
