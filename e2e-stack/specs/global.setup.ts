@@ -8,7 +8,8 @@ import { test as setup } from '@playwright/test';
 import { ethers } from 'ethers';
 import { Client } from 'pg';
 import type { ClientConfig } from 'pg';
-import { loginAs } from './fixtures/auth';
+import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
+import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
@@ -130,6 +131,21 @@ async function seedStaffKycClearance(): Promise<void> {
 
   if (!adminJwt) {
     throw new Error('seedStaffKycClearance: Admin JWT missing after loginAs loop');
+  }
+
+  // hardware-key.spec.ts gives each case its own staff wallet (an account holds one pending and one active key);
+  // those accounts need the clearance as well.
+  for (const index of HARDWARE_KEY_STAFF_WALLETS) {
+    const wallet = testWallet(index);
+    await signatureLogin(wallet);
+    const row = await queryOne<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [wallet.address],
+    );
+    if (!row?.userDataId) {
+      throw new Error(`seedStaffKycClearance: no userDataId for hardware-key wallet ${index} after its login`);
+    }
+    userDataIds.add(row.userDataId);
   }
 
   const clearanceValue = JSON.stringify([...userDataIds]);

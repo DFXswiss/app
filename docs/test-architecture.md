@@ -1720,6 +1720,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   check only while it is off. All of them need an API that serves the hardware-key routes. A green run does not
   prove the helper program, Chrome's access to the loopback port, a YubiKey or its Yubico attestation, and it does not
   cover the self-registration, which needs an attestation the stack cannot produce.
+- **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
+  hardware-key proof, a staff login gives a pending token; `e2e-stack/specs/fixtures/hardware-key-proof.ts` plants a
+  deterministic key per wallet (Active, placeholder attestation) and turns the token into the proven role token
+  through the API's challenge and verification. A green run of those suites does not prove the guided proof in the
+  browser; `hardware-key.spec.ts` covers that.
 - **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of the specs under `e2e/`
   that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
   `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
