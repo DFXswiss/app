@@ -173,7 +173,7 @@ function useStepContent(gate: Gate): StepContent | undefined {
         details: gate.fingerprint && (
           <Fingerprint label={t('Code of your registered YubiKey')} value={gate.fingerprint} />
         ),
-        primary: { label: t('Check again'), onClick: gate.retry },
+        primary: { label: t('Check again'), onClick: gate.confirm },
       };
 
     case 'session-expired':
@@ -196,6 +196,14 @@ function useStepContent(gate: Gate): StepContent | undefined {
             title: t('This YubiKey is already registered'),
             text: t(
               'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'signature':
+          return {
+            title: t('The sign-in with your YubiKey did not go through'),
+            text: t(
+              'The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.',
             ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };

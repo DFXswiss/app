@@ -13,7 +13,7 @@
  */
 
 import type { Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, test } from './fixtures';
+import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { createFakeHardwareKey, loginStaff, plantHardwareKey, serveFakeHelper } from './fixtures/hardware-key';
 
@@ -93,7 +93,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
-    const { jwt } = await loginAs('Support');
+    const { jwt } = await loginStaff('Support', 88);
     test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
 
     await openScreen(page, '/support/dashboard', jwt);
@@ -103,7 +103,7 @@ test.describe('Staff hardware-key login', () => {
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
-    const { jwt } = await loginAs('Compliance');
+    const { jwt } = await loginStaff('Compliance', 89);
     test.skip(await proofRequired(jwt), 'with the proof required the gate asks first; the role check is the same');
 
     await gotoWithSession(page, '/admin/hardware-keys', jwt);

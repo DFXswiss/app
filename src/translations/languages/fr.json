@@ -1696,6 +1696,8 @@
     "This YubiKey is already registered": "Cette YubiKey est déjà enregistrée",
     "This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.": "Cette YubiKey est déjà enregistrée et ne peut pas être enregistrée une nouvelle fois. Utilisez une autre YubiKey ou contactez un administrateur DFX.",
     "The staff area is not available for your account": "L'espace du personnel n'est pas disponible pour votre compte",
-    "Your account cannot use the staff area at the moment. Please contact a DFX administrator.": "Votre compte ne peut pas utiliser l'espace du personnel pour le moment. Veuillez contacter un administrateur DFX."
+    "Your account cannot use the staff area at the moment. Please contact a DFX administrator.": "Votre compte ne peut pas utiliser l'espace du personnel pour le moment. Veuillez contacter un administrateur DFX.",
+    "The sign-in with your YubiKey did not go through": "La connexion avec votre YubiKey n'a pas abouti",
+    "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "La confirmation de votre YubiKey n'a pas pu être vérifiée. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX."
   }
 }

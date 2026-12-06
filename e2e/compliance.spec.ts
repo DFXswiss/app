@@ -265,6 +265,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         account: adminPayload.account,
         user: adminPayload.user,
         role: 'Compliance',
+        hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
         exp: adminPayload.exp,
       })}.unsigned`;
 

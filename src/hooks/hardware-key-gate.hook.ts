@@ -32,8 +32,8 @@ export type HardwareKeyGateStep =
   | 'error'; // network or API error
 
 // network: retried by itself; registration: the API refused the key; already-registered: the key belongs to a
-// registration already; blocked: the account may not use the staff area
-export type HardwareKeyGateErrorKind = 'network' | 'registration' | 'already-registered' | 'blocked';
+// registration already; blocked: the account may not use the staff area; signature: the API refused the signature
+export type HardwareKeyGateErrorKind = 'network' | 'registration' | 'already-registered' | 'blocked' | 'signature';
 
 type RetryAction = 'check' | 'run' | 'register';
 
@@ -119,6 +119,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const retryAction = useRef<RetryAction>('check');
   const renewalRef = useRef(false);
   renewalRef.current = state.renewal;
+  const stepRef = useRef(state.step);
+  stepRef.current = state.step;
 
   const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
 
@@ -144,7 +146,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         case HardwareKeyErrorCode.REVOKED:
           return update({ step: 'revoked' });
         case HardwareKeyErrorCode.SIGNATURE_INVALID:
-          return update({ step: 'wrong-key' });
+          // a malformed signature or one of another text: signing again by itself would only repeat it
+          return update({ step: 'error', errorKind: 'signature' });
         case HardwareKeyErrorCode.CHALLENGE_INVALID:
           return update({ step: 'error', errorKind: 'network' });
         case HardwareKeyErrorCode.NOT_REQUIRED:
@@ -200,6 +203,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       try {
         const helper = await guard(getHelperStatus());
         if (!helper.keyPresent) return update({ step: 'key-missing' });
+        // a helper that names no fingerprint cannot tell whether another key was plugged in: only the person's
+        // "Check again" signs once more, never the automatic re-check
+        if (quiet && stepRef.current === 'wrong-key' && !helper.fingerprint) return;
 
         const status = await guard(api.getStatus());
         update({ fingerprint: status.fingerprint, helperFingerprint: helper.fingerprint });
@@ -231,7 +237,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
             const { accessToken } = await guard(api.verifyLogin(challenge.challenge, signature));
             return finish(accessToken);
           } catch (e) {
-            if (retry === 0 && (e as Partial<ApiError>)?.code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
+            const code = (e as Partial<ApiError>)?.code;
+            if (retry === 0 && code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
+            // the account has an active key (status above), so a valid signature of an unknown key is another YubiKey
+            if (code === HardwareKeyErrorCode.NOT_REGISTERED) return update({ step: 'wrong-key' });
             throw e;
           }
         }

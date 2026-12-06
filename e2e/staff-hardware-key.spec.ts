@@ -25,6 +25,9 @@ interface Scenario {
   enroll?: number; // HTTP status of the registration
   keyList?: number; // HTTP status of the admin key list
   approve?: number; // HTTP status of the approval
+  challengeCode?: string; // code of a refused login challenge
+  enrollCode?: string; // code of a refused registration
+  verifyCode?: string; // code of a refused verification (HTTP 401)
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -93,7 +96,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/challenge') {
       if (scenario.challenge && scenario.challenge !== 201) {
-        return fulfillJson(route, { statusCode: scenario.challenge, message: 'synthetic' }, scenario.challenge);
+        const body = { statusCode: scenario.challenge, message: 'synthetic', code: scenario.challengeCode };
+        return fulfillJson(route, body, scenario.challenge);
       }
       return fulfillJson(route, {
         challenge: 'synthetic-challenge',
@@ -101,6 +105,12 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
         namespace: 'login@api.dfx.swiss',
         expiry: new Date(Date.now() + 60_000).toISOString(),
       });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/verify') {
+      if (scenario.verifyCode) {
+        return fulfillJson(route, { statusCode: 401, message: 'synthetic', code: scenario.verifyCode }, 401);
+      }
+      return fulfillJson(route, { accessToken: provenAdminToken(12 * 3600) });
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/enrollment/challenge') {
       return fulfillJson(route, {
@@ -112,7 +122,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey') {
       if (scenario.enroll && scenario.enroll !== 201) {
-        return fulfillJson(route, { statusCode: scenario.enroll, message: 'synthetic' }, scenario.enroll);
+        const body = { statusCode: scenario.enroll, message: 'synthetic', code: scenario.enrollCode };
+        return fulfillJson(route, body, scenario.enroll);
       }
       return fulfillJson(route, { ...staffKeys.Pending[0], userDataId: STAFF_ACCOUNT });
     }
@@ -300,6 +311,32 @@ test.describe('Staff hardware-key gate', () => {
     await page.getByRole('button', { name: 'Menü öffnen' }).click();
     await expect(page.getByText('Mitarbeiter-Anmeldung', { exact: true }).last()).toBeVisible();
     await shot(page, 'hardware-key-16-menu-staff-sign-in.png');
+  });
+
+  test('17 the YubiKey is registered already', async ({ page }) => {
+    await openGate(page, { keyState: 'None', enroll: 409, enrollCode: 'HardwareKeyAlreadyRegistered' });
+    await confirm(page);
+    await page.getByRole('button', { name: 'Diesen YubiKey registrieren' }).click();
+    await expect(page.getByRole('heading', { name: 'Dieser YubiKey ist bereits registriert' })).toBeVisible();
+    await shot(page, 'hardware-key-17-already-registered.png');
+  });
+
+  test('18 the account may not use the staff area', async ({ page }) => {
+    await openGate(page, { challenge: 403, challengeCode: 'HardwareKeyUserInactive' });
+    await confirm(page);
+    await expect(
+      page.getByRole('heading', { name: 'Der Mitarbeiterbereich ist für dein Konto nicht verfügbar' }),
+    ).toBeVisible();
+    await shot(page, 'hardware-key-18-blocked.png');
+  });
+
+  test('19 the API refuses the signature', async ({ page }) => {
+    await openGate(page, { verifyCode: 'HardwareKeySignatureInvalid' });
+    await confirm(page);
+    await expect(
+      page.getByRole('heading', { name: 'Die Anmeldung mit deinem YubiKey hat nicht geklappt' }),
+    ).toBeVisible();
+    await shot(page, 'hardware-key-19-signature-refused.png');
   });
 
   test('13 the proof runs out soon: the gate returns over the open screen', async ({ page }) => {

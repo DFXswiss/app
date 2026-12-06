@@ -489,8 +489,8 @@ describe('HardwareKeyGate', () => {
       expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
     });
 
-    it('shows the same screen when the API refuses the signature', async () => {
-      mockApi.verifyLogin.mockRejectedValueOnce(apiError(401, 'HardwareKeySignatureInvalid'));
+    it('shows the screen when the API does not know the key that signed', async () => {
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
       mockApi.getStatus.mockResolvedValue({ required: true, keyState: 'Active', proven: false });
       renderGate();
       await confirm();
@@ -498,11 +498,46 @@ describe('HardwareKeyGate', () => {
       expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
       expect(screen.queryByText('Code of your registered YubiKey')).not.toBeInTheDocument();
     });
+
+    it('signs again only on request when the helper names no fingerprint', async () => {
+      jest.useFakeTimers();
+      mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true });
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      renderGate();
+      await confirm();
+      expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS['wrong-key'] as number));
+      });
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('a signature the API refuses', () => {
+    it('explains it, does not sign again by itself and signs in on request', async () => {
+      jest.useFakeTimers();
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(401, 'HardwareKeySignatureInvalid'));
+      renderGate();
+      await confirm();
+
+      expect(await heading('The sign-in with your YubiKey did not go through')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+    });
   });
 
   describe('machine-readable refusals of the verification', () => {
     it.each([
-      ['HardwareKeyNotRegistered', 'Register this YubiKey'],
       ['HardwareKeyPending', 'Waiting for approval'],
       ['HardwareKeyRejected', 'Your YubiKey was not approved'],
       ['HardwareKeyRevoked', 'Your YubiKey was blocked'],
@@ -512,6 +547,14 @@ describe('HardwareKeyGate', () => {
       await confirm();
 
       expect(await heading(title)).toBeInTheDocument();
+    });
+
+    it('offers the registration when the challenge finds no key of the account', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRegistered'));
+      renderGate();
+      await confirm();
+
+      expect(await heading('Register this YubiKey')).toBeInTheDocument();
     });
 
     it('explains an account that may not use the staff area', async () => {

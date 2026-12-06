@@ -1720,11 +1720,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   check only while it is off. All of them need an API that serves the hardware-key routes. A green run does not
   prove the helper program, Chrome's access to the loopback port, a YubiKey or its Yubico attestation, and it does not
   cover the self-registration, which needs an attestation the stack cannot produce.
-- **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of
-  `e2e/compliance-account-merge.spec.ts`, `compliance-bank-tx-unassigned.spec.ts`,
-  `compliance-call-queue-list.spec.ts`, `compliance-call-queue-outcome.spec.ts`,
-  `compliance-review-kyc-status.spec.ts` and `compliance-tag-list.spec.ts` name a hardware key, so the gate lets them
-  through without asking the synthetic API. A green run of them does not prove anything about the gate.
+- **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of the specs under `e2e/`
+  that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
+  `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
+  `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`, `realunit-compliance`, `realunit-dashboard`,
+  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
+  key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
+  gate.
 
 ## Known gaps
 
