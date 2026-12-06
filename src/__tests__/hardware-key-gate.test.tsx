@@ -106,6 +106,7 @@ function Harness({
     <mockAuthContext.Provider value={{ token, setToken, isLoggedIn }}>
       {children}
       <button type="button" data-testid="other-tab-token" onClick={() => setToken(provenToken(11 * 60 + 30))} />
+      <button type="button" data-testid="other-tab-logout" onClick={() => setToken(undefined)} />
     </mockAuthContext.Provider>
   );
 }
@@ -631,6 +632,101 @@ describe('HardwareKeyGate', () => {
 
     expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
     expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'none' });
+  });
+
+  it('opens the screen of the session that ended in another tab while the renewal is shown', async () => {
+    jest.useFakeTimers();
+    renderGate(provenToken(11 * 60));
+    await screen.findByText('staff tool 0');
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('other-tab-logout'));
+
+    await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+  });
+
+  it('lets a slow signature of a re-check finish instead of starting the next re-check', async () => {
+    jest.useFakeTimers();
+    mockHelper.getHelperStatus
+      .mockResolvedValueOnce({ version: '1', keyPresent: false })
+      .mockResolvedValueOnce({ version: '1', keyPresent: false })
+      .mockResolvedValue({ version: '1', keyPresent: true, fingerprint: FINGERPRINT });
+    mockHelper.signWithHelper.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve('-----BEGIN SSH SIGNATURE-----'), 2500)),
+    );
+    renderGate();
+    await confirm();
+    expect(await heading('Plug in your YubiKey')).toBeInTheDocument();
+
+    // first re-check: still no key, so the gate plans the next one
+    await act(async () => {
+      jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS['key-missing'] as number);
+    });
+    expect(screen.getByRole('heading', { name: 'Plug in your YubiKey' })).toBeInTheDocument();
+
+    // second re-check: the key is there, the signature takes longer than the re-check interval
+    await act(async () => {
+      jest.advanceTimersByTime(HARDWARE_KEY_POLL_MS['key-missing'] as number);
+    });
+    expect(await screen.findByTestId('hardware-key-gate-working')).toBeInTheDocument();
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+
+    expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+    expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+    expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes a running renewal when the token changes in another tab', async () => {
+    jest.useFakeTimers();
+    let release: () => void = () => undefined;
+    mockHelper.signWithHelper.mockReturnValueOnce(
+      new Promise((resolve) => (release = () => resolve('-----BEGIN SSH SIGNATURE-----'))),
+    );
+    renderGate(provenToken(11 * 60));
+    await screen.findByText('staff tool 0');
+    await act(async () => {
+      jest.advanceTimersByTime(60_000);
+    });
+    await confirm();
+    await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByTestId('other-tab-token'));
+    await act(async () => release());
+
+    await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+    expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a screen that needs no API answer in the first render, without a spinner', () => {
+    renderGate(provenToken());
+    expect(screen.getByText('staff tool 0')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('keeps a refused registration on its screen instead of retrying by itself', async () => {
+    jest.useFakeTimers();
+    mockApi.getStatus
+      .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false })
+      .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false });
+    mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HARDWARE_KEY_ATTESTATION_INVALID'));
+    renderGate();
+    await confirm();
+    fireEvent.click(await screen.findByRole('button', { name: 'Register this YubiKey' }));
+    expect(await heading('The YubiKey could not be registered')).toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+    });
+
+    expect(screen.getByRole('heading', { name: 'The YubiKey could not be registered' })).toBeInTheDocument();
+    expect(mockApi.enroll).toHaveBeenCalledTimes(1);
   });
 
   describe('answers of an attempt that ended', () => {

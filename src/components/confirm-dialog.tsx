@@ -29,7 +29,12 @@ export function ConfirmDialog({
 
   return (
     <Modal isOpen={isOpen} onClose={isLoading ? undefined : onCancel} variant="dialog">
-      <div className="bg-white rounded-lg shadow-xl p-6 max-w-md mx-auto w-full">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="bg-white rounded-lg shadow-xl p-6 max-w-md mx-auto w-full"
+      >
         {title && <h2 className="text-lg font-semibold text-dfxBlue-800 mb-3 text-left">{title}</h2>}
         {/* long unbroken values (key fingerprints, addresses) wrap instead of running out of the dialog */}
         <p className="text-sm text-dfxBlue-800 mb-6 text-left [overflow-wrap:anywhere]">{message}</p>

@@ -1711,12 +1711,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
-- **The full-stack hardware-key cases run against an API without the proof requirement.** The stack's API runs with
-  its `hardwareKeyLogin` switch off, so `e2e-stack/specs/hardware-key.spec.ts` proves the staff sign-in redirect,
-  the pass-through of the gate and the admin role check, not the guided proof itself. The admin-page case is skipped
-  while the API does not serve the hardware-key routes, and has no pending key to approve until a fixture can plant
-  one in the backend's `hardware_key` table. A green run does not prove the challenge, the signature check, the
-  self-registration or the approval.
+- **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
+  `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
+  Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending or Active, placeholder
+  attestation) as the starting state. The cases of the guided proof, the staff sign-in after the proof and the admin
+  approve, reject and revoke in `e2e-stack/specs/hardware-key.spec.ts` run only against an API that requires the
+  proof; against an API without it (its `hardwareKeyLogin` switch off, or without the hardware-key routes) they are
+  skipped and the cases of the pass-through, the staff sign-in redirect and the admin role check run instead. A green
+  run does not prove the helper program, Chrome's access to the loopback port, a YubiKey or its Yubico attestation,
+  and it does not cover the self-registration, which needs an attestation the stack cannot produce.
 
 ## Known gaps
 

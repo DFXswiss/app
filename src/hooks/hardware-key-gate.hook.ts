@@ -7,7 +7,11 @@ import {
   HardwareKeyHelperError,
   signWithHelper,
 } from 'src/util/hardware-key-helper';
-import { HARDWARE_KEY_RENEWAL_LEAD_MS, readHardwareKeySession } from 'src/util/hardware-key-session';
+import {
+  HARDWARE_KEY_RENEWAL_LEAD_MS,
+  HardwareKeySession,
+  readHardwareKeySession,
+} from 'src/util/hardware-key-session';
 import { HardwareKeyErrorCode, HardwareKeyState, useHardwareKeyAuth } from './hardware-key.hook';
 import { useNavigation } from './navigation.hook';
 
@@ -61,6 +65,23 @@ export function forgetHardwareKeyStatus(): void {
   openTokens.clear();
 }
 
+// The step the gate can take without asking the API; undefined when only the API can tell.
+function stepWithoutApi(
+  token: string | undefined,
+  session: HardwareKeySession | undefined,
+  isInitialized: boolean,
+  isLoggedIn: boolean,
+): HardwareKeyGateStep | undefined {
+  if (!isInitialized) return 'checking';
+  if (!token || !session) return 'open';
+  const staff = session.pending || session.coveredRole;
+  if (staff && session.expiresAt != null && session.expiresAt <= Date.now()) return 'session-expired';
+  if (!isLoggedIn || !staff) return 'open';
+  if (!session.pending && session.proven) return 'open';
+  if (openTokens.has(token)) return 'open';
+  return undefined;
+}
+
 export interface HardwareKeyGate {
   step: HardwareKeyGateStep;
   renewal: boolean;
@@ -80,15 +101,19 @@ export function useHardwareKeyGate(): HardwareKeyGate {
   const { navigate } = useNavigation();
   const api = useHardwareKeyAuth();
 
-  const [state, setState] = useState<GateState>({ step: 'checking', renewal: false });
+  // a new token changes the session state of the auth context, so every render reads the current token
+  const token = getAuthToken();
+  const hardwareKeySession = useMemo(() => readHardwareKeySession(token), [token]);
+
+  // a gate that can decide without the API opens at once, without a spinner in between
+  const [state, setState] = useState<GateState>(() => ({
+    step: stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn) ?? 'checking',
+    renewal: false,
+  }));
   const attempt = useRef(0);
   const retryAction = useRef<RetryAction>('check');
   const renewalRef = useRef(false);
   renewalRef.current = state.renewal;
-
-  // a new token changes the session state of the auth context, so every render reads the current token
-  const token = getAuthToken();
-  const hardwareKeySession = useMemo(() => readHardwareKeySession(token), [token]);
 
   const update = useCallback((patch: Partial<GateState>) => setState((prev) => ({ ...prev, ...patch })), []);
 
@@ -179,6 +204,9 @@ export function useHardwareKeyGate(): HardwareKeyGate {
           return update({ step: 'wrong-key' });
         }
 
+        // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
+        update({ step: 'working' });
+
         // a challenge that ran out between the request and the answer is asked for once more, silently
         for (let retry = 0; ; retry++) {
           const challenge = await guard(api.createLoginChallenge());
@@ -224,28 +252,25 @@ export function useHardwareKeyGate(): HardwareKeyGate {
 
   // Does this session need the proof at all?
   const check = useCallback(async () => {
-    const guard = startAttempt();
+    const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn);
+    // a new proven token (another tab) neither closes a renewal nor stops the renewal that is running
+    if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) return;
 
-    if (!isInitialized) return update({ step: 'checking' });
-    if (!token || !hardwareKeySession) return update({ step: 'open', renewal: false });
-    const { pending, proven, coveredRole, expiresAt } = hardwareKeySession;
-    const staff = pending || coveredRole;
-    if (staff && expiresAt != null && expiresAt <= Date.now()) return update({ step: 'session-expired' });
-    if (!isLoggedIn || !staff) return update({ step: 'open', renewal: false });
-    if (renewalRef.current) return;
-    if (!pending && proven) return update({ step: 'open' });
-    if (openTokens.has(token)) return update({ step: 'open' });
+    const guard = startAttempt();
+    if (known) return update(known === 'open' ? { step: 'open', renewal: false } : { step: known });
+    // stepWithoutApi answers every session without a token, so only a token reaches the API
+    const sessionToken = token as string;
 
     update({ step: 'checking' });
     try {
       const status = await guard(api.getStatus());
       if (status.required && !status.proven) return update({ step: 'confirm', fingerprint: status.fingerprint });
-      openTokens.add(token);
+      openTokens.add(sessionToken);
       update({ step: 'open' });
     } catch (e) {
       // an API without the hardware-key routes needs no proof; it enforces the roles itself
       if ((e as Partial<ApiError>)?.statusCode === 404) {
-        openTokens.add(token);
+        openTokens.add(sessionToken);
         return update({ step: 'open' });
       }
       fail(e, 'check');
@@ -283,16 +308,25 @@ export function useHardwareKeyGate(): HardwareKeyGate {
     return () => clearTimeout(timer);
   }, [state.step, expiresAt, update]);
 
-  // Re-check by itself while waiting for the helper, the YubiKey, the approval or the network.
+  // Re-check by itself while waiting for the helper, the YubiKey, the approval or the network. A refused
+  // registration stays on its screen: trying it again by itself would hide why it failed.
+  const isError = state.step === 'error';
+  const interval = isError && state.errorKind !== 'network' ? undefined : HARDWARE_KEY_POLL_MS[state.step];
+  // The next re-check is planned only after the previous one finished, so a slow signature is never cut off.
   useEffect(() => {
-    const interval = HARDWARE_KEY_POLL_MS[state.step];
     if (interval == null) return;
-    const timer = setInterval(() => {
-      if (state.step === 'error') return retryRef.current();
-      run(true);
-    }, interval);
-    return () => clearInterval(timer);
-  }, [state.step, run]);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      await (isError ? retryRef.current() : run(true));
+      if (!stopped) timer = setTimeout(tick, interval);
+    };
+    timer = setTimeout(tick, interval);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [interval, isError, run]);
 
   const retry = useCallback(() => {
     switch (retryAction.current) {

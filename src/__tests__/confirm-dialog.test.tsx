@@ -56,6 +56,7 @@ describe('ConfirmDialog', () => {
       />,
     );
 
+    expect(screen.getByRole('dialog', { name: 'Revoke?' })).toHaveAttribute('aria-modal', 'true');
     expect(screen.getByRole('heading', { name: 'Revoke?' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke' })).toHaveAttribute('data-color', 'red');
     expect(screen.getByRole('button', { name: 'Keep' })).toBeInTheDocument();

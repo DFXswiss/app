@@ -20,9 +20,11 @@ type KeyState = 'None' | 'Pending' | 'Active' | 'Rejected' | 'Revoked';
 
 interface Scenario {
   keyState?: KeyState;
-  helper?: 'down' | 'no-key' | 'other-key';
+  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation';
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration
+  keyList?: number; // HTTP status of the admin key list
+  approve?: number; // HTTP status of the approval
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -115,7 +117,12 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
       return fulfillJson(route, { ...staffKeys.Pending[0], userDataId: STAFF_ACCOUNT });
     }
     if (method === 'GET' && path === '/v1/hardwareKey') {
+      if (scenario.keyList) return fulfillJson(route, { statusCode: scenario.keyList }, scenario.keyList);
       return fulfillJson(route, keys[url.searchParams.get('status') as 'Pending' | 'Active'] ?? []);
+    }
+    if (method === 'PUT' && /^\/v1\/hardwareKey\/\d+\/(approve|reject|revoke)$/.test(path)) {
+      const status = scenario.approve ?? 200;
+      return fulfillJson(route, status === 200 ? {} : { statusCode: status, message: 'synthetic' }, status);
     }
     if (
       method === 'GET' &&
@@ -145,6 +152,9 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
   await page.route(`${HELPER}/**`, async (route) => {
     if (scenario.helper === 'down') return route.abort('connectionrefused');
     const path = new URL(route.request().url()).pathname;
+    // a helper that does not answer yet keeps the busy screen up for the screenshot
+    if (scenario.helper === 'slow-status' && path === '/status') return new Promise<void>(() => undefined);
+    if (scenario.helper === 'slow-attestation' && path === '/attestation') return new Promise<void>(() => undefined);
     if (path === '/status') {
       return fulfillJson(route, {
         version: '1.0.0',
@@ -270,6 +280,28 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-12-registration-error.png');
   });
 
+  test('14 the check runs by itself after the confirmation', async ({ page }) => {
+    await openGate(page, { helper: 'slow-status' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Dein YubiKey wird geprüft' })).toBeVisible();
+    await shot(page, 'hardware-key-14-working.png');
+  });
+
+  test('15 the registration runs by itself after the click', async ({ page }) => {
+    await openGate(page, { keyState: 'None', helper: 'slow-attestation' });
+    await confirm(page);
+    await page.getByRole('button', { name: 'Diesen YubiKey registrieren' }).click();
+    await expect(page.getByRole('heading', { name: 'Dein YubiKey wird registriert' })).toBeVisible();
+    await shot(page, 'hardware-key-15-registering.png');
+  });
+
+  test('16 the menu of a staff account that still needs its YubiKey leads to the staff sign-in', async ({ page }) => {
+    await openGate(page, {});
+    await page.getByRole('button', { name: 'Menü öffnen' }).click();
+    await expect(page.getByText('Mitarbeiter-Anmeldung', { exact: true }).last()).toBeVisible();
+    await shot(page, 'hardware-key-16-menu-staff-sign-in.png');
+  });
+
   test('13 the proof runs out soon: the gate returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, {});
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
@@ -282,11 +314,32 @@ test.describe('Staff hardware-key gate', () => {
 test.describe('Admin page of the staff YubiKeys', () => {
   test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
 
-  async function openAdmin(page: Page, keys = staffKeys): Promise<void> {
-    await installSyntheticApi(page, {}, keys);
+  async function openAdmin(page: Page, keys = staffKeys, scenario: Scenario = {}): Promise<void> {
+    await installSyntheticApi(page, scenario, keys);
     await page.goto(`/admin/hardware-keys?session=${provenAdminToken(12 * 3600)}`);
-    await expect(page.getByRole('heading', { name: 'Warten auf Freigabe' })).toBeVisible();
+    if (!scenario.keyList) await expect(page.getByRole('heading', { name: 'Warten auf Freigabe' })).toBeVisible();
   }
+
+  test('06 the lists cannot be loaded', async ({ page }) => {
+    await openAdmin(page, staffKeys, { keyList: 500 });
+    await expect(page.getByText('Die Hardware-Schlüssel konnten nicht geladen werden.')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-06-load-failed.png');
+  });
+
+  test('07 a change cannot be saved', async ({ page }) => {
+    await openAdmin(page, staffKeys, { approve: 500 });
+    await page.getByRole('button', { name: 'Freigeben', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-07-save-failed.png');
+  });
+
+  test('08 the admin menu links the hardware keys', async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Menü öffnen' }).click();
+    await expect(page.getByText('Hardware-Schlüssel', { exact: true }).last()).toBeVisible();
+    await shot(page, 'hardware-keys-admin-08-menu.png');
+  });
 
   test('01 pending and active keys', async ({ page }) => {
     await openAdmin(page);
