@@ -47,6 +47,10 @@ services:
       # comma-separated. It is a fixed throwaway key (32 zero bytes), not a real credential.
       E2E_PII_ENCRYPTION_KEYS: ${E2E_PII_ENCRYPTION_KEYS:-e2e:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
       E2E_WIDGET_URL: ${E2E_WIDGET_URL:-http://frontend-widget}
+      # The f9 certificate and key of this run's PIV test chain (scripts/piv-test-chain.mjs via up.sh), base64 of PEM:
+      # the stand-in YubiKey of hardware-key.spec.ts signs its attestation with them. Generated per run, never committed.
+      E2E_PIV_TEST_F9_CERT: ${E2E_PIV_TEST_F9_CERT:-}
+      E2E_PIV_TEST_F9_KEY: ${E2E_PIV_TEST_F9_KEY:-}
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report

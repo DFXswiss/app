@@ -1,10 +1,34 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
-import { coveredIndex, formatBtc, parseSats, receiveAddress as bitcoinReceiveAddress } from './passkey-bitcoin';
-import { passkeyMessage } from './passkey-host';
+import {
+  bitcoinAddressHint,
+  coveredIndex,
+  parseSats,
+  receiveAddress as bitcoinReceiveAddress,
+  shortMiddle,
+  type PasskeyBitcoinNetwork,
+} from './passkey-bitcoin';
+import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_REFUSED,
+  PAYMENT_RESUBMIT_HINT,
+  refusalDetail,
+  submitFailureCode,
+} from './passkey-submit';
+import PasskeySheet from './passkey-sheet';
+import { useSendPageStep } from './passkey-wallet-page';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
@@ -46,12 +70,27 @@ export interface SendResult {
 }
 
 export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Promise<boolean>) => Promise<SendResult>;
+// Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
+export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-interface DetectedBarcode {
+// The text of a payment error: the two documented submit codes by their code, any other error by its message.
+export function paymentErrorText(error: unknown): string {
+  const code = submitFailureCode(error);
+  if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
+  if (code === 'submit-refused') return PAYMENT_REFUSED;
+  return passkeyMessage(error);
+}
+
+export type SendProgress =
+  | { status: 'submitting'; input: SendInput; review: SendReview }
+  | { status: 'done'; input: SendInput; review: SendReview; result: SendResult }
+  | { status: 'failed'; input: SendInput; review: SendReview; error: string };
+
+export interface DetectedBarcode {
   rawValue: string;
 }
 
-interface BarcodeDetectorLike {
+export interface BarcodeDetectorLike {
   detect: (source: CanvasImageSource) => Promise<DetectedBarcode[]>;
 }
 
@@ -59,132 +98,777 @@ type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDete
 
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
+const CAMERA_OFF = 'Camera access is off';
+const CAMERA_OFF_HINT = 'Allow the camera to scan a QR code, or paste or enter the address below.';
+const PASTE_INVALID = 'No Bitcoin address to paste';
+const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
+const ZERO_AMOUNT = 'Enter an amount above 0 sats.';
+const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
+const OVER_FUNDS = 'That is more than you have.';
+const OVER_FUNDS_HINT = 'Enter a smaller amount, or use Send everything.';
+const PREPARE_FAILED = 'The payment could not be prepared';
+const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
+
+const ACTION_TILE =
+  'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+
+// Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
+const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
+
+const SEND_TILES = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-cols-4 gap-2 px-4 pb-4 pt-2';
+
+const TILE_ICON = 'block h-6 w-6 shrink-0';
+
+function BankMark(): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={TILE_ICON}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18" />
+    </svg>
+  );
+}
+
+// Width and height come from the layout scrollport, not the host viewport. Layout p-5 is cancelled
+// only when the padded column reaches that edge. A phone scrollport (under 640px) runs the camera
+// through the bottom edge; the tiles keep their own 16px inset. A desk scrollport starts the page
+// 24px down and stops the camera 24px above the bottom. A negative margin-bottom removes page
+// padding that would otherwise stick out past that edge and grow a scrollbar.
+const CAMERA_DESK_INSET = 24;
+const CAMERA_PHONE_MAX_WIDTH = 640;
+const CAMERA_SURFACE =
+  'passkey-camera-surface relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
+
+// Only the camera stage shrinks. Tiles and notices stay at their content height below it.
+// On a desk the dark stage is inset by the same 16px the notices and the tile row already use,
+// so the panel lines up with them. A phone stays full-bleed.
+const CAMERA_STAGE =
+  'passkey-camera-stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#04121f] text-white [container-type:size] sm:mx-4 sm:w-auto sm:rounded-[20px]';
+const CAMERA_FINDER_LAYER = 'pointer-events-none absolute inset-0 z-[1] overflow-hidden';
+const CAMERA_FINDER =
+  'absolute left-1/2 top-1/2 aspect-square w-[min(236px,64cqh,64cqw)] -translate-x-1/2 -translate-y-1/2 rounded-[22px] sm:w-[min(220px,40cqh)]';
+const CAMERA_HINT =
+  'passkey-camera-hint absolute inset-x-4 bottom-4 z-10 text-center text-sm font-semibold leading-[1.3]';
+
+function cameraPx(value: number): string {
+  return `${Math.round(value)}px`;
+}
+
+function paddedColumn(panel: HTMLElement, scroll: HTMLElement): HTMLElement | null {
+  let node = panel.parentElement;
+  while (node) {
+    if (node.classList.contains('p-5')) return node;
+    if (node === scroll) return null;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function paddingPx(value: string): number {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function cameraPhone(scrollRect: Pick<DOMRect, 'width'>): boolean {
+  return scrollRect.width < CAMERA_PHONE_MAX_WIDTH;
+}
+
+// The send page main owns the heading. Only the camera stage mounts this surface, so amount, review
+// and the sent result keep the page's own margin. The offset is from the scrollport, not the window:
+// a narrow widget inside a wide viewport stays a phone.
+export function cameraHeaderStyle(scroll: HTMLElement, host: HTMLElement): { marginTop: string } {
+  const scrollRect = scroll.getBoundingClientRect();
+  const hostRect = host.getBoundingClientRect();
+  const desiredTop = scrollRect.top + (cameraPhone(scrollRect) ? 0 : CAMERA_DESK_INSET);
+  const marginTop = paddingPx(getComputedStyle(host).marginTop) + (desiredTop - hostRect.top);
+  return { marginTop: cameraPx(marginTop) };
+}
+
+function cameraPageHost(panel: HTMLElement): HTMLElement | null {
+  const host = panel.closest('main');
+  return host instanceof HTMLElement ? host : null;
+}
+
+// Measured box for the camera stage only. Amount, review and result do not render this surface.
+export function cameraSurfaceStyle(
+  scroll: HTMLElement,
+  panel: HTMLElement,
+): { marginLeft: string; width: string; height: string; maxWidth: string } {
+  const scrollRect = scroll.getBoundingClientRect();
+  const endInset = cameraPhone(scrollRect) ? 0 : CAMERA_DESK_INSET;
+  const height = cameraPx(Math.max(0, scrollRect.bottom - panel.getBoundingClientRect().top - endInset));
+  const parent = panel.parentElement;
+  const padded = paddedColumn(panel, scroll);
+  if (!parent || !padded) return { marginLeft: '0px', width: '100%', height, maxWidth: '100%' };
+  const padStyle = getComputedStyle(padded);
+  const padLeft = paddingPx(padStyle.paddingLeft);
+  const padRight = paddingPx(padStyle.paddingRight);
+  const parentRect = parent.getBoundingClientRect();
+  const bleedWidth = parentRect.width + padLeft + padRight;
+  if (bleedWidth < scrollRect.width - 1) return { marginLeft: '0px', width: '100%', height, maxWidth: '100%' };
+  return {
+    marginLeft: cameraPx(scrollRect.left - parentRect.left),
+    width: cameraPx(scrollRect.width),
+    height,
+    maxWidth: 'none',
+  };
+}
+
+// Receive uses the viewport, not the scrollport width: a narrow shell inside a desk viewport stays a desk.
+const RECEIVE_PHONE_MEDIA = '(max-width: 639px)';
+const RECEIVE_DESK_TOP = 24;
+
+function receivePhone(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(RECEIVE_PHONE_MEDIA).matches;
+}
+
+export interface ReceiveMainFrame {
+  marginTop: string;
+  marginLeft: string;
+  marginRight: string;
+  width: string;
+  height: string;
+  maxWidth: string;
+}
+
+// Height follows the layout scrollport. On a phone, both inline margins cancel the shell's measured
+// padding when that padding is a real length and the padded column reaches the scrollport. One side
+// alone shifts a centered column. A borderless or short parent keeps the CSS width. Desk stays inset
+// 24px from the scrollport top and does not bleed, even when the scrollport itself is narrow.
+export function receiveMainStyle(scroll: HTMLElement, main: HTMLElement): ReceiveMainFrame {
+  const scrollRect = scroll.getBoundingClientRect();
+  const mainRect = main.getBoundingClientRect();
+  const phone = receivePhone();
+  const desiredTop = scrollRect.top + (phone ? 0 : RECEIVE_DESK_TOP);
+  const marginTop = paddingPx(getComputedStyle(main).marginTop) + (desiredTop - mainRect.top);
+  const frame: ReceiveMainFrame = {
+    marginTop: cameraPx(marginTop),
+    marginLeft: '',
+    marginRight: '',
+    width: '',
+    height: cameraPx(Math.max(0, scrollRect.bottom - desiredTop)),
+    maxWidth: '',
+  };
+  if (!phone) return frame;
+  const parent = main.parentElement;
+  const padded = paddedColumn(main, scroll);
+  if (!parent || !padded) return frame;
+  const padStyle = getComputedStyle(padded);
+  const padLeft = paddingPx(padStyle.paddingLeft);
+  const padRight = paddingPx(padStyle.paddingRight);
+  if (padLeft <= 0 || padRight <= 0) return frame;
+  const parentRect = parent.getBoundingClientRect();
+  if (parentRect.width + padLeft + padRight < scrollRect.width - 1) return frame;
+  return {
+    ...frame,
+    marginLeft: cameraPx(-padLeft),
+    marginRight: cameraPx(-padRight),
+    width: cameraPx(scrollRect.width),
+    maxWidth: 'none',
+  };
+}
+
+export function clearReceiveMainFrame(main: HTMLElement | null): void {
+  if (!main) return;
+  main.style.removeProperty('margin-top');
+  main.style.removeProperty('margin-right');
+  main.style.removeProperty('margin-bottom');
+  main.style.removeProperty('margin-left');
+  main.style.removeProperty('width');
+  main.style.removeProperty('max-width');
+  main.style.removeProperty('height');
+}
+
+export function bindReceiveMain(scroll: HTMLElement | null | undefined, main: HTMLElement | null): () => void {
+  if (!scroll || !main) return () => undefined;
+  const apply = (): void => {
+    clearReceiveMainFrame(main);
+    const next = receiveMainStyle(scroll, main);
+    main.style.marginTop = next.marginTop;
+    if (next.marginLeft !== '') main.style.marginLeft = next.marginLeft;
+    if (next.marginRight !== '') main.style.marginRight = next.marginRight;
+    if (next.width !== '') main.style.width = next.width;
+    if (next.maxWidth !== '') main.style.maxWidth = next.maxWidth;
+    main.style.height = next.height;
+    const overflow = scroll.scrollHeight - scroll.clientHeight;
+    main.style.marginBottom = cameraPx(-Math.max(0, overflow));
+  };
+  apply();
+  if (typeof ResizeObserver !== 'function') return () => undefined;
+  const observer = new ResizeObserver(apply);
+  observer.observe(scroll);
+  return () => observer.disconnect();
+}
+
+// Amount, review and sent fill the layout scrollport from the stage's own top. The action row's
+// padding is the 24px bottom inset. Done uses that measurement at every width, so a short host does
+// not keep a 100dvh stage: on a desktop page the stage already starts 24px down, and the measured
+// remainder is the old calc(100dvh - 24px) when the scrollport is the viewport. A wide host at least
+// 720px tall is a normal desktop window. Amount and review then leave the inline size unset and set
+// data-send-desk, which turns the fixed spacers back on for the measured 1280×720 coordinates.
+// A negative margin-bottom removes blank scroll below the stage. Taller content is clipped, not scrolled.
+// A software keyboard can shrink only the visual viewport on Android, iOS and iPadOS. When scale is 1
+// and offsetTop + height clips the scrollport, the stage stops at that visual bottom in layout
+// coordinates and the negative margin is cleared so the page can still scroll. Pinch zoom is ignored.
+const SEND_DESK_HOST_HEIGHT = 720;
+
+function sendStagePhone(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(RECEIVE_PHONE_MEDIA).matches;
+}
+
+function sendHostIsDesk(scroll: HTMLElement): boolean {
+  return !sendStagePhone() && scroll.clientHeight >= SEND_DESK_HOST_HEIGHT;
+}
+
+function sendStageMeasures(stage: HTMLElement, desk: boolean): boolean {
+  return stage.dataset.testid === 'passkey-send-done' || !desk;
+}
+
+// Layout-viewport coordinates: getBoundingClientRect() of the unpanned page, plus the visual
+// viewport's own offsetTop. The bottom is offsetTop + height, not height alone, so a browser pan
+// keeps the visible edge. Scale other than 1 is pinch zoom and does not clip.
+function sendStageFrameBox(scroll: HTMLElement, stage: HTMLElement): { available: number; clipped: boolean } {
+  const scrollRect = scroll.getBoundingClientRect();
+  const stageRect = stage.getBoundingClientRect();
+  const scrollBottom = scrollRect.top + scroll.clientHeight;
+  const viewport = window.visualViewport;
+  let bottom = scrollBottom;
+  let clipped = false;
+  if (viewport && viewport.scale === 1 && Math.round(viewport.height) < window.innerHeight) {
+    const visualBottom = viewport.offsetTop + viewport.height;
+    if (Math.round(visualBottom) < Math.round(scrollBottom)) {
+      bottom = visualBottom;
+      clipped = true;
+    }
+  }
+  return { available: Math.max(0, bottom - stageRect.top), clipped };
+}
+
+export function sendStageMinHeight(scroll: HTMLElement, stage: HTMLElement): string {
+  const frame = sendStageFrameBox(scroll, stage);
+  const desk = !frame.clipped && sendHostIsDesk(scroll);
+  return sendStageMeasures(stage, desk) ? cameraPx(frame.available) : '';
+}
+
+export function clearSendStageFrame(stage: HTMLElement | null): void {
+  if (!stage) return;
+  stage.style.removeProperty('min-height');
+  stage.style.removeProperty('max-height');
+  stage.style.removeProperty('margin-bottom');
+  stage.style.removeProperty('overflow-y');
+}
+
+export function bindSendStageFrame(scroll: HTMLElement | null | undefined, stage: HTMLElement | null): () => void {
+  if (!scroll || !stage) return () => undefined;
+  const apply = (): void => {
+    // Drop the previous correction only. Clearing min-height moves the measured top and loops.
+    stage.style.marginBottom = '0px';
+    const frame = sendStageFrameBox(scroll, stage);
+    const desk = !frame.clipped && sendHostIsDesk(scroll);
+    if (desk) stage.dataset.sendDesk = '';
+    else delete stage.dataset.sendDesk;
+    if (!sendStageMeasures(stage, desk)) {
+      clearSendStageFrame(stage);
+      return;
+    }
+    const minHeight = cameraPx(frame.available);
+    stage.style.minHeight = minHeight;
+    const available = Number.parseFloat(minHeight);
+    if (stage.scrollHeight > available + 1) {
+      stage.style.maxHeight = minHeight;
+      stage.style.overflowY = 'hidden';
+    } else {
+      stage.style.removeProperty('max-height');
+      stage.style.removeProperty('overflow-y');
+    }
+    if (frame.clipped) return;
+    const overflow = scroll.scrollHeight - scroll.clientHeight;
+    stage.style.marginBottom = cameraPx(-Math.max(0, overflow));
+  };
+  apply();
+  let observer: ResizeObserver | undefined;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(apply);
+    observer.observe(scroll);
+  }
+  const viewport = window.visualViewport;
+  const onVisual = (): void => apply();
+  viewport?.addEventListener('resize', onVisual);
+  viewport?.addEventListener('scroll', onVisual);
+  return () => {
+    observer?.disconnect();
+    viewport?.removeEventListener('resize', onVisual);
+    viewport?.removeEventListener('scroll', onVisual);
+  };
+}
+
+function SendStageFrame({
+  className,
+  testId,
+  children,
+  scrollRef,
+}: {
+  className: string;
+  testId?: string;
+  children: ReactNode;
+  scrollRef?: RefObject<HTMLDivElement>;
+}): JSX.Element {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const barHidden = useSendPageStep()?.barHidden;
+  useLayoutEffect(() => bindSendStageFrame(scrollRef?.current, stageRef.current), [className, scrollRef, barHidden]);
+  return (
+    <div ref={stageRef} className={`group ${className}`} data-testid={testId}>
+      {children}
+    </div>
+  );
+}
+
+export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel: HTMLElement | null): () => void {
+  if (!scroll || !panel) return () => undefined;
+  // Captured while the panel is still mounted. Cleanup runs after React detaches it, so closest()
+  // would no longer see the page main and the heading margin would stick into amount and review.
+  const host = cameraPageHost(panel);
+  const apply = (): void => {
+    // Reset first so the overflow below is the real one, not a correction already applied.
+    panel.style.marginBottom = '0px';
+    host?.style.removeProperty('margin-top');
+    if (host) host.style.marginTop = cameraHeaderStyle(scroll, host).marginTop;
+    const next = cameraSurfaceStyle(scroll, panel);
+    panel.style.marginLeft = next.marginLeft;
+    panel.style.width = next.width;
+    panel.style.height = next.height;
+    panel.style.maxWidth = next.maxWidth;
+    const overflow = scroll.scrollHeight - scroll.clientHeight;
+    panel.style.marginBottom = cameraPx(-Math.max(0, overflow));
+  };
+  apply();
+  let observer: ResizeObserver | undefined;
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(apply);
+    observer.observe(scroll);
+  }
+  let mutationObserver: MutationObserver | undefined;
+  if (typeof MutationObserver === 'function' && panel.parentElement) {
+    mutationObserver = new MutationObserver(apply);
+    mutationObserver.observe(panel.parentElement, { childList: true, subtree: true, characterData: true });
+  }
+  return () => {
+    observer?.disconnect();
+    mutationObserver?.disconnect();
+    host?.style.removeProperty('margin-top');
+  };
+}
+
+function CameraSurface({
+  children,
+  scrollRef,
+}: {
+  children: ReactNode;
+  scrollRef?: RefObject<HTMLDivElement>;
+}): JSX.Element {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
+  return (
+    <div data-testid="passkey-send-camera" ref={panelRef} className={CAMERA_SURFACE}>
+      {children}
+    </div>
+  );
+}
+
+function addressGroups(address: string): string[] {
+  return address.match(/.{1,4}/g) ?? [];
+}
 
 export function PasskeyReceivePanel({
+  scrollRef,
   families,
   bitcoinLabel,
+  receiveIndex,
   readReceive,
   onReceiveError,
+  onBuy,
+  buyDisabled = false,
+  dfxUnreachable = false,
 }: {
+  scrollRef?: RefObject<HTMLDivElement>;
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
   bitcoinLabel: string;
+  receiveIndex?: number;
   readReceive: (family: ReceiveFamily) => string;
   onReceiveError: (message?: string) => void;
+  onBuy?: () => void;
+  buyDisabled?: boolean;
+  dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const [family, setFamily] = useState<ReceiveFamily>();
-  const [address, setAddress] = useState<string>();
+  // The address is only shown for the family and index that produced it. A new index renders
+  // nothing until this effect stores that pair, so the previous address never paints.
+  const [received, setReceived] = useState<
+    { family: ReceiveFamily; index: number | undefined; address: string } | undefined
+  >();
   const readReceiveRef = useRef(readReceive);
   const onReceiveErrorRef = useRef(onReceiveError);
+  const stageRef = useRef<HTMLDivElement>(null);
   readReceiveRef.current = readReceive;
   onReceiveErrorRef.current = onReceiveError;
 
   useEffect(() => {
     if (family === undefined) {
-      setAddress(undefined);
+      setReceived(undefined);
       return;
     }
     try {
-      setAddress(readReceiveRef.current(family));
+      setReceived({ family, index: receiveIndex, address: readReceiveRef.current(family) });
       onReceiveErrorRef.current(undefined);
     } catch (caught) {
-      setAddress(undefined);
+      setReceived(undefined);
       onReceiveErrorRef.current(passkeyMessage(caught));
     }
-  }, [family]);
+  }, [family, receiveIndex]);
+
+  const address =
+    received !== undefined && received.family === family && received.index === receiveIndex
+      ? received.address
+      : undefined;
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
     bitcoin: bitcoinLabel,
     spark: 'Spark',
   };
-  // With one family there is nothing to choose; its address shows right away.
-  const only = families.length === 1 ? families[0] : undefined;
   useEffect(() => {
-    if (only !== undefined) setFamily(only);
-  }, [only]);
+    if (family !== undefined && families.includes(family)) return;
+    setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family]);
+
+  const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
+
+  useLayoutEffect(() => {
+    const main = stageRef.current?.closest('main');
+    if (!(main instanceof HTMLElement)) return undefined;
+    const stop = bindReceiveMain(scrollRef?.current, main);
+    return () => {
+      stop();
+      clearReceiveMainFrame(main);
+    };
+  }, [scrollRef]);
 
   return (
-    <div className="w-full pt-4">
-      <div className="flex items-center justify-center gap-4">
-        {families.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={family === item}
-            onClick={() => {
-              if (item === family) return;
-              setFamily(item);
-              setAddress(undefined);
-            }}
-            className={
-              family === item
-                ? 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white'
-                : 'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800'
-            }
-          >
-            {translate('screens/home', familyLabel[item])}
-          </button>
-        ))}
-      </div>
-      {family !== undefined && address !== undefined ? (
-        <div
-          className={
-            'mt-4 flex w-full flex-col items-center gap-4 rounded-[16px] ' +
-            'border border-dfxGray-400 bg-white px-5 py-5'
-          }
-        >
-          <p
-            data-testid="passkey-receive-address"
-            className="select-all break-all text-dfxBlue-800 [font-feature-settings:'calt'_0]"
-          >
-            {address}
-          </p>
-          <button
-            type="button"
-            onClick={() => copy(address)}
-            className="rounded-full bg-dfxBlue-800 px-5 py-3 text-sm text-white"
-          >
-            {translate('screens/home', isCopying ? 'Copied' : 'Copy address')}
-          </button>
-          <div data-testid="passkey-receive-qr">
-            <QrBasic data={address} />
-          </div>
+    <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
+      {families.length > 1 ? (
+        <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3">
+          {families.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={family === item}
+              onClick={() => {
+                if (item === family) return;
+                setFamily(item);
+                setReceived(undefined);
+              }}
+              className={
+                family === item
+                  ? 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white'
+                  : 'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800'
+              }
+            >
+              {translate('screens/home', familyLabel[item])}
+            </button>
+          ))}
         </div>
       ) : null}
+      <div className="passkey-receive-fit">
+          {address !== undefined ? (
+            <div className="passkey-receive-card" data-testid="passkey-receive-card">
+              <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+                {address !== '' ? <QrBasic data={address} frame={false} /> : null}
+              </div>
+              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
+                {addressGroups(address).map((group, index) => (
+                  <span key={`${index}:${group}`}>{group}</span>
+                ))}
+              </p>
+            </div>
+          ) : null}
+          {dfxUnreachable ? (
+            <DangerNotice
+              testId="passkey-receive-dfx"
+              title={translate('screens/home', 'DFX could not be reached')}
+              hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+            />
+          ) : null}
+          <div
+            className="passkey-receive-tiles justify-center"
+            data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
+          >
+            {address !== undefined ? (
+              <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+                <svg
+                  viewBox="0 0 24 24"
+                  className={TILE_ICON}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9 9h10v10H9zM5 15V5h10" />
+                </svg>
+                {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+              </button>
+            ) : null}
+            {address !== undefined && typeof share === 'function' ? (
+              <button
+                type="button"
+                onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
+                className={`passkey-receive-tile ${RECEIVE_TILE}`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className={TILE_ICON}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+                </svg>
+                {translate('screens/home', 'Share')}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => onBuy?.()}
+              disabled={buyDisabled || address === undefined}
+              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            >
+              <BankMark />
+              {translate('screens/home', 'Bank purchase')}
+            </button>
+          </div>
+      </div>
     </div>
   );
 }
 
-type SendStage = 'form' | 'preparing' | 'review' | 'submitting' | 'done';
+type SendStage = 'camera' | 'amount' | 'preparing' | 'review' | 'submitting' | 'review-error' | 'send-failed' | 'done';
+type CameraState = 'live' | 'denied' | 'unavailable';
+
+// The live stage mounts a video element, and the effect only starts when both that element and a
+// barcode constructor exist. Either gap is the same stop.
+export function cameraScanParts(
+  video: HTMLVideoElement | null,
+  detector: BarcodeDetectorCtor | undefined,
+): { video: HTMLVideoElement; Detector: BarcodeDetectorCtor } | undefined {
+  if (video === null || detector === undefined) return undefined;
+  return { video, Detector: detector };
+}
+
+// A frame is stale once the scan effect has stopped or stopScan has cancelled it.
+export function scanFrameStale(alive: boolean, cancelled: boolean): boolean {
+  return !alive || cancelled;
+}
+
+// Continue stays disabled while the field is empty. A click still has to ignore an empty value.
+export function acceptEnteredAddress(address: string | undefined, select: (value: string) => void): void {
+  if (address !== undefined) select(address);
+}
+
+function enteredDestination(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+// Done renders only with both the submission result and the review it belongs to.
+export function readySendDone(
+  stage: SendStage,
+  result: SendResult | undefined,
+  review: SendReview | undefined,
+): { result: SendResult; review: SendReview } | undefined {
+  if (stage !== 'done') return undefined;
+  if (result === undefined) return undefined;
+  if (review === undefined) return undefined;
+  return { result, review };
+}
+
+function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payment' | null; inset: boolean } {
+  if (stage === 'done') return { heading: null, inset: true };
+  if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
+    return { heading: 'Check the payment', inset: true };
+  }
+  if (stage === 'camera') return { heading: 'Send', inset: false };
+  return { heading: 'Send', inset: true };
+}
+
+function insufficientFunds(message: string): boolean {
+  return message === 'InsufficientFunds' || message === 'Insufficient funds';
+}
+
+function DangerNotice({
+  title,
+  hint,
+  testId,
+  id,
+  extra,
+}: {
+  title: string;
+  hint?: string;
+  testId?: string;
+  id?: string;
+  extra?: string;
+}): JSX.Element {
+  return (
+    <div
+      id={id}
+      role="alert"
+      data-testid={testId}
+      className="passkey-danger-notice grid w-full grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        className="mt-0.5 h-5 w-5 shrink-0"
+        aria-hidden="true"
+        focusable="false"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v4m0 4h.01" />
+      </svg>
+      <div className="min-w-0">
+        <strong className="mb-1 block text-base font-semibold leading-[24px]">{title}</strong>
+        {hint ? <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">{hint}</p> : null}
+        {extra ? <p className="mt-1 text-sm font-normal leading-[20px] text-dfxBlue-800">{extra}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function GroupedAddress({ address }: { address: string }): JSX.Element {
+  return (
+    <span className="passkey-review-to font-mono text-sm leading-[1.43] text-dfxBlue-800" aria-label={address}>
+      <span className="addr-long">{addressGroups(address).join(' ')}</span>
+      <span className="addr-short">{shortMiddle(address)}</span>
+    </span>
+  );
+}
 
 export function PasskeySendPanel({
+  scrollRef,
   loadFees,
   send,
+  resubmit,
+  progress,
+  onDone,
+  onSell,
+  sellDisabled = false,
+  sellBusy = false,
+  network,
+  availableSats,
+  dfxUnreachable = false,
 }: {
+  scrollRef?: RefObject<HTMLDivElement>;
   loadFees: () => Promise<SendFees>;
   send: SendPayment;
+  resubmit?: ResubmitPayment;
+  progress?: SendProgress;
+  onDone: () => void;
+  onSell?: () => void;
+  sellDisabled?: boolean;
+  sellBusy?: boolean;
+  network?: PasskeyBitcoinNetwork;
+  availableSats?: string;
+  dfxUnreachable?: boolean;
 }): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
+  const { copy, isCopying } = useClipboard();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
-  const [destination, setDestination] = useState('');
-  const [amount, setAmount] = useState('');
-  const [sendMax, setSendMax] = useState(false);
-  const [feeRate, setFeeRate] = useState<FeeChoice>('normal');
+  const sendPageStep = useSendPageStep();
+  const reportSendStep = sendPageStep?.report;
+  const setSendBack = sendPageStep?.setBack;
+  const [destination, setDestination] = useState(progress?.review.destination ?? '');
+  const [manualOpen, setManualOpen] = useState(false);
+  const [entry, setEntry] = useState('');
+  const [amount, setAmount] = useState(
+    progress === undefined || progress.input.amount === 'max' ? '' : progress.input.amount,
+  );
+  const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
+  const [feeRate, setFeeRate] = useState<FeeChoice>(progress?.input.feeRate ?? 'normal');
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
-  const [stage, setStage] = useState<SendStage>('form');
-  const [review, setReview] = useState<SendReview>();
-  const [result, setResult] = useState<SendResult>();
-  const [sendError, setSendError] = useState<string>();
-  const [panelMessage, setPanelMessage] = useState<string>();
+  const [stage, setStage] = useState<SendStage>(() => {
+    if (progress?.status === 'submitting') return 'submitting';
+    if (progress?.status === 'done') return 'done';
+    if (progress?.status === 'failed') return insufficientFunds(progress.error) ? 'amount' : 'send-failed';
+    return 'camera';
+  });
+  const [review, setReview] = useState<SendReview | undefined>(progress?.review);
+  const [result, setResult] = useState<SendResult | undefined>(
+    progress?.status === 'done' ? progress.result : undefined,
+  );
+  const [sendError, setSendError] = useState<string | undefined>(
+    progress?.status === 'failed' ? progress.error : undefined,
+  );
+  // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
+  // transaction again. A restored outcome (remount) carries only its text and offers no retry.
+  const [submitFailure, setSubmitFailure] = useState<unknown>();
+  const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraState, setCameraState] = useState<CameraState>('live');
+  const [refreshingReview, setRefreshingReview] = useState(false);
   const decideRef = useRef<(accepted: boolean) => void>();
-  const backedOutRef = useRef(false);
+  const confirmedRef = useRef(false);
+  const sendGenerationRef = useRef(0);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  const sendErrorId = useId();
+  const feeHelpId = useId();
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const doneHeadingRef = useRef<HTMLHeadingElement>(null);
+  const enterButtonRef = useRef<HTMLButtonElement>(null);
   const loadFeesRef = useRef(loadFees);
+  const progressStatusRef = useRef(progress?.status);
+  // frame() keeps running after this render, so it has to see a later sellBusy.
+  const sellBusyRef = useRef(sellBusy);
   loadFeesRef.current = loadFees;
+  sellBusyRef.current = sellBusy;
+
+  useEffect(() => {
+    if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
+      setFeeRate(progress.input.feeRate);
+      setSendMax(progress.input.amount === 'max');
+      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
+      setReview(progress.review);
+      setResult(progress.result);
+      setSendError(undefined);
+      setStage('done');
+    } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
+      setFeeRate(progress.input.feeRate);
+      setSendMax(progress.input.amount === 'max');
+      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
+      setReview(progress.review);
+      setResult(undefined);
+      setSendError(progress.error);
+      setStage(insufficientFunds(progress.error) ? 'amount' : 'send-failed');
+    }
+    progressStatusRef.current = progress?.status;
+  }, [progress]);
 
   useEffect(() => {
     let alive = true;
@@ -198,38 +882,125 @@ export function PasskeySendPanel({
     );
     return () => {
       alive = false;
-      // A review left open on unmount is declined, so the SDK never signs it.
+      sendGenerationRef.current += 1;
       decideRef.current?.(false);
       decideRef.current = undefined;
     };
   }, []);
 
+  const trimmedAmount = amount.trim();
+  const zeroAmount = !sendMax && /^0+$/.test(trimmedAmount);
   const satsAmount = sendMax ? 'max' : parseSats(amount);
-  // Undefined disables the review button, so every click carries a complete input.
-  const sendInput: SendInput | undefined =
-    destination.trim() !== '' && satsAmount !== undefined && stage === 'form'
-      ? { destination: destination.trim(), amount: satsAmount, feeRate }
-      : undefined;
+  const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
 
-  async function startSend(input: SendInput): Promise<void> {
-    backedOutRef.current = false;
+  const goToScanRef = useRef(goToScan);
+  const backToAmountRef = useRef(backToAmount);
+
+  useEffect(() => {
+    if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
+    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
+    else if (stage === 'done') doneHeadingRef.current?.focus();
+  }, [stage]);
+
+  useLayoutEffect(() => {
+    const next = sendStepHeading(stage);
+    reportSendStep?.(next.heading, { inset: next.inset });
+  }, [stage, reportSendStep]);
+
+  useLayoutEffect(() => {
+    if (!reportSendStep) return undefined;
+    return () => reportSendStep(undefined);
+  }, [reportSendStep]);
+
+  useLayoutEffect(() => {
+    if (!setSendBack) return undefined;
+    const handler =
+      stage === 'amount' || stage === 'preparing'
+        ? () => goToScanRef.current()
+        : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
+          ? () => backToAmountRef.current()
+          : undefined;
+    setSendBack(handler);
+    return () => setSendBack(undefined);
+  }, [stage, setSendBack]);
+
+  useEffect(() => {
+    if (!reportSendStep || (stage !== 'review' && stage !== 'review-error' && stage !== 'send-failed')) return;
+    document.getElementById('passkey-wallet-page-title')?.focus();
+  }, [stage, reportSendStep]);
+
+  useLayoutEffect(() => {
+    if (stage !== 'amount' && stage !== 'preparing') return;
+    const input = amountInputRef.current;
+    if (!input) return;
+    const fit = (): void => {
+      const style = getComputedStyle(input);
+      const room =
+        input.clientWidth - paddingPx(style.paddingLeft) - paddingPx(style.paddingRight) - paddingPx(style.borderLeftWidth) -
+        paddingPx(style.borderRightWidth);
+      if (!(room > 0)) {
+        input.style.removeProperty('font-size');
+        return;
+      }
+      // 48px, then 2px steps, until the text fits. 16px is the floor.
+      let size = 48;
+      input.style.fontSize = `${size}px`;
+      while (size > 16 && input.scrollWidth > input.clientWidth) {
+        size -= 2;
+        input.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    // The fit writes only font-size. A height-only notice must not refit, or the next notice would loop.
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver === 'function') {
+      let width = input.clientWidth;
+      observer = new ResizeObserver(() => {
+        const next = input.clientWidth;
+        if (next === width) return;
+        width = next;
+        fit();
+      });
+      observer.observe(input);
+    }
+    return () => observer?.disconnect();
+  }, [amount, sendMax, stage]);
+
+  async function prepareSend(choice: FeeChoice, requested: string, keepReview = false): Promise<void> {
+    const generation = ++sendGenerationRef.current;
+    confirmedRef.current = false;
     setSendError(undefined);
-    setStage('preparing');
+    setSubmitFailure(undefined);
+    setRefreshingReview(keepReview);
+    if (!keepReview) setStage('preparing');
     try {
-      const sent = await send(input, (prepared) => {
+      const sent = await send({ destination: destination.trim(), amount: requested, feeRate: choice }, (prepared) => {
+        if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);
+        setRefreshingReview(false);
         setStage('review');
         return new Promise<boolean>((resolve) => {
           decideRef.current = resolve;
         });
       });
-      if (backedOutRef.current) return;
+      if (generation !== sendGenerationRef.current) return;
       setResult(sent);
       setStage('done');
     } catch (caught) {
-      if (backedOutRef.current) return;
-      setSendError(passkeyMessage(caught));
-      setStage('form');
+      if (generation !== sendGenerationRef.current) return;
+      setRefreshingReview(false);
+      const message = paymentErrorText(caught);
+      setSendError(message);
+      if (insufficientFunds(message)) {
+        confirmedRef.current = false;
+        setStage('amount');
+      } else if (confirmedRef.current) {
+        if (submitFailureCode(caught)) setSubmitFailure(caught);
+        setStage('send-failed');
+      } else {
+        setReview(undefined);
+        setStage('review-error');
+      }
     }
   }
 
@@ -237,19 +1008,68 @@ export function PasskeySendPanel({
     const resolve = decideRef.current;
     decideRef.current = undefined;
     if (!accepted) {
-      backedOutRef.current = true;
-      setReview(undefined);
-      setStage('form');
+      sendGenerationRef.current += 1;
+      setRefreshingReview(false);
+      setSendError(undefined);
+      setSubmitFailure(undefined);
+      confirmedRef.current = false;
+      setStage('amount');
     } else {
+      confirmedRef.current = true;
       setStage('submitting');
     }
     resolve?.(accepted);
   }
+
+  function backToAmount(): void {
+    decide(false);
+  }
+
+  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
+  async function retrySubmit(retry: ResubmitPayment, failed: SendReview): Promise<void> {
+    const generation = ++sendGenerationRef.current;
+    const input: SendInput = { destination: destination.trim(), amount: (sendMax ? 'max' : parseSats(amount)) as string, feeRate };
+    setSendError(undefined);
+    setStage('submitting');
+    try {
+      const sent = await retry(submitFailure, input, failed);
+      if (generation !== sendGenerationRef.current) return;
+      setSubmitFailure(undefined);
+      setResult(sent);
+      setStage('done');
+    } catch (caught) {
+      if (generation !== sendGenerationRef.current) return;
+      setSendError(paymentErrorText(caught));
+      setSubmitFailure(submitFailureCode(caught) ? caught : undefined);
+      setStage('send-failed');
+    }
+  }
+
+  function changeFee(choice: FeeChoice): void {
+    if (choice === feeRate || stage === 'send-failed') return;
+    const resolve = decideRef.current;
+    decideRef.current = undefined;
+    resolve?.(false);
+    setFeeRate(choice);
+    void prepareSend(choice, (sendMax ? 'max' : parseSats(amount)) as string, true);
+  }
+
+  function selectDestination(value: string): void {
+    pasteGenRef.current += 1;
+    setDestination(value);
+    setPasteState(undefined);
+    setSendError(undefined);
+    stopScan();
+    setManualOpen(false);
+    setStage('amount');
+  }
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream>();
   const frameIdRef = useRef<number>();
   const cancelledRef = useRef(true);
   const scanGenRef = useRef(0);
+  const pasteGenRef = useRef(0);
 
   function stopScan(): void {
     scanGenRef.current += 1;
@@ -260,95 +1080,103 @@ export function PasskeySendPanel({
     }
     const media = streamRef.current;
     streamRef.current = undefined;
-    if (media !== undefined) {
-      media.getTracks().forEach((track) => track.stop());
-    }
+    media?.getTracks().forEach((track) => track.stop());
     const video = videoRef.current;
-    if (video) video.srcObject = null;
+    if (video) {
+      try {
+        video.srcObject = null;
+      } catch {
+        // Some browsers expose a read-only srcObject; the tracks above still stop the camera.
+      }
+    }
     setCameraOpen(false);
   }
 
   useEffect(() => {
     return () => {
       scanGenRef.current += 1;
+      pasteGenRef.current += 1;
       cancelledRef.current = true;
-      if (frameIdRef.current !== undefined) {
-        cancelAnimationFrame(frameIdRef.current);
-        frameIdRef.current = undefined;
-      }
-      const media = streamRef.current;
-      streamRef.current = undefined;
-      if (media !== undefined) {
-        media.getTracks().forEach((track) => track.stop());
-      }
+      if (frameIdRef.current !== undefined) cancelAnimationFrame(frameIdRef.current);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
 
   useEffect(() => {
     if (!cameraOpen) return;
-    const streamVideo = videoRef.current;
-    const media = streamRef.current;
-    const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    if (!streamVideo || media === undefined || Detector === undefined) {
+    const detectorCtor = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+    const parts = cameraScanParts(videoRef.current, detectorCtor);
+    if (parts === undefined) {
       stopScan();
+      setCameraState('unavailable');
       return;
     }
-    const source = streamVideo;
-
+    const { video, Detector } = parts;
+    const media = streamRef.current as MediaStream;
+    let detector: BarcodeDetectorLike;
     try {
-      source.srcObject = media;
+      detector = new Detector({ formats: ['qr_code'] });
     } catch {
-      // detect still runs if the element rejects the stream
+      // A build can throw after the stream is open (no qr_code, or a partial implementation).
+      // Stop that stream and use the same fallback as a missing constructor.
+      stopScan();
+      setCameraState('unavailable');
+      return;
+    }
+    try {
+      video.srcObject = media;
+    } catch {
+      // Detection can still work when a test browser rejects assigning the stream.
     }
     let alive = true;
-    const detector = new Detector({ formats: ['qr_code'] });
-
     async function frame(): Promise<void> {
-      if (!alive || cancelledRef.current) return;
+      if (scanFrameStale(alive, cancelledRef.current)) return;
       let found: string | undefined;
       try {
-        const codes = await detector.detect(source);
-        const hit = codes.find((code) => code.rawValue !== '');
-        if (hit !== undefined) found = hit.rawValue;
+        const codes = await detector.detect(video);
+        found = codes.find((code) => code.rawValue.trim() !== '')?.rawValue;
       } catch {
-        // keep the camera on a failed detect frame
+        // A failed frame does not close a camera that can recover on the next one.
       }
-      if (!alive || cancelledRef.current) return;
-      if (found !== undefined) {
-        setDestination(found);
-        stopScan();
+      if (scanFrameStale(alive, cancelledRef.current)) return;
+      if (found !== undefined && !sellBusyRef.current) {
+        selectDestination(found);
         return;
       }
-      frameIdRef.current = requestAnimationFrame(() => {
-        void frame();
-      });
+      frameIdRef.current = requestAnimationFrame(() => void frame());
     }
-
     try {
-      const played = source.play?.();
-      if (played !== undefined) void Promise.resolve(played).catch(() => undefined);
+      void Promise.resolve(video.play()).catch(() => undefined);
     } catch {
-      // ignore a play rejection
+      // Detection is the deciding capability, not autoplay.
     }
     void frame();
-
     return () => {
       alive = false;
     };
   }, [cameraOpen]);
 
   async function onPaste(): Promise<void> {
+    const generation = ++pasteGenRef.current;
     const clipboard = navigator.clipboard;
     if (clipboard === undefined || clipboard.readText === undefined) {
-      setPanelMessage(PASTE_UNAVAILABLE);
+      setPasteState('unavailable');
       return;
     }
     try {
       const text = await clipboard.readText();
-      setDestination(text);
-      setPanelMessage(undefined);
+      if (generation !== pasteGenRef.current) return;
+      // The read stays in flight after this render, so it has to see a later sellBusy.
+      if (sellBusyRef.current) return;
+      const trimmed = text.trim();
+      if (trimmed === '') {
+        setPasteState('invalid');
+        return;
+      }
+      selectDestination(trimmed);
     } catch {
-      setPanelMessage(PASTE_UNAVAILABLE);
+      if (generation !== pasteGenRef.current) return;
+      setPasteState('unavailable');
     }
   }
 
@@ -357,7 +1185,7 @@ export function PasskeySendPanel({
     const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
     const devices = navigator.mediaDevices;
     if (Detector === undefined || devices === undefined || devices.getUserMedia === undefined) {
-      setPanelMessage(SCAN_UNAVAILABLE);
+      setCameraState('unavailable');
       return;
     }
     const generation = scanGenRef.current;
@@ -366,7 +1194,7 @@ export function PasskeySendPanel({
       media = await devices.getUserMedia({ video: { facingMode: 'environment' } });
     } catch {
       if (generation !== scanGenRef.current) return;
-      setPanelMessage(SCAN_UNAVAILABLE);
+      setCameraState('denied');
       return;
     }
     if (generation !== scanGenRef.current) {
@@ -375,154 +1203,530 @@ export function PasskeySendPanel({
     }
     cancelledRef.current = false;
     streamRef.current = media;
-    setPanelMessage(undefined);
+    setCameraState('live');
     setCameraOpen(true);
   }
 
-  const primary = 'min-h-[48px] w-full rounded-full bg-dfxBlue-800 px-5 py-3 text-sm text-white disabled:bg-dfxGray-400';
-  const secondary = 'min-h-[48px] w-full rounded-full border border-dfxBlue-800 px-5 py-3 text-sm text-dfxBlue-800';
+  useEffect(() => {
+    if (progress === undefined) void onScan();
+  }, []);
 
-  if (stage === 'done' && result) {
+  function openManual(): void {
+    pasteGenRef.current += 1;
+    stopScan();
+    setEntry('');
+    setManualOpen(true);
+  }
+
+  function closeManual(): void {
+    setManualOpen(false);
+    void onScan();
+  }
+
+  function goToScan(): void {
+    sendGenerationRef.current += 1;
+    const resolve = decideRef.current;
+    decideRef.current = undefined;
+    resolve?.(false);
+    setSendError(undefined);
+    setReview(undefined);
+    setManualOpen(false);
+    setStage('camera');
+    void onScan();
+  }
+
+  goToScanRef.current = goToScan;
+  backToAmountRef.current = backToAmount;
+
+  const primary =
+    'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+  const quiet =
+    'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+  const flow = 'mx-auto flex w-full max-w-[520px] flex-col';
+  const actions =
+    'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
+
+  const done = readySendDone(stage, result, review);
+  if (done) {
+    const result = done.result;
+    const review = done.review;
     return (
-      <div className="flex w-full flex-col items-stretch gap-3 pt-4" data-testid="passkey-send-done">
-        <p role="status" className="text-center font-semibold text-dfxBlue-800">
-          {t(result.alreadySubmitted ? 'This payment was already submitted.' : 'Payment submitted.')}
-        </p>
-        <p className="text-sm text-dfxGray-800">{t('Transaction ID')}</p>
-        <p data-testid="passkey-send-txid" className="select-all break-all font-mono text-sm text-dfxBlue-800">
-          {result.txid}
-        </p>
-        <p className="text-sm text-dfxGray-700">{t('It appears in the history once the network has seen it.')}</p>
-      </div>
+      <SendStageFrame
+        scrollRef={scrollRef}
+        className={`${flow} passkey-send-done data-[send-desk]:justify-center`}
+        testId="passkey-send-done"
+      >
+        <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
+          <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
+            <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          </span>
+          <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
+            <h2
+              ref={doneHeadingRef}
+              id={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
+              tabIndex={-1}
+              className="text-base font-semibold leading-[1.5] text-dfxBlue-800 focus:outline-none"
+            >
+              <span role="status">{t('Payment sent')}</span>
+            </h2>
+            <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
+              {review.amount} {t('sats')}
+            </p>
+          </div>
+          {result.alreadySubmitted ? (
+            <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
+          ) : null}
+          <dl className="w-full overflow-hidden rounded-[16px] bg-dfxGray-300 text-left">
+            {(
+              [
+                [
+                  t('To'),
+                  <span key="to" className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                    {shortMiddle(review.destination)}
+                  </span>,
+                ],
+                [t('Status'), <span key="status">{t('Waiting for confirmation')}</span>],
+                [
+                  t('Transaction'),
+                  <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
+                    <span data-testid="passkey-send-txid" className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                      {shortMiddle(result.txid)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={t(isCopying ? 'Copied' : 'Copy transaction ID')}
+                      onClick={() => copy(result.txid)}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className={TILE_ICON}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 9h10v10H9zM5 15V5h10" />
+                      </svg>
+                    </button>
+                    {isCopying ? (
+                      <span className="sr-only" role="status">
+                        {t('Copied')}
+                      </span>
+                    ) : null}
+                  </span>,
+                ],
+              ] as [string, JSX.Element][]
+            ).map(([label, value]) => (
+              <div
+                key={label}
+                className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
+              >
+                <dt className="text-base text-dfxBlue-400">{label}</dt>
+                <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className={`passkey-send-done-actions ${actions}`}>
+          <button type="button" className={primary} onClick={onDone}>
+            {t('Done')}
+          </button>
+        </div>
+      </SendStageFrame>
     );
   }
 
-  if ((stage === 'review' || stage === 'submitting') && review) {
-    const rows: [string, string][] = [
-      [t('Destination'), review.destination],
-      [t('Amount'), formatBtc(review.amount)],
-      [t('Network fee'), `${formatBtc(review.fee)} (${t('{{rate}} sat/vB', { rate: review.feeRate })})`],
-      [t('Change back to your wallet'), formatBtc(review.change)],
-    ];
+  if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
+    const busyReview = stage === 'submitting' || refreshingReview;
+    const checkMessage = sendError !== undefined && sendError !== PASSKEY_GENERIC_ERROR ? t(sendError) : undefined;
+    const failureCode = submitFailureCode(submitFailure);
+    const rows: [string, JSX.Element][] = review
+      ? [
+          [t('To'), <GroupedAddress key="to" address={review.destination} />],
+          [t('Network fee'), <span key="fee">{`${review.fee} ${t('sats')}`}</span>],
+        ]
+      : [];
     return (
-      <div className="flex w-full flex-col items-stretch gap-3 pt-4" data-testid="passkey-send-review">
-        <p className="font-semibold text-dfxBlue-800">{t('Check the payment')}</p>
-        <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-          {rows.map(([label, value]) => (
-            <div key={label} className="border-b border-white px-4 py-3 last:border-b-0">
-              <dt className="text-sm text-dfxGray-800">{label}</dt>
-              <dd className="break-all text-dfxBlue-800">{value}</dd>
+      <SendStageFrame
+        scrollRef={scrollRef}
+        className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0`}
+        testId="passkey-send-review"
+      >
+        {sendPageStep ? null : (
+          <h2
+            ref={reviewHeadingRef}
+            tabIndex={-1}
+            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+          >
+            {t('Check the payment')}
+          </h2>
+        )}
+        {stage === 'review-error' ? (
+          <DangerNotice
+            testId="passkey-send-review-error"
+            title={t(PREPARE_FAILED)}
+            hint={t(PREPARE_FAILED_HINT)}
+            extra={checkMessage}
+          />
+        ) : null}
+        {stage === 'send-failed' ? (
+          <DangerNotice
+            testId="passkey-send-confirmed-error"
+            title={t(sendError as string)}
+            hint={failureCode === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
+            extra={failureCode === 'submit-refused' ? refusalDetail(submitFailure) : undefined}
+          />
+        ) : null}
+        {review ? (
+          <>
+            <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
+              <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
+                {review.amount} {t('sats')}
+              </p>
             </div>
-          ))}
-        </dl>
-        <button type="button" className={primary} disabled={stage === 'submitting'} onClick={() => decide(true)}>
-          {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
-        </button>
-        <button type="button" className={secondary} disabled={stage === 'submitting'} onClick={() => decide(false)}>
-          {t('Back')}
-        </button>
-      </div>
+            <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
+              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+                {t('Network fee')}
+              </legend>
+              <div className="passkey-review-speeds grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
+                {FEE_CHOICES.map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    aria-pressed={feeRate === choice}
+                    aria-disabled={stage === 'send-failed' || undefined}
+                    tabIndex={stage === 'send-failed' ? -1 : undefined}
+                    onClick={() => changeFee(choice)}
+                    className={`grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700 ${
+                      stage === 'send-failed' ? 'pointer-events-none ' : ''
+                    }${feeRate === choice ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'}`}
+                  >
+                    <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
+                    {fees ? (
+                      <small className="block text-sm font-normal leading-[1.43]">
+                        {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                      </small>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            {feesFailed ? <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p> : null}
+            <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+              {rows.map(([label, value]) => (
+                <div
+                  key={label}
+                  className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
+                >
+                  <dt className="text-base text-dfxBlue-400">{label}</dt>
+                  <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : null}
+        <div className={`passkey-review-actions ${actions}`}>
+          {stage === 'review-error' ? (
+            <button
+              type="button"
+              className={primary}
+              onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
+            >
+              {t('Try again')}
+            </button>
+          ) : stage === 'send-failed' ? (
+            failureCode && resubmit ? (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void retrySubmit(resubmit, review as SendReview)}
+              >
+                {t('Try again')}
+              </button>
+            ) : null
+          ) : (
+            <button type="button" className={primary} disabled={busyReview} onClick={() => decide(true)}>
+              {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
+            </button>
+          )}
+          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
+            {t('Back')}
+          </button>
+        </div>
+      </SendStageFrame>
     );
   }
+
+  if (stage === 'amount' || stage === 'preparing') {
+    const overFunds = sendError !== undefined && insufficientFunds(sendError);
+    const describedBy = [zeroAmount || overFunds ? sendErrorId : undefined, feesFailed ? feeHelpId : undefined]
+      .filter((id): id is string => id !== undefined)
+      .join(' ');
+    return (
+      <SendStageFrame
+        scrollRef={scrollRef}
+        className={`${flow} passkey-amount-view min-h-0 gap-3`}
+        testId="passkey-send-amount"
+      >
+        <div className="grid min-h-[52px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-2">
+          <span className="text-sm text-dfxBlue-400">{t('To')}</span>
+          <span className="passkey-amount-address block min-w-0 truncate font-mono text-sm font-normal leading-[1.43] text-dfxBlue-800">
+            {shortMiddle(destination)}
+          </span>
+          <button type="button" className="min-h-[44px] px-2 text-sm font-semibold text-dfxBlue-800" onClick={goToScan}>
+            {t('Change')}
+          </button>
+        </div>
+        <div className="grid w-full min-w-0 justify-items-center gap-2">
+          {sendMax ? (
+            <p className="passkey-amount-field relative block w-full rounded-[16px] border border-dfxGray-500 bg-white text-center">
+              <span className="passkey-send-all-note absolute inset-x-0 top-1/2 w-full -translate-y-1/2 px-4 text-base font-semibold leading-[1.3] text-dfxBlue-800">
+                {t(SEND_ALL_NOTE)}
+              </span>
+            </p>
+          ) : (
+            <label className="passkey-amount-field relative block w-full">
+              <span className="sr-only">{t('Amount (sats)')}</span>
+              <input
+                type="text"
+                ref={amountInputRef}
+                inputMode="numeric"
+                aria-label={t('Amount (sats)')}
+                aria-invalid={zeroAmount || overFunds ? true : undefined}
+                aria-describedby={describedBy || undefined}
+                value={amount}
+                disabled={stage === 'preparing'}
+                placeholder="0"
+                onChange={(event) => {
+                  setSendMax(false);
+                  setAmount(event.target.value);
+                }}
+                className="h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"
+              />
+              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-base font-semibold text-dfxGray-800">
+                {t('sats')}
+              </span>
+            </label>
+          )}
+          {availableSats !== undefined && availableSats !== '' ? (
+            <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Available {{amount}} sats', { amount: availableSats })}</p>
+          ) : null}
+          {zeroAmount ? (
+            <p id={sendErrorId} role="alert" className="text-sm text-[#ae445f]">
+              {t(ZERO_AMOUNT)}
+            </p>
+          ) : null}
+          {overFunds ? (
+            <DangerNotice id={sendErrorId} title={t(OVER_FUNDS)} hint={t(OVER_FUNDS_HINT)} testId="passkey-send-amount-over" />
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className={`${quiet} passkey-send-all`}
+          disabled={stage === 'preparing'}
+          aria-pressed={sendMax}
+          onClick={() => setSendMax((current) => !current)}
+        >
+          {t('Send everything')}
+        </button>
+        {feesFailed ? (
+          <p id={feeHelpId} className="text-sm leading-[1.43] text-dfxGray-800">
+            {t('Fee estimates are not available.')}
+          </p>
+        ) : null}
+        <div className={`passkey-amount-actions ${actions} max-sm:mt-0`}>
+          <button
+            type="button"
+            className={`${primary} passkey-amount-continue`}
+            disabled={stage === 'preparing' || !canContinue}
+            aria-busy={stage === 'preparing' || undefined}
+            onClick={() => void prepareSend(feeRate, satsAmount as string)}
+          >
+            {t('Continue')}
+          </button>
+        </div>
+      </SendStageFrame>
+    );
+  }
+
+  const cameraOff = cameraState !== 'live';
 
   return (
-    <div className="flex w-full flex-col items-stretch gap-3 pt-4">
-      <label htmlFor="passkey-send-destination" className="text-sm text-dfxGray-800">
-        {translate('screens/home', 'Destination')}
-      </label>
-      <input
-        id="passkey-send-destination"
-        type="text"
-        aria-label={translate('screens/home', 'Destination')}
-        value={destination}
-        onChange={(event) => setDestination(event.target.value)}
-        className="w-full rounded-md border border-dfxGray-500 p-4 text-base font-normal"
-      />
-      <div className="flex w-full gap-2">
+    <CameraSurface scrollRef={scrollRef}>
+      <div className={CAMERA_STAGE}>
+        {!cameraOff ? (
+          <div
+            aria-hidden="true"
+            data-testid="passkey-send-radial"
+            className="passkey-camera-backdrop pointer-events-none absolute inset-0"
+          />
+        ) : null}
+        {cameraOpen ? (
+          <video
+            ref={videoRef}
+            data-testid="passkey-send-scan"
+            autoPlay
+            muted
+            playsInline
+            className="absolute inset-0 z-0 h-full w-full object-cover"
+          />
+        ) : null}
+        {cameraOff ? (
+          <div
+            data-testid="passkey-send-camera-off"
+            className="passkey-camera-off relative z-10 m-auto grid max-w-[300px] justify-items-center gap-3 px-5 text-center"
+          >
+            {cameraState === 'unavailable' ? (
+              <p role="status" className="passkey-camera-text text-base font-semibold leading-[1.3]">
+                {t(SCAN_UNAVAILABLE)}
+              </p>
+            ) : (
+              <>
+                <strong className="passkey-camera-text text-base font-semibold">{t(CAMERA_OFF)}</strong>
+                <p className="text-sm leading-[1.43]">{t(CAMERA_OFF_HINT)}</p>
+                <button type="button" className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800" onClick={() => void onScan()}>
+                  {t('Allow camera')}
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <p className={CAMERA_HINT}>{t('Point the camera at a Bitcoin QR code')}</p>
+        )}
+        {!cameraOff ? (
+          <div className={CAMERA_FINDER_LAYER}>
+            <div
+              aria-hidden="true"
+              data-testid="passkey-send-finder"
+              className={CAMERA_FINDER}
+              style={{ boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.35)' }}
+            >
+              <i className="absolute left-0 top-0 h-11 w-11 rounded-tl-[22px] border-l-4 border-t-4 border-white" />
+              <i className="absolute right-0 top-0 h-11 w-11 rounded-tr-[22px] border-r-4 border-t-4 border-white" />
+              <i className="absolute bottom-0 left-0 h-11 w-11 rounded-bl-[22px] border-b-4 border-l-4 border-white" />
+              <i className="absolute bottom-0 right-0 h-11 w-11 rounded-br-[22px] border-b-4 border-r-4 border-white" />
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <div className="passkey-send-notices grid shrink-0 gap-2 px-4" data-testid="passkey-send-scan-notice">
+        {dfxUnreachable ? (
+          <DangerNotice
+            testId="passkey-send-dfx"
+            title={t('DFX could not be reached')}
+            hint={t('Your wallet is fine. Try again in a moment.')}
+          />
+        ) : null}
+        {pasteState === 'invalid' ? (
+          <DangerNotice testId="passkey-send-paste-invalid" title={t(PASTE_INVALID)} hint={t(PASTE_INVALID_HINT)} />
+        ) : null}
+        {pasteState === 'unavailable' ? (
+          <DangerNotice testId="passkey-send-paste-unavailable" title={t(PASTE_UNAVAILABLE)} />
+        ) : null}
+      </div>
+      <div className={SEND_TILES} lang={locale}>
         <button
           type="button"
           onClick={() => void onPaste()}
-          className="flex-1 rounded-full border border-dfxBlue-800 py-3 text-sm text-dfxBlue-800"
+          disabled={sellBusy}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
         >
-          {translate('screens/home', 'Paste')}
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+            </svg>
+            {t('Paste')}
+          </button>
+        <button
+          ref={enterButtonRef}
+          type="button"
+          onClick={openManual}
+          disabled={sellBusy}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+          </svg>
+          {t('Enter')}
+        </button>
+        <button type="button" disabled className={`${RECEIVE_TILE} passkey-send-tile`}>
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 8.5a2 2 0 110 4 2 2 0 010-4zM8.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M3 7h2M3 12h2M3 17h2" />
+          </svg>
+          {t('Contacts')}
         </button>
         <button
           type="button"
-          onClick={() => void onScan()}
-          className="flex-1 rounded-full border border-dfxBlue-800 py-3 text-sm text-dfxBlue-800"
+          onClick={() => onSell?.()}
+          disabled={sellDisabled || sellBusy}
+          aria-busy={sellBusy || undefined}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
         >
-          {translate('screens/home', 'Scan')}
+          <BankMark />
+          {t(sellBusy ? 'Opening…' : 'To bank')}
         </button>
       </div>
-      <label htmlFor="passkey-send-amount" className="text-sm text-dfxGray-800">
-        {t('Amount (sats)')}
-      </label>
-      <input
-        id="passkey-send-amount"
-        type="text"
-        inputMode="numeric"
-        aria-label={t('Amount (sats)')}
-        value={sendMax ? '' : amount}
-        disabled={sendMax}
-        placeholder={sendMax ? t('Everything spendable') : undefined}
-        onChange={(event) => setAmount(event.target.value)}
-        className="w-full rounded-md border border-dfxGray-500 p-4 text-center text-2xl font-normal"
-      />
-      <label className="flex min-h-[44px] items-center gap-3 text-sm text-dfxBlue-800">
-        <input
-          type="checkbox"
-          checked={sendMax}
-          onChange={(event) => setSendMax(event.target.checked)}
-          className="h-5 w-5 accent-dfxBlue-800"
-        />
-        {t('Send everything')}
-      </label>
-      <fieldset>
-        <legend className="text-sm text-dfxGray-800">{t('Network fee')}</legend>
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          {FEE_CHOICES.map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              aria-pressed={feeRate === choice}
-              onClick={() => setFeeRate(choice)}
-              className={
-                feeRate === choice
-                  ? 'min-h-[56px] rounded-md bg-dfxBlue-800 px-2 text-sm text-white'
-                  : 'min-h-[56px] rounded-md border border-dfxGray-500 bg-white px-2 text-sm text-dfxBlue-800'
-              }
-            >
-              <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
-              {fees && <span className="block">{t('{{rate}} sat/vB', { rate: fees.rates[choice] })}</span>}
-            </button>
-          ))}
+      {manualOpen ? (
+        <div className="passkey-camera-sheet">
+          <PasskeySheet title={t('Enter address')} onClose={closeManual} returnFocus={enterButtonRef.current}>
+            <div className="grid gap-4">
+              <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+                {t('Bitcoin address')}
+                <input
+                  autoFocus
+                  value={entry}
+                  aria-label={t('Bitcoin address')}
+                  aria-describedby="passkey-send-address-hint"
+                  onChange={(event) => setEntry(event.target.value)}
+                  className="h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
+                />
+              </label>
+              <p id="passkey-send-address-hint" className="text-sm leading-[1.43] text-dfxGray-800">
+                {network ? t(bitcoinAddressHint(network)) : ''}
+              </p>
+              <button
+                type="button"
+                className={`${primary} passkey-manual-submit`}
+                disabled={enteredDestination(entry) === undefined}
+                onClick={() => acceptEnteredAddress(enteredDestination(entry), selectDestination)}
+              >
+                {t('Continue')}
+              </button>
+            </div>
+          </PasskeySheet>
         </div>
-        {feesFailed && <p className="mt-2 text-sm text-dfxGray-700">{t('Fee estimates are not available.')}</p>}
-      </fieldset>
-      {sendError && (
-        <p role="alert" className="break-words text-dfxRed-150">
-          {t(sendError)}
-        </p>
-      )}
-      <button
-        type="button"
-        className={primary}
-        disabled={sendInput === undefined}
-        onClick={sendInput && (() => void startSend(sendInput))}
-      >
-        {t(stage === 'preparing' ? 'Preparing the payment…' : 'Review payment')}
-      </button>
-      {cameraOpen ? (
-        <video
-          ref={videoRef}
-          data-testid="passkey-send-scan"
-          autoPlay
-          muted
-          playsInline
-          className="w-full rounded-[16px]"
-        />
       ) : null}
-      {panelMessage ? <p className="text-dfxBlue-800">{translate('screens/home', panelMessage)}</p> : null}
-    </div>
+    </CameraSurface>
   );
 }
