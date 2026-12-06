@@ -1719,7 +1719,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `hardwareKeyLogin` switch. So do the guided states on the staff sign-in: the approval wait that signs in by itself
   once another admin approved the key through the API, the rejected and the revoked key, another YubiKey followed by
   the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
-  stand-in, the end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. The
+  stand-in, a helper whose status route fails (asks to plug in the YubiKey, continues by itself), a helper that refuses
+  the signature with an error status (its own screen, asked again only with "Try again"), the end of the sign-in
+  token with "Sign in again", and the renewal shortly before the proof runs out. The
   last two move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not
   prove that the API refuses a token that ran out. The admin role check runs in every position: while the API
   requires the proof it runs the guided proof first, otherwise the page's role check refuses at once. The gate of

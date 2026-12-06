@@ -222,6 +222,45 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     });
 
+    test('a status error of the DFX YubiKey app asks to plug in the YubiKey and continues by itself', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 100, 'Active', 'status-error');
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Plug in your YubiKey' })).toBeVisible({ timeout: 15000 });
+
+      staff.helper.mode = 'ok';
+
+      await expectComplianceDashboard(page);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
+    test('a signature the DFX YubiKey app refuses gets its own screen and is asked again only on request', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 99, 'Active', 'deny-sign');
+      await page.clock.install();
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      const refused = page.getByRole('heading', { name: 'The DFX YubiKey app refused the request' });
+      await expect(refused).toBeVisible({ timeout: 15000 });
+      expect(staff.helper.signRequests).toBe(1);
+
+      // longer than the automatic retry of a connection problem (15 s): a refusal is not asked again by itself
+      await page.clock.fastForward(20_000);
+      await expect(refused).toBeVisible();
+      expect(staff.helper.signRequests).toBe(1);
+      expect(await loginRecorded(staff.keyId)).toBe(false);
+
+      staff.helper.mode = 'ok';
+      await page.getByRole('button', { name: 'Try again' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
     test('a sign-in that ran out leads to the login with "Sign in again"', async ({ page }) => {
       const staff = await staffWithHelper(page, 97, 'Active');
       const exp = tokenClaims(staff.jwt).exp;

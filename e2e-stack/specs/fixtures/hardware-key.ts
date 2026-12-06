@@ -45,10 +45,16 @@ export async function loginStaff(walletIndex: HardwareKeyStaffWallet): Promise<S
 
 const HELPER = 'http://127.0.0.1:48217';
 
-/** What the stand-in helper answers; a case may change it while the page runs (plug in another key, quit). */
+/**
+ * What the stand-in helper answers; a case may change it while the page runs (plug in another key, quit). The modes
+ * follow the helper's answers: running with the key, not running, running without a key, refusing a signature (the
+ * helper refuses a request of a foreign origin, a foreign namespace or a message off its allowlist with an error
+ * status), and failing its status route.
+ */
 export interface FakeHelperState {
   key: FakeHardwareKey;
-  mode: 'ok' | 'down' | 'no-key';
+  mode: 'ok' | 'down' | 'no-key' | 'deny-sign' | 'status-error';
+  signRequests?: number; // every request to /sign, answered or refused
 }
 
 /** Answers the helper's loopback routes in this page with the given key (or a state the case changes). */
@@ -62,11 +68,16 @@ export async function serveFakeHelper(page: Page, keyOrState: FakeHardwareKey | 
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     const key = state.key;
 
+    if (path === '/status' && state.mode === 'status-error') return route.fulfill({ status: 500, body: '' });
     if (path === '/status' && state.mode === 'no-key') return json({ version: 'e2e', keyPresent: false });
     if (path === '/status') {
       return json({ version: 'e2e', keyPresent: true, publicKey: key.publicKey, fingerprint: key.fingerprint });
     }
     if (path === '/sign' && route.request().method() === 'POST') {
+      state.signRequests = (state.signRequests ?? 0) + 1;
+      if (state.mode === 'deny-sign') {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"refused"}' });
+      }
       const { message, namespace } = route.request().postDataJSON() as { message: string; namespace: string };
       signed.push(namespace);
       return json({ signature: key.sign(message, namespace) });
