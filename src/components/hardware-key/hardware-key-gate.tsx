@@ -207,6 +207,14 @@ function useStepContent(gate: Gate): StepContent | undefined {
             ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
+        case 'helper-denied':
+          return {
+            title: t('The DFX YubiKey app refused the request'),
+            text: t(
+              'The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
         case 'blocked':
           return {
             title: t('The staff area is not available for your account'),

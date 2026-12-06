@@ -21,9 +21,10 @@ export interface HardwareKeyHelperAttestation {
 }
 
 // unreachable: no answer at all (not installed, not running, blocked by the browser)
-// refused: the helper answered with an error (for example no key plugged in or a request it does not accept)
+// refused: the helper answered its status with an error (for example no key plugged in)
+// denied: the helper refused to sign or to give the attestation (a request it does not accept)
 // invalid: the helper answered with something that is not the expected JSON
-export type HardwareKeyHelperErrorKind = 'unreachable' | 'refused' | 'invalid';
+export type HardwareKeyHelperErrorKind = 'unreachable' | 'refused' | 'denied' | 'invalid';
 
 export class HardwareKeyHelperError extends Error {
   constructor(
@@ -35,7 +36,7 @@ export class HardwareKeyHelperError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, refusal: 'refused' | 'denied', init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HELPER_TIMEOUT_MS);
 
@@ -54,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new HardwareKeyHelperError('refused', `The local signing helper answered with status ${response.status}`);
+    throw new HardwareKeyHelperError(refusal, `The local signing helper answered with status ${response.status}`);
   }
 
   try {
@@ -65,11 +66,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function getHelperStatus(): Promise<HardwareKeyHelperStatus> {
-  return request<HardwareKeyHelperStatus>('/status');
+  return request<HardwareKeyHelperStatus>('/status', 'refused');
 }
 
 export async function signWithHelper(message: string, namespace: string): Promise<string> {
-  const { signature } = await request<{ signature?: string }>('/sign', {
+  const { signature } = await request<{ signature?: string }>('/sign', 'denied', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, namespace }),
@@ -79,5 +80,5 @@ export async function signWithHelper(message: string, namespace: string): Promis
 }
 
 export function getHelperAttestation(): Promise<HardwareKeyHelperAttestation> {
-  return request<HardwareKeyHelperAttestation>('/attestation');
+  return request<HardwareKeyHelperAttestation>('/attestation', 'denied');
 }

@@ -9,7 +9,7 @@ import { withDb } from './db';
 import { FakeHardwareKey, tokenClaims } from './hardware-key-proof';
 import { HARDWARE_KEY_STAFF_WALLETS, HardwareKeyStaffWallet } from './test-data';
 
-export { createFakeHardwareKey, plantHardwareKey } from './hardware-key-proof';
+export { createFakeHardwareKey, plantHardwareKey, proveAnyStaffSession, tokenClaims } from './hardware-key-proof';
 export type { FakeHardwareKey } from './hardware-key-proof';
 
 export interface StaffSession {
@@ -45,14 +45,24 @@ export async function loginStaff(walletIndex: HardwareKeyStaffWallet): Promise<S
 
 const HELPER = 'http://127.0.0.1:48217';
 
-/** Answers the helper's loopback routes in this page with the given key. */
-export async function serveFakeHelper(page: Page, key: FakeHardwareKey): Promise<string[]> {
+/** What the stand-in helper answers; a case may change it while the page runs (plug in another key, quit). */
+export interface FakeHelperState {
+  key: FakeHardwareKey;
+  mode: 'ok' | 'down' | 'no-key';
+}
+
+/** Answers the helper's loopback routes in this page with the given key (or a state the case changes). */
+export async function serveFakeHelper(page: Page, keyOrState: FakeHardwareKey | FakeHelperState): Promise<string[]> {
+  const state: FakeHelperState = 'mode' in keyOrState ? keyOrState : { key: keyOrState, mode: 'ok' };
   const signed: string[] = [];
   await page.route(`${HELPER}/**`, async (route: Route) => {
+    if (state.mode === 'down') return route.abort('connectionrefused');
     const path = new URL(route.request().url()).pathname;
     const json = (body: unknown) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const key = state.key;
 
+    if (path === '/status' && state.mode === 'no-key') return json({ version: 'e2e', keyPresent: false });
     if (path === '/status') {
       return json({ version: 'e2e', keyPresent: true, publicKey: key.publicKey, fingerprint: key.fingerprint });
     }

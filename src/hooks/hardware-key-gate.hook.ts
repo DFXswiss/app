@@ -33,7 +33,9 @@ export type HardwareKeyGateStep =
 
 // network: retried by itself; registration: the API refused the key; already-registered: the key belongs to a
 // registration already; blocked: the account may not use the staff area; signature: the API refused the signature
-export type HardwareKeyGateErrorKind = 'network' | 'registration' | 'already-registered' | 'blocked' | 'signature';
+// helper-denied: the local helper refused to sign or to give the attestation
+export type HardwareKeyGateErrorKind =
+  'network' | 'registration' | 'already-registered' | 'blocked' | 'signature' | 'helper-denied';
 
 type RetryAction = 'check' | 'run' | 'register';
 
@@ -73,6 +75,21 @@ const openTokens = new Set<string>();
 
 export function forgetHardwareKeyStatus(): void {
   openTokens.clear();
+}
+
+// setTimeout takes at most 2^31-1 ms (about 24.8 days); a longer delay fires at once.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+// Runs fn at the given time (ms since epoch), also when that is further away than one timeout can wait: the timer
+// re-arms itself until the time is within reach. Returns the cancel function.
+function runAt(time: number, fn: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const arm = () => {
+    const delay = time - Date.now();
+    timer = delay > MAX_TIMEOUT_MS ? setTimeout(arm, MAX_TIMEOUT_MS) : setTimeout(fn, Math.max(0, delay));
+  };
+  arm();
+  return () => clearTimeout(timer);
 }
 
 // The step the gate can take without asking the API; undefined when only the API can tell.
@@ -140,6 +157,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       if (error instanceof HardwareKeyHelperError) {
         if (error.kind === 'unreachable') return update({ step: 'helper-missing' });
         if (error.kind === 'refused') return update({ step: 'key-missing' });
+        // the helper refused to sign or to give the attestation: asking it again by itself would only repeat that
+        if (error.kind === 'denied') return update({ step: 'error', errorKind: 'helper-denied' });
         return update({ step: 'error', errorKind: 'network' });
       }
 
@@ -334,18 +353,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const proven = hardwareKeySession?.proven === true;
   useEffect(() => {
     if (state.step !== 'open' || !proven || expiresAt == null) return;
-    const timer = setTimeout(
-      () => update({ step: 'confirm', renewal: true }),
-      Math.max(0, expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS - Date.now()),
-    );
-    return () => clearTimeout(timer);
+    return runAt(expiresAt - HARDWARE_KEY_RENEWAL_LEAD_MS, () => update({ step: 'confirm', renewal: true }));
   }, [state.step, proven, expiresAt, update]);
 
   // A token that ran out cannot ask for a proof any more.
   useEffect(() => {
     if (state.step === 'open' || state.step === 'session-expired' || expiresAt == null) return;
-    const timer = setTimeout(() => update({ step: 'session-expired' }), Math.max(0, expiresAt - Date.now()));
-    return () => clearTimeout(timer);
+    return runAt(expiresAt, () => update({ step: 'session-expired' }));
   }, [state.step, expiresAt, update]);
 
   // Re-check by itself while waiting for the helper, the YubiKey, the approval or the network. A refused

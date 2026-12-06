@@ -1698,6 +1698,8 @@
     "The staff area is not available for your account": "L'espace du personnel n'est pas disponible pour votre compte",
     "Your account cannot use the staff area at the moment. Please contact a DFX administrator.": "Votre compte ne peut pas utiliser l'espace du personnel pour le moment. Veuillez contacter un administrateur DFX.",
     "The sign-in with your YubiKey did not go through": "La connexion avec votre YubiKey n'a pas abouti",
-    "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "La confirmation de votre YubiKey n'a pas pu être vérifiée. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX."
+    "The confirmation of your YubiKey could not be checked. Try again. If it happens again, please contact DFX IT.": "La confirmation de votre YubiKey n'a pas pu être vérifiée. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX.",
+    "The DFX YubiKey app refused the request": "L'application DFX YubiKey a refusé la demande",
+    "The DFX YubiKey app on this computer did not accept the request of this page. Try again. If it happens again, please contact DFX IT.": "L'application DFX YubiKey de cet ordinateur n'a pas accepté la demande de cette page. Réessayez. Si cela se reproduit, veuillez contacter l'informatique de DFX."
   }
 }

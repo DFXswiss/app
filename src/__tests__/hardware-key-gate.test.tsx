@@ -153,7 +153,7 @@ beforeEach(() => {
   mockApi.createEnrollmentChallenge.mockResolvedValue({
     challenge: 'e1',
     message: 'enroll me',
-    namespace: 'enroll@api.dfx.swiss',
+    namespace: 'enrollment@api.dfx.swiss',
     expiry: '2026-12-06T12:00:00.000Z',
   });
   mockApi.enroll.mockResolvedValue({ id: 3, fingerprint: FINGERPRINT, status: 'Pending' });
@@ -319,12 +319,28 @@ describe('HardwareKeyGate', () => {
       expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
     });
 
-    it('treats a helper that refuses to sign as a missing YubiKey', async () => {
-      mockHelper.signWithHelper.mockRejectedValueOnce(new HardwareKeyHelperError('refused', 'no key'));
+    it('treats a helper that refuses its status as a missing YubiKey', async () => {
+      mockHelper.getHelperStatus.mockRejectedValueOnce(new HardwareKeyHelperError('refused', 'no key'));
       renderGate();
       await confirm();
 
       expect(await heading('Plug in your YubiKey')).toBeInTheDocument();
+    });
+
+    it('explains a helper that refuses to sign and does not ask it again by itself', async () => {
+      jest.useFakeTimers();
+      mockHelper.signWithHelper.mockRejectedValueOnce(new HardwareKeyHelperError('denied', 'origin'));
+      renderGate();
+      await confirm();
+
+      expect(await heading('The DFX YubiKey app refused the request')).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
     });
 
     it('shows the connection screen for an unreadable helper answer', async () => {
@@ -366,7 +382,7 @@ describe('HardwareKeyGate', () => {
 
       expect(await heading('Waiting for approval')).toBeInTheDocument();
       expect(screen.getByText(FINGERPRINT)).toBeVisible();
-      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', 'enroll@api.dfx.swiss');
+      expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', 'enrollment@api.dfx.swiss');
       expect(mockApi.enroll).toHaveBeenCalledWith({
         challenge: 'e1',
         signature: '-----BEGIN SSH SIGNATURE-----',
@@ -769,6 +785,24 @@ describe('HardwareKeyGate', () => {
       expect(mockSetToken).toHaveBeenCalledTimes(1);
       expect(mockLayoutOptions).not.toHaveBeenCalled();
     });
+  });
+
+  it('waits for a proof that runs out further away than one timer can wait', async () => {
+    jest.useFakeTimers();
+    const sixtyDays = 60 * 24 * 3600;
+    renderGate(provenToken(sixtyDays));
+    expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+
+    // a plain setTimeout with this delay would fire at once
+    await act(async () => {
+      jest.advanceTimersByTime(2 ** 31);
+    });
+    expect(screen.queryByRole('heading', { name: 'Confirm with your YubiKey' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(sixtyDays * 1000 - 2 ** 31 - 9 * 60 * 1000);
+    });
+    expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
   });
 
   it('keeps the renewal screen when the token changes while it is shown', async () => {

@@ -93,10 +93,17 @@ describe('hardware-key helper client', () => {
     await expect(result).resolves.toMatchObject({ kind: 'unreachable' });
   });
 
-  it('reports an error status as refused', async () => {
-    mockFetch.mockResolvedValue(response(403, { message: 'origin not allowed' }));
+  it('reports an error status of the status route as refused', async () => {
+    mockFetch.mockResolvedValue(response(409, { message: 'no key' }));
 
     await expect(getHelperStatus()).rejects.toMatchObject({ kind: 'refused' });
+  });
+
+  it('reports a refused signature or attestation as denied', async () => {
+    mockFetch.mockResolvedValue(response(403, { message: 'origin not allowed' }));
+
+    await expect(signWithHelper('text', 'login@api.dfx.swiss')).rejects.toMatchObject({ kind: 'denied' });
+    await expect(getHelperAttestation()).rejects.toMatchObject({ kind: 'denied' });
   });
 
   it('reports an unreadable body as invalid', async () => {

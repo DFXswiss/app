@@ -20,7 +20,7 @@ type KeyState = 'None' | 'Pending' | 'Active' | 'Rejected' | 'Revoked';
 
 interface Scenario {
   keyState?: KeyState;
-  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation';
+  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation' | 'deny-sign';
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration
   keyList?: number; // HTTP status of the admin key list
@@ -116,7 +116,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
       return fulfillJson(route, {
         challenge: 'synthetic-enrollment',
         message: 'synthetic enrollment message',
-        namespace: 'enroll@api.dfx.swiss',
+        namespace: 'enrollment@api.dfx.swiss',
         expiry: new Date(Date.now() + 60_000).toISOString(),
       });
     }
@@ -175,6 +175,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys = staffK
           scenario.helper === 'no-key' ? undefined : scenario.helper === 'other-key' ? OTHER_FINGERPRINT : FINGERPRINT,
       });
     }
+    if (path === '/sign' && scenario.helper === 'deny-sign') return fulfillJson(route, { error: 'refused' }, 403);
     if (path === '/sign') return fulfillJson(route, { signature: '-----BEGIN SSH SIGNATURE-----\nsynthetic' });
     if (path === '/attestation') {
       return fulfillJson(route, {
@@ -337,6 +338,13 @@ test.describe('Staff hardware-key gate', () => {
       page.getByRole('heading', { name: 'Die Anmeldung mit deinem YubiKey hat nicht geklappt' }),
     ).toBeVisible();
     await shot(page, 'hardware-key-19-signature-refused.png');
+  });
+
+  test('20 the DFX YubiKey app refuses to sign', async ({ page }) => {
+    await openGate(page, { helper: 'deny-sign' });
+    await confirm(page);
+    await expect(page.getByRole('heading', { name: 'Die DFX-YubiKey-App hat die Anfrage abgelehnt' })).toBeVisible();
+    await shot(page, 'hardware-key-20-helper-denied.png');
   });
 
   test('13 the proof runs out soon: the gate returns over the open screen', async ({ page }) => {

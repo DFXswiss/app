@@ -1713,12 +1713,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
 - **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
-  Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending or Active, placeholder
-  attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject and revoke
-  in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's `hardwareKeyLogin`
-  switch. The admin role check runs in every position: while the API requires the proof it runs the guided proof
-  first, otherwise the page's role check refuses at once. The gate of another staff area is covered only while the
-  switch is on, the pass-through of a staff area only while it is off. The paired stack runs the backend's local
+  Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending, Active, Rejected or Revoked,
+  placeholder attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject
+  and revoke in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's
+  `hardwareKeyLogin` switch. So do the guided states on the staff sign-in: the approval wait that signs in by itself
+  once another admin approved the key through the API, the rejected and the revoked key, another YubiKey followed by
+  the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
+  stand-in, the end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. The
+  last two move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not
+  prove that the API refuses a token that ran out. The admin role check runs in every position: while the API
+  requires the proof it runs the guided proof first, otherwise the page's role check refuses at once. The gate of
+  another staff area is covered only while the switch is on, the pass-through of a staff area only while it is off.
+  The paired stack runs the backend's local
   environment with the switch on, so a green paired run does not prove the pass-through. All of them need an API that
   serves the hardware-key routes. A green run does not prove the helper program, Chrome's access to the loopback
   port, a YubiKey or its Yubico attestation, and it does not cover the self-registration, which needs an attestation

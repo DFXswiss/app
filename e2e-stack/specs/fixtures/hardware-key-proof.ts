@@ -77,7 +77,7 @@ function sshSignature(privateKey: KeyObject, publicBlob: Buffer, message: string
 export async function plantHardwareKey(
   userDataId: number,
   key: FakeHardwareKey,
-  status: 'Pending' | 'Active',
+  status: 'Pending' | 'Active' | 'Rejected' | 'Revoked',
 ): Promise<number> {
   const row = await queryOne<{ id: number }>(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status)
@@ -92,6 +92,7 @@ interface Claims {
   role?: string;
   account?: number;
   hardwareKeyUser?: number;
+  exp?: number;
 }
 
 export function tokenClaims(jwt: string): Claims {
@@ -107,14 +108,28 @@ export function tokenClaims(jwt: string): Claims {
 export async function proveStaffSession(jwt: string): Promise<string> {
   const claims = tokenClaims(jwt);
   if (claims.hardwareKeyUser == null || claims.account == null) return jwt;
+  return proveSession(jwt, claims.account);
+}
 
-  const key = deterministicHardwareKey(`account-${claims.account}`);
+/**
+ * A proven session of a staff token in every position of the API's switch (also a role token while the switch is
+ * off): the starting state of a case whose actor is another staff member, for example the admin who approves a key
+ * through the API's key administration, which refuses every session without a proof.
+ */
+export async function proveAnyStaffSession(jwt: string): Promise<string> {
+  const account = tokenClaims(jwt).account;
+  if (account == null) throw new Error('proveAnyStaffSession: the token has no account');
+  return proveSession(jwt, account);
+}
+
+async function proveSession(jwt: string, account: number): Promise<string> {
+  const key = deterministicHardwareKey(`account-${account}`);
   await queryOne(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status)
      SELECT $1, $2, $3, '5.7.4', 31000002, 'e2e placeholder', 'e2e placeholder', 'Active'
      WHERE NOT EXISTS (SELECT 1 FROM hardware_key WHERE "userDataId" = $1 AND status = 'Active')
      ON CONFLICT DO NOTHING`,
-    [claims.account, key.fingerprint, key.publicKey],
+    [account, key.fingerprint, key.publicKey],
   );
 
   const challenge = await apiPost<{ challenge: string; message: string; namespace: string }>(

@@ -15,9 +15,21 @@
 
 import type { Page } from '@playwright/test';
 import { apiGet, expect, gotoWithSession, normPath, openScreen, queryOne, test } from './fixtures';
+import { apiPut } from './fixtures/api-client';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { createFakeHardwareKey, loginStaff, plantHardwareKey, serveFakeHelper } from './fixtures/hardware-key';
+import {
+  createFakeHardwareKey,
+  FakeHelperState,
+  loginStaff,
+  plantHardwareKey,
+  proveAnyStaffSession,
+  serveFakeHelper,
+  tokenClaims,
+} from './fixtures/hardware-key';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
+
+// the screen of the gate (one per state); the staff screen behind it is hardware-key-gate-content
+const GATE_SCREEN = 'section[data-testid^="hardware-key-gate-"]';
 
 async function proofRequired(jwt: string): Promise<boolean> {
   let status = 0;
@@ -47,6 +59,35 @@ async function proveWithHardwareKey(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
   await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toHaveCount(0, { timeout: 15000 });
+}
+
+/** The compliance dashboard is on screen, with no screen of the gate left over it. */
+async function expectComplianceDashboard(page: Page): Promise<void> {
+  await waitForPath(page, '/compliance', 'the compliance dashboard opens after the proof');
+  await expect(page.getByText('Database search', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+}
+
+/** A staff session whose stand-in helper the case changes while the page runs. */
+async function staffWithHelper(
+  page: Page,
+  walletIndex: HardwareKeyStaffWallet,
+  status: 'Pending' | 'Active' | 'Rejected' | 'Revoked',
+  mode: FakeHelperState['mode'] = 'ok',
+) {
+  const session = await loginStaff(walletIndex);
+  const key = createFakeHardwareKey();
+  const keyId = await plantHardwareKey(session.account, key, status);
+  const helper: FakeHelperState = { key, mode };
+  const signed = await serveFakeHelper(page, helper);
+  return { ...session, key, keyId, helper, signed };
+}
+
+/** Opens the staff sign-in (it asks for the proof in every position of the switch) and confirms once. */
+async function confirmOnStaffSignIn(page: Page, jwt: string): Promise<void> {
+  await gotoWithSession(page, '/hardware-key', jwt);
+  await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 }
 
 async function keyStatus(id: number): Promise<string | undefined> {
@@ -90,8 +131,144 @@ test.describe('Staff hardware-key login', () => {
     await gotoWithSession(page, '/compliance', staff.jwt);
     await proveWithHardwareKey(page);
 
-    await waitForPath(page, '/compliance', 'the compliance dashboard opens after the proof');
+    await expectComplianceDashboard(page);
     await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+  });
+
+  test.describe('guided states', () => {
+    test('waits for the approval and signs in by itself once an admin approved the key', async ({ page }) => {
+      const staff = await staffWithHelper(page, 90, 'Pending');
+      // the actor of the approval is another admin, with a proven session of their own
+      const admin = await loginStaff(91);
+      const adminJwt = await proveAnyStaffSession(admin.jwt);
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(GATE_SCREEN)).toContainText(staff.key.fingerprint);
+
+      await apiPut(`hardwareKey/${staff.keyId}/approve`, undefined, { jwt: adminJwt });
+
+      // the waiting screen checks again by itself (every 10 s) and signs in without another click
+      await waitForPath(page, '/compliance', 'the sign-in continues by itself after the approval');
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
+    test('a rejected key shows why and offers to register another YubiKey', async ({ page }) => {
+      const staff = await staffWithHelper(page, 92, 'Rejected');
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+
+      await expect(page.getByRole('heading', { name: 'Your YubiKey was not approved' })).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page.locator(GATE_SCREEN)).toContainText(staff.key.fingerprint);
+      await expect(page.getByRole('button', { name: 'Register another YubiKey' })).toBeVisible();
+      expect(staff.signed).toEqual([]);
+    });
+
+    test('a revoked key shows that it is blocked and offers to register another YubiKey', async ({ page }) => {
+      const staff = await staffWithHelper(page, 93, 'Revoked');
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+
+      await expect(page.getByRole('heading', { name: 'Your YubiKey was blocked' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Register another YubiKey' })).toBeVisible();
+      expect(staff.signed).toEqual([]);
+    });
+
+    test('another YubiKey is named, and the registered one signs in by itself once plugged in', async ({ page }) => {
+      const staff = await staffWithHelper(page, 94, 'Active');
+      const registered = staff.key;
+      staff.helper.key = createFakeHardwareKey();
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page.locator(GATE_SCREEN)).toContainText(registered.fingerprint);
+      expect(staff.signed).toEqual([]);
+
+      staff.helper.key = registered;
+
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    });
+
+    test('asks to plug in the YubiKey and continues by itself once it is there', async ({ page }) => {
+      const staff = await staffWithHelper(page, 95, 'Active', 'no-key');
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Plug in your YubiKey' })).toBeVisible({ timeout: 15000 });
+
+      staff.helper.mode = 'ok';
+
+      await expectComplianceDashboard(page);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
+    test('names the missing DFX YubiKey app and continues by itself once it runs', async ({ page }) => {
+      const staff = await staffWithHelper(page, 96, 'Active', 'down');
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'The DFX YubiKey app is not running' })).toBeVisible({
+        timeout: 15000,
+      });
+
+      staff.helper.mode = 'ok';
+
+      await expectComplianceDashboard(page);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
+    test('a sign-in that ran out leads to the login with "Sign in again"', async ({ page }) => {
+      const staff = await staffWithHelper(page, 97, 'Active');
+      const exp = tokenClaims(staff.jwt).exp;
+      if (exp == null) throw new Error('the staff token has no expiry');
+      await page.clock.install();
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
+      // the browser's clock moves past the end of the sign-in token; the API's clock stays where it is
+      await page.clock.fastForward(exp * 1000 - Date.now() + 60_000);
+
+      await expect(page.getByRole('heading', { name: 'Please sign in again' })).toBeVisible();
+      await page.getByRole('button', { name: 'Sign in again' }).click();
+
+      await waitForPath(page, '/login', '"Sign in again" opens the login');
+      expect(staff.signed).toEqual([]);
+    });
+
+    test('asks again shortly before the proof runs out, over the open page, and keeps it', async ({ page }) => {
+      const staff = await staffWithHelper(page, 98, 'Active');
+      await page.clock.install();
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/verify') && r.ok());
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+      await proveWithHardwareKey(page);
+      const { accessToken } = (await (await verified).json()) as { accessToken: string };
+      await expectComplianceDashboard(page);
+
+      const exp = tokenClaims(accessToken).exp;
+      if (exp == null) throw new Error('the proven token has no expiry');
+      // nine minutes before the end of the proof: the renewal asks ten minutes before
+      await page.clock.fastForward(exp * 1000 - Date.now() - 9 * 60_000);
+
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
+      await expect(page.getByText('Your YubiKey confirmation runs out soon.', { exact: false })).toBeVisible();
+      // the staff screen stays mounted behind the renewal, hidden
+      await expect(page.getByText('Database search', { exact: true })).toBeHidden();
+      await expect(page.getByTestId('hardware-key-gate-content')).toHaveCount(1);
+
+      // back to the API's time before the renewal: the new proof runs twelve hours from the API's clock, and a browser
+      // clock still ahead by almost that much would see the new proof as due for renewal at once
+      await page.clock.setSystemTime(Date.now());
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss', 'login@api.dfx.swiss']);
+    });
   });
 
   test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
