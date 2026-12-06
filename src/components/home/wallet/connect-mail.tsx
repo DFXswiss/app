@@ -155,7 +155,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
               label={translate('general/actions', 'Next')}
               onClick={handleSubmit(submit)}
               width={StyledButtonWidth.MIN}
-              className="self-center"
+              className="self-center dfx-wallet-primary-action"
               isLoading={isLoading}
             />
 

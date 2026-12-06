@@ -37,6 +37,11 @@ services:
     image: ${E2E_API_IMAGE:-dfx-api:e2e}
     env_file:
       - env/api.env
+    environment:
+      # The root of this run's PIV attestation test chain (scripts/piv-test-chain.mjs via up.sh), generated per run and
+      # never committed. The API honours it only in its local environment (loc), which this stack runs; dev, stg and
+      # prd ignore it. It lets hardware-key.spec.ts run a real self-registration with a stand-in YubiKey.
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the

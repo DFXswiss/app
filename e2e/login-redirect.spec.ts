@@ -46,8 +46,8 @@ function assertLocalHostname(hostname: string, label: string): void {
 
 async function loginWithCommandLine(page: Page, openCryptoWallet: boolean): Promise<string> {
   const wallet = ethers.Wallet.createRandom();
-  if (openCryptoWallet) await page.locator('img[src*="cryptowallet"]').click();
-  await page.locator('img[src*="command"]').click();
+  if (openCryptoWallet) await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+  await page.locator('[data-dfx-tile="cli"]').click();
   const signMessage = page.waitForRequest((request) => {
     return request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/signMessage';
   });

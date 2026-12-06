@@ -27,24 +27,45 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
     noteRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [props.note]);
   const t = (key: string) => translate('screens/home', key);
-  const button = 'min-h-[52px] rounded-md px-4 text-base font-semibold focus-visible:outline focus-visible:outline-2';
+  const button = 'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
   return (
     <PasskeySheet title={t('Block passkey')} onClose={props.onClose} busy={props.busy} returnFocus={props.returnFocus}>
       {props.note && (
-        <div ref={noteRef} role="alert" className="mb-3 scroll-mt-[68px] rounded-[16px] bg-[#EEF2F8] p-4 text-sm">
-          {t(props.note)}
+        <div ref={noteRef} className="mb-3 scroll-mt-[84px]">
+          <div
+            role="alert"
+            className="grid grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] bg-[#f7ecef] p-4 text-left text-sm leading-[1.43] text-dfxRedBlue-400"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5 shrink-0"
+              aria-hidden="true"
+              focusable="false"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 3a9 9 0 110 18 9 9 0 010-18zM12 8v5M12 16h.01" />
+            </svg>
+            <p>{t(props.note)}</p>
+          </div>
         </div>
       )}
-      <p className="text-sm leading-5 text-dfxGray-800">
+      <p className="text-sm leading-[1.43] text-dfxGray-800">
         {t('This passkey will no longer open the wallet. This cannot be undone.')}
       </p>
       {props.last && (
-        <div data-testid="passkey-revoke-last" className="mt-5 rounded-[16px] border border-[#B4233D] p-4">
-          <p className="text-sm font-semibold leading-5 text-[#B4233D]">{t(PASSKEY_ONLY_ONE)}</p>
+        <div
+          data-testid="passkey-revoke-last"
+          className="mt-5 rounded-[16px] border border-dfxRedBlue-400 bg-[#f7ecef] p-4"
+        >
+          <p className="text-sm font-semibold leading-[1.43] text-dfxRedBlue-400">{t(PASSKEY_ONLY_ONE)}</p>
           {props.onWords && (
             <button
-              className={`${button} mt-3 w-full border border-dfxGray-600`}
+              className={`${button} mt-3 w-full border border-dfxGray-500 bg-white`}
               disabled={props.busy}
               onClick={props.onWords}
             >
@@ -53,23 +74,23 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
           )}
         </div>
       )}
-      <p className="mt-5 text-sm leading-5 text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
-      <label className="mt-5 flex min-h-[44px] items-start gap-3 text-[15px] leading-[22px]">
+      <p className="mt-5 text-sm leading-[1.43] text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
+      <label className="mt-5 flex items-start gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3 text-base leading-[1.5]">
         <input
           type="checkbox"
-          className="mt-0.5 h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
+          className="h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
           checked={props.acknowledged}
           onChange={(event) => props.onAcknowledged(event.target.checked)}
         />
         {t('I understand that this cannot be undone.')}
       </label>
       <div className="mt-5 grid grid-cols-[1fr_1.4fr] gap-2">
-        <button className={`${button} border border-dfxGray-600`} disabled={props.busy} onClick={props.onClose}>
+        <button className={`${button} border border-dfxGray-500 bg-white`} disabled={props.busy} onClick={props.onClose}>
           {t('Cancel')}
         </button>
         <button
           disabled={!props.acknowledged || props.busy}
-          className={`${button} bg-[#B4233D] text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
+          className={`${button} bg-dfxRedBlue-400 text-white disabled:border disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
           onClick={props.onRevoke}
         >
           {t('Block')}
