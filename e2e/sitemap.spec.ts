@@ -7,6 +7,7 @@ function adminToken(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     blockchains: [],
     exp: 4102444800,
   })}.synthetic`;

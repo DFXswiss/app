@@ -45,8 +45,17 @@ Guards (Build bricht ab bei Verletzung):
 
 Metadaten in `scripts/handbook/metadata.json` sind **nur Anreicherung** (deutsche Titel/
 Beschreibungen pro Screenshot-Gruppe; optional Titel-Overrides für Docs unter dem
-Schlüssel `docs`, pro repo-relativem Markdown-Pfad). Fehlende Einträge sind kein Fehler;
-verwaiste Einträge erzeugen nur eine Warnung auf stderr.
+Schlüssel `docs`, pro repo-relativem Markdown-Pfad). Für den Build sind fehlende Einträge
+kein Fehler; verwaiste Einträge erzeugen nur eine Warnung auf stderr.
+
+Die Vollständigkeit prüft `node scripts/handbook/metadata-check.js` im Lint-Job jedes Pull
+Requests: Jede Screenshot-Gruppe und jede Spec unter `e2e/`, deren eigener Code `toHaveScreenshot`
+oder `toMatchSnapshot` aufruft, braucht einen Eintrag mit Titel und Beschreibung, und jeder
+Eintrag braucht committete Baselines. Die Liste `KNOWN_ORPHANS` im Script nennt die Einträge,
+deren Baselines bei Einführung der Prüfung fehlten. Ein Test hält die Liste fest; eine neue
+Spec darauf ist eine erklärte Abweichung, die der Reviewer schriftlich gewähren muss (siehe
+`CONTRIBUTING.md`, Abschnitt Handbook). Gruppierung und Screenshot-Suche teilen sich Build und
+Prüfung über `scripts/handbook/groups.js`.
 
 ## Lokal bauen
 

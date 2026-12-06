@@ -36,7 +36,7 @@ export function QuoteRequestError({ message, onRetry, children }: QuoteRequestEr
             width={StyledButtonWidth.MIN}
             label={translate('general/actions', 'Login')}
             onClick={onLogin}
-            className="mt-4"
+            className="mt-4 dfx-wallet-primary-action"
             color={StyledButtonColor.STURDY_WHITE}
           />
         </>
