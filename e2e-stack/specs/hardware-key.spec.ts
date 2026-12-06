@@ -4,27 +4,18 @@
  *
  * The local signing helper is an external program on the staff Mac; fixtures/hardware-key.ts stands in for it with a
  * real Ed25519 key whose SSHSIG signatures the API verifies. A key of that helper is planted in hardware_key as the
- * starting state, because the helper cannot produce a Yubico attestation.
+ * starting state, because the helper cannot produce a Yubico attestation. Each case uses its own wallet: an account
+ * holds at most one pending and one active key.
  *
- * The API decides whether a session needs the proof (GET /v1/auth/hardwareKey/status). The cases of the guided proof
- * and of the admin actions need an API that serves the hardware-key routes and requires the proof; against an API
- * without that they are skipped with that reason. See the reality declaration in docs/test-architecture.md.
+ * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
+ * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
+ * requires the proof; the cases for both positions skip in the other one. See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
-import {
-  apiGet,
-  decodeJwtPayload,
-  expect,
-  gotoWithSession,
-  loginAs,
-  normPath,
-  openScreen,
-  queryOne,
-  test,
-} from './fixtures';
+import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { createFakeHardwareKey, plantHardwareKey, serveFakeHelper } from './fixtures/hardware-key';
+import { createFakeHardwareKey, loginStaff, plantHardwareKey, serveFakeHelper } from './fixtures/hardware-key';
 
 async function proofRequired(jwt: string): Promise<boolean> {
   let status = 0;
@@ -36,17 +27,20 @@ async function proofRequired(jwt: string): Promise<boolean> {
   return status === 200 && answer?.required === true;
 }
 
-function accountOf(jwt: string): number {
-  const account = decodeJwtPayload(jwt).account;
-  if (!account) throw new Error('the session has no account');
-  return account;
-}
-
 async function waitForPath(page: Page, expected: string, message: string): Promise<void> {
   await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe(expected);
 }
 
-/** Runs the guided proof in the browser: confirm, then the fake helper signs and the API verifies. */
+/** A staff session with an approved key in the stand-in helper of this page. */
+async function staffWithKey(page: Page, role: 'Admin' | 'Compliance', walletIndex: number) {
+  const session = await loginStaff(role, walletIndex);
+  const key = createFakeHardwareKey();
+  const keyId = await plantHardwareKey(session.account, key, 'Active');
+  const signed = await serveFakeHelper(page, key);
+  return { ...session, keyId, signed };
+}
+
+/** Runs the guided proof in the browser: confirm, then the stand-in helper signs and the API verifies. */
 async function proveWithHardwareKey(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
@@ -55,6 +49,10 @@ async function proveWithHardwareKey(page: Page): Promise<void> {
 
 async function keyStatus(id: number): Promise<string | undefined> {
   return (await queryOne<{ status: string }>('SELECT status FROM hardware_key WHERE id = $1', [id]))?.status;
+}
+
+async function loginRecorded(keyId: number): Promise<boolean> {
+  return (await queryOne('SELECT id FROM hardware_key_login WHERE "hardwareKeyId" = $1', [keyId])) != null;
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -72,18 +70,31 @@ test.describe('Staff hardware-key login', () => {
     await waitForPath(page, '/', 'a customer has no staff area to open');
   });
 
-  test('/hardware-key opens the staff area of the role once the session needs no further proof', async ({ page }) => {
-    const { jwt } = await loginAs('Compliance');
-    test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the next cases cover that');
+  test('/hardware-key leads a staff member through the proof to the staff area', async ({ page }) => {
+    const staff = await staffWithKey(page, 'Compliance', 80);
 
-    await gotoWithSession(page, '/hardware-key', jwt);
+    await gotoWithSession(page, '/hardware-key', staff.jwt);
+    await proveWithHardwareKey(page);
 
-    await waitForPath(page, '/compliance', 'a Compliance session opens the compliance dashboard');
+    await waitForPath(page, '/compliance', 'the staff sign-in opens the compliance dashboard after the proof');
+    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
   });
 
-  test('a staff area opens for a staff session the API does not ask a proof of', async ({ page }) => {
+  test('the gate of a staff area signs in with the approved key while the API requires the proof', async ({ page }) => {
+    const staff = await staffWithKey(page, 'Compliance', 81);
+    test.skip(!(await proofRequired(staff.jwt)), 'the API of this stack does not require the hardware-key proof');
+
+    await gotoWithSession(page, '/compliance', staff.jwt);
+    await proveWithHardwareKey(page);
+
+    await waitForPath(page, '/compliance', 'the compliance dashboard opens after the proof');
+    await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+  });
+
+  test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
     const { jwt } = await loginAs('Support');
-    test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the next cases cover that');
+    test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the case above covers it');
 
     await openScreen(page, '/support/dashboard', jwt);
 
@@ -93,108 +104,68 @@ test.describe('Staff hardware-key login', () => {
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
-    test.skip(await proofRequired(jwt), 'the API of this stack requires the proof; the next cases cover that');
+    test.skip(await proofRequired(jwt), 'with the proof required the gate asks first; the role check is the same');
 
     await gotoWithSession(page, '/admin/hardware-keys', jwt);
 
     await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
   });
 
-  test('the gate signs in a staff member with an approved key and opens the staff area', async ({ page }) => {
-    const { jwt } = await loginAs('Compliance');
-    test.skip(!(await proofRequired(jwt)), 'the API of this stack does not require the hardware-key proof');
-    const key = createFakeHardwareKey();
-    const keyId = await plantHardwareKey(accountOf(jwt), key, 'Active');
-    const signed = await serveFakeHelper(page, key);
-
-    await gotoWithSession(page, '/compliance', jwt);
-    await proveWithHardwareKey(page);
-
-    await waitForPath(page, '/compliance', 'the compliance dashboard opens after the proof');
-    expect(signed).toEqual(['login@api.dfx.swiss']);
-    await expect
-      .poll(async () => (await queryOne('SELECT id FROM hardware_key_login WHERE "hardwareKeyId" = $1', [keyId]))?.id)
-      .toBeDefined();
-  });
-
-  test('/hardware-key leads a staff member through the proof to the staff area', async ({ page }) => {
-    const { jwt } = await loginAs('Compliance');
-    test.skip(!(await proofRequired(jwt)), 'the API of this stack does not require the hardware-key proof');
-    const key = createFakeHardwareKey();
-    await plantHardwareKey(accountOf(jwt), key, 'Active');
-    await serveFakeHelper(page, key);
-
-    await gotoWithSession(page, '/hardware-key', jwt);
-    await proveWithHardwareKey(page);
-
-    await waitForPath(page, '/compliance', 'the staff sign-in opens the compliance dashboard after the proof');
-  });
-
   test.describe('admin page', () => {
-    async function openAsProvenAdmin(page: Page): Promise<string> {
-      const { jwt } = await loginAs('Admin');
-      test.skip(!(await proofRequired(jwt)), 'the API of this stack does not require the hardware-key proof');
-      const key = createFakeHardwareKey();
-      await plantHardwareKey(accountOf(jwt), key, 'Active');
-      await serveFakeHelper(page, key);
+    async function openAsProvenAdmin(page: Page, walletIndex: number): Promise<void> {
+      const admin = await staffWithKey(page, 'Admin', walletIndex);
 
-      await gotoWithSession(page, '/admin/hardware-keys', jwt);
+      await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await proveWithHardwareKey(page);
       await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
-      return jwt;
     }
 
-    async function plantStaffKey(status: 'Pending' | 'Active'): Promise<{ id: number; fingerprint: string }> {
-      const { jwt } = await loginAs('Support');
+    async function plantStaffKey(
+      walletIndex: number,
+      status: 'Pending' | 'Active',
+    ): Promise<{ id: number; fingerprint: string }> {
+      const { account } = await loginStaff('Compliance', walletIndex);
       const key = createFakeHardwareKey();
-      return { id: await plantHardwareKey(accountOf(jwt), key, status), fingerprint: key.fingerprint };
+      return { id: await plantHardwareKey(account, key, status), fingerprint: key.fingerprint };
+    }
+
+    function rowOf(page: Page, list: string, fingerprint: string) {
+      return page.getByRole('region', { name: list }).getByRole('row').filter({ hasText: fingerprint });
     }
 
     test('approves a pending key after the confirmation', async ({ page }) => {
-      const pending = await plantStaffKey('Pending');
-      await openAsProvenAdmin(page);
+      const pending = await plantStaffKey(83, 'Pending');
+      await openAsProvenAdmin(page, 82);
 
-      const row = page
-        .getByRole('region', { name: 'Waiting for approval' })
-        .getByRole('row')
-        .filter({ hasText: pending.fingerprint });
-      await row.getByRole('button', { name: 'Approve' }).click();
+      await rowOf(page, 'Waiting for approval', pending.fingerprint).getByRole('button', { name: 'Approve' }).click();
       const dialog = page.getByRole('dialog', { name: 'Approve this YubiKey?' });
       await expect(dialog).toContainText(pending.fingerprint);
       await dialog.getByRole('button', { name: 'Approve' }).click();
 
       await expect.poll(() => keyStatus(pending.id)).toBe('Active');
-      await expect(page.getByRole('region', { name: 'Active keys' })).toContainText(pending.fingerprint);
+      await expect(rowOf(page, 'Active keys', pending.fingerprint)).toHaveCount(1);
     });
 
     test('rejects a pending key after the confirmation', async ({ page }) => {
-      const pending = await plantStaffKey('Pending');
-      await openAsProvenAdmin(page);
+      const pending = await plantStaffKey(85, 'Pending');
+      await openAsProvenAdmin(page, 84);
 
-      const row = page
-        .getByRole('region', { name: 'Waiting for approval' })
-        .getByRole('row')
-        .filter({ hasText: pending.fingerprint });
-      await row.getByRole('button', { name: 'Reject' }).click();
+      await rowOf(page, 'Waiting for approval', pending.fingerprint).getByRole('button', { name: 'Reject' }).click();
       await page.getByRole('dialog', { name: 'Reject this YubiKey?' }).getByRole('button', { name: 'Reject' }).click();
 
       await expect.poll(() => keyStatus(pending.id)).toBe('Rejected');
-      await expect(page.getByRole('region', { name: 'Waiting for approval' })).not.toContainText(pending.fingerprint);
+      await expect(rowOf(page, 'Waiting for approval', pending.fingerprint)).toHaveCount(0);
     });
 
     test('revokes an active key after the confirmation', async ({ page }) => {
-      const active = await plantStaffKey('Active');
-      await openAsProvenAdmin(page);
+      const active = await plantStaffKey(87, 'Active');
+      await openAsProvenAdmin(page, 86);
 
-      const row = page
-        .getByRole('region', { name: 'Active keys' })
-        .getByRole('row')
-        .filter({ hasText: active.fingerprint });
-      await row.getByRole('button', { name: 'Revoke' }).click();
+      await rowOf(page, 'Active keys', active.fingerprint).getByRole('button', { name: 'Revoke' }).click();
       await page.getByRole('dialog', { name: 'Revoke this YubiKey?' }).getByRole('button', { name: 'Revoke' }).click();
 
       await expect.poll(() => keyStatus(active.id)).toBe('Revoked');
-      await expect(page.getByRole('region', { name: 'Active keys' })).not.toContainText(active.fingerprint);
+      await expect(rowOf(page, 'Active keys', active.fingerprint)).toHaveCount(0);
     });
   });
 });

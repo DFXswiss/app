@@ -16,8 +16,9 @@ const NS = 'screens/hardware-key';
 // Shows a staff screen only after the hardware-key proof. Until then it shows one guided screen per state, with
 // the next step and without a dead end. When the proof runs out while the screen is open, the screen stays
 // mounted (hidden) behind the gate, so the person continues where they were.
-export function HardwareKeyGate({ children }: PropsWithChildren): JSX.Element {
-  const gate = useHardwareKeyGate();
+// proofFor: roles that need the proof on this screen even while the API does not require it yet.
+export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+  const gate = useHardwareKeyGate(proofFor);
   const isOpen = gate.step === 'open';
 
   return (
@@ -183,19 +184,36 @@ function useStepContent(gate: Gate): StepContent | undefined {
       };
 
     case 'error':
-      return gate.errorKind === 'registration'
-        ? {
+      switch (gate.errorKind) {
+        case 'registration':
+          return {
             title: t('The YubiKey could not be registered'),
             text: t('This YubiKey could not be registered. It may not be set up for DFX yet. Please contact DFX IT.'),
             primary: { label: t('Try again'), onClick: gate.retry },
-          }
-        : {
+          };
+        case 'already-registered':
+          return {
+            title: t('This YubiKey is already registered'),
+            text: t(
+              'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        case 'blocked':
+          return {
+            title: t('The staff area is not available for your account'),
+            text: t('Your account cannot use the staff area at the moment. Please contact a DFX administrator.'),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+        default:
+          return {
             title: t('Connection problem'),
             text: t(
               'The check could not be completed. Please check your internet connection. This page tries again by itself.',
             ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
+      }
   }
 }
 

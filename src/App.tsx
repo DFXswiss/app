@@ -572,7 +572,12 @@ export const Routes = [
       },
       {
         path: 'admin/hardware-keys',
-        element: withHardwareKey(<AdminHardwareKeysScreen />),
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        element: withSuspense(
+          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+            <AdminHardwareKeysScreen />
+          </HardwareKeyGate>,
+        ),
       },
       {
         path: 'sitemap',

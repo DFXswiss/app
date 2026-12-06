@@ -31,7 +31,9 @@ export type HardwareKeyGateStep =
   | 'session-expired' // the sign-in ran out: sign in again
   | 'error'; // network or API error
 
-export type HardwareKeyGateErrorKind = 'network' | 'registration';
+// network: retried by itself; registration: the API refused the key; already-registered: the key belongs to a
+// registration already; blocked: the account may not use the staff area
+export type HardwareKeyGateErrorKind = 'network' | 'registration' | 'already-registered' | 'blocked';
 
 type RetryAction = 'check' | 'run' | 'register';
 
@@ -71,6 +73,7 @@ function stepWithoutApi(
   session: HardwareKeySession | undefined,
   isInitialized: boolean,
   isLoggedIn: boolean,
+  proofFor: string[],
 ): HardwareKeyGateStep | undefined {
   if (!isInitialized) return 'checking';
   if (!token || !session) return 'open';
@@ -78,7 +81,7 @@ function stepWithoutApi(
   if (staff && session.expiresAt != null && session.expiresAt <= Date.now()) return 'session-expired';
   if (!isLoggedIn || !staff) return 'open';
   if (!session.pending && session.proven) return 'open';
-  if (openTokens.has(token)) return 'open';
+  if (openTokens.has(token) && !proofFor.includes(session.role as string)) return 'open';
   return undefined;
 }
 
@@ -94,7 +97,9 @@ export interface HardwareKeyGate {
   signInAgain: () => void;
 }
 
-export function useHardwareKeyGate(): HardwareKeyGate {
+// proofFor: roles that need the proof on this screen even while the API does not require it yet (the API's own
+// hardware-key administration refuses every session without a proof).
+export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const { getAuthToken, setAuthToken } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
   const { isInitialized } = useWalletContext();
@@ -107,7 +112,7 @@ export function useHardwareKeyGate(): HardwareKeyGate {
 
   // a gate that can decide without the API opens at once, without a spinner in between
   const [state, setState] = useState<GateState>(() => ({
-    step: stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn) ?? 'checking',
+    step: stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofFor) ?? 'checking',
     renewal: false,
   }));
   const attempt = useRef(0);
@@ -140,8 +145,18 @@ export function useHardwareKeyGate(): HardwareKeyGate {
           return update({ step: 'revoked' });
         case HardwareKeyErrorCode.SIGNATURE_INVALID:
           return update({ step: 'wrong-key' });
-        case HardwareKeyErrorCode.CHALLENGE_EXPIRED:
+        case HardwareKeyErrorCode.CHALLENGE_INVALID:
           return update({ step: 'error', errorKind: 'network' });
+        case HardwareKeyErrorCode.NOT_REQUIRED:
+          return update({ step: 'open', renewal: false });
+        case HardwareKeyErrorCode.ALREADY_ACTIVE:
+          // the account got an active key in the meantime: the next try signs in with it
+          retryAction.current = 'run';
+          return update({ step: 'error', errorKind: 'network' });
+        case HardwareKeyErrorCode.ALREADY_REGISTERED:
+          return update({ step: 'error', errorKind: 'already-registered' });
+        case HardwareKeyErrorCode.USER_INACTIVE:
+          return update({ step: 'error', errorKind: 'blocked' });
       }
 
       if (apiError?.statusCode === 401) return update({ step: 'session-expired' });
@@ -216,7 +231,7 @@ export function useHardwareKeyGate(): HardwareKeyGate {
             const { accessToken } = await guard(api.verifyLogin(challenge.challenge, signature));
             return finish(accessToken);
           } catch (e) {
-            if (retry === 0 && (e as Partial<ApiError>)?.code === HardwareKeyErrorCode.CHALLENGE_EXPIRED) continue;
+            if (retry === 0 && (e as Partial<ApiError>)?.code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
             throw e;
           }
         }
@@ -252,7 +267,7 @@ export function useHardwareKeyGate(): HardwareKeyGate {
 
   // Does this session need the proof at all?
   const check = useCallback(async () => {
-    const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn);
+    const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofFor);
     // a new proven token (another tab) neither closes a renewal nor stops the renewal that is running
     if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) return;
 
@@ -264,7 +279,10 @@ export function useHardwareKeyGate(): HardwareKeyGate {
     update({ step: 'checking' });
     try {
       const status = await guard(api.getStatus());
-      if (status.required && !status.proven) return update({ step: 'confirm', fingerprint: status.fingerprint });
+      const forced = proofFor.includes(hardwareKeySession?.role as string);
+      if ((status.required || forced) && !status.proven) {
+        return update({ step: 'confirm', fingerprint: status.fingerprint });
+      }
       openTokens.add(sessionToken);
       update({ step: 'open' });
     } catch (e) {
@@ -275,6 +293,7 @@ export function useHardwareKeyGate(): HardwareKeyGate {
       }
       fail(e, 'check');
     }
+    // proofFor is a constant of the route, so it is no dependency
   }, [api, fail, hardwareKeySession, isInitialized, isLoggedIn, startAttempt, token, update]);
 
   useEffect(() => {

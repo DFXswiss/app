@@ -1714,12 +1714,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending or Active, placeholder
-  attestation) as the starting state. The cases of the guided proof, the staff sign-in after the proof and the admin
-  approve, reject and revoke in `e2e-stack/specs/hardware-key.spec.ts` run only against an API that requires the
-  proof; against an API without it (its `hardwareKeyLogin` switch off, or without the hardware-key routes) they are
-  skipped and the cases of the pass-through, the staff sign-in redirect and the admin role check run instead. A green
-  run does not prove the helper program, Chrome's access to the loopback port, a YubiKey or its Yubico attestation,
-  and it does not cover the self-registration, which needs an attestation the stack cannot produce.
+  attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject and revoke
+  in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's `hardwareKeyLogin`
+  switch; the gate of another staff area is covered only while the switch is on, the pass-through and the admin role
+  check only while it is off. All of them need an API that serves the hardware-key routes. A green run does not
+  prove the helper program, Chrome's access to the loopback port, a YubiKey or its Yubico attestation, and it does not
+  cover the self-registration, which needs an attestation the stack cannot produce.
+- **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of
+  `e2e/compliance-account-merge.spec.ts`, `compliance-bank-tx-unassigned.spec.ts`,
+  `compliance-call-queue-list.spec.ts`, `compliance-call-queue-outcome.spec.ts`,
+  `compliance-review-kyc-status.spec.ts` and `compliance-tag-list.spec.ts` name a hardware key, so the gate lets them
+  through without asking the synthetic API. A green run of them does not prove anything about the gate.
 
 ## Known gaps
 

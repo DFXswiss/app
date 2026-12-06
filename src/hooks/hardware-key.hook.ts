@@ -13,14 +13,18 @@ export enum HardwareKeyState {
   REVOKED = 'Revoked',
 }
 
-// Machine-readable error codes of POST auth/hardwareKey/verify (and the enrollment).
+// The `code` of the refusals of the hardware-key routes that the gate acts on (the API's HardwareKeyErrorCode).
 export enum HardwareKeyErrorCode {
-  NOT_REGISTERED = 'HARDWARE_KEY_NOT_REGISTERED',
-  PENDING = 'HARDWARE_KEY_PENDING',
-  REJECTED = 'HARDWARE_KEY_REJECTED',
-  REVOKED = 'HARDWARE_KEY_REVOKED',
-  CHALLENGE_EXPIRED = 'HARDWARE_KEY_CHALLENGE_EXPIRED',
-  SIGNATURE_INVALID = 'HARDWARE_KEY_SIGNATURE_INVALID',
+  NOT_REQUIRED = 'HardwareKeyNotRequired',
+  USER_INACTIVE = 'HardwareKeyUserInactive',
+  NOT_REGISTERED = 'HardwareKeyNotRegistered',
+  PENDING = 'HardwareKeyPending',
+  REJECTED = 'HardwareKeyRejected',
+  REVOKED = 'HardwareKeyRevoked',
+  CHALLENGE_INVALID = 'HardwareKeyChallengeInvalid', // unknown, expired, used or of another user
+  SIGNATURE_INVALID = 'HardwareKeySignatureInvalid',
+  ALREADY_ACTIVE = 'HardwareKeyAlreadyActive',
+  ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
 }
 
 export interface HardwareKeyStatus {
@@ -52,6 +56,7 @@ export interface StaffHardwareKey {
   name?: string;
   mail?: string;
   fingerprint: string;
+  publicKey?: string;
   serial?: number;
   firmware?: string;
   status: HardwareKeyState;

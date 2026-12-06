@@ -15,6 +15,8 @@ interface HardwareKeyClaims {
 }
 
 export interface HardwareKeySession {
+  // role of the token (Account for a pending token)
+  role?: string;
   // pending account token: the first factor of a staff account, waiting for the hardware-key proof
   pending: boolean;
   // the token carries a hardware-key proof
@@ -36,6 +38,7 @@ export function readHardwareKeySession(token?: string): HardwareKeySession | und
   }
 
   return {
+    role: claims.role,
     pending: claims.hardwareKeyUser != null,
     proven: claims.hardwareKey != null,
     coveredRole: claims.role != null && HARDWARE_KEY_ROLES.includes(claims.role),

@@ -1692,6 +1692,10 @@
     "Last used": "Dernière utilisation",
     "Actions": "Actions",
     "Serial": "Numéro de série",
-    "Firmware": "Firmware"
+    "Firmware": "Firmware",
+    "This YubiKey is already registered": "Cette YubiKey est déjà enregistrée",
+    "This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.": "Cette YubiKey est déjà enregistrée et ne peut pas être enregistrée une nouvelle fois. Utilisez une autre YubiKey ou contactez un administrateur DFX.",
+    "The staff area is not available for your account": "L'espace du personnel n'est pas disponible pour votre compte",
+    "Your account cannot use the staff area at the moment. Please contact a DFX administrator.": "Votre compte ne peut pas utiliser l'espace du personnel pour le moment. Veuillez contacter un administrateur DFX."
   }
 }

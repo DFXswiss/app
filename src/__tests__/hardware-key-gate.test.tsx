@@ -120,10 +120,10 @@ function Tool(): JSX.Element {
   );
 }
 
-function renderGate(initialToken: string | undefined = pendingToken(), isLoggedIn = true) {
+function renderGate(initialToken: string | undefined = pendingToken(), isLoggedIn = true, proofFor?: string[]) {
   return render(
     <Harness initialToken={initialToken} isLoggedIn={isLoggedIn}>
-      <HardwareKeyGate>
+      <HardwareKeyGate proofFor={proofFor}>
         <Tool />
       </HardwareKeyGate>
     </Harness>,
@@ -271,7 +271,7 @@ describe('HardwareKeyGate', () => {
 
     it('asks once more silently when the challenge ran out', async () => {
       mockApi.verifyLogin
-        .mockRejectedValueOnce(apiError(401, 'HARDWARE_KEY_CHALLENGE_EXPIRED'))
+        .mockRejectedValueOnce(apiError(401, 'HardwareKeyChallengeInvalid'))
         .mockImplementation(() => Promise.resolve({ accessToken: provenToken() }));
       renderGate();
       await confirm();
@@ -281,7 +281,7 @@ describe('HardwareKeyGate', () => {
     });
 
     it('shows the connection screen when the challenge runs out twice', async () => {
-      mockApi.verifyLogin.mockRejectedValue(apiError(401, 'HARDWARE_KEY_CHALLENGE_EXPIRED'));
+      mockApi.verifyLogin.mockRejectedValue(apiError(401, 'HardwareKeyChallengeInvalid'));
       renderGate();
       await confirm();
 
@@ -390,7 +390,7 @@ describe('HardwareKeyGate', () => {
       mockApi.getStatus
         .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false })
         .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false });
-      mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HARDWARE_KEY_ATTESTATION_INVALID'));
+      mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
       renderGate();
       await confirm();
       fireEvent.click(await screen.findByRole('button', { name: 'Register this YubiKey' }));
@@ -490,7 +490,7 @@ describe('HardwareKeyGate', () => {
     });
 
     it('shows the same screen when the API refuses the signature', async () => {
-      mockApi.verifyLogin.mockRejectedValueOnce(apiError(401, 'HARDWARE_KEY_SIGNATURE_INVALID'));
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(401, 'HardwareKeySignatureInvalid'));
       mockApi.getStatus.mockResolvedValue({ required: true, keyState: 'Active', proven: false });
       renderGate();
       await confirm();
@@ -502,16 +502,104 @@ describe('HardwareKeyGate', () => {
 
   describe('machine-readable refusals of the verification', () => {
     it.each([
-      ['HARDWARE_KEY_NOT_REGISTERED', 'Register this YubiKey'],
-      ['HARDWARE_KEY_PENDING', 'Waiting for approval'],
-      ['HARDWARE_KEY_REJECTED', 'Your YubiKey was not approved'],
-      ['HARDWARE_KEY_REVOKED', 'Your YubiKey was blocked'],
+      ['HardwareKeyNotRegistered', 'Register this YubiKey'],
+      ['HardwareKeyPending', 'Waiting for approval'],
+      ['HardwareKeyRejected', 'Your YubiKey was not approved'],
+      ['HardwareKeyRevoked', 'Your YubiKey was blocked'],
     ])('%s leads to "%s"', async (code, title) => {
       mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, code));
       renderGate();
       await confirm();
 
       expect(await heading(title)).toBeInTheDocument();
+    });
+
+    it('explains an account that may not use the staff area', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyUserInactive'));
+      renderGate();
+      await confirm();
+
+      expect(await heading('The staff area is not available for your account')).toBeInTheDocument();
+      expect(screen.getByText(/Please contact a DFX administrator/)).toBeVisible();
+    });
+
+    it('opens the screen when the API says the session needs no proof', async () => {
+      mockApi.createLoginChallenge.mockRejectedValueOnce(apiError(403, 'HardwareKeyNotRequired'));
+      renderGate();
+      await confirm();
+
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+    });
+  });
+
+  describe('refusals of the registration', () => {
+    beforeEach(() => {
+      mockApi.getStatus
+        .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false })
+        .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false });
+    });
+
+    it('explains a key that is registered already and offers the registration again', async () => {
+      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyRegistered'));
+      renderGate();
+      await confirm();
+      fireEvent.click(await screen.findByRole('button', { name: 'Register this YubiKey' }));
+
+      expect(await heading('This YubiKey is already registered')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await heading('Register this YubiKey')).toBeInTheDocument();
+    });
+
+    it('signs in with the key that became active in the meantime', async () => {
+      mockApi.enroll.mockRejectedValueOnce(apiError(409, 'HardwareKeyAlreadyActive'));
+      renderGate();
+      await confirm();
+      fireEvent.click(await screen.findByRole('button', { name: 'Register this YubiKey' }));
+
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+    });
+  });
+
+  describe('screens that need the proof before the API requires it', () => {
+    const adminToken = () => jwt({ role: 'Admin', exp: inSeconds(3600) });
+
+    beforeEach(() => {
+      mockApi.getStatus.mockResolvedValue({
+        required: false,
+        keyState: 'Active',
+        fingerprint: FINGERPRINT,
+        proven: false,
+      });
+    });
+
+    it('asks a role of the list for the proof and opens the screen after it', async () => {
+      renderGate(adminToken(), true, ['Admin']);
+
+      await confirm();
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+    });
+
+    it('asks again although another screen opened without the proof for the same token', async () => {
+      const token = adminToken();
+      const { unmount } = renderGate(token);
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+      unmount();
+
+      renderGate(token, true, ['Admin']);
+      expect(await confirmButton()).toBeInTheDocument();
+    });
+
+    it('opens the screen for a role outside the list', async () => {
+      renderGate(jwt({ role: 'Compliance', exp: inSeconds(3600) }), true, ['Admin']);
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
+    });
+
+    it('opens the screen of a session that carries the proof already', async () => {
+      mockApi.getStatus.mockResolvedValue({ required: false, keyState: 'Active', proven: true });
+      renderGate(adminToken(), true, ['Admin']);
+      expect(await screen.findByText('staff tool 0')).toBeInTheDocument();
     });
   });
 
@@ -715,7 +803,7 @@ describe('HardwareKeyGate', () => {
     mockApi.getStatus
       .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false })
       .mockResolvedValueOnce({ required: true, keyState: 'None', proven: false });
-    mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HARDWARE_KEY_ATTESTATION_INVALID'));
+    mockApi.enroll.mockRejectedValueOnce(apiError(400, 'HardwareKeyAttestationInvalid'));
     renderGate();
     await confirm();
     fireEvent.click(await screen.findByRole('button', { name: 'Register this YubiKey' }));

@@ -6,7 +6,42 @@
  */
 import type { Page, Route } from '@playwright/test';
 import { createHash, generateKeyPairSync, KeyObject, sign } from 'crypto';
-import { queryOne } from './db';
+import { signatureLogin, testWallet } from './auth';
+import { queryOne, withDb } from './db';
+
+export interface StaffSession {
+  jwt: string;
+  account: number;
+}
+
+/**
+ * Like loginAs, for a staff role whose login may end in a pending account token: while the API requires the
+ * hardware-key proof, the first factor of a staff account gives role Account with `hardwareKeyUser`. Each case uses
+ * its own wallet (index), because an account holds at most one pending and one active key.
+ */
+export async function loginStaff(role: 'Admin' | 'Compliance' | 'Support', walletIndex: number): Promise<StaffSession> {
+  const wallet = testWallet(walletIndex);
+  await signatureLogin(wallet);
+  await withDb(async (client) => {
+    await client.query('UPDATE "user" SET role = $1 WHERE address = $2', [role, wallet.address]);
+    await client.query(
+      `UPDATE user_data SET "verifiedName" = $1 WHERE id = (SELECT "userDataId" FROM "user" WHERE address = $2)`,
+      ['E2E Test Staff', wallet.address],
+    );
+  });
+  const jwt = await signatureLogin(wallet);
+
+  const claims = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()) as {
+    role?: string;
+    account?: number;
+    hardwareKeyUser?: number;
+  };
+  if (claims.role !== role && !(claims.role === 'Account' && claims.hardwareKeyUser != null)) {
+    throw new Error(`loginStaff: the token has role "${claims.role}", neither ${role} nor a pending token`);
+  }
+  if (typeof claims.account !== 'number') throw new Error('loginStaff: the token has no account');
+  return { jwt, account: claims.account };
+}
 
 const HELPER = 'http://127.0.0.1:48217';
 

@@ -12,11 +12,16 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('src/contexts/wallet.context', () => ({ useWalletContext: () => ({ isInitialized: mockIsInitialized }) }));
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('src/components/hardware-key/hardware-key-gate', () => ({
-  HardwareKeyGate: ({ children }: { children: JSX.Element }) => <div data-testid="gate">{children}</div>,
+  HardwareKeyGate: ({ children, proofFor }: { children: JSX.Element; proofFor?: string[] }) => (
+    <div data-testid="gate" data-proof-for={proofFor?.join(',')}>
+      {children}
+    </div>
+  ),
 }));
 
 import { render, screen } from '@testing-library/react';
 import HardwareKeyScreen, { STAFF_HOME } from 'src/screens/hardware-key.screen';
+import { HARDWARE_KEY_ROLES } from 'src/util/hardware-key-session';
 
 beforeEach(() => {
   mockSession = { role: 'Compliance' };
@@ -26,9 +31,9 @@ beforeEach(() => {
 });
 
 describe('HardwareKeyScreen', () => {
-  it('runs behind the hardware-key gate', () => {
+  it('runs behind the hardware-key gate, which asks every staff role for the proof', () => {
     render(<HardwareKeyScreen />);
-    expect(screen.getByTestId('gate')).toBeInTheDocument();
+    expect(screen.getByTestId('gate')).toHaveAttribute('data-proof-for', HARDWARE_KEY_ROLES.join(','));
   });
 
   it.each(Object.entries(STAFF_HOME))('opens the staff area of %s', (role, path) => {
