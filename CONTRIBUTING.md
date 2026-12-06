@@ -747,12 +747,15 @@ When you change it:
   side, an outline width that also draws the outline).
 - Plain CSS of the app (`src/index.css`, `src/wallet-design.css`,
   `src/components/home/wallet-transfer.css`) stays in `@layer utilities`:
-  unlayered CSS beats every Tailwind 4 utility, whatever its specificity. A
-  stylesheet that can come first in a bundle starts with the layer order
-  (`@layer properties, theme, base, components, utilities;`): the widget bundle
-  puts `src/wallet-design.css` before `src/index.css`, and the first `@layer` a
-  browser sees fixes the order, so without that line the Preflight in `base`
-  beats the utilities. `passkey-fonts.css` holds only font faces and a variable.
+  unlayered CSS beats every Tailwind 4 utility, whatever its specificity. The
+  first `@layer` a browser sees fixes the order of the layers, and the widget
+  bundle puts `src/wallet-design.css` before `src/index.css`, so
+  `src/wallet-design.css` starts with the layer order
+  (`@layer properties, theme, base, components, utilities;`); without it the
+  Preflight in `base` beats the utilities. No other stylesheet repeats that
+  line: the CSS minimizer keeps only the last of identical `@layer`
+  statements, so a copy in a later file removes the one at the top and breaks
+  the order again (the widget pixel comparison caught this once). `passkey-fonts.css` holds only font faces and a variable.
   Stylesheets of npm packages (MapLibre, React Flow) stay unlayered; their class
   selectors do not compete with the utilities on the same elements today.
 - `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
