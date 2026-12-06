@@ -1156,7 +1156,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: production environment substitute.**
   `src/__tests__/connect-passkey.test.tsx` and `src/__tests__/passkey-session.test.ts` switch `process.env.NODE_ENV` to `production`; a green run does not prove the behaviour of a production build.
 - **`src/__tests__/connect-passkey.test.tsx`: injected balance.**
-  One test sets `window.__dfxHandbookPasskeyBalance` and checks that the replaced desk receives it outside production and not in production; a green run does not prove a real balance. The other handbook hooks (`__dfxHandbookPasskeyHistory`, `__dfxHandbookPasskeyAssets`, `__dfxHandbookPasskeyReceiveError`) take the same path and are not set by this test.
+  One test sets `window.__dfxHandbookPasskeyBalance` and `window.__dfxHandbookPasskeySend` (a mock send function) and checks that the replaced desk receives both outside production and neither in production; a green run does not prove a real balance or a real payment. The other handbook hooks (`__dfxHandbookPasskeyHistory`, `__dfxHandbookPasskeyAssets`, `__dfxHandbookPasskeyReceiveError`) take the same path and are not set by this test.
 - **`src/__tests__/passkey-send-scan.test.tsx`: late-result state spies.**
   Two cases spy on `useState` to see a destination or scan message written after the panel closed. A green run does not prove suppression without that instrumentation.
 - **`src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`: QR substitutes.**

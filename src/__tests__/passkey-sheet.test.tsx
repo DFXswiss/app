@@ -38,7 +38,9 @@ describe('PasskeySheet', () => {
   });
 
   it('does nothing when the sheet node is missing', () => {
-    expect(focusSheetUnlessInside(null)).toBeUndefined();
+    const before = document.activeElement;
+    expect(() => focusSheetUnlessInside(null)).not.toThrow();
+    expect(document.activeElement).toBe(before);
   });
 
   it('keeps an auto-focused child and focuses the dialog when nothing inside has focus', () => {
