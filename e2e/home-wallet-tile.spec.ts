@@ -97,7 +97,7 @@ test.describe('Home toolbox Wallet tile', () => {
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your device')).toBeVisible();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByAltText('Wallet')).toHaveCount(0);
   });
 });

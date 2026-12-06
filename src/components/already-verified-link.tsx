@@ -3,18 +3,21 @@ import { StyledLink } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useNavigation } from '../hooks/navigation.hook';
 
-export function AlreadyVerifiedLink(): JSX.Element {
+export function AlreadyVerifiedLink({
+  kycLevel,
+}: {
+  kycLevel?: number;
+} = {}): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { user } = useUserContext();
+  const activeKycLevel = kycLevel ?? user?.kyc.level;
+  const isUnlinked = activeKycLevel === 0;
 
-  return user?.kyc.level === 0 ? (
-    <StyledLink
-      label={translate('screens/kyc', 'I am already verified with DFX')}
-      onClick={() => navigate('/link', { setRedirect: true })}
-      dark
-    />
-  ) : (
-    <></>
-  );
+  if (!isUnlinked) return <></>;
+
+  const label = translate('screens/kyc', 'I am already verified with DFX');
+  const onClick = () => navigate('/link', { setRedirect: true });
+
+  return <StyledLink label={label} onClick={onClick} dark />;
 }

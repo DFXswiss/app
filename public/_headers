@@ -101,8 +101,8 @@
 # app and every other route stays embeddable, so a framed page can still reach /wallet without a new
 # load (a tile, the menu, or ?redirect= after a URL session). The app itself therefore refuses the
 # wallet in any frame (useIframe().isUsedByIframe): HomeScreen does not open the passkey form there,
-# ConnectPasskey renders neither the ceremony nor the desk but only a link that opens /wallet in its
-# own tab, and the passkey tiles and the menu entry Wallet are hidden.
+# ConnectWrapper renders PasskeyFrameNote instead of ConnectPasskey, so neither the ceremony nor the
+# desk is rendered, and the passkey tiles and the menu entry Wallet are hidden.
 #
 # Pages applies every matching rule in file order: per rule it first removes the detached headers,
 # then sets the listed ones, and a header an earlier rule already set gets the new value appended with

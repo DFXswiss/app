@@ -5,21 +5,10 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-jest.mock('@dfx.swiss/react-components', () => ({
-  StyledVerticalStack: ({ children }: { children?: unknown }) => <div>{children as never}</div>,
-  StyledButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
-    <button type="button" onClick={onClick}>
-      {label}
-    </button>
-  ),
-  StyledButtonWidth: { FULL: 'FULL' },
-  StyledButtonColor: { GRAY: 'GRAY', RED: 'RED' },
-}));
-
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { PASSKEY_CARD_BACKGROUND } from '../components/home/wallet/passkey-wallet-card';
-import PasskeyWelcome from '../components/home/wallet/passkey-welcome';
+import PasskeyWelcome, { PasskeyCreating } from '../components/home/wallet/passkey-welcome';
 
 const onCreate = jest.fn();
 const onBack = jest.fn();
@@ -53,22 +42,29 @@ describe('PasskeyWelcome', () => {
     const heading = screen.getByRole('heading', { name: 'Welcome to your DFX wallet' });
     expect(heading).toHaveFocus();
     expect(screen.getByText('We are now creating your new DFX wallet, secured with a passkey.')).toBeInTheDocument();
+    expect(screen.getByText('A passkey is a digital key that replaces passwords.')).toBeInTheDocument();
     expect(
-      screen.getByText('A passkey is a digital key that replaces passwords and stays on your device.'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Your device protects it with Face ID, Touch ID or your PIN. DFX never sees your keys.'),
+      screen.getByText('You log in to your wallet only with this passkey. DFX never sees your keys.'),
     ).toBeInTheDocument();
     expect(field().value).toBe('DFX Wallet 2026-11-28 09:05');
     expect(field()).toHaveAttribute('aria-invalid', 'false');
     expect(field()).toHaveAttribute('aria-describedby', 'passkey-wallet-name-hint');
-    expect(screen.getByText('Between 1 and 64 characters.')).toBeInTheDocument();
+    expect(screen.getByText('1 to 64 characters.')).toHaveClass('text-dfxGray-800');
+    expect(screen.getByText('We are now creating your new DFX wallet, secured with a passkey.')).toHaveClass(
+      'text-dfxGray-800',
+    );
+    expect(screen.getByRole('button', { name: 'Create wallet' })).toHaveClass('bg-dfxBlue-800');
+    expect(screen.getByRole('button', { name: 'Create wallet' }).querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('border-dfxGray-500', 'bg-white');
+    expect(screen.getByRole('button', { name: 'Back' }).querySelector('svg')).toBeNull();
+    expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'signup');
+    expect(screen.getByTestId('passkey-flow')).toHaveClass('max-w-[560px]');
 
     const card = screen.getByTestId('passkey-welcome-card');
     expect(card).toHaveAttribute('aria-hidden', 'true');
     expect(card).toHaveTextContent('DFX Wallet 2026-11-28 09:05');
     // jsdom drops a gradient background, so the shared card background is checked as a value.
-    expect(PASSKEY_CARD_BACKGROUND.backgroundImage).toContain('https://dfx.swiss/images/app/berge.jpg');
+    expect(PASSKEY_CARD_BACKGROUND.backgroundImage).toContain('url(/images/berge.jpg)');
     expect(card.querySelector('#dfxwelcome_p0')).not.toBeNull();
     expect(card.querySelector('#dfxwelcome_clip')).not.toBeNull();
   });
@@ -117,17 +113,10 @@ describe('PasskeyWelcome', () => {
   });
 
   it('shows a name the wallet package rejected on the field until the name changes', () => {
-    render(
-      <Harness
-        initial="Rejected name"
-        rejected="This wallet name cannot be used. Please choose another name."
-      />,
-    );
+    render(<Harness initial="Rejected name" rejected="This wallet name cannot be used. Please choose another name." />);
     expect(field()).toHaveFocus();
     expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).not.toHaveFocus();
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'This wallet name cannot be used. Please choose another name.',
-    );
+    expect(screen.getByRole('alert')).toHaveTextContent('This wallet name cannot be used. Please choose another name.');
     expect(field()).toHaveAttribute('aria-invalid', 'true');
     expect(field()).toHaveAttribute('aria-describedby', 'passkey-wallet-name-hint passkey-wallet-name-error');
 
@@ -152,5 +141,34 @@ describe('PasskeyWelcome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
     expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PasskeyCreating', () => {
+  it('shows the chosen name, asks the browser to save the passkey and cancels', () => {
+    const onCancel = jest.fn();
+    render(<PasskeyCreating name="DFX Wallet 2026-11-28 09:05" onCancel={onCancel} />);
+    const heading = screen.getByRole('heading', { name: 'Creating your wallet' });
+    expect(heading).toHaveFocus();
+    expect(heading.tagName).toBe('H2');
+    expect(heading).toHaveClass('text-center');
+    expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'signup');
+    const card = screen.getByTestId('passkey-creating-card');
+    expect(card).toHaveTextContent('Wallet');
+    expect(card).toHaveTextContent('DFX Wallet 2026-11-28 09:05');
+    expect(card.querySelector('#dfxcreating_p0')).not.toBeNull();
+    const spinner = screen.getByTestId('passkey-dfx-spinner');
+    expect(spinner.querySelector('source')).toHaveAttribute('media', '(prefers-reduced-motion: reduce)');
+    expect(spinner.querySelector('source')).toHaveAttribute('srcset', '/images/passkey-loader-still.svg');
+    expect(spinner.querySelector('img')).toHaveAttribute('src', '/images/passkey-loader.svg');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(
+      'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+    );
+    expect(status).toHaveClass('text-center');
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveClass('border-dfxGray-500', 'bg-white');
+    fireEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
