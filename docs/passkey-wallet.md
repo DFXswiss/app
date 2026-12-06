@@ -303,7 +303,8 @@ payment again.**, bei `submit-refused` **The payment was refused.** mit der Antw
 beiden Fällen reicht **Try again** dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben
 Vorbereitung) und bereitet keine neue vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder der
 Fehler. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
-nach dem Verlassen der Seite oder einem Neuladen zeigt sie nur noch die Meldung. Ob eine zweite Zahlung abgelehnt
+kehrst du über den Browserverlauf zur Seite zurück, steht nur noch die Meldung; über **Send** auf der Startseite
+oder nach einem Neuladen ist auch sie weg, denn die App hält die Zahlung nirgends fest. Ob eine zweite Zahlung abgelehnt
 wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wallet-api (CONTRIBUTING.md, «Where
 the logic lives»).
 
