@@ -110,6 +110,9 @@ function putAnswered(page: Page): Promise<unknown> {
 }
 
 test.describe('Settings optional e-mails - Visual Regression Tests', () => {
+  // the page scrolls inside its own container, so a full-page shot is the viewport: tall enough for the Emails section
+  test.use({ viewport: { width: 1280, height: 1600 } });
+
   const token = jwt();
 
   test('optional e-mails on, then turned off', async ({ page }) => {
