@@ -1743,7 +1743,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   hardware-key proof, a staff login gives a pending token; `e2e-stack/specs/fixtures/hardware-key-proof.ts` plants a
   deterministic key per wallet (Active, placeholder attestation) and turns the token into the proven role token
   through the API's challenge and verification. A green run of those suites does not prove the guided proof in the
-  browser; `hardware-key.spec.ts` covers that.
+  browser; `hardware-key.spec.ts` covers that. The compliance case that logs its staff wallet in through the browser
+  (`/compliance/pending-merges` after a real login) confirms the gate with the stand-in helper and that planted key.
 - **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of the specs under `e2e/`
   that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
   `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,

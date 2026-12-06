@@ -9,7 +9,13 @@ import { withDb } from './db';
 import { FakeHardwareKey, tokenClaims } from './hardware-key-proof';
 import { HARDWARE_KEY_STAFF_WALLETS, HardwareKeyStaffWallet } from './test-data';
 
-export { createFakeHardwareKey, plantHardwareKey, proveAnyStaffSession, tokenClaims } from './hardware-key-proof';
+export {
+  createFakeHardwareKey,
+  deterministicHardwareKey,
+  plantHardwareKey,
+  proveAnyStaffSession,
+  tokenClaims,
+} from './hardware-key-proof';
 export type { FakeHardwareKey } from './hardware-key-proof';
 
 export interface StaffSession {
