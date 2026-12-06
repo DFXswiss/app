@@ -135,8 +135,8 @@ Darunter stehen genau vier Kacheln in einer Reihe: **Paste**, **Enter**, **Conta
 
 **To bank** öffnet nach der DFX-Anmeldung den Verkauf (/sell) als neuen Eintrag im Verlauf; bezahlt wird er über
 dieselbe Zahlungsstrecke wie ein Senden aus der Wallet. Einen Tausch bietet
-die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort steht die Einzahlungsadresse für
-die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
+die Wallet nicht an; auf dem Tausch-Bildschirm bietet sie keine Zahlung an, dort stehen die Einzahlungsadresse und
+der QR-Code der Zahlungsanforderung für die manuelle Überweisung. Während die DFX-Anmeldung läuft, zeigt die Kachel **Opening…**, ist beschäftigt markiert
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
 übernommen. Danach steht sie wieder auf **To bank**.
 

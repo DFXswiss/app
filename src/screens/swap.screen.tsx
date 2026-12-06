@@ -906,7 +906,11 @@ export default function SwapScreen(): JSX.Element {
                       <>
                         {!walletDesign && quoteDisclosure}
 
-                        <PaymentInformationContent info={paymentInfo} infoText={getPaymentInfoString(paymentInfo)} />
+                        <PaymentInformationContent
+                          info={paymentInfo}
+                          infoText={getPaymentInfoString(paymentInfo)}
+                          order="swap"
+                        />
 
                         <SanctionHint />
 

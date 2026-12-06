@@ -276,7 +276,11 @@ jest.mock('../components/payment/address-switch', () => ({
   ),
 }));
 jest.mock('../components/payment/payment-info-sell', () => ({
-  PaymentInformationContent: ({ info }: any) => <div data-testid="payment-info">{info.amount}</div>,
+  PaymentInformationContent: ({ info, order }: any) => (
+    <div data-testid="payment-info" data-order={order}>
+      {info.amount}
+    </div>
+  ),
 }));
 jest.mock('../components/payment/swap-completion', () => {
   const { SwapCompletion } = jest.requireActual('../components/payment/swap-completion');
@@ -697,6 +701,8 @@ describe('SwapScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('input-amount')).toHaveValue('0.1');
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    // The payment block is asked for a swap, so a wallet that pays no swap (passkey) keeps the QR code.
+    expect(screen.getByTestId('payment-info')).toHaveAttribute('data-order', 'swap');
 
     const callsBeforeClear = mockReceiveFor.mock.calls.length;
     await act(async () => {
