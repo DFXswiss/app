@@ -28,6 +28,7 @@ import {
   CloseType,
   useAppHandlingContext,
 } from '../contexts/app-handling.context';
+import { TRADE_RESET } from '../util/app-param-names';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -63,14 +64,15 @@ interface ProviderOptions {
   isWidget?: boolean;
   params?: AppParams;
   closeCallback?: jest.Mock;
+  pathname?: string;
 }
 
-function provider({ isWidget = false, params, closeCallback }: ProviderOptions = {}): JSX.Element {
+function provider({ isWidget = false, params, closeCallback, pathname = '/buy' }: ProviderOptions = {}): JSX.Element {
   return (
     <AppHandlingContextProvider
       isWidget={isWidget}
       params={params}
-      router={fakeRouter()}
+      router={fakeRouter(pathname)}
       closeCallback={closeCallback}
       service={undefined}
     >
@@ -363,6 +365,116 @@ describe('AppHandlingContextProvider', () => {
       expect(mockRouterNavigate).not.toHaveBeenCalled();
     });
 
+    it('consumes a cross-trade marker once, preserves unrelated state and persists the sanitized params', async () => {
+      localStorage.setItem(
+        QUERY_PARAMS_KEY,
+        JSON.stringify({
+          wallet: 'Partner',
+          mode: 'partner',
+          lang: 'de',
+          refcode: 'stored-ref',
+          redirectUri: 'https://partner.example/legacy',
+          blockchain: 'Ethereum',
+          amountIn: '200',
+          amountOut: '0.07',
+          assets: 'ETH,USDC',
+          assetIn: 'CHF',
+          assetOut: 'ETH',
+          paymentMethod: 'Bank',
+          bankAccount: 'stored-account',
+          externalTransactionId: 'old-order',
+          personalIban: 'legacy',
+        }),
+      );
+      window.history.pushState(
+        {},
+        '',
+        `/sell?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}&flags=compact&refcode=url-ref&feature=trade-tabs`,
+      );
+
+      const first = await renderProvider({ pathname: '/sell' });
+
+      expect(ctx.params).toMatchObject({
+        wallet: 'Partner',
+        mode: 'partner',
+        lang: 'de',
+        flags: 'compact',
+        refcode: 'url-ref',
+      });
+      for (const key of Object.keys(TRADE_RESET.appParams) as (keyof AppParams)[]) {
+        expect(ctx.params[key]).toBeUndefined();
+        expect(storedQueryParams()).not.toHaveProperty(key);
+      }
+      expect(storedQueryParams()).toMatchObject({
+        wallet: 'Partner',
+        mode: 'partner',
+        lang: 'de',
+        flags: 'compact',
+        refcode: 'url-ref',
+      });
+      expect(storedQueryParams()).not.toHaveProperty('redirectUri');
+      expect(window.location.search).toBe('?feature=trade-tabs');
+      expect(mockRouterNavigate).toHaveBeenLastCalledWith('/sell?feature=trade-tabs', { replace: true });
+
+      first.unmount();
+      mockRouterNavigate.mockClear();
+      window.history.pushState({}, '', '/sell');
+      await renderProvider({ pathname: '/sell' });
+
+      expect(ctx.params).toMatchObject({
+        wallet: 'Partner',
+        mode: 'partner',
+        lang: 'de',
+        flags: 'compact',
+        refcode: 'url-ref',
+      });
+      for (const key of Object.keys(TRADE_RESET.appParams) as (keyof AppParams)[]) {
+        expect(ctx.params[key]).toBeUndefined();
+      }
+      expect(mockRouterNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not consume the marker outside a standalone trade entry', async () => {
+      localStorage.setItem(
+        QUERY_PARAMS_KEY,
+        JSON.stringify({ wallet: 'Partner', amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' }),
+      );
+      window.history.pushState({}, '', `/?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`);
+
+      await renderProvider({ pathname: '/' });
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' });
+      expect(storedQueryParams()).toMatchObject({ amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' });
+      expect(window.location.search).toBe('');
+    });
+
+    it('consumes a marked standalone trade entry without previously stored params', async () => {
+      window.history.pushState({}, '', `/swap?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`);
+
+      await renderProvider({ pathname: '/swap' });
+
+      for (const key of Object.keys(TRADE_RESET.appParams) as (keyof AppParams)[]) {
+        expect(ctx.params[key]).toBeUndefined();
+        expect(storedQueryParams()).not.toHaveProperty(key);
+      }
+      expect(window.location.search).toBe('');
+      expect(mockRouterNavigate).toHaveBeenCalledWith('/swap', { replace: true });
+    });
+
+    it('leaves stored trade params intact on an ordinary unmarked trade launch', async () => {
+      localStorage.setItem(
+        QUERY_PARAMS_KEY,
+        JSON.stringify({ wallet: 'Partner', amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' }),
+      );
+      window.history.pushState({}, '', '/sell');
+
+      await renderProvider({ pathname: '/sell' });
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' });
+      expect(storedQueryParams()).toMatchObject({ amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' });
+      expect(mockRouterNavigate).not.toHaveBeenCalled();
+    });
+
     it('starts without parameters when neither the URL nor the store has any', async () => {
       await renderProvider();
 
@@ -509,6 +621,18 @@ describe('AppHandlingContextProvider', () => {
       expect(ctx.params).toMatchObject({ wallet: 'Partner', session: 'host-jwt', redirect: '/sell', type: 'Address' });
       expect(ctx.params.personalIban).toBeUndefined();
       expect(ctx.hasSession).toBe(true);
+    });
+
+    it('does not consume a cross-trade marker for a widget', async () => {
+      window.history.pushState({}, '', `/host?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`);
+
+      await renderProvider({
+        isWidget: true,
+        pathname: '/sell',
+        params: { wallet: 'Partner', amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' },
+      });
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', amountIn: '200', assetIn: 'CHF', assetOut: 'ETH' });
     });
 
     it('ignores attributes that are not strings', async () => {
