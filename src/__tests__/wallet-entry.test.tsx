@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { CustodyAssets } from '../components/home/wallet/connect-address';
+import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_PATHS } from '../components/home/wallet/passkey-wallet-routes';
@@ -235,6 +236,16 @@ function RouterLinks({ paths }: { paths: string[] }) {
         <button key={path} onClick={() => navigate(path)}>{`go ${path}`}</button>
       ))}
     </>
+  );
+}
+
+function renderStandaloneAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <WalletDesignProvider enabled>
+        <HomeScreen />
+      </WalletDesignProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -530,6 +541,47 @@ describe('/wallet passkey entry', () => {
 
     fireEvent.click(screen.getByText('cancel-connect'));
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+  });
+
+  it('returns to the standalone home grid after cancelling the passkey connection', () => {
+    const { container } = renderStandaloneAt('/wallet');
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('cancel-connect'));
+
+    expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connect your wallet' })).not.toBeInTheDocument();
+    expect(screen.getByText('Home')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
+  });
+
+  it('shows an open passkey wallet without the sign-in surface on /wallet and its pages', () => {
+    setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' });
+    const wallet = renderStandaloneAt('/wallet');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(screen.queryByRole('heading', { name: 'Connect your wallet' })).not.toBeInTheDocument();
+    expect(document.querySelector('.dfx-wallet-auth')).toBeNull();
+    wallet.unmount();
+
+    const send = renderStandaloneAt('/wallet/send');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(document.querySelector('.dfx-wallet-auth')).toBeNull();
+    send.unmount();
+
+    setOpenPasskey(undefined);
+    renderStandaloneAt('/wallet');
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(document.querySelector('.dfx-wallet-auth')).not.toBeNull();
+    const mount = screen.getByTestId('connect').getAttribute('data-mount');
+
+    // Opening and closing the wallet drops and restores the frame without remounting the connect screen.
+    act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' }));
+    expect(document.querySelector('.dfx-wallet-auth')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Connect your wallet' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', mount);
+    act(() => setOpenPasskey(undefined));
+    expect(document.querySelector('.dfx-wallet-auth')).not.toBeNull();
+    expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', mount);
   });
 
   it('opens mail login, address connect, and the plain home grid', () => {
