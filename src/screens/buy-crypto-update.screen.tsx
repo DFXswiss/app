@@ -16,6 +16,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useGuardedApi } from '../hooks/guarded-api.hook';
+import type { JSX } from 'react';
 
 interface FormData {
   buyCryptoId: string;

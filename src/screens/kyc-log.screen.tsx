@@ -20,6 +20,7 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { toBase64 } from 'src/util/utils';
 import { useGuardedApi } from '../hooks/guarded-api.hook';
+import type { JSX } from 'react';
 
 interface FormData {
   userDataId: string;

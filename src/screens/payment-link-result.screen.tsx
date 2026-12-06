@@ -7,6 +7,7 @@ import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.cont
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 export default function PaymentLinkResultScreen(): JSX.Element {
   const { params, closeServices } = useAppHandlingContext();

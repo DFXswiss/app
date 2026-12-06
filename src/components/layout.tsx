@@ -17,6 +17,7 @@ import { InfoBannerComponent } from './info-banner';
 import { Navigation } from './navigation';
 import { ServiceNoticeBanner } from './service-notice-banner';
 import '../wallet-design.css';
+import type { JSX } from 'react';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {

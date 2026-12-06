@@ -12,6 +12,7 @@ import {
 import { canEditUsedRef, usedRefGroups } from 'src/util/used-ref.util';
 import { RecommendationReset } from './recommendation-reset';
 import { UsedRefEditor } from './used-ref-editor';
+import type { JSX } from 'react';
 
 interface RecommendationPanelProps {
   kycSteps: KycStepInfo[];

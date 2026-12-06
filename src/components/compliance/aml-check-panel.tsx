@@ -17,6 +17,7 @@ import { hasNameCheckUnavailable } from 'src/util/name-check.util';
 import { hasRefUserKycHold } from 'src/util/ref-user-kyc.util';
 import { hasScorechainHighRisk, scorechainHighlightValue, scorechainHold } from 'src/util/scorechain.util';
 import { formatSwissDate } from 'src/util/utils';
+import type { JSX } from 'react';
 
 function callQueueForReason(reason: string | undefined): CallQueue | undefined {
   return reason && (Object.values(CallQueue) as string[]).includes(reason) ? (reason as CallQueue) : undefined;

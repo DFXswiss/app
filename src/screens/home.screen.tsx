@@ -22,6 +22,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { loginTarget } from '../util/login-redirect';
 import { Stack } from '../util/stack';
+import type { JSX } from 'react';
 
 export default function HomeScreen(): JSX.Element {
   const { key, pathname } = useLocation();
@@ -123,9 +124,9 @@ function HomeScreenContent(): JSX.Element {
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   const [pages, setPages] = useState(new Stack<Page>());
-  const connectToRef = useRef<Wallet>();
+  const connectToRef = useRef<Wallet | undefined>(undefined);
   const previousLogin = useRef(isLoggedIn);
-  const closedPasskey = useRef<typeof openPasskey>();
+  const closedPasskey = useRef<typeof openPasskey | undefined>(undefined);
   // A DFX sign-in completed while this wallet page was shown (for example the mail login switched to from
   // the form). It closes the form; a DFX session that already existed when the page opened does not.
   const signedInHere = useRef(false);

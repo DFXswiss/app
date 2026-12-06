@@ -10,6 +10,7 @@ import {
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { toBase64 } from 'src/util/utils';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   limitRequestId: number;

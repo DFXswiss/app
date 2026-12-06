@@ -5,6 +5,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { buildKycLogMessage } from 'src/util/compliance-helpers';
 import { RESET_RECOMMENDATION_STATUS, recommendationResetComment } from 'src/util/recommendation-step.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   userDataId: string;

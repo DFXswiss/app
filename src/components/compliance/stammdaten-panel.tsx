@@ -5,6 +5,7 @@ import { ComplianceUserData, KycFile, KycStepInfo, UserDataDetail } from 'src/ho
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { statusBadge, formatDateTime } from 'src/util/compliance-helpers';
 import { StaffIdentityBlock } from './staff-identity';
+import type { JSX } from 'react';
 
 interface StammdatenPanelProps {
   data: ComplianceUserData;

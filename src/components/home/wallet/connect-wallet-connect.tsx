@@ -16,6 +16,7 @@ import { DeepWallet, useWalletConnect } from '../../../hooks/wallets/wallet-conn
 import { QrCopy } from '../../payment/qr-code';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
+import type { JSX } from 'react';
 
 export default function ConnectWalletConnect(props: ConnectProps): JSX.Element {
   const { connect, signMessage, wallets } = useWalletConnect();

@@ -1,5 +1,6 @@
 import { Asset, Fiat } from '@dfx.swiss/react';
-import { AssetIconVariant, StyledDropdown } from '@dfx.swiss/react-components';
+import { AssetIconVariant } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../react19-dropdowns';
 import React, { useCallback, useMemo } from 'react';
 import { Control, RegisterOptions } from 'react-hook-form';
 import { useLayoutContext } from 'src/contexts/layout.context';

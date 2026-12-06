@@ -6,6 +6,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDate } from 'src/util/utils';
 import { CollapsibleSection } from './collapsible-section';
 import { reviewTabs } from './compliance-review-configs';
+import type { JSX } from 'react';
 
 // Steps without an own review tab — inserted between the last KYC-flow step
 // and DfxApproval in the overview order. AdditionalDocuments is not listed: that step is retired

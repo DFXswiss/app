@@ -4,12 +4,12 @@ import {
   Form,
   StyledButton,
   StyledButtonWidth,
-  StyledDropdown,
   StyledHorizontalStack,
   StyledInput,
   StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../../react19-dropdowns';
 import { useEffect, useState } from 'react';
 import { UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -20,6 +20,7 @@ import { useClipboard } from '../../../hooks/clipboard.hook';
 import { Lnurl } from '../../../util/lnurl';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
+import type { JSX } from 'react';
 
 interface FormData {
   blockchain: Blockchain;

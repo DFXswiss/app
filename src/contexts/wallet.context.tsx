@@ -11,6 +11,7 @@ import { storageGet } from '../util/safe-storage';
 import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
+import type { JSX } from 'react';
 
 export enum WalletType {
   META_MASK = 'MetaMask',

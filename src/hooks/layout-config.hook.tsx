@@ -14,7 +14,7 @@ export function useLayoutOptions({
   onBack,
 }: LayoutConfig): void {
   const { setConfig } = useLayoutConfigContext();
-  const prevConfig = useRef<LayoutConfig>();
+  const prevConfig = useRef<LayoutConfig | undefined>(undefined);
   const onBackRef = useRef(onBack);
   const stableOnBack = useRef(() => onBackRef.current?.());
   onBackRef.current = onBack;

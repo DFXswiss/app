@@ -15,6 +15,7 @@ import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useMergedAccount } from '../../hooks/merged-account.hook';
 import { ErrorHint } from '../error-hint';
+import type { JSX } from 'react';
 
 interface MailEditProps {
   infoText?: string;

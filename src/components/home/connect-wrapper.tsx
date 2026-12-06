@@ -6,6 +6,7 @@ import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
+import type { JSX } from 'react';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));

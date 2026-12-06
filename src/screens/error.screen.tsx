@@ -6,6 +6,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { isChunkLoadError, isEmbedded, reloadOnceForChunkError, reportClientError } from 'src/util/client-error';
 import { useSettingsContext } from '../contexts/settings.context';
+import type { JSX } from 'react';
 
 export default function ErrorScreen(): JSX.Element {
   const { translate } = useSettingsContext();

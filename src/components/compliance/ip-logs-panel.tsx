@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { IpLogInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { boolBadge, formatDateTimeShort } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 interface IpLogsPanelProps {
   ipLogs: IpLogInfo[];

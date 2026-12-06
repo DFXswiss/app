@@ -4,16 +4,17 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
-  StyledDropdown,
   StyledHorizontalStack,
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../react19-dropdowns';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import type { JSX } from 'react';
 
 interface FormData {
   label: string;

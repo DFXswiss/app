@@ -8,13 +8,8 @@ import {
   Utils,
   Validations,
 } from '@dfx.swiss/react';
-import {
-  Form,
-  StyledButton,
-  StyledButtonWidth,
-  StyledDropdown,
-  StyledVerticalStack,
-} from '@dfx.swiss/react-components';
+import { Form, StyledButton, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../react19-dropdowns';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { PaymentMethodDescriptions, PaymentMethodLabels } from 'src/config/labels';

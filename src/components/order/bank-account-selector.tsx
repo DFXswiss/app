@@ -34,7 +34,7 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
   const { width } = useWindowContext();
 
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
-  const requestedCreateIbanRef = useRef<string>();
+  const requestedCreateIbanRef = useRef<string | undefined>(undefined);
   const bankAccountLiveRef = useRef(bankAccount);
   const mountedRef = useRef(true);
   bankAccountLiveRef.current = bankAccount;

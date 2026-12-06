@@ -11,6 +11,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { quoteIsDeactivated } from 'src/dto/realunit.dto';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
+import type { JSX } from 'react';
 
 const CONFIRM_PAYMENT_ROLES = [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE];
 

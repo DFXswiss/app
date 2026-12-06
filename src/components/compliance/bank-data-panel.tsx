@@ -4,6 +4,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { statusBadge } from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
 import { StaffIdentityBlock } from './staff-identity';
+import type { JSX } from 'react';
 
 interface BankDataReviewPanelProps {
   bankDatas: BankDataInfo[];

@@ -12,6 +12,7 @@ import {
   refName,
   statusBadge,
 } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 

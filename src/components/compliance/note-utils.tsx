@@ -1,4 +1,5 @@
 import { Department, UserRole } from '@dfx.swiss/react';
+import type { JSX } from 'react';
 
 const DEPT_BADGE: Record<Department, string> = {
   [Department.SUPPORT]: 'bg-dfxGray-300 text-dfxBlue-800',

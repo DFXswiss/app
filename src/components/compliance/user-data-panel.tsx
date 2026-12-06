@@ -20,6 +20,7 @@ import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName
 import { canManageOnboardingFee } from 'src/util/onboarding-fee.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
+import type { JSX } from 'react';
 
 interface UserDataPanelProps {
   userData: UserDataDetail;

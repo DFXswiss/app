@@ -17,6 +17,7 @@ import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.co
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { blankedAddress } from '../../util/utils';
+import type { JSX } from 'react';
 
 interface SwapCompletionProps {
   paymentInfo: Swap;

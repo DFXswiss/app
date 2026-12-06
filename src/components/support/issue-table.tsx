@@ -11,6 +11,7 @@ import {
   waitTier,
   waitTierBadgeClasses,
 } from 'src/util/support-helpers';
+import type { JSX } from 'react';
 
 // Presentational support-issue table components, extracted verbatim from support-dashboard.screen.tsx so both the
 // DFX support dashboard and the RealUnit-scoped support screen can share them. All are pure/prop-driven; only

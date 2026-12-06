@@ -1,5 +1,6 @@
 import { DfxIcon, IconColor, IconVariant } from '@dfx.swiss/react-components';
 import { useState } from 'react';
+import type { JSX } from 'react';
 
 interface Props {
   title: string;

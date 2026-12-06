@@ -34,6 +34,7 @@ import { PrivateAssetHint } from '../private-asset-hint';
 import { QuoteErrorHint } from '../quote-error-hint';
 import { SanctionHint } from '../sanction-hint';
 import { PaymentInfoContent } from './payment-info-content';
+import type { JSX } from 'react';
 
 export interface PaymentInfoProps {
   className?: string;

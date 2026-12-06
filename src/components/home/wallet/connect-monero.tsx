@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletType } from '../../../contexts/wallet.context';
 import { ConnectProps } from '../connect-shared';
+import type { JSX } from 'react';
 
 const WalletProps = {
   [WalletType.CAKE]: {

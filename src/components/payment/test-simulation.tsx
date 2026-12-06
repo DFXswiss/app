@@ -4,6 +4,7 @@ import { StyledButton, StyledButtonColor, StyledButtonWidth } from '@dfx.swiss/r
 import { useState } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { isTestNetwork } from '../../util/test-network';
+import type { JSX } from 'react';
 
 // One idempotency key per payment intent: the buy's transaction request, its amount and a nonce
 // drawn once per completion screen. A double click or a retry after a timeout on that screen sends

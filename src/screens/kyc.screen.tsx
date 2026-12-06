@@ -59,17 +59,15 @@ import {
   StyledButtonWidth,
   StyledCheckboxRow,
   StyledCollapsible,
-  StyledDropdown,
-  StyledDropdownMultiChoice,
   StyledFileUpload,
   StyledHorizontalStack,
   StyledIconButton,
   StyledInput,
   StyledLink,
   StyledLoadingSpinner,
-  StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown, StyledDropdownMultiChoice, StyledSearchDropdown } from '../components/react19-dropdowns';
 import SumsubWebSdk from '@sumsub/websdk-react';
 import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
 import { isMobile } from 'react-device-detect';
@@ -104,6 +102,7 @@ import {
   normalizeApostrophes,
 } from '../util/validation-rules';
 import { IframeMessageType } from './kyc-redirect.screen';
+import type { JSX } from 'react';
 
 enum Mode {
   KYC = 'KYC',
@@ -147,7 +146,7 @@ export default function KycScreen(): JSX.Element {
   const { isInitialized, params } = useAppHandlingContext();
   // a session or launch credentials from the link are applied once the wallet context is initialized
   const { isInitialized: isWalletInitialized } = useWalletContext();
-  const reloadedForAccount = useRef<number>();
+  const reloadedForAccount = useRef<number | undefined>(undefined);
   const wasWalletInitialized = useRef(false);
 
   const paramKycCode = new URLSearchParams(search).get('code');
@@ -745,7 +744,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 }
 
 interface EditProps {
-  rootRef: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
   mode: Mode;
   code: string;
   isLoading: boolean;

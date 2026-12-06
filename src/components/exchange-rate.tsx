@@ -13,6 +13,7 @@ import { ReactNode } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { ReactComponent as PathArrow } from '../static/assets/path-arrow.svg';
+import type { JSX } from 'react';
 
 interface ExchangeRateProps {
   exchangeRate: number;

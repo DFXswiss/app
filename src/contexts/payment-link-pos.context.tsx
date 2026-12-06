@@ -9,6 +9,7 @@ import {
 } from 'src/dto/payment-link.dto';
 import { Lnurl } from 'src/util/lnurl';
 import { fetchJson, url } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface PaymentPosContextType {
   isLoading: boolean;

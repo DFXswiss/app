@@ -2,6 +2,7 @@ import { Blockchain, SellAddressCheckResult, useAuthContext, useSell } from '@df
 import { IconColor, StyledInfoText } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
+import type { JSX } from 'react';
 
 interface SellAddressCheckHintProps {
   blockchain?: Blockchain;

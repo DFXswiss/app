@@ -13,6 +13,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 import { typeLabel, visibleDepartmentsForRole } from 'src/util/support-helpers';
 import { countOpenIssueGroups, groupOpenIssues } from 'src/util/support-stats';
+import type { JSX } from 'react';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
 // 'limit' is a dedicated view of the open limit-increase requests (same open states, same
@@ -72,7 +73,7 @@ export default function SupportDashboardScreen(): JSX.Element {
   });
 
   const [searchQuery, setSearchQuery] = useState('');
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const openLoadGen = useRef(0);
   const limitLoadGen = useRef(0);
 

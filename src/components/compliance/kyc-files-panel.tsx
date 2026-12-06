@@ -1,4 +1,5 @@
 import { KycFile } from 'src/hooks/compliance.hook';
+import type { JSX } from 'react';
 
 interface KycFilesPanelProps {
   kycFiles: KycFile[];

@@ -20,6 +20,7 @@ import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../ut
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import ConnectMailCode from './connect-mail-code';
+import type { JSX } from 'react';
 
 interface FormData {
   mail: string;

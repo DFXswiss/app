@@ -12,6 +12,7 @@ import {
   VirtualIbanInfo,
 } from 'src/hooks/compliance.hook';
 import { boolBadge, formatDate, statusBadge } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 interface ColumnDef<T> {
   header: string;

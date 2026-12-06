@@ -1,6 +1,7 @@
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 export default function DashboardScreen(): JSX.Element {
   useAdminGuard();

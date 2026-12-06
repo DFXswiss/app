@@ -32,6 +32,7 @@ import { useClipboard } from '../hooks/clipboard.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import type { JSX } from 'react';
 
 const IOS_AUTHENTICATOR_URL = 'https://apps.apple.com/de/app/google-authenticator/id388497605';
 const ANDROID_AUTHENTICATOR_URL =

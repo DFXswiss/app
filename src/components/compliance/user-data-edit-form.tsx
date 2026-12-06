@@ -13,6 +13,7 @@ import {
   UserDataEditValues,
 } from 'src/util/user-data-edit.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 // The API answers 404 while its switch userDataOperatorMutation is off.
 const OPERATOR_MUTATION_DISABLED = 'Editing personal data is not enabled on this environment yet.';

@@ -29,7 +29,6 @@ import {
   StyledDataTable,
   StyledDataTableExpandableRow,
   StyledDataTableRow,
-  StyledDropdown,
   StyledHorizontalStack,
   StyledIconButton,
   StyledInfoText,
@@ -39,6 +38,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -70,6 +70,7 @@ import { TransferMethodInfo, Wallet } from 'src/util/payment-link-wallet';
 import { blankedAddress, formatAmountForDisplay, formatLocationAddress, formatUnits } from 'src/util/utils';
 import { AppStoreBadge } from '../components/app-store-badge';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 interface FormData {
   paymentStandard: PaymentStandard;

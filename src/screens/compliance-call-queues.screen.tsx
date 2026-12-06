@@ -9,6 +9,7 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { callQueueLabel } from 'src/util/call-queue.util';
+import type { JSX } from 'react';
 
 export default function ComplianceCallQueuesScreen(): JSX.Element {
   useComplianceGuard();

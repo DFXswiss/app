@@ -47,6 +47,7 @@ import {
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
+import type { JSX } from 'react';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error';
 type WelcomeOrigin = 'choice' | 'unknown';
@@ -121,7 +122,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // True after the commit that removes this component. setView and setBusy are skipped only then.
   const unmountedRef = useRef(false);
   // The ceremony that is running was given up. Its result is wiped and its error is not shown.

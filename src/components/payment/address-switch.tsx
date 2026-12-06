@@ -1,5 +1,6 @@
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledHorizontalStack } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../../contexts/settings.context';
+import type { JSX } from 'react';
 
 export function AddressSwitch({ onClose }: { onClose: (confirm: boolean) => void }): JSX.Element {
   const { translate } = useSettingsContext();

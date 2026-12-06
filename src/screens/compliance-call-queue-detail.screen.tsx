@@ -21,6 +21,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { canResetBuyCryptoAmlForReview } from 'src/util/buy-crypto-reset.util';
 import { callQueueLabel, DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
+import type { JSX } from 'react';
 
 type CheckDateField =
   'phoneCallCheckDate' | 'phoneCallIpCheckDate' | 'phoneCallIpCountryCheckDate' | 'phoneCallExternalAccountCheckDate';

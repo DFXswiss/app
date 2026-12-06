@@ -7,12 +7,11 @@ import {
   StyledButtonColor,
   StyledDataTable,
   StyledDataTableRow,
-  StyledDropdown,
-  StyledDropdownMultiChoice,
   StyledIconButton,
   StyledSpacer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown, StyledDropdownMultiChoice } from './react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -42,7 +41,7 @@ interface FormData {
 const equalKeys = (a: TransactionFilterKey[] | undefined, b: TransactionFilterKey[] | undefined) =>
   !(a || b) || (a && b && a.length === b.length && a.every((v) => b.includes(v)));
 
-export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTMLDivElement> }) {
+export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTMLDivElement | null> }) {
   const { filterCT, keyCT, generateKeyCT, deleteKeyCT, updateFilterCT } = useUserContext();
   const { lang } = useAppParams();
   const { translate } = useSettingsContext();

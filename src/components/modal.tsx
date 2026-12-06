@@ -1,6 +1,7 @@
 import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import type { JSX } from 'react';
 
 interface ModalProps extends PropsWithChildren {
   isOpen: boolean;
@@ -21,7 +22,7 @@ export function Modal({
   const [mounted, setMounted] = useState(false);
   const [topOffset, setTopOffset] = useState(0);
   const { modalRootRef, rootRef } = useLayoutContext();
-  const observerRef = useRef<ResizeObserver>();
+  const observerRef = useRef<ResizeObserver | undefined>(undefined);
 
   useEffect(() => {
     setMounted(true);

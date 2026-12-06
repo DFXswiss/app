@@ -37,15 +37,14 @@ import {
   StyledDataTable,
   StyledDataTableExpandableRow,
   StyledDataTableRow,
-  StyledDropdown,
   StyledHorizontalStack,
   StyledIconButton,
   StyledInput,
   StyledLink,
   StyledLoadingSpinner,
-  StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown, StyledSearchDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -67,6 +66,7 @@ import { getStoredPaymentDetailErrorMessage } from '../util/personal-iban';
 import { canOpenInvoice, revealInvoicePdf } from '../util/transaction-invoice';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from '../util/utils';
 import { ZipValidation } from '../util/validation-rules';
+import type { JSX } from 'react';
 
 export enum ExportType {
   COMPACT = 'Compact',
@@ -329,7 +329,7 @@ function TransactionRefund({ setError }: TransactionRefundProps): JSX.Element {
   const { isLoggedIn } = useSessionContext();
   const { getTransactionByUid, getTransactionRefund, setTransactionRefundTarget } = useTransaction();
   const { getRefund, setRefund } = useTransactionGuest();
-  const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const refetchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [isLoading, setIsLoading] = useState(false);
   const [refundDetails, setRefundDetails] = useState<RefundDetails>();

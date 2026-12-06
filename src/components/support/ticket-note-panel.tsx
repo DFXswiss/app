@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { NoteComposer } from 'src/components/compliance/note-composer';
+import type { JSX } from 'react';
 
 export interface TicketNoteDraft {
   text: string;

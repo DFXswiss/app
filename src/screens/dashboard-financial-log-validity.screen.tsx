@@ -19,6 +19,7 @@ import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { parseLocalDateTime } from 'src/util/local-date-time.util';
 import { useGuardedApi } from '../hooks/guarded-api.hook';
+import type { JSX } from 'react';
 
 interface IdFormData {
   id: string;
@@ -76,7 +77,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   const [idLoading, setIdLoading] = useState(false);
   const [idError, setIdError] = useState<string>();
   const [idSuccess, setIdSuccess] = useState<string>();
-  const idSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const idSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mountedRef = useRef(false);
 
   const idRules = Utils.createRules({
@@ -140,7 +141,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   const [rangeLoading, setRangeLoading] = useState(false);
   const [rangeError, setRangeError] = useState<string>();
   const [rangeSuccess, setRangeSuccess] = useState<string>();
-  const rangeSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const rangeSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;

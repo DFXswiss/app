@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { BankTxInfo } from 'src/hooks/compliance.hook';
+import type { JSX } from 'react';
 
 interface Props {
   bankTxs: BankTxInfo[];

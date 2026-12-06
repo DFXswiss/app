@@ -1,6 +1,7 @@
 import { CopyButton } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
 import QRCode from 'react-qr-code';
+import type { JSX } from 'react';
 
 interface QrCopyProps {
   data: string;

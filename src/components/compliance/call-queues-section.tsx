@@ -3,6 +3,7 @@ import { CallQueueSummaryEntry } from '@dfx.swiss/react';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { callQueueLabel } from 'src/util/call-queue.util';
 import { CollapsibleSection } from './collapsible-section';
+import type { JSX } from 'react';
 
 interface Props {
   entries: CallQueueSummaryEntry[];

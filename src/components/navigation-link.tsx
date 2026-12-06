@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { DfxIcon, IconColor, IconVariant, StyledLink } from '@dfx.swiss/react-components';
 import { HTMLAttributeAnchorTarget } from 'react';
 import { useNavigation } from '../hooks/navigation.hook';

@@ -24,6 +24,7 @@ import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import type { JSX } from 'react';
 
 export function useKycStepIcon() {
   const { translate } = useSettingsContext();

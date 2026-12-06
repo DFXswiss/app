@@ -4,10 +4,10 @@ import {
   SpinnerSize,
   StyledButton,
   StyledButtonWidth,
-  StyledDropdown,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../../react19-dropdowns';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
@@ -22,6 +22,7 @@ import { useReportDisplayedError } from 'src/hooks/report-displayed-error.hook';
 import { KnownRejectionType } from 'src/util/known-rejections';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { sortAddressesByBlockchain } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export const CustodyAssets = ['ZCHF', 'FPS', 'DEPSPresale'];
 
@@ -49,7 +50,7 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
   const [error, setError] = useState<string>();
   const [switchError, setSwitchError] = useState<{ message: string; isRejection: boolean }>();
   useReportDisplayedError(switchError?.isRejection ? switchError.message : undefined, KnownRejectionType);
-  const attemptedAddress = useRef<string>();
+  const attemptedAddress = useRef<string | undefined>(undefined);
 
   const isCustodySignup = !hasAddress && CustodyAssets.includes(assetOut ?? '');
 

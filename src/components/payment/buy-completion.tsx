@@ -17,6 +17,7 @@ import { useSettingsContext } from '../../contexts/settings.context';
 import { useNavigation } from '../../hooks/navigation.hook';
 import { MailEdit } from '../edit/mail.edit';
 import { SimulatePayment } from './test-simulation';
+import type { JSX } from 'react';
 
 interface BuyCompletionProps {
   user?: User;

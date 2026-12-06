@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { ErrorHint } from '../error-hint';
+import type { JSX } from 'react';
 
 interface FormData {
   label: string;

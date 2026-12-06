@@ -7,6 +7,7 @@ import { SupportIssueInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 export default function ComplianceSupportIssueScreen(): JSX.Element {
   useComplianceGuard();

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
+import type { JSX } from 'react';
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
 export const PASSKEY_CARD_BACKGROUND = {

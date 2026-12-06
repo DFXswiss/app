@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { TransactionInfo } from 'src/hooks/compliance.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 interface Props {
   transactions: TransactionInfo[];

@@ -17,6 +17,7 @@ import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import useVirtualIban from '../hooks/virtual-iban.hook';
+import type { JSX } from 'react';
 
 enum Status {
   INITIAL = 'INITIAL',

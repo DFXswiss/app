@@ -1,4 +1,5 @@
 import { UserDataDetail } from 'src/hooks/compliance.hook';
+import type { JSX } from 'react';
 
 interface Props {
   userData: UserDataDetail;

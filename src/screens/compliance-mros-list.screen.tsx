@@ -9,6 +9,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { mrosStatusBadge } from 'src/util/compliance-helpers';
 import { formatSwissDateTime } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function ComplianceMrosListScreen(): JSX.Element {
   useComplianceGuard();

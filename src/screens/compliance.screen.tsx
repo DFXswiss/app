@@ -33,6 +33,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { cacheBankTx } from 'src/util/bank-tx-cache';
 import { formatSwissDate } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface FormData {
   key: string;

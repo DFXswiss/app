@@ -5,6 +5,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { KycFileYearlyStats, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 type KycYearDataKey = keyof Omit<KycFileYearlyStats, 'year'>;
 

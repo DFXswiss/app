@@ -4,6 +4,7 @@ import { ErrorHint } from 'src/components/error-hint';
 import { OPERATOR_RISK_STATUSES, OperatorRiskStatus, useRiskStatus } from 'src/hooks/risk-status.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

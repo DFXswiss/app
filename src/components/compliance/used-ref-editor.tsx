@@ -6,6 +6,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { USED_REF_PATTERN, useUsedRef } from 'src/hooks/used-ref.hook';
 import { usedRefGroups } from 'src/util/used-ref.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   userDataId: string;

@@ -57,6 +57,7 @@ import {
   isVerifiedYapealPersonalIbanResponse,
   personalIbanMismatchSentence,
 } from '../util/personal-iban';
+import type { JSX } from 'react';
 
 export default function BuyInfoScreen(): JSX.Element {
   useAddressGuard();

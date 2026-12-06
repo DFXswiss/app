@@ -11,6 +11,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 import { CODE_KIND_LABEL, REVIEW_STATUS_LABEL } from 'src/util/referral-labels';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
+import type { JSX } from 'react';
 
 type ReferralAction = 'approve' | 'reject' | 'manualPrize';
 

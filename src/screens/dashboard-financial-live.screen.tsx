@@ -8,6 +8,7 @@ import { useDashboard } from 'src/hooks/dashboard.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { formatChfOrDash, formatSwissDateTimeWithSeconds } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function DashboardFinancialLiveScreen(): JSX.Element {
   useAdminGuard();

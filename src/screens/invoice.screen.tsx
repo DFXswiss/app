@@ -26,6 +26,7 @@ import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { fetchJson, relativeUrl, url } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface FormData {
   recipient: string;

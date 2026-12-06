@@ -17,6 +17,7 @@ import {
 } from 'src/dto/realunit.dto';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
 import { Timeframe } from 'src/util/chart';
+import type { JSX } from 'react';
 
 const RealunitContext = createContext<RealunitContextInterface>(undefined as any);
 

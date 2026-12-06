@@ -4,6 +4,7 @@ import { MdEditSquare } from 'react-icons/md';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import type { JSX } from 'react';
 
 const EUR_IBAN_NOTICE_EXPIRES = new Date('2026-02-03');
 

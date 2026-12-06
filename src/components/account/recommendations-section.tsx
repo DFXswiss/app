@@ -26,6 +26,7 @@ import {
 } from 'src/dto/recommendation.dto';
 import useRecommendation from 'src/hooks/recommendation.hook';
 import { blankedAddress, formatSwissDate, partition, url } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface RecommendationFormData {
   recommendedAlias: string;

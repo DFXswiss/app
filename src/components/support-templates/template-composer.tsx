@@ -3,6 +3,7 @@ import { TEMPLATE_NAME_MAX_LENGTH, TemplateContents, useTemplates } from 'src/ho
 import { BilingualContentEditor, BilingualContentEditorHandle } from './bilingual-content-editor';
 import { CharRemainingHint } from './char-remaining-hint';
 import { TokenPickerPanel } from './token-picker-panel';
+import type { JSX } from 'react';
 
 interface Props {
   onCreated: () => void;

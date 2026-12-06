@@ -16,6 +16,7 @@ import { KycFileListEntry, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import type { JSX } from 'react';
 
 export default function ComplianceKycFilesScreen(): JSX.Element {
   useComplianceGuard();

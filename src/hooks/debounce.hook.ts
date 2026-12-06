@@ -3,7 +3,7 @@ import { deepEqual } from 'src/util/utils';
 
 export default function useDebounce<T>(value?: T, delay?: number): T | undefined {
   const [debouncedValue, setDebouncedValue] = useState<T>();
-  const previousValue = useRef<T>();
+  const previousValue = useRef<T | undefined>(undefined);
 
   useEffect(() => {
     // Only set timer if value has actually changed (deep equality)

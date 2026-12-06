@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { JSX } from 'react';
 
 function formatAge(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

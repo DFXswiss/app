@@ -23,6 +23,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { isPendingChargebackNavState, mapRefundApiError, PendingChargebackNavState } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
+import type { JSX } from 'react';
 
 interface FormData {
   iban: string;

@@ -6,12 +6,11 @@ import {
   IconVariant,
   StyledButton,
   StyledButtonWidth,
-  StyledDropdown,
   StyledHorizontalStack,
   StyledInput,
-  StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown, StyledSearchDropdown } from '../components/react19-dropdowns';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
@@ -22,6 +21,7 @@ import { todayAsString } from 'src/util/compliance-helpers';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useAdminGuard } from '../hooks/guard.hook';
 import { useGuardedApi } from '../hooks/guarded-api.hook';
+import type { JSX } from 'react';
 
 enum CreditDebitIndicator {
   CRDT = 'CRDT',

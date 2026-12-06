@@ -14,6 +14,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { carriesLogin, isDeletedSessionAddress, shouldHoldForUser } from 'src/util/deleted-address';
 import { loginTarget } from 'src/util/login-redirect';
 import { relativeUrl } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface DeletedAddressGateProps extends PropsWithChildren {
   router: Router;

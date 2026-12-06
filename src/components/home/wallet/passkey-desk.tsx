@@ -75,6 +75,7 @@ import {
 } from './passkey-wallet-routes';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
+import type { JSX } from 'react';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -151,7 +152,7 @@ export interface PasskeyDeskProps {
   history?: PasskeyHistory;
   receiveError?: ReceiveFamily;
   send?: SendPayment;
-  scrollRef?: RefObject<HTMLDivElement>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -216,7 +217,7 @@ export default function PasskeyDesk({
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
   // The source whose answers the chart cache holds; a newer source starts without them.
-  const cachedSource = useRef<ChartSource>();
+  const cachedSource = useRef<ChartSource | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
@@ -231,18 +232,18 @@ export default function PasskeyDesk({
   const [account, setAccount] = useState<BitcoinAccount>();
   const busyRef = useRef(false);
   const mounted = useRef(false);
-  const sheetRef = useRef<typeof sheet>();
-  const sheetSession = useRef<OpenPasskey>();
+  const sheetRef = useRef<typeof sheet | undefined>(undefined);
+  const sheetSession = useRef<OpenPasskey | undefined>(undefined);
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
   const wordsGeneration = useRef(0);
-  const wordsKeys = useRef<KeyRing>();
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const wordsKeys = useRef<KeyRing | undefined>(undefined);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
   // Alias sign-in already started for this old bank URL and passkey. A choice click is not recorded.
-  const aliasAttempt = useRef<string>();
+  const aliasAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;

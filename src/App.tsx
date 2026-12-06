@@ -19,6 +19,7 @@ import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
+import type { JSX } from 'react';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 
@@ -747,7 +748,7 @@ interface AppProps {
 }
 
 function App({ routerFactory, params }: AppProps) {
-  const routerRef = useRef<Router>();
+  const routerRef = useRef<Router | undefined>(undefined);
   if (!routerRef.current) {
     routerRef.current = routerFactory(Routes);
   }

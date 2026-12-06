@@ -16,6 +16,7 @@ import { FileTypeLabels } from 'src/config/labels';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { handleOpenFile } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function KycFileScreen(): JSX.Element {
   const { translate } = useSettingsContext();

@@ -1,4 +1,5 @@
 import { COMPOSER_SECTIONS, TokenSource } from 'src/util/template-placeholders';
+import type { JSX } from 'react';
 
 interface Props {
   onInsert: (key: string) => void;

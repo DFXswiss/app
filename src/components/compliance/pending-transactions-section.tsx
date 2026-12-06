@@ -3,6 +3,7 @@ import { PendingTransactionInfo } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDate } from 'src/util/utils';
 import { CollapsibleSection } from './collapsible-section';
+import type { JSX } from 'react';
 
 interface Props {
   entries: PendingTransactionInfo[];

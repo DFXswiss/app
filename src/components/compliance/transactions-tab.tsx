@@ -17,6 +17,7 @@ import {
 } from 'src/hooks/compliance.hook';
 import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } from 'src/util/compliance-helpers';
 import { PdfLang } from 'src/util/pdf/support-pdf-common';
+import type { JSX } from 'react';
 
 interface TransactionsTableProps {
   transactions: TransactionInfo[];

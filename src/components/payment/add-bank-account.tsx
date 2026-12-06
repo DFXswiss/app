@@ -24,6 +24,7 @@ import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useNavigation } from '../../hooks/navigation.hook';
 import { ErrorHint } from '../error-hint';
+import type { JSX } from 'react';
 
 interface AddBankAccountProps {
   onSubmit: (bankAccount: BankAccount) => void;

@@ -8,11 +8,11 @@ import {
   StyledButtonWidth,
   StyledDataTable,
   StyledDataTableRow,
-  StyledDropdown,
   StyledFileUpload,
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { JsonRpcProvider, TransactionResponse } from 'ethers';
 import { useEffect, useState } from 'react';
@@ -25,6 +25,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useWeb3 } from 'src/hooks/web3.hook';
 import { blankedAddress, readFileAsText } from 'src/util/utils';
 import { useGuardedApi } from '../hooks/guarded-api.hook';
+import type { JSX } from 'react';
 
 const availableBlockchains = [
   Blockchain.ETHEREUM,

@@ -31,6 +31,7 @@ import { writeDraft } from 'src/util/support-draft';
 import { detectPlaceholders, requiresArraySelection, resolvePlaceholders } from 'src/util/template-placeholders';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -45,7 +46,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>();
-  const loadErrorTicketIdRef = useRef<string>();
+  const loadErrorTicketIdRef = useRef<string | undefined>(undefined);
   const [actionError, setActionError] = useState<string>();
   const [issueData, setIssueData] = useState<SupportIssueInternalData>();
   const [messages, setMessages] = useState<SupportMessageInfo[]>([]);

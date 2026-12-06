@@ -17,6 +17,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useScorechain } from 'src/hooks/scorechain.hook';
 import { boolBadge, formatDateTime } from 'src/util/compliance-helpers';
 import { isSentinelSeverity, parseScorechainHighlight, screeningMatchesHighlight } from 'src/util/scorechain.util';
+import type { JSX } from 'react';
 
 // Risk-band text colors. Sentinels (NoCoverage/NotFound/NotSupported) are handled separately as neutral.
 const severityTextColors: Record<string, string> = {

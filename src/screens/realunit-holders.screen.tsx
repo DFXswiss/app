@@ -15,6 +15,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
 import { blankedAddress } from 'src/util/utils';
+import type { JSX } from 'react';
 
 const emptyPageInfo: PageInfo = {
   hasNextPage: false,

@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useIframe } from '../hooks/iframe.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import type { JSX } from 'react';
 
 export const IframeMessageType = 'dfx-iframe-message';
 

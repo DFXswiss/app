@@ -7,6 +7,7 @@ import { FinancialChangesEntry, RefRewardRecipient } from 'src/dto/dashboard.dto
 import { useDashboard } from 'src/hooks/dashboard.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 const baseOptions: ApexOptions = {
   chart: { type: 'area', toolbar: { show: true, offsetY: -5 }, zoom: { enabled: true }, background: '0' },

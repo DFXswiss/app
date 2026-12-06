@@ -3,6 +3,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { BankTxInfo, ComplianceUserData, CryptoInputInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 import { formatDateTime } from 'src/util/compliance-helpers';
 import { isDelivered, isReturnedToSender } from 'src/util/transaction-return.util';
+import type { JSX } from 'react';
 
 interface Props {
   data: ComplianceUserData;

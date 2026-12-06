@@ -15,6 +15,7 @@ import { formatDateTime } from 'src/util/compliance-helpers';
 import { BilingualContentEditor, BilingualContentEditorHandle } from './bilingual-content-editor';
 import { CharRemainingHint } from './char-remaining-hint';
 import { TokenPickerPanel } from './token-picker-panel';
+import type { JSX } from 'react';
 
 interface Props {
   templates: SupportIssueTemplateInfo[];

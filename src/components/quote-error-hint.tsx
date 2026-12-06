@@ -12,6 +12,7 @@ import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
 import { AlreadyVerifiedLink } from './already-verified-link';
+import type { JSX } from 'react';
 
 export function QuoteErrorHint({
   type,

@@ -26,14 +26,13 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
-  StyledDropdown,
   StyledHorizontalStack,
   StyledInput,
   StyledLink,
   StyledLoadingSpinner,
-  StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown, StyledSearchDropdown } from '../components/react19-dropdowns';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { BankAccountSelector } from 'src/components/order/bank-account-selector';
@@ -66,6 +65,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 import { getKycErrorFromMessage } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
+import type { JSX } from 'react';
 
 enum Side {
   SPEND = 'SPEND',
@@ -164,8 +164,8 @@ export default function SellScreen(): JSX.Element {
   const selectedTargetAmount = useWatch({ control, name: 'targetAmount' });
   const selectedAddress = useWatch({ control, name: 'address' });
 
-  const previousAmountRef = useRef<string>();
-  const previousTargetAmountRef = useRef<string>();
+  const previousAmountRef = useRef<string | undefined>(undefined);
+  const previousTargetAmountRef = useRef<string | undefined>(undefined);
   const spendClearedByUserRef = useRef(false);
   const targetClearedByUserRef = useRef(false);
   const isExactPriceWriteRef = useRef(false);

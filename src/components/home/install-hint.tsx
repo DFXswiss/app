@@ -3,6 +3,7 @@ import { isMobile } from 'react-device-detect';
 import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
+import type { JSX } from 'react';
 
 export function InstallHint({ type, onConfirm }: { type: WalletType; onConfirm: () => void }): JSX.Element {
   // passkey installs nothing: the platform sheet opens from the tile itself

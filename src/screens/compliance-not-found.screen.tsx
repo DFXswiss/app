@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 // Catch-all for every unknown path below /compliance. Without it such a URL matches no route at all,
 // so the router falls back to its errorElement — a screen that runs outside every guard and leaves the

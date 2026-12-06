@@ -22,6 +22,7 @@ import {
   UserNodeData,
 } from 'src/util/recommendation-graph.util';
 import { formatSwissDate } from 'src/util/utils';
+import type { JSX } from 'react';
 
 const NEIGHBOR_PAGE_SIZE = 25;
 

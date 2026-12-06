@@ -7,6 +7,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { useUserDataOperatorMerge } from 'src/hooks/user-data-operator-merge.hook';
 import { MergeAccount, planAccountMerge, VERIFIED_NAME_MISMATCH } from 'src/util/account-merge.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

@@ -14,6 +14,7 @@ import { getStoredPaymentDetailErrorMessage } from 'src/util/personal-iban';
 import { revealInvoicePdf } from 'src/util/transaction-invoice';
 import { ErrorHint } from '../error-hint';
 import { QrBasic } from './qr-code';
+import type { JSX } from 'react';
 
 interface GiroCodeProps {
   /** When absent, the QR image is unavailable (fail-closed rewrite) but the PDF invoice stays available. */

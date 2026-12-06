@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import type { JSX } from 'react';
 
 interface PasskeyWalletPageProps {
   // Already translated. Accessible page name and the start of the document title.

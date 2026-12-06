@@ -1,6 +1,7 @@
 import { StyledButton, StyledButtonColor, StyledButtonWidth } from '@dfx.swiss/react-components';
 import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import type { JSX } from 'react';
 
 interface ConfirmDialogProps {
   isOpen: boolean;

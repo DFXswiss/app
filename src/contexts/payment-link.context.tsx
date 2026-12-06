@@ -42,6 +42,7 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
+import type { JSX } from 'react';
 
 async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
   const apiUrl = url({
@@ -129,7 +130,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
 
-  const callbackUrl = useRef<string>();
+  const callbackUrl = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     fetchPaymentStandards()

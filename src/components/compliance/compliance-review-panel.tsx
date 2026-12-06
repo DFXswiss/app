@@ -5,6 +5,7 @@ import { extractLegalEntity, statusBadge, todayAsString } from 'src/util/complia
 import { formatSwissDate } from 'src/util/utils';
 import { CheckItemConfig } from './compliance-review-configs';
 import { StaffIdentityBlock } from './staff-identity';
+import type { JSX } from 'react';
 
 type DecisionValue = '' | 'Akzeptiert' | 'Abgelehnt';
 

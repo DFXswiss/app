@@ -21,6 +21,7 @@ import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { withEveryBankAccount } from 'src/util/kundengelder-accounts';
 import { downloadCsv, toSemicolonCsv } from 'src/util/semicolon-csv';
+import type { JSX } from 'react';
 
 const CSV_HEADERS = ['Account', 'AccountKey', 'Line', 'Currency', 'Count', 'Amount', 'AmountChf'];
 const SHEET_CSV_HEADERS = ['Account', 'AccountNo', 'Side', 'Date', 'Label', 'Amount', 'Currency', 'Kontrolle'];

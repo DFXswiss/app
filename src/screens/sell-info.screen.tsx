@@ -47,6 +47,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 export default function SellInfoScreen(): JSX.Element {
   useAddressGuard();

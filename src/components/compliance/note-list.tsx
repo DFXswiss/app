@@ -5,6 +5,7 @@ import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { SupportNoteInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { formatDateTime } from 'src/util/compliance-helpers';
 import { deptBadge } from './note-utils';
+import type { JSX } from 'react';
 
 interface Props {
   notes: SupportNoteInfo[];

@@ -18,11 +18,10 @@ import {
   SpinnerSize,
   StyledButton,
   StyledButtonWidth,
-  StyledDropdown,
-  StyledDropdownMultiChoice,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown, StyledDropdownMultiChoice } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -43,6 +42,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { blankedAddress, sortAddressesByBlockchain } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface FormData {
   language: Language;
@@ -73,7 +73,7 @@ const OverlayHeader: { [key in OverlayType]: string } = {
 
 function useSavedFlash(): [boolean, () => void] {
   const [visible, setVisible] = useState(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>();
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     return () => {

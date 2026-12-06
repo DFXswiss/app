@@ -2,6 +2,7 @@ import { StyledButton, StyledButtonColor, StyledButtonSize, StyledButtonWidth } 
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
+import type { JSX } from 'react';
 
 interface BuyLimitPanelProps {
   translate: (ns: string, key: string) => string;

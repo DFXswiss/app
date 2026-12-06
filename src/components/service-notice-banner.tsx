@@ -2,6 +2,7 @@ import { IconColor, StyledInfoText, StyledInfoTextSize } from '@dfx.swiss/react-
 import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { useSettingsContext } from '../contexts/settings.context';
+import type { JSX } from 'react';
 
 // Sell and swap send crypto to a deposit address, so only these pages show the notice.
 // The router matches paths without regard to case or trailing slashes, so the pattern does too.

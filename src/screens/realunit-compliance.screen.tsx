@@ -16,6 +16,7 @@ import {
   isBalanceFilter,
   isInsiderFilter,
 } from 'src/util/realunit-customer-filter';
+import type { JSX } from 'react';
 
 type PendingConfirm = { type: 'row'; id: number } | { type: 'all' };
 
@@ -36,10 +37,10 @@ export default function RealunitComplianceScreen(): JSX.Element {
   const [batch, setBatch] = useState<RealUnitNameCheckBatchDto>();
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>();
   const [isConfirming, setIsConfirming] = useState(false);
-  const lastSearchKeyRef = useRef<string | undefined>();
+  const lastSearchKeyRef = useRef<string | undefined>(undefined);
   const listRequestedRef = useRef(false);
   const listLoadGenerationRef = useRef(0);
-  const pollRef = useRef<ReturnType<typeof setInterval>>();
+  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const pollInFlightRef = useRef(false);
   const pollGenerationRef = useRef(0);
 

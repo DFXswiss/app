@@ -1,6 +1,7 @@
 import { SupportNoteInfo } from 'src/hooks/compliance.hook';
 import { NoteComposer } from './note-composer';
 import { NoteList } from './note-list';
+import type { JSX } from 'react';
 
 interface Props {
   notes: SupportNoteInfo[];

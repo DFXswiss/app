@@ -10,6 +10,7 @@ import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
+import type { JSX } from 'react';
 
 const thClass = 'px-3 py-2 text-left text-xs font-semibold text-dfxBlue-800 whitespace-nowrap bg-dfxGray-300';
 const tdClass = 'px-3 py-2 text-left text-sm text-dfxBlue-800 whitespace-nowrap';

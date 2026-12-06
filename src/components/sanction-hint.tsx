@@ -1,6 +1,7 @@
 import { useUserContext } from '@dfx.swiss/react';
 import { IconColor, StyledInfoText } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
+import type { JSX } from 'react';
 
 export function SanctionHint(): JSX.Element {
   const { translate } = useSettingsContext();

@@ -5,6 +5,7 @@ import { type AccountAccessInfo, useAccountAccess } from 'src/hooks/account-acce
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { canManageAccountAccess, isOnboardingIncomplete, VIP_ROLE } from 'src/util/account-access.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

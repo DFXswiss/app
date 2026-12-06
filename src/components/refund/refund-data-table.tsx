@@ -2,6 +2,7 @@ import { Utils } from '@dfx.swiss/react';
 import { AlignContent, StyledDataTable, StyledDataTableRow } from '@dfx.swiss/react-components';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionRefundData } from 'src/hooks/compliance.hook';
+import type { JSX } from 'react';
 
 interface RefundDataTableProps {
   readonly refundData: TransactionRefundData;

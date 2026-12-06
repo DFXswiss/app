@@ -6,6 +6,7 @@ import { ErrorHint } from 'src/components/error-hint';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { SupportIssueTemplateInfo, useTemplateOnlyOwn, useTemplates } from 'src/hooks/support-templates.hook';
+import type { JSX } from 'react';
 
 export default function TemplatesScreen(): JSX.Element {
   useSupportDashboardGuard();

@@ -6,10 +6,10 @@ import {
   StyledButtonWidth,
   StyledDataTable,
   StyledDataTableRow,
-  StyledDropdown,
   StyledInfoText,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { StyledDropdown } from '../react19-dropdowns';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLayoutContext } from 'src/contexts/layout.context';

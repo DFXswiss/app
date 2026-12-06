@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
+import type { JSX } from 'react';
 
 interface PasskeyRevokeSheetProps {
   note?: string;

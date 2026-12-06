@@ -8,6 +8,7 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDateTime } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function CompliancePendingMergesScreen(): JSX.Element {
   useComplianceGuard();

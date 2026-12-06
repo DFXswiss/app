@@ -1,5 +1,6 @@
 import { KycStepInfo, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 import { formatBirthday, formatDateTime } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 type CheckDateField =
   | 'phoneCallCheckDate'

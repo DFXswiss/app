@@ -10,6 +10,7 @@ import {
 import { useSettingsContext } from '../contexts/settings.context';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import type { JSX } from 'react';
 
 export default function BuyFailureScreen(): JSX.Element {
   const { translate } = useSettingsContext();

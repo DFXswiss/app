@@ -6,6 +6,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../../contexts/settings.context';
+import type { JSX } from 'react';
 
 export function SignHint(): JSX.Element {
   const { translate } = useSettingsContext();

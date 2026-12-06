@@ -29,6 +29,7 @@ import {
   waitTierForFilter,
   waitTierLabel,
 } from 'src/util/support-helpers';
+import type { JSX } from 'react';
 
 type DashboardTab = 'overview' | 'statistics';
 

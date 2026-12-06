@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
+import type { JSX } from 'react';
 
 export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX wallet';
 export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX wallet, secured with a passkey.';

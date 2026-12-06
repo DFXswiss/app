@@ -8,6 +8,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { useState } from 'react';
 import { ErrorHint } from '../error-hint';
+import type { JSX } from 'react';
 
 interface ConfirmationOverlayProps {
   message?: string;

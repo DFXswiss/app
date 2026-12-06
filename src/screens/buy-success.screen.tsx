@@ -9,6 +9,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import type { JSX } from 'react';
 
 export default function BuySuccessScreen(): JSX.Element {
   const { translate } = useSettingsContext();

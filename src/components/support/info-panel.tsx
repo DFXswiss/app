@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { CustomerAuthor } from 'src/hooks/support-dashboard.hook';
 import { formatDateTime } from 'src/util/compliance-helpers';
 import { KycFileTransfer } from './kyc-file-transfer';
+import type { JSX } from 'react';
 
 // Presentational info/chat building blocks, extracted verbatim from support-dashboard-issue.screen.tsx so both the
 // DFX support-issue screen and the read-only RealUnit compliance/support screens can share them. InfoPanel/InfoRow/

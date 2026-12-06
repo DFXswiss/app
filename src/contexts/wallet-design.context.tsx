@@ -1,4 +1,5 @@
 import { createContext, PropsWithChildren, useContext } from 'react';
+import type { JSX } from 'react';
 
 const WalletDesignContext = createContext(false);
 

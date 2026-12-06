@@ -2,6 +2,7 @@ import { Department, useAuthContext, UserRole } from '@dfx.swiss/react';
 import { useEffect, useRef, useState } from 'react';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { adminDeptOptions } from './note-utils';
+import type { JSX } from 'react';
 
 // Mirrors CreateSupportNoteDto @MaxLength(8000) in DFXswiss/backend. The textarea caps typing at this
 // length; pre-filled content (a customer message) can exceed it and then blocks the submit instead.

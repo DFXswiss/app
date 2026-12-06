@@ -15,6 +15,7 @@ import {
   isPastDeadline,
 } from 'src/util/call-queue.util';
 import { formatSwissDate } from 'src/util/utils';
+import type { JSX } from 'react';
 
 function isCallQueue(value: string | undefined): value is CallQueue {
   return value != null && (Object.values(CallQueue) as string[]).includes(value);

@@ -10,6 +10,7 @@ import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useRealunitCompliance } from 'src/hooks/realunit-compliance.hook';
 import { formatDate, statusBadge } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 function bool(value?: boolean): string {
   return value == null ? '-' : value ? 'Yes' : 'No';

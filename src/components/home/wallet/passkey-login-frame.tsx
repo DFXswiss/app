@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
+import type { JSX } from 'react';
 
 // Outside the sign-in card (the layout without the standalone design) the host layout adds 20px and a
 // 56px bar. Pulling the column back by that padding keeps the 20px gutters. Below 640px the column is

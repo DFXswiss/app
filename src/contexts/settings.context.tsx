@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useStore } from '../hooks/store.hook';
 import { useAppHandlingContext } from './app-handling.context';
+import type { JSX } from 'react';
 
 const ValidationErrors: Record<string, string> = {
   required: 'Mandatory field',
@@ -119,7 +120,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [store, setStore] = useState<Record<string, any>>({});
   const [processingKycData, setProcessingKycData] = useState(true);
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
-  const submittedMail = useRef<string>();
+  const submittedMail = useRef<string | undefined>(undefined);
 
   const availableLanguages = useMemo(
     () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],

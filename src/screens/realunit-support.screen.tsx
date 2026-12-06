@@ -10,6 +10,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
 import { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
 import { countOpenIssueGroups, groupOpenIssues, typeLabel } from 'src/util/support-helpers';
+import type { JSX } from 'react';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
 type Tab = 'open' | PagedTab;
@@ -49,7 +50,7 @@ export default function RealunitSupportScreen(): JSX.Element {
   });
 
   const [searchQuery, setSearchQuery] = useState('');
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [newMessageCount, setNewMessageCount] = useState(0);
   const baselineRef = useRef<Date>(new Date());

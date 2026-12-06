@@ -27,6 +27,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { Lnurl } from 'src/util/lnurl';
 import { delay, formatAmountForDisplay } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function PaymentLinkPosScreen(): JSX.Element {
   const { error, isLoading, isAuthenticated, payRequest, paymentLinkApiUrl, posUrl, paymentStatus } =

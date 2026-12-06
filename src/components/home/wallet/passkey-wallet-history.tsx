@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import type { JSX } from 'react';
 
 export interface PasskeyTx {
   // On-chain transaction id; a row with one opens its detail page.

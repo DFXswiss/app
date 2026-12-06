@@ -17,6 +17,7 @@ import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
 import { launchCredentials } from '../util/session-renewal';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
+import type { JSX } from 'react';
 
 const HAND_OFF_BUSY_MS = 3000;
 

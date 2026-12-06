@@ -20,6 +20,7 @@ import { isSendShortcut } from 'src/util/message-composer';
 import { writeDraft } from 'src/util/support-draft';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
+import type { JSX } from 'react';
 
 export default function RealunitSupportIssueScreen(): JSX.Element {
   useRealunitGuard();

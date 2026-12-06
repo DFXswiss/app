@@ -10,6 +10,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import type { JSX } from 'react';
 
 interface Item {
   key: string | number;

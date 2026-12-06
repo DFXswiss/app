@@ -1,6 +1,7 @@
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { todayAsString } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 interface QuickLink {
   label: string;

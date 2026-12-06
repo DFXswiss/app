@@ -23,6 +23,7 @@ import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
+import type { JSX } from 'react';
 
 interface BackButtonProps extends PropsWithChildren {
   onBack?: () => void;

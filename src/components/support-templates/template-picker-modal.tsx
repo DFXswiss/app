@@ -21,6 +21,7 @@ import {
   TokenContext,
 } from 'src/util/template-placeholders';
 import { TemplateArrayPickerModal } from './template-array-picker-modal';
+import type { JSX } from 'react';
 
 interface Props {
   isOpen: boolean;

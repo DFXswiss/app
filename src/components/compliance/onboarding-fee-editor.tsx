@@ -12,6 +12,7 @@ import {
 } from 'src/util/onboarding-fee.util';
 import { formatChf as formatSwissNumber } from 'src/util/utils';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
+import type { JSX } from 'react';
 
 interface Props {
   userDataId: number;

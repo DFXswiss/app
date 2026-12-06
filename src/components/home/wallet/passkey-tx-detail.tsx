@@ -12,6 +12,7 @@ import {
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import type { JSX } from 'react';
 
 export const TX_NOT_FOUND = 'Transaction not found';
 export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';

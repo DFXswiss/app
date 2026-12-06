@@ -7,6 +7,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { SupportNoteInfo, SupportNoteScope, SupportNoteUser, useCompliance } from 'src/hooks/compliance.hook';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import type { JSX } from 'react';
 
 type Scope = Extract<SupportNoteScope, 'All' | 'Free'>;
 

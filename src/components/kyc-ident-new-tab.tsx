@@ -1,6 +1,7 @@
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
 import { appOrigin } from '../util/app-origin';
+import type { JSX } from 'react';
 
 export function kycIdentUrl(code: string): string {
   return `${appOrigin()}/kyc?${new URLSearchParams({ code })}`;

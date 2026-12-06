@@ -15,6 +15,7 @@ import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { canManuallySetAmlPass } from 'src/util/aml-pass.util';
 import { effectiveCallQueue } from 'src/util/call-queue.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from '../staff-identity';
+import type { JSX } from 'react';
 
 // These outcomes leave nothing to decide: the save itself already determines the transaction — the API
 // passes it on the check date a completed call writes, fails it on a failed one (`UserDataFailedCall`),

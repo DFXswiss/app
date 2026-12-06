@@ -1,5 +1,6 @@
 import { RecallInfo } from 'src/hooks/compliance.hook';
 import { DetailRow, formatDateTime } from 'src/util/compliance-helpers';
+import type { JSX } from 'react';
 
 export function RecallDetails({ recall }: { recall: RecallInfo }): JSX.Element {
   return (

@@ -8,6 +8,7 @@ import { AbortError } from '../../util/abort-error';
 import { Account, ConnectContentProps, ConnectProps } from './connect-shared';
 import { InstallHint } from './install-hint';
 import { SignHint } from './sign-hint';
+import type { JSX } from 'react';
 
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;

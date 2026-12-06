@@ -23,6 +23,7 @@ import {
   parseOnboardingFeeAmount,
 } from 'src/util/onboarding-fee.util';
 import { formatChf as formatSwissNumber } from 'src/util/utils';
+import type { JSX } from 'react';
 
 interface AssignFormData {
   address: string;

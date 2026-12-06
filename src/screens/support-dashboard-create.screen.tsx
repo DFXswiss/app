@@ -11,6 +11,7 @@ import { ASSIGNABLE_DEPARTMENTS, UserSearchResult, useSupportDashboard } from 's
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { toBase64 } from 'src/util/utils';
+import type { JSX } from 'react';
 
 const ISSUE_TYPES = Object.values(SupportIssueType);
 const ISSUE_REASONS = Object.values(SupportIssueReason);
@@ -33,7 +34,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
   const [showResults, setShowResults] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserSearchResult>();
   const searchRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Form fields
   const [type, setType] = useState<string>(ISSUE_TYPES[0]);

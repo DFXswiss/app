@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { MonthlyLimitClearTarget, useMonthlyLimitClear } from 'src/hooks/monthly-limit-clear.hook';
+import type { JSX } from 'react';
 
 interface Props {
   target: MonthlyLimitClearTarget;

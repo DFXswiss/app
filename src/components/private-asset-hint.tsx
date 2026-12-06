@@ -3,6 +3,7 @@ import { StyledButton, StyledButtonWidth, StyledLink, StyledVerticalStack } from
 import { useState } from 'react';
 import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../contexts/settings.context';
+import type { JSX } from 'react';
 
 const PrivateAssets: { [symbol: string]: { name: string; urlText: string; url: string } } = {
   EDLC: { name: 'Edelcoin', urlText: 'edelcoin.com', url: 'https://edelcoin.com' },
