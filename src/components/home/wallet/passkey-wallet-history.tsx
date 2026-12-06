@@ -137,7 +137,7 @@ export default function PasskeyWalletHistory({
               </>
             );
             const row =
-              'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 bg-transparent py-3 text-left';
+              'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 py-3 text-left';
             const txid = tx.txid;
             // An entry with a transaction id opens its own page; the button carries keyboard and focus.
             return onOpen && txid ? (

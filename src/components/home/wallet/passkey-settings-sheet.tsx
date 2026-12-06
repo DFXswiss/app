@@ -72,7 +72,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
     `min-h-11 flex-1 rounded-[12px] border-0 px-2 text-sm font-semibold leading-[1.43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 ${
-      selected ? 'bg-dfxBlue-800 text-white' : 'bg-transparent text-dfxBlue-400'
+      selected ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
     }`;
   const row =
     'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+button]:border-t focus-visible:outline focus-visible:outline-2';

@@ -72,7 +72,7 @@ export default function PasskeySheet({
       >
         <div className="sticky top-0 z-10 flex items-center gap-3 bg-white p-5">
           <button
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 bg-transparent p-0 text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
             aria-label={translate('screens/home', 'Close')}
             disabled={busy}
             onClick={onClose}

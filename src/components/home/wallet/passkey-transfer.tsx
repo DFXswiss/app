@@ -1353,7 +1353,7 @@ export function PasskeySendPanel({
                     onClick={() => changeFee(choice)}
                     className={`grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700 ${
                       stage === 'send-failed' ? 'pointer-events-none ' : ''
-                    }${feeRate === choice ? 'bg-dfxBlue-800 text-white' : 'bg-transparent text-dfxBlue-400'}`}
+                    }${feeRate === choice ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'}`}
                   >
                     <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
                     {fees ? (
