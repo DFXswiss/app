@@ -12,6 +12,7 @@ export interface FakeHardwareKey {
   publicKey: string; // ssh-ed25519 line
   fingerprint: string; // SHA256:… as ssh-keygen -lf prints it
   sign(message: string, namespace: string): string; // armored SSHSIG
+  publicKeyObject: KeyObject; // the subject key of an attestation certificate
 }
 
 function sshString(value: Buffer | string): Buffer {
@@ -28,6 +29,7 @@ function fakeKey(privateKey: KeyObject, publicKey: KeyObject): FakeHardwareKey {
     publicKey: `ssh-ed25519 ${blob.toString('base64')}`,
     fingerprint: `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/, '')}`,
     sign: (message, namespace) => sshSignature(privateKey, blob, message, namespace),
+    publicKeyObject: publicKey,
   };
 }
 

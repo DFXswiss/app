@@ -55,6 +55,8 @@ export interface FakeHelperState {
   key: FakeHardwareKey;
   mode: 'ok' | 'down' | 'no-key' | 'deny-sign' | 'status-error';
   signRequests?: number; // every request to /sign, answered or refused
+  // the PEMs /attestation answers; without them placeholders the API's attestation check refuses
+  attestation?: { attestation: string; attestationIntermediate: string };
 }
 
 /** Answers the helper's loopback routes in this page with the given key (or a state the case changes). */
@@ -82,7 +84,14 @@ export async function serveFakeHelper(page: Page, keyOrState: FakeHardwareKey | 
       signed.push(namespace);
       return json({ signature: key.sign(message, namespace) });
     }
+    // a stand-in key has no Yubico attestation: a case gives it one of the API's test chain, or placeholders answer
+    if (path === '/attestation') {
+      const pems = state.attestation ?? { attestation: PLACEHOLDER_PEM, attestationIntermediate: PLACEHOLDER_PEM };
+      return json({ publicKey: key.publicKey, ...pems });
+    }
     return route.fulfill({ status: 404, body: '' });
   });
   return signed;
 }
+
+const PLACEHOLDER_PEM = '-----BEGIN CERTIFICATE-----\nZTJlIHBsYWNlaG9sZGVy\n-----END CERTIFICATE-----';

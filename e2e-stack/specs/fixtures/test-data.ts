@@ -49,7 +49,12 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   97: 'Compliance',
   98: 'Compliance',
   99: 'Compliance',
-  100: 'Compliance',
+  // 100 and above belong to the factory wallets (factories.ts)
+  70: 'Compliance',
+  71: 'Compliance',
+  72: 'Compliance',
+  73: 'Admin',
+  74: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

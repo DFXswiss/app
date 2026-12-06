@@ -1721,7 +1721,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
   stand-in, a helper whose status route fails (asks to plug in the YubiKey, continues by itself), a helper that refuses
   the signature with an error status (its own screen, asked again only with "Try again"), the end of the sign-in
-  token with "Sign in again", and the renewal shortly before the proof runs out. The
+  token with "Sign in again", and the renewal shortly before the proof runs out. The self-registration runs through the
+  real API up to its attestation check: "Register this YubiKey" and "Register another YubiKey" fetch the stand-in's
+  `/attestation` (placeholder certificates), sign the API's enrollment challenge and send the registration, which the
+  API refuses with `HardwareKeyAttestationInvalid`, and no key is written. An accepted registration needs an
+  attestation the API trusts, which the stack cannot produce yet. The menu entries "Staff sign-in" (pending session)
+  and "Hardware keys" (proven admin) are clicked, not opened by URL. The
   last two move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not
   prove that the API refuses a token that ran out. The admin role check runs in every position: while the API
   requires the proof it runs the guided proof first, otherwise the page's role check refuses at once. The gate of
@@ -1729,8 +1734,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   The paired stack runs the backend's local
   environment with the switch on, so a green paired run does not prove the pass-through. All of them need an API that
   serves the hardware-key routes. A green run does not prove the helper program, Chrome's access to the loopback
-  port, a YubiKey or its Yubico attestation, and it does not cover the self-registration, which needs an attestation
-  the stack cannot produce.
+  port, a YubiKey or its Yubico attestation.
 - **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
   hardware-key proof, a staff login gives a pending token; `e2e-stack/specs/fixtures/hardware-key-proof.ts` plants a
   deterministic key per wallet (Active, placeholder attestation) and turns the token into the proven role token

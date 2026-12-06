@@ -94,6 +94,16 @@ async function keyStatus(id: number): Promise<string | undefined> {
   return (await queryOne<{ status: string }>('SELECT status FROM hardware_key WHERE id = $1', [id]))?.status;
 }
 
+async function keyCount(account: number): Promise<number> {
+  const row = await queryOne<{ n: string }>('SELECT count(*) AS n FROM hardware_key WHERE "userDataId" = $1', [account]);
+  return Number(row?.n ?? 0);
+}
+
+async function openMenuEntry(page: Page, label: string): Promise<void> {
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await page.locator('#dfx-navigation-menu').getByText(label, { exact: true }).click();
+}
+
 async function loginRecorded(keyId: number): Promise<boolean> {
   return (await queryOne('SELECT id FROM hardware_key_login WHERE "hardwareKeyId" = $1', [keyId])) != null;
 }
@@ -225,7 +235,7 @@ test.describe('Staff hardware-key login', () => {
     test('a status error of the DFX YubiKey app asks to plug in the YubiKey and continues by itself', async ({
       page,
     }) => {
-      const staff = await staffWithHelper(page, 100, 'Active', 'status-error');
+      const staff = await staffWithHelper(page, 74,'Active', 'status-error');
 
       await confirmOnStaffSignIn(page, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Plug in your YubiKey' })).toBeVisible({ timeout: 15000 });
@@ -259,6 +269,47 @@ test.describe('Staff hardware-key login', () => {
       await expectComplianceDashboard(page);
       expect(staff.signed).toEqual(['login@api.dfx.swiss']);
       await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+    });
+
+    test('a registration the API refuses shows why and writes no key', async ({ page }) => {
+      const { jwt, account } = await loginStaff(70);
+      const helper: FakeHelperState = { key: createFakeHardwareKey(), mode: 'ok' };
+      const signed = await serveFakeHelper(page, helper);
+      const registration = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.request().method() === 'POST',
+      );
+
+      await confirmOnStaffSignIn(page, jwt);
+      await expect(page.getByRole('heading', { name: 'Register this YubiKey' })).toBeVisible({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Register this YubiKey' }).click();
+
+      // the API checks the enrollment challenge and its signature, then refuses the stand-in's attestation
+      const answer = await registration;
+      expect(answer.status()).toBe(400);
+      expect(await answer.text()).toContain('HardwareKeyAttestationInvalid');
+      await expect(page.getByRole('heading', { name: 'The YubiKey could not be registered' })).toBeVisible();
+      expect(signed).toEqual(['enrollment@api.dfx.swiss']);
+      expect(await keyCount(account)).toBe(0);
+    });
+
+    test('"Register another YubiKey" after a rejection runs the registration of the plugged-in key', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 71, 'Rejected');
+      staff.helper.key = createFakeHardwareKey();
+      const registration = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.request().method() === 'POST',
+      );
+
+      await confirmOnStaffSignIn(page, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Your YubiKey was not approved' })).toBeVisible({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Register another YubiKey' }).click();
+
+      expect((await registration).status()).toBe(400);
+      await expect(page.getByRole('heading', { name: 'The YubiKey could not be registered' })).toBeVisible();
+      expect(staff.signed).toEqual(['enrollment@api.dfx.swiss']);
+      expect(await keyCount(staff.account)).toBe(1);
+      expect(await keyStatus(staff.keyId)).toBe('Rejected');
     });
 
     test('a sign-in that ran out leads to the login with "Sign in again"', async ({ page }) => {
@@ -318,6 +369,33 @@ test.describe('Staff hardware-key login', () => {
 
     await expect(page.getByRole('heading', { name: 'Your support overview' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
+  });
+
+  test.describe('menu', () => {
+    test('"Staff sign-in" leads a pending staff session from the home page to the proof', async ({ page }) => {
+      const staff = await staffWithKey(page, 72);
+      test.skip(tokenClaims(staff.jwt).hardwareKeyUser == null, 'the login of this stack gives no pending token');
+
+      await gotoWithSession(page, '/', staff.jwt);
+      await openMenuEntry(page, 'Staff sign-in');
+
+      await waitForPath(page, '/hardware-key', 'the menu entry opens the staff sign-in');
+      await proveWithHardwareKey(page);
+      await expectComplianceDashboard(page);
+    });
+
+    test('"Hardware keys" leads a proven admin to the key administration', async ({ page }) => {
+      const admin = await staffWithKey(page, 73);
+
+      await gotoWithSession(page, '/hardware-key', admin.jwt);
+      await proveWithHardwareKey(page);
+      await waitForPath(page, '/sitemap', 'the staff sign-in opens the admin home after the proof');
+      await openMenuEntry(page, 'Hardware keys');
+
+      await waitForPath(page, '/admin/hardware-keys', 'the menu entry opens the key administration');
+      await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
+      await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+    });
   });
 
   test('/admin/hardware-keys is denied to a non-admin role', async ({ page }) => {
