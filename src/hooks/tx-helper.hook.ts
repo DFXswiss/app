@@ -27,7 +27,8 @@ type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
   getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
-  canSendTransaction: () => boolean;
+  // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap.
+  canSendTransaction: (order?: 'swap') => boolean;
 }
 
 // CAUTION: This is a helper hook for all blockchain transaction functionalities. Think about lazy loading, as soon as it gets bigger.
@@ -166,8 +167,9 @@ export function useTxHelper(): TxHelperInterface {
         return createTransactionTronLinkTrx(new BigNumber(tx.amount), asset, session.address, tx.depositAddress);
 
       case WalletType.PASSKEY: {
+        if (!('asset' in tx)) throw new TranslatedError('Swap is not available with the passkey wallet.');
         // The DFX session and type=Passkey can both come from the URL, so the session that created this
-        // sell or swap may belong to someone else. The open wallet pays only for its own DFX session: the
+        // sell may belong to someone else. The open wallet pays only for its own DFX session: the
         // one signed in with its DFX login address, the same address usePasskeyDfxAccount() signs in with.
         const keys = getOpenPasskey()?.keys;
         if (!keys) throw new Error(PASSKEY_LOCKED);
@@ -182,7 +184,7 @@ export function useTxHelper(): TxHelperInterface {
     }
   }
 
-  function canSendTransaction(): boolean {
+  function canSendTransaction(order?: 'swap'): boolean {
     if (!activeWallet) return canClose;
 
     switch (activeWallet) {
@@ -193,6 +195,9 @@ export function useTxHelper(): TxHelperInterface {
         return true;
 
       case WalletType.PASSKEY: {
+        // The passkey wallet pays no swap (sendTransaction refuses it), so the swap screen offers the
+        // manual transfer instead of a payment that always fails.
+        if (order === 'swap') return false;
         // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
         // survives, the key ring does not) or with a session of someone else, the screen offers the manual
         // transfer instead of a payment that sendTransaction would refuse.

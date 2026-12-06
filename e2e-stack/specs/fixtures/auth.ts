@@ -1,6 +1,7 @@
 import { ethers } from 'ethers';
 import type { Page } from '@playwright/test';
 import { withDb } from './db';
+import { proveStaffSession } from './hardware-key-proof';
 import { ROLE_WALLET_INDEX, TEST_WALLET_MNEMONIC } from './test-data';
 
 export interface TestWallet {
@@ -145,8 +146,9 @@ export async function loginAs(
     );
   });
 
-  // (3) Fresh login so the JWT is minted with the updated role claim.
-  const jwt = await signatureLogin(wallet);
+  // (3) Fresh login so the JWT is minted with the updated role claim. While the API requires the hardware-key proof,
+  // a staff login gives a pending account token; it is proven here as the starting session (hardware-key-proof.ts).
+  const jwt = await proveStaffSession(await signatureLogin(wallet));
 
   // (4) Assert the role claim matches (silent role mismatch must not hide).
   const payload = decodeJwtPayload(jwt);

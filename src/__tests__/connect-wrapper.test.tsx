@@ -1,4 +1,42 @@
 import type { Blockchain } from '@dfx.swiss/react';
+import { readdirSync, readFileSync } from 'fs';
+import { join, relative, sep } from 'path';
+import * as ts from 'typescript';
+
+function moduleSpecifiers(file: string, text: string): string[] {
+  const scriptKind = file.endsWith('.tsx')
+    ? ts.ScriptKind.TSX
+    : file.endsWith('.ts')
+      ? ts.ScriptKind.TS
+      : file.endsWith('.jsx')
+        ? ts.ScriptKind.JSX
+        : ts.ScriptKind.JS;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind);
+  const specifiers: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    let specifier: ts.Expression | undefined;
+    if (ts.isImportDeclaration(node)) {
+      specifier = node.moduleSpecifier;
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      specifier = node.moduleReference.expression;
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      specifier = node.moduleSpecifier;
+    } else if (
+      ts.isCallExpression(node) &&
+      ((ts.isIdentifier(node.expression) && node.expression.text === 'require') ||
+        node.expression.kind === ts.SyntaxKind.ImportKeyword)
+    ) {
+      specifier = node.arguments[0];
+    }
+
+    if (specifier && ts.isStringLiteralLike(specifier)) specifiers.push(specifier.text);
+    ts.forEachChild(node, visit);
+  };
+
+  visit(source);
+  return specifiers;
+}
 
 const mockOnLogin = jest.fn();
 const mockOnCancel = jest.fn();
@@ -69,8 +107,32 @@ jest.mock('../components/url-login-gate', () => ({
   UrlLoginGate: ({ children }: { children?: unknown }) => children,
 }));
 
+let mockIsEmbedded = false;
+const mockScrollRef = { current: document.createElement('div') };
+jest.mock('../contexts/layout.context', () => ({
+  useLayoutContext: () => ({ scrollRef: mockScrollRef }),
+}));
 jest.mock('../contexts/app-handling.context', () => ({
-  useAppHandlingContext: () => ({ isInitialized: true, params: {}, setRedirectPath: () => undefined }),
+  useAppHandlingContext: () => ({
+    isInitialized: true,
+    params: {},
+    setRedirectPath: () => undefined,
+    isEmbedded: mockIsEmbedded,
+  }),
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string) => text,
+  }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  StyledVerticalStack: ({ children }: { children?: unknown }) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    return React.createElement('div', null, children);
+  },
 }));
 
 jest.mock('../components/home/wallet/connect-metamask', () => mockMarker('metamask'));
@@ -87,12 +149,33 @@ jest.mock('../components/home/wallet/connect-trust-trx', () => mockMarker('trust
 jest.mock('../components/home/wallet/connect-tronlink-trx', () => mockMarker('tronlink-trx'));
 jest.mock('../components/home/wallet/connect-mail', () => mockMarker('mail'));
 jest.mock('../components/home/wallet/connect-address', () => mockMarker('address'));
-jest.mock('../components/home/wallet/connect-passkey', () => mockMarker('passkey'));
+const mockPasskeyProps = jest.fn();
+jest.mock('../components/home/wallet/connect-passkey', () => ({
+  __esModule: true,
+  default: (props: {
+    wallet: string;
+    blockchain?: string;
+    isConnect: boolean;
+    onCancel: () => void;
+    scrollRef?: unknown;
+  }) => {
+    mockPasskeyProps(props);
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    return React.createElement(
+      'div',
+      { 'data-testid': 'connect-passkey' },
+      React.createElement('span', null, `passkey:${props.wallet}:${props.blockchain}:${props.isConnect}`),
+      React.createElement('button', { type: 'button', onClick: props.onCancel }, 'cancel-passkey'),
+    );
+  },
+}));
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { WalletType } from '../contexts/wallet.context';
+import { appOrigin } from '../util/app-origin';
 
 // Typed as a full Record so a new WalletType without a connector fails to compile.
 const CONNECTOR: Record<WalletType, string> = {
@@ -151,9 +234,60 @@ function renderConnect(wallet: WalletType) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIsEmbedded = false;
 });
 
 describe('ConnectWrapper', () => {
+  it('reads module specifiers from the syntax tree', () => {
+    const specifier = './wallet/connect-passkey';
+
+    expect(moduleSpecifiers('entry.ts', `import(/* webpackChunkName: "passkey" */ '${specifier}')`)).toEqual([
+      specifier,
+    ]);
+    expect(moduleSpecifiers('entry.tsx', `import ConnectPasskey from '${specifier}';\n<ConnectPasskey />;`)).toEqual([
+      specifier,
+    ]);
+    expect(moduleSpecifiers('entry.jsx', `export { default } from '${specifier}';\n<div />;`)).toEqual([specifier]);
+    expect(moduleSpecifiers('entry.ts', `import passkey = require('${specifier}');`)).toEqual([specifier]);
+    expect(moduleSpecifiers('entry.js', `require('${specifier}');`)).toEqual([specifier]);
+    expect(moduleSpecifiers('types.ts', `import type ConnectPasskey from '${specifier}';`)).toEqual([specifier]);
+    expect(
+      moduleSpecifiers(
+        'comments.js',
+        `// import x from '${specifier}'
+/* import x from '${specifier}' */
+const path = '${specifier}';
+import(path);
+require(path);`,
+      ),
+    ).toEqual([]);
+    expect(moduleSpecifiers('types.ts', 'import alias = Namespace.Value;\nexport { alias };')).toEqual([]);
+  });
+
+  it('pins ConnectWrapper as the only source entry point for connect-passkey', () => {
+    const srcDirectory = join(__dirname, '..');
+    const sourceExtension = /\.(?:ts|tsx|js|jsx)$/;
+    const connectPasskey = /(?:^|\/)connect-passkey(?:\.(?:ts|tsx|js|jsx))?$/;
+
+    function sourceFiles(directory: string): string[] {
+      return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        if (entry.isDirectory()) {
+          return entry.name === '__tests__' ? [] : sourceFiles(join(directory, entry.name));
+        }
+        return sourceExtension.test(entry.name) ? [join(directory, entry.name)] : [];
+      });
+    }
+
+    const importers = sourceFiles(srcDirectory)
+      .filter((file) => {
+        const source = readFileSync(file, 'utf8');
+        return moduleSpecifiers(file, source).some((specifier) => connectPasskey.test(specifier));
+      })
+      .map((file) => `src/${relative(srcDirectory, file).split(sep).join('/')}`);
+
+    expect(importers).toEqual(['src/components/home/connect-wrapper.tsx']);
+  });
+
   it.each((Object.values(WalletType) as WalletType[]).map((wallet) => [wallet, CONNECTOR[wallet]]))(
     'renders the %s connector',
     async (wallet, name) => {
@@ -161,8 +295,41 @@ describe('ConnectWrapper', () => {
 
       expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
       expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
+      if (wallet === WalletType.PASSKEY) {
+        expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ scrollRef: mockScrollRef }));
+      }
     },
   );
+
+  it.each(
+    (Object.values(WalletType) as WalletType[])
+      .filter((wallet) => wallet !== WalletType.PASSKEY)
+      .map((wallet) => [wallet, CONNECTOR[wallet]]),
+  )('renders the %s connector and no Open in its own tab link when the app is embedded', async (wallet, name) => {
+    mockIsEmbedded = true;
+    renderConnect(wallet);
+
+    expect(await screen.findByText(`${name}:${wallet}:Ethereum:true`)).toBeInTheDocument();
+    expect(screen.getByTestId(`connect-${name}`)).toHaveTextContent(wallet);
+    expect(screen.queryByRole('link', { name: 'Open in its own tab' })).not.toBeInTheDocument();
+  });
+
+  it('renders the frame note instead of the passkey connector when the app is embedded', async () => {
+    mockIsEmbedded = true;
+    renderConnect(WalletType.PASSKEY);
+
+    const link = await screen.findByRole('link', { name: 'Open in its own tab' });
+    expect(link).toHaveAttribute('href', `${appOrigin()}/wallet`);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener');
+    expect(
+      screen.getByText(
+        'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('connect-passkey')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
 
   it('passes the handlers through to the connector', async () => {
     renderConnect(WalletType.META_MASK);

@@ -1,5 +1,6 @@
 const mockCopy = jest.fn();
 let mockIsCopying = false;
+const mockShownQr: string[] = [];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -10,28 +11,59 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/clipboard.hook', () => ({
   useClipboard: () => ({ copy: mockCopy, isCopying: mockIsCopying }),
 }));
-// passkey-host reads RP_IDS at runtime; mock the package like the other passkey specs so this panel
-// spec does not load the wallet bundle.
-jest.mock('@dfx.swiss/wallet', () => ({
-  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
+jest.mock('@dfx.swiss/react-components', () => ({
+  CopyButton: ({ onCopy }: { onCopy: () => void }) => (
+    <button type="button" onClick={onCopy}>
+      Copy
+    </button>
+  ),
 }));
-jest.mock('../components/payment/qr-code', () => ({
-  QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+}));
+jest.mock('react-qr-code', () => ({
+  __esModule: true,
+  default: ({ value, fgColor, bgColor }: { value: string; fgColor?: string; bgColor?: string }) => {
+    mockShownQr.push(value);
+    return (
+      <svg data-testid="qr" data-fg={fgColor} data-bg={bgColor}>
+        {value}
+      </svg>
+    );
+  },
 }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRing } from '@dfx.swiss/wallet';
+import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
+  acceptEnteredAddress,
+  bindReceiveMain,
+  bindSendStageFrame,
+  cameraScanParts,
+  clearReceiveMainFrame,
+  clearSendStageFrame,
+  readySendDone,
   receiveAddress,
+  receiveMainStyle,
+  scanFrameStale,
+  sendStageMinHeight,
+  type ResubmitPayment,
   type SendFees,
+  type SendInput,
   type SendPayment,
+  type SendResult,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
 
+const ADDR = `bcrt1q${'q'.repeat(38)}`;
+const SHORT_ADDR = 'bcrt1qqqqq…qqqqqqqq';
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 } };
-const REVIEW: SendReview = { destination: 'bcrt1qdest', amount: 15000, fee: 141, feeRate: 4, change: 84859 };
+const INPUT: SendInput = { destination: ADDR, amount: '15000', feeRate: 'normal' };
+const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
   let resolve: (value: T) => void = () => undefined;
@@ -43,19 +75,29 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   return { promise, resolve, reject };
 }
 
-async function renderSend(send: SendPayment, loadFees: () => Promise<SendFees> = async () => FEES) {
-  const view = render(<PasskeySendPanel loadFees={loadFees} send={send} />);
+async function renderSend(
+  send: SendPayment,
+  loadFees: () => Promise<SendFees> = async () => FEES,
+  onDone: () => void = jest.fn(),
+  extra?: Pick<Parameters<typeof PasskeySendPanel>[0], 'onSell' | 'sellDisabled' | 'resubmit'>,
+) {
+  const view = render(
+    <PasskeySendPanel loadFees={loadFees} send={send} onDone={onDone} network="regtest" {...extra} />,
+  );
   await act(async () => undefined);
-  return view;
+  return { ...view, onDone };
 }
 
-function fill(destination: string, amount: string): void {
-  fireEvent.change(screen.getByLabelText('Destination'), { target: { value: destination } });
-  fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: amount } });
+function enterAmount(destination: string, amount: string): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+  const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+  fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: destination } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+  if (amount !== '') fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: amount } });
 }
 
 describe('receiveAddress', () => {
-  it('derives each family from the ring and Bitcoin at the receive index', () => {
+  it('derives each family from the ring and caps the Bitcoin receive index', () => {
     const keys = {
       evm: () => ({ address: '0xevm' }),
       sparkIdentity: () => ({ address: 'spark1x' }),
@@ -65,46 +107,202 @@ describe('receiveAddress', () => {
     expect(receiveAddress(keys, 'spark')).toBe('spark1x');
     expect(receiveAddress(keys, 'bitcoin')).toBe('bcrt1q0');
     expect(receiveAddress(keys, 'bitcoin', 4)).toBe('bcrt1q4');
-    // Never beyond the last address the account query and /prepare cover (index 49).
     expect(receiveAddress(keys, 'bitcoin', 50)).toBe('bcrt1q49');
   });
 });
 
 describe('PasskeyReceivePanel', () => {
-  it('shows only the enabled family and opens it right away when it is the only one', () => {
-    const readReceive = jest.fn(() => 'bcrt1qreceive');
-    render(
+  const previousShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+
+  afterEach(() => {
+    mockCopy.mockClear();
+    mockIsCopying = false;
+    if (previousShare) Object.defineProperty(navigator, 'share', previousShare);
+    else Reflect.deleteProperty(navigator, 'share');
+  });
+
+  it('opens the only family immediately, groups the full address and lets the user copy it', () => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    const address = 'bcrt1qreceive123';
+    const onBuy = jest.fn();
+    const view = render(
       <PasskeyReceivePanel
         families={['bitcoin']}
         bitcoinLabel="Bitcoin Regtest"
+        readReceive={() => address}
+        onReceiveError={jest.fn()}
+        onBuy={onBuy}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Bitcoin Regtest' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', address);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('bcrt1qreceive123');
+    expect(screen.getByTestId('passkey-receive-address').children).toHaveLength(4);
+    const qr = screen.getByTestId('qr');
+    expect(qr).toHaveTextContent(address);
+    expect(qr).toHaveAttribute('data-fg', '#072440');
+    expect(qr).toHaveAttribute('data-bg', '#ffffff');
+    expect(screen.getByTestId('passkey-receive-card')).toHaveClass('passkey-receive-card');
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy.parentElement).toHaveClass('justify-center');
+    expect(copy.parentElement).toHaveAttribute('data-columns', '2');
+    expect(copy.parentElement).not.toHaveClass('grid-cols-1');
+    expect(copy).toHaveClass('passkey-receive-tile');
+    expect(copy.style.width).toBe('');
+    expect(copy.querySelector('svg')).toHaveClass('h-6', 'w-6');
+    const bank = screen.getByRole('button', { name: 'Bank purchase' });
+    expect(bank.querySelectorAll('svg')).toHaveLength(1);
+    expect(bank.querySelector('path')).toHaveAttribute(
+      'd',
+      'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
+    );
+    fireEvent.click(copy);
+    expect(mockCopy).toHaveBeenCalledWith(address);
+    fireEvent.click(bank);
+    expect(onBuy).toHaveBeenCalledTimes(1);
+    mockIsCopying = true;
+    view.rerender(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin Regtest"
+        readReceive={() => address}
+        onReceiveError={jest.fn()}
+        onBuy={onBuy}
+        buyDisabled
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+  });
+
+  it('binds and clears the receive page against the supplied scrollport', () => {
+    const scroll = document.createElement('div');
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    scroll.getBoundingClientRect = () => receiveBox(0, 0, 390, 844);
+    const view = render(
+      <main>
+        <PasskeyReceivePanel
+          scrollRef={{ current: scroll }}
+          families={['bitcoin']}
+          bitcoinLabel="Bitcoin"
+          readReceive={() => 'bcrt1qreceive'}
+          onReceiveError={jest.fn()}
+        />
+      </main>,
+    );
+    const main = view.container.querySelector('main');
+    expect(main?.style.height).toBe('820px');
+    view.unmount();
+    expect(main?.style.height).toBe('');
+  });
+
+  it('derives the open Bitcoin family again when its receive index changes', () => {
+    let receiveIndex = 1;
+    const readReceive = jest.fn(() => `bcrt1qreceive${receiveIndex}`);
+    const props = {
+      families: ['bitcoin' as const],
+      bitcoinLabel: 'Bitcoin Regtest',
+      readReceive,
+      onReceiveError: jest.fn(),
+    };
+    const view = render(<PasskeyReceivePanel {...props} receiveIndex={receiveIndex} />);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceive1');
+
+    receiveIndex = 2;
+    view.rerender(<PasskeyReceivePanel {...props} receiveIndex={receiveIndex} />);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceive2');
+    expect(readReceive).toHaveBeenCalledTimes(2);
+  });
+
+  it('never paints the previous address when the receive index changes', () => {
+    let index = 0;
+    const addresses = ['bcrt1qpreviousindex', 'bcrt1qcurrentindex'];
+    const readReceive = jest.fn(() => addresses[index]);
+    const view = render(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        receiveIndex={0}
         readReceive={readReceive}
         onReceiveError={jest.fn()}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Bitcoin Regtest' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('button', { name: 'EVM' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('bcrt1qreceive');
-    expect(screen.getByTestId('qr')).toHaveTextContent('bcrt1qreceive');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
-    expect(mockCopy).toHaveBeenCalledWith('bcrt1qreceive');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', addresses[0]);
+    mockShownQr.length = 0;
+    index = 1;
+    view.rerender(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        receiveIndex={1}
+        readReceive={readReceive}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(mockShownQr).not.toContain(addresses[0]);
+    expect(mockShownQr).toContain(addresses[1]);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', addresses[1]);
+    expect(screen.getByTestId('qr')).toHaveTextContent(addresses[1]);
+    expect(screen.queryByText(addresses[0])).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenCalledWith(addresses[1]);
   });
 
-  it('labels the copy button as copied while the clipboard hook reports a copy', () => {
-    mockIsCopying = true;
-    try {
-      render(
-        <PasskeyReceivePanel
-          families={['evm']}
-          bitcoinLabel="Bitcoin"
-          readReceive={() => '0xevm'}
-          onReceiveError={jest.fn()}
-        />,
-      );
-      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Copy address' })).not.toBeInTheDocument();
-    } finally {
-      mockIsCopying = false;
-    }
+  it('keeps Bank purchase visible and disabled while no family is loaded', () => {
+    render(
+      <PasskeyReceivePanel
+        families={[]}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'bcrt1qunused'}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+    expect(screen.queryByTestId('passkey-receive-card')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+  });
+
+  it('renders an empty derived address without inventing address groups', () => {
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => ''}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('passkey-receive-address')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('passkey-receive-qr').querySelector('svg')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Bank purchase' }));
+  });
+
+  it('shares when the browser supports it', async () => {
+    const share = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin']}
+        bitcoinLabel="Bitcoin"
+        readReceive={() => 'bc1qshare'}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    const shareButton = screen.getByRole('button', { name: 'Share' });
+    expect(shareButton).toHaveClass('bg-white', 'pt-[14px]');
+    expect(shareButton.parentElement).toHaveClass('justify-center');
+    expect(shareButton.parentElement).toHaveAttribute('data-columns', '3');
+    expect(
+      within(shareButton.parentElement as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Copy', 'Share', 'Bank purchase']);
+    fireEvent.click(shareButton);
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ text: 'bc1qshare' }));
+    share.mockRejectedValueOnce(new Error('dismissed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('lets the user choose among several families and reports a failed derivation', () => {
@@ -119,171 +317,2394 @@ describe('PasskeyReceivePanel', () => {
         bitcoinLabel="Bitcoin"
         readReceive={readReceive}
         onReceiveError={onReceiveError}
+        dfxUnreachable
       />,
     );
-    expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
-    expect(screen.getByTestId('passkey-receive-address')).toHaveTextContent('evm-address');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
     expect(onReceiveError).toHaveBeenLastCalledWith(undefined);
     fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
     expect(readReceive).toHaveBeenCalledTimes(1);
+    const reached = screen.getByTestId('passkey-receive-dfx');
+    expect(reached).toHaveTextContent('DFX could not be reached');
+    expect(
+      screen.getByTestId('passkey-receive-card').compareDocumentPosition(reached) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toHaveTextContent('Bank purchase');
     fireEvent.click(screen.getByRole('button', { name: 'Spark' }));
     expect(onReceiveError).toHaveBeenLastCalledWith('No spark');
     expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
+    const notice = screen.getByTestId('passkey-receive-dfx');
+    expect(notice).toHaveTextContent('Your wallet is fine. Try again in a moment.');
+    const bank = screen.getByRole('button', { name: 'Bank purchase' });
+    expect(bank).toBeDisabled();
+    expect(bank).toBeVisible();
+    expect(notice.compareDocumentPosition(bank) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('keeps the active family among several families, then clears it when removed', () => {
+    const props = {
+      bitcoinLabel: 'Bitcoin',
+      readReceive: (family: string) => `${family}-address`,
+      onReceiveError: jest.fn(),
+    };
+    const view = render(<PasskeyReceivePanel {...props} families={['evm']} />);
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
+
+    view.rerender(<PasskeyReceivePanel {...props} families={['evm', 'bitcoin']} />);
+
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'evm-address');
+    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+
+    view.rerender(<PasskeyReceivePanel {...props} families={['bitcoin', 'spark']} />);
+
+    expect(screen.queryByTestId('passkey-receive-address')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-receive-qr')).not.toBeInTheDocument();
+  });
+});
+
+function receiveBox(left: number, top: number, width: number, height: number): DOMRect {
+  return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height } as DOMRect;
+}
+
+function placeReceive(element: HTMLElement, left: number, top: number, width: number, height: number): void {
+  element.getBoundingClientRect = () => receiveBox(left, top, width, height);
+}
+
+function setReceivePhone(phone: boolean): () => void {
+  const previous = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: phone && query === '(max-width: 639px)',
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = previous;
+  };
+}
+
+function withReceiveMetrics(marginTop: string, run: () => void): void {
+  const original = window.getComputedStyle;
+  window.getComputedStyle = ((element: Element) => {
+    const node = element as HTMLElement;
+    const style = original(element);
+    const left = node.style?.paddingLeft ?? '';
+    const right = node.style?.paddingRight ?? '';
+    const paddingFallback =
+      (left !== '' || right !== '') && (style.paddingLeft !== left || style.paddingRight !== right);
+    const base = paddingFallback ? node.style : style;
+    if (!node.classList.contains('receive-main-metrics')) return base;
+    return new Proxy(base, {
+      get(target, prop, receiver) {
+        if (prop === 'marginTop') return marginTop;
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    });
+  }) as typeof window.getComputedStyle;
+  try {
+    run();
+  } finally {
+    window.getComputedStyle = original;
+  }
+}
+
+function framedReceive(pad: { left: string; right: string } | undefined): {
+  scroll: HTMLDivElement;
+  main: HTMLDivElement;
+} {
+  const scroll = document.createElement('div');
+  const column = document.createElement('div');
+  const main = document.createElement('div');
+  main.classList.add('receive-main-metrics');
+  if (pad) {
+    column.className = 'p-5';
+    column.style.paddingLeft = pad.left;
+    column.style.paddingRight = pad.right;
+  }
+  scroll.appendChild(column);
+  column.appendChild(main);
+  return { scroll, main };
+}
+
+describe('receive scrollport frame', () => {
+  it('bleeds a phone stage only when padded layout reaches the scrollport', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 20, 0, 350, 844);
+      placeReceive(main, 20, 0, 350, 100);
+      withReceiveMetrics('-20px', () => {
+        expect(receiveMainStyle(scroll, main)).toEqual({
+          marginTop: '-20px',
+          marginLeft: '-20px',
+          marginRight: '-20px',
+          width: '390px',
+          height: '844px',
+          maxWidth: 'none',
+        });
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps the desk width and a 24px top inset on a wide page', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 1280, 720);
+      placeReceive(main.parentElement as HTMLElement, 360, 20, 560, 680);
+      placeReceive(main, 360, 24, 560, 100);
+      withReceiveMetrics('4px', () => {
+        expect(receiveMainStyle(scroll, main)).toEqual({
+          marginTop: '4px',
+          marginLeft: '',
+          marginRight: '',
+          width: '',
+          height: '696px',
+          maxWidth: '',
+        });
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('cancels the phone top pull on a borderless layout and does not bleed', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive(undefined);
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 0, 0, 390, 844);
+      placeReceive(main, 0, -20, 390, 100);
+      withReceiveMetrics('-20px', () => {
+        const frame = receiveMainStyle(scroll, main);
+        expect(frame.marginTop).toBe('0px');
+        expect(frame.marginLeft).toBe('');
+        expect(frame.width).toBe('');
+        expect(frame.height).toBe('844px');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not bleed a borderless shell and still insets the desk top', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const { scroll, main } = framedReceive(undefined);
+      placeReceive(scroll, 10, 0, 600, 700);
+      placeReceive(main.parentElement as HTMLElement, 30, 0, 560, 700);
+      placeReceive(main, 30, 4, 560, 100);
+      withReceiveMetrics('4px', () => {
+        expect(receiveMainStyle(scroll, main)).toEqual({
+          marginTop: '24px',
+          marginLeft: '',
+          marginRight: '',
+          width: '',
+          height: '676px',
+          maxWidth: '',
+        });
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not treat a narrow scrollport as a phone when the viewport is a desk', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 20, 20, 350, 800);
+      placeReceive(main, 20, 24, 350, 100);
+      withReceiveMetrics('4px', () => {
+        const frame = receiveMainStyle(scroll, main);
+        expect(frame.width).toBe('');
+        expect(frame.marginLeft).toBe('');
+        expect(frame.marginTop).toBe('4px');
+        expect(frame.height).toBe('820px');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not bleed when computed padding is not a positive length', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive({ left: 'auto', right: 'auto' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 0, 0, 390, 844);
+      placeReceive(main, 0, 0, 390, 100);
+      withReceiveMetrics('0px', () => {
+        const frame = receiveMainStyle(scroll, main);
+        expect(frame.width).toBe('');
+        expect(frame.marginLeft).toBe('');
+        expect(frame.maxWidth).toBe('');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not bleed when the padded parent stops short of the scrollport', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(main.parentElement as HTMLElement, 40, 0, 300, 800);
+      placeReceive(main, 40, 0, 300, 100);
+      withReceiveMetrics('0px', () => {
+        expect(receiveMainStyle(scroll, main).width).toBe('');
+        expect(receiveMainStyle(scroll, main).marginLeft).toBe('');
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('returns a disconnected cleanup when there is nothing to measure and clears a frame', () => {
+    expect(bindReceiveMain(null, document.createElement('div'))()).toBeUndefined();
+    expect(bindReceiveMain(document.createElement('div'), null)()).toBeUndefined();
+    expect(clearReceiveMainFrame(null)).toBeUndefined();
+    const main = document.createElement('div');
+    main.style.width = '10px';
+    main.style.marginLeft = '-20px';
+    clearReceiveMainFrame(main);
+    expect(main.style.width).toBe('');
+    expect(main.style.marginLeft).toBe('');
+  });
+
+  it('applies the phone frame once when ResizeObserver is missing and cancels leftover overflow', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(true);
+    const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+    placeReceive(scroll, 0, 0, 390, 844);
+    placeReceive(main.parentElement as HTMLElement, 20, 0, 350, 844);
+    placeReceive(main, 20, 0, 350, 100);
+    main.style.width = '999px';
+    main.style.marginLeft = '-40px';
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 900 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    try {
+      withReceiveMetrics('-20px', () => {
+        const stop = bindReceiveMain(scroll, main);
+        expect(main.style.width).toBe('390px');
+        expect(main.style.marginLeft).toBe('-20px');
+        expect(main.style.marginRight).toBe('-20px');
+        expect(main.style.height).toBe('844px');
+        expect(main.style.marginBottom).toBe('-56px');
+        stop();
+      });
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('drops a stale bleed on a desk page and follows a later scrollport change', () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{ emit: ResizeObserverCallback; disconnected: boolean; target: Element | null }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const restore = setReceivePhone(false);
+    const { scroll, main } = framedReceive({ left: '20px', right: '20px' });
+    placeReceive(scroll, 0, 0, 1280, 720);
+    placeReceive(main.parentElement as HTMLElement, 360, 20, 560, 680);
+    placeReceive(main, 360, 24, 560, 100);
+    main.style.width = '390px';
+    main.style.marginLeft = '-20px';
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 720 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 720 });
+    try {
+      withReceiveMetrics('4px', () => {
+        const stop = bindReceiveMain(scroll, main);
+        expect(main.style.width).toBe('');
+        expect(main.style.marginLeft).toBe('');
+        expect(main.style.marginTop).toBe('4px');
+        expect(main.style.height).toBe('696px');
+        expect(main.style.marginBottom).toBe('0px');
+        expect(seen).toHaveLength(1);
+        expect(seen[0].target).toBe(scroll);
+        placeReceive(scroll, 0, 0, 1280, 700);
+        seen[0].emit([], seen[0] as unknown as ResizeObserver);
+        expect(main.style.height).toBe('676px');
+        stop();
+        expect(seen[0].disconnected).toBe(true);
+      });
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+});
+
+function setStageHeights(
+  element: HTMLElement,
+  client: () => number,
+  scroll: () => number,
+): void {
+  Object.defineProperty(element, 'clientHeight', { configurable: true, get: client });
+  Object.defineProperty(element, 'scrollHeight', { configurable: true, get: scroll });
+}
+
+describe('send stage scrollport frame', () => {
+  it('fills a phone stage from below the page bar to the scrollport bottom', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(stage, 20, 52, 350, 400);
+      setStageHeights(scroll, () => 844, () => 844);
+      expect(sendStageMinHeight(scroll, stage)).toBe('792px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('fills a phone sent stage that starts at the scrollport top', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 844);
+      placeReceive(stage, 20, 0, 350, 400);
+      setStageHeights(scroll, () => 844, () => 844);
+      expect(sendStageMinHeight(scroll, stage)).toBe('844px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('measures a short desk scrollport and leaves a 720px form unset', () => {
+    const restore = setReceivePhone(false);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 844, 390);
+      placeReceive(stage, 0, 52, 520, 200);
+      setStageHeights(scroll, () => 390, () => 390);
+      expect(sendStageMinHeight(scroll, stage)).toBe('338px');
+      setStageHeights(scroll, () => 719, () => 719);
+      expect(sendStageMinHeight(scroll, stage)).toBe('667px');
+      setStageHeights(scroll, () => 720, () => 720);
+      placeReceive(scroll, 0, 0, 1280, 720);
+      placeReceive(stage, 360, 76, 520, 400);
+      expect(sendStageMinHeight(scroll, stage)).toBe('');
+      stage.dataset.testid = 'passkey-send-done';
+      expect(sendStageMinHeight(scroll, stage)).toBe('644px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('uses no height when the stage is already below the scrollport', () => {
+    const restore = setReceivePhone(true);
+    try {
+      const scroll = document.createElement('div');
+      const stage = document.createElement('div');
+      placeReceive(scroll, 0, 0, 390, 320);
+      placeReceive(stage, 0, 900, 350, 40);
+      setStageHeights(scroll, () => 320, () => 320);
+      expect(sendStageMinHeight(scroll, stage)).toBe('0px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('returns a disconnected cleanup when there is nothing to measure and clears a frame', () => {
+    expect(bindSendStageFrame(null, document.createElement('div'))()).toBeUndefined();
+    expect(bindSendStageFrame(document.createElement('div'), null)()).toBeUndefined();
+    expect(clearSendStageFrame(null)).toBeUndefined();
+    const stage = document.createElement('div');
+    stage.style.minHeight = '792px';
+    stage.style.maxHeight = '792px';
+    stage.style.marginBottom = '-40px';
+    stage.style.overflowY = 'auto';
+    clearSendStageFrame(stage);
+    expect(stage.style.minHeight).toBe('');
+    expect(stage.style.maxHeight).toBe('');
+    expect(stage.style.marginBottom).toBe('');
+    expect(stage.style.overflowY).toBe('');
+  });
+
+  it('cancels trailing overflow on a phone stage that already fits', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(true);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    placeReceive(scroll, 0, 0, 390, 844);
+    placeReceive(stage, 20, 52, 350, 400);
+    setStageHeights(scroll, () => 844, () => 900);
+    setStageHeights(stage, () => 792, () => 400);
+    stage.dataset.sendDesk = '';
+    try {
+      const stop = bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('792px');
+      expect(stage.style.maxHeight).toBe('');
+      expect(stage.style.overflowY).toBe('');
+      expect(stage.style.marginBottom).toBe('-56px');
+      stop();
+      expect(stage.style.minHeight).toBe('792px');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('clips a taller phone stage inside the host and cancels only the trailing overflow', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(true);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    const chrome = 36;
+    const client = 480;
+    placeReceive(scroll, 0, 0, 390, client);
+    placeReceive(stage, 0, 52, 350, 200);
+    setStageHeights(stage, () => 200, () => 700);
+    setStageHeights(
+      scroll,
+      () => client,
+      () => client + chrome + (stage.style.maxHeight === '' ? 272 : 0),
+    );
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.style.minHeight).toBe('428px');
+      expect(stage.style.maxHeight).toBe('428px');
+      expect(stage.style.overflowY).toBe('hidden');
+      expect(stage.style.marginBottom).toBe('-36px');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('drops a stale phone frame on a desk page', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(false);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    stage.style.minHeight = '792px';
+    stage.style.maxHeight = '792px';
+    stage.style.marginBottom = '-56px';
+    stage.style.overflowY = 'auto';
+    placeReceive(scroll, 0, 0, 1280, 720);
+    placeReceive(stage, 360, 76, 520, 400);
+    setStageHeights(scroll, () => 720, () => 720);
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBe('');
+      expect(stage.style.minHeight).toBe('');
+      expect(stage.style.maxHeight).toBe('');
+      expect(stage.style.marginBottom).toBe('');
+      expect(stage.style.overflowY).toBe('');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('clips a short wide form inside the host and withholds desktop spacers', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(false);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    const chrome = 36;
+    const client = 390;
+    placeReceive(scroll, 0, 0, 844, client);
+    placeReceive(stage, 0, 52, 520, 200);
+    setStageHeights(stage, () => 200, () => 700);
+    setStageHeights(
+      scroll,
+      () => client,
+      () => client + chrome + (stage.style.maxHeight === '' ? 200 : 0),
+    );
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('338px');
+      expect(stage.style.maxHeight).toBe('338px');
+      expect(stage.style.overflowY).toBe('hidden');
+      expect(stage.style.marginBottom).toBe('-36px');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('measures done from the scrollport on a tall desk and again inside a 700px host', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const restore = setReceivePhone(false);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    stage.dataset.testid = 'passkey-send-done';
+    let client = 720;
+    let overflow = 72;
+    scroll.getBoundingClientRect = () => receiveBox(0, 0, 1280, client);
+    stage.getBoundingClientRect = () => receiveBox(380, 24, 520, 400);
+    setStageHeights(
+      scroll,
+      () => client,
+      () => client + overflow,
+    );
+    setStageHeights(stage, () => 400, () => 400);
+    try {
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBe('');
+      expect(stage.style.minHeight).toBe('696px');
+      expect(stage.style.maxHeight).toBe('');
+      expect(stage.style.overflowY).toBe('');
+      expect(stage.style.marginBottom).toBe('-72px');
+      client = 700;
+      overflow = 60;
+      bindSendStageFrame(scroll, stage);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('676px');
+      expect(stage.style.marginBottom).toBe('-60px');
+      expect(stage.style.maxHeight).toBe('');
+    } finally {
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('follows a shorter host and then a desk viewport', () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{ emit: ResizeObserverCallback; disconnected: boolean; target: Element | null }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const restore = setReceivePhone(true);
+    let restoreDesk: (() => void) | undefined;
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    let client = 844;
+    scroll.getBoundingClientRect = () => receiveBox(0, 0, 390, client);
+    stage.getBoundingClientRect = () => receiveBox(20, 52, 350, 100);
+    setStageHeights(scroll, () => client, () => client);
+    setStageHeights(stage, () => 100, () => 100);
+    try {
+      const stop = bindSendStageFrame(scroll, stage);
+      expect(stage.style.minHeight).toBe('792px');
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(seen).toHaveLength(1);
+      expect(seen[0].target).toBe(scroll);
+      client = 480;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.style.minHeight).toBe('428px');
+      expect(stage.style.maxHeight).toBe('');
+      restore();
+      restoreDesk = setReceivePhone(false);
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('428px');
+      client = 720;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.dataset.sendDesk).toBe('');
+      expect(stage.style.minHeight).toBe('');
+      expect(stage.style.marginBottom).toBe('');
+      client = 390;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(stage.dataset.sendDesk).toBeUndefined();
+      expect(stage.style.minHeight).toBe('338px');
+      stop();
+      expect(seen[0].disconnected).toBe(true);
+    } finally {
+      restoreDesk?.();
+      restore();
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('clips to the unzoomed visual bottom and restores the scrollport when it closes', () => {
+    const previousObserver = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const previousViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    const previousInner = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    const listeners: { type: string; listener: EventListener }[] = [];
+    const visual = {
+      height: 900,
+      offsetTop: 0,
+      scale: 1,
+      addEventListener(type: string, listener: EventListener): void {
+        listeners.push({ type, listener });
+      },
+      removeEventListener(type: string, listener: EventListener): void {
+        const index = listeners.findIndex((entry) => entry.type === type && entry.listener === listener);
+        if (index >= 0) listeners.splice(index, 1);
+      },
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: visual });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 960 });
+    const restore = setReceivePhone(true);
+    const scroll = document.createElement('div');
+    const stage = document.createElement('div');
+    placeReceive(scroll, 0, 40, 390, 700);
+    placeReceive(stage, 20, 92, 350, 100);
+    setStageHeights(scroll, () => 700, () => 756);
+    setStageHeights(stage, () => 100, () => 100);
+    const emit = (type: string): void => {
+      const entry = listeners.find((item) => item.type === type);
+      if (!entry) throw new Error(`missing ${type} listener`);
+      entry.listener(new Event(type));
+    };
+    try {
+      const stop = bindSendStageFrame(scroll, stage);
+      expect(window.innerHeight).toBe(960);
+      expect(listeners.map((entry) => entry.type).sort()).toEqual(['resize', 'scroll']);
+      expect(sendStageMinHeight(scroll, stage)).toBe('648px');
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+      expect(stage.style.maxHeight).toBe('');
+      visual.height = 360;
+      visual.offsetTop = 70;
+      visual.scale = 2;
+      emit('resize');
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+      visual.scale = 1;
+      emit('resize');
+      expect(sendStageMinHeight(scroll, stage)).toBe('338px');
+      expect(stage.style.minHeight).toBe('338px');
+      expect(stage.style.minHeight).not.toBe(`${window.innerHeight - 92}px`);
+      expect(stage.style.minHeight).not.toBe('268px');
+      expect(stage.style.marginBottom).toBe('0px');
+      expect(stage.style.overflowY).toBe('');
+      visual.offsetTop = 110;
+      emit('scroll');
+      expect(stage.style.minHeight).toBe('378px');
+      expect(stage.style.marginBottom).toBe('0px');
+      visual.height = 900;
+      visual.offsetTop = 0;
+      emit('resize');
+      expect(sendStageMinHeight(scroll, stage)).toBe('648px');
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+      stop();
+      expect(listeners).toEqual([]);
+      visual.height = 360;
+      visual.offsetTop = 70;
+      expect(stage.style.minHeight).toBe('648px');
+      expect(stage.style.marginBottom).toBe('-56px');
+    } finally {
+      restore();
+      if (previousViewport) Object.defineProperty(window, 'visualViewport', previousViewport);
+      else Reflect.deleteProperty(window, 'visualViewport');
+      if (previousInner) Object.defineProperty(window, 'innerHeight', previousInner);
+      else Reflect.deleteProperty(window, 'innerHeight');
+      global.ResizeObserver = previousObserver as typeof ResizeObserver;
+    }
+  });
+
+  it('measures the mounted amount stage from the layout scrollport', async () => {
+    const previousRect = HTMLElement.prototype.getBoundingClientRect;
+    const previousObserver = global.ResizeObserver;
+    const restore = setReceivePhone(true);
+    class RecordingResizeObserver {
+      observe(): void {
+        return undefined;
+      }
+      disconnect(): void {
+        return undefined;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const scroll = document.createElement('div');
+    document.body.appendChild(scroll);
+    setStageHeights(scroll, () => 844, () => 900);
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.dataset.testid === 'passkey-send-amount') return receiveBox(20, 52, 350, 400);
+      return receiveBox(0, 0, 390, 844);
+    };
+    let unmount: (() => void) | undefined;
+    try {
+      ({ unmount } = render(
+        <PasskeySendPanel
+          scrollRef={{ current: scroll }}
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+        />,
+      ));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), {
+        target: { value: ADDR },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+      const stage = screen.getByTestId('passkey-send-amount');
+      const amount = screen.getByLabelText('Amount (sats)');
+      expect(amount).toHaveFocus();
+      expect(stage.className).toContain('group');
+      expect(stage.className).not.toContain('100dvh');
+      expect(stage).not.toHaveAttribute('data-send-desk');
+      expect(stage.style.minHeight).toBe('792px');
+      expect(stage.style.maxHeight).toBe('');
+      expect(screen.getByRole('button', { name: 'Continue' }).className).toContain('border-[transparent]');
+      expect(within(stage).queryByRole('heading')).not.toBeInTheDocument();
+    } finally {
+      unmount?.();
+      scroll.remove();
+      restore();
+      HTMLElement.prototype.getBoundingClientRect = previousRect;
+      global.ResizeObserver = previousObserver as typeof ResizeObserver;
+    }
+  });
+});
+
+describe('send amount fitting', () => {
+  function setFieldWidths(input: HTMLInputElement, clientWidth: number, scrollWidth: (size: number) => number): void {
+    Object.defineProperty(input, 'clientWidth', { configurable: true, get: () => clientWidth });
+    Object.defineProperty(input, 'scrollWidth', {
+      configurable: true,
+      get() {
+        return scrollWidth(Number.parseFloat((this as HTMLInputElement).style.fontSize));
+      },
+    });
+  }
+
+  async function amountField(value: string): Promise<HTMLInputElement> {
+    await renderSend(jest.fn());
+    enterAmount(ADDR, value);
+    return screen.getByLabelText('Amount (sats)') as HTMLInputElement;
+  }
+
+  it('steps a wide figure down to the first size that fits and never below 16px', async () => {
+    const input = await amountField('1');
+    setFieldWidths(input, 300, (size) => size * 10);
+    fireEvent.change(input, { target: { value: '9'.repeat(21) } });
+    expect(input.style.fontSize).toBe('30px');
+
+    setFieldWidths(input, 300, () => 10000);
+    fireEvent.change(input, { target: { value: '8'.repeat(21) } });
+    expect(input.style.fontSize).toBe('16px');
+  });
+
+  it('keeps a short figure at 48px', async () => {
+    const input = await amountField('');
+    setFieldWidths(input, 400, () => 20);
+    fireEvent.change(input, { target: { value: '12' } });
+    expect(input.style.fontSize).toBe('48px');
+  });
+
+  it('refits when the amount field gets narrower and ignores a height-only notice', async () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{ emit: ResizeObserverCallback; disconnected: boolean; target: Element | null }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const input = await amountField('1');
+      setFieldWidths(input, 400, (size) => size * 10);
+      fireEvent.change(input, { target: { value: '9'.repeat(21) } });
+      expect(input.style.fontSize).toBe('40px');
+      const current = seen[seen.length - 1];
+      expect(current.target).toBe(input);
+      expect(seen[0].disconnected).toBe(true);
+
+      setFieldWidths(input, 400, () => 10000);
+      current.emit([], current as unknown as ResizeObserver);
+      expect(input.style.fontSize).toBe('40px');
+
+      setFieldWidths(input, 200, () => 10000);
+      current.emit([], current as unknown as ResizeObserver);
+      expect(input.style.fontSize).toBe('16px');
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('fits the amount once when ResizeObserver is missing', async () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    try {
+      const input = await amountField('');
+      setFieldWidths(input, 300, (size) => size * 10);
+      fireEvent.change(input, { target: { value: '9'.repeat(21) } });
+      expect(input.style.fontSize).toBe('30px');
+      setFieldWidths(input, 120, () => 10000);
+      expect(input.style.fontSize).toBe('30px');
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('ignores a missing scan target and an unfinished send', () => {
+    expect(cameraScanParts(null, undefined)).toBeUndefined();
+    expect(cameraScanParts(document.createElement('video'), undefined)).toBeUndefined();
+    class Detector {}
+    expect(cameraScanParts(null, Detector as never)).toBeUndefined();
+    const video = document.createElement('video');
+    const parts = cameraScanParts(video, Detector as never);
+    expect(parts?.video).toBe(video);
+    expect(parts?.Detector).toBe(Detector);
+    expect(scanFrameStale(false, false)).toBe(true);
+    expect(scanFrameStale(false, true)).toBe(true);
+    expect(scanFrameStale(true, true)).toBe(true);
+    expect(scanFrameStale(true, false)).toBe(false);
+    const select = jest.fn();
+    acceptEnteredAddress(undefined, select);
+    expect(select).not.toHaveBeenCalled();
+    acceptEnteredAddress(ADDR, select);
+    expect(select).toHaveBeenCalledWith(ADDR);
+    expect(readySendDone('camera', undefined, undefined)).toBeUndefined();
+    expect(readySendDone('done', undefined, REVIEW)).toBeUndefined();
+    expect(readySendDone('done', { txid: 'x' }, undefined)).toBeUndefined();
+    expect(readySendDone('done', { txid: 'abc' }, REVIEW)).toEqual({
+      result: { txid: 'abc' },
+      review: REVIEW,
+    });
   });
 });
 
 describe('PasskeySendPanel', () => {
-  it('shows the fee choice from wallet-api and only enables review for a destination and whole sats', async () => {
+  it('opens four scan tiles and continues from any non-empty address', async () => {
     await renderSend(jest.fn());
-    expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /Fast/ })).toHaveTextContent('9 sat/vB');
-    expect(screen.getByRole('button', { name: /Slow/ })).toHaveTextContent('1 sat/vB');
-    const review = screen.getByRole('button', { name: 'Review payment' });
-    expect(review).toBeDisabled();
-    fill('bcrt1qdest', '1.5');
-    expect(review).toBeDisabled();
-    fill('bcrt1qdest', '15000');
-    expect(review).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
-    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByText('Sending is not active yet.')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Paste',
+      'Enter',
+      'Contacts',
+      'To bank',
+    ]);
+    const contacts = screen.getByRole('button', { name: 'Contacts' });
+    expect(contacts).toBeDisabled();
+    expect(contacts).toHaveClass('bg-white', 'border-dfxGray-500', 'text-dfxBlue-800');
+    const stage = screen.getByTestId('passkey-send-camera').firstElementChild as HTMLElement;
+    expect(stage).toHaveClass('overflow-hidden', '[container-type:size]');
+    expect(stage).not.toHaveClass('overflow-y-auto');
+    expect(screen.getByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+    expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'To bank' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    expect(within(dialog).getByText('Starts with bcrt1.')).toBeInTheDocument();
+    const continueButton = within(dialog).getByRole('button', { name: 'Continue' });
+    expect(continueButton).toBeDisabled();
+    const field = within(dialog).getByLabelText('Bitcoin address');
+    fireEvent.change(field, { target: { value: '   ' } });
+    expect(continueButton).toBeDisabled();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(continueButton);
+    expect(dialog).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'not-an-address' } });
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(continueButton).toBeEnabled();
+    fireEvent.change(field, { target: { value: ADDR } });
+    expect(continueButton).toBeEnabled();
+    fireEvent.click(continueButton);
+
+    const amount = screen.getByLabelText('Amount (sats)');
+    expect(amount).toHaveFocus();
+    expect(amount.parentElement).toHaveClass('passkey-amount-field');
+    expect(amount.style.fontSize).toBe('');
+    expect(amount.nextElementSibling).toHaveTextContent('sats');
+    expect(screen.getByText(SHORT_ADDR)).toBeInTheDocument();
+    expect(screen.queryByText(/CHF/)).not.toBeInTheDocument();
+    expect(amount).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
   });
 
-  it('says when fee estimates are not available and still lets wallet-api choose', async () => {
-    await renderSend(jest.fn(), () => Promise.reject(new Error('503')));
-    expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Normal/ })).not.toHaveTextContent('sat/vB');
+  it('returns focus to Enter after the address sheet closes', async () => {
+    await renderSend(jest.fn());
+    const enter = screen.getByRole('button', { name: 'Enter' });
+    fireEvent.click(enter);
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    const field = within(dialog).getByLabelText('Bitcoin address');
+    field.focus();
+    expect(field).toHaveFocus();
+    expect(dialog.closest('.passkey-camera-sheet')).not.toBeNull();
+    expect(dialog.closest('.passkey-camera-sheet')?.className ?? '').not.toContain('440px');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(enter).toHaveFocus();
   });
 
-  it('reviews the verified summary, signs only after confirmation and shows the txid', async () => {
-    const decided = deferred<boolean>();
-    const finished = deferred<{ txid: string; alreadySubmitted?: boolean }>();
-    const send: SendPayment = jest.fn(async (_input, confirm) => {
-      decided.resolve(await confirm(REVIEW));
-      return finished.promise;
+  it('keeps Continue disabled for a fraction or a zero and enables a whole amount', async () => {
+    await renderSend(jest.fn());
+    enterAmount(ADDR, '1.5');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '0' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount above 0 sats.');
+    expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '00' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount above 0 sats.');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+    expect(screen.queryByText('Enter an amount above 0 sats.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('fits the amount figure to the measured field and clears it when the field has no room', async () => {
+    await renderSend(jest.fn());
+    enterAmount(ADDR, '');
+    const amount = screen.getByLabelText('Amount (sats)');
+    expect(amount.style.fontSize).toBe('');
+    Object.defineProperty(amount, 'clientWidth', { configurable: true, value: 400 });
+    const original = window.getComputedStyle;
+    window.getComputedStyle = ((element: Element) => {
+      const style = original(element);
+      if (element !== amount) return style;
+      return new Proxy(style, {
+        get(target, prop, receiver) {
+          if (prop === 'paddingLeft') return '12px';
+          if (prop === 'paddingRight') return '52px';
+          if (prop === 'borderLeftWidth' || prop === 'borderRightWidth') return '1px';
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+        },
+      });
+    }) as typeof window.getComputedStyle;
+    try {
+      fireEvent.change(amount, { target: { value: '1' } });
+      expect(amount.style.fontSize).toBe('48px');
+      Object.defineProperty(amount, 'scrollWidth', {
+        configurable: true,
+        get() {
+          return Number.parseFloat((this as HTMLInputElement).style.fontSize) * 10;
+        },
+      });
+      fireEvent.change(amount, { target: { value: '1'.repeat(21) } });
+      expect(amount.style.fontSize).toBe('40px');
+      Object.defineProperty(amount, 'clientWidth', { configurable: true, value: 66 });
+      fireEvent.change(amount, { target: { value: '12' } });
+      expect(amount.style.fontSize).toBe('');
+    } finally {
+      window.getComputedStyle = original;
+    }
+  });
+
+  it('shows the passed balance, toggles send-everything, and stays on Continue while preparing', async () => {
+    const pending = deferred<void>();
+    const send: SendPayment = async (input, confirm) => {
+      expect(input).toEqual({ destination: ADDR, amount: 'max', feeRate: 'normal' });
+      await pending.promise;
+      await confirm(REVIEW);
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        availableSats=""
+      />,
+    );
+    enterAmount(ADDR, '15000');
+    expect(screen.queryByText(/Available/)).not.toBeInTheDocument();
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        availableSats="210000"
+      />,
+    );
+    expect(screen.getByText('Available 210000 sats')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const preparing = screen.getByRole('button', { name: 'Continue' });
+    expect(preparing).toBeDisabled();
+    expect(preparing).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Send everything' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Preparing the payment…' })).not.toBeInTheDocument();
+    await act(async () => pending.resolve());
+    expect(screen.getByTestId('passkey-send-review')).toBeInTheDocument();
+  });
+
+  it('draws the send-everything note across the full amount box', async () => {
+    await renderSend(jest.fn());
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    const note = screen.getByText('The network fee is taken from the amount.');
+    expect(note).toHaveClass('w-full');
+    const box = note.closest('.passkey-amount-field');
+    expect(box).not.toBe(note);
+    expect(box).toHaveClass('w-full', 'rounded-[16px]', 'border-dfxGray-500', 'bg-white');
+    expect(screen.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    expect(screen.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('keeps To bank in view, names the network, and pastes non-empty text as the recipient', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const onSell = jest.fn();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn().mockResolvedValue('   ') },
     });
+    try {
+      const hints: Array<[string, string]> = [
+        ['mainnet', 'Starts with bc1, 1 or 3.'],
+        ['testnet4', 'Starts with tb1, m, n or 2.'],
+        ['regtest', 'Starts with bcrt1.'],
+      ];
+      for (const [network, hint] of hints) {
+        const view = render(
+          <PasskeySendPanel
+            loadFees={async () => FEES}
+            send={jest.fn()}
+            onDone={jest.fn()}
+            network={network as 'mainnet' | 'testnet4' | 'regtest'}
+          />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+        expect(screen.getByText(hint)).toBeInTheDocument();
+        view.unmount();
+      }
+
+      const plain = render(
+        <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} onDone={jest.fn()} />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      expect(screen.getByLabelText('Bitcoin address')).toHaveAttribute('aria-describedby', 'passkey-send-address-hint');
+      expect(document.getElementById('passkey-send-address-hint')).toHaveTextContent('');
+      const sheetContinue = within(screen.getByRole('dialog', { name: 'Enter address' })).getByRole('button', {
+        name: 'Continue',
+      });
+      fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: 'not-an-address' } });
+      expect(sheetContinue).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByTestId('passkey-send-paste-invalid')).toHaveTextContent('No Bitcoin address to paste');
+      plain.unmount();
+
+      const view = render(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          onSell={onSell}
+          dfxUnreachable
+          sellBusy
+        />,
+      );
+      const bank = screen.getByRole('button', { name: 'Opening…' });
+      expect(bank).toBeDisabled();
+      expect(bank).toHaveAttribute('aria-busy', 'true');
+      expect(bank.querySelector('path')).toHaveAttribute(
+        'd',
+        'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18',
+      );
+      const notice = screen.getByTestId('passkey-send-dfx');
+      expect(notice).toHaveTextContent('DFX could not be reached');
+      expect(notice).toHaveTextContent('Your wallet is fine. Try again in a moment.');
+      const tiles = bank.parentElement as HTMLElement;
+      expect(tiles).toHaveClass('grid-cols-4', 'passkey-send-tiles');
+      expect(notice.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeDisabled();
+      view.unmount();
+
+      const besideBank = render(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          onSell={onSell}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByTestId('passkey-send-paste-invalid')).toHaveTextContent(
+        'Copy a Bitcoin address first, or enter it by hand.',
+      );
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeVisible();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      besideBank.unmount();
+
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: jest.fn().mockResolvedValue(`  bitcoin:${ADDR}?amount=1  `) },
+      });
+      const pasted = render(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          onSell={onSell}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'To bank' }));
+      expect(onSell).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByText('bitcoin:bc…amount=1')).toBeInTheDocument();
+      expect(screen.queryByText(SHORT_ADDR)).not.toBeInTheDocument();
+      pasted.unmount();
+
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: jest.fn().mockResolvedValue('not an address') },
+      });
+      const raw = render(
+        <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} onDone={jest.fn()} network="regtest" />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByText('not an address')).toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-paste-invalid')).not.toBeInTheDocument();
+      raw.unmount();
+
+      const disabledSell = render(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          onSell={onSell}
+          sellDisabled
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeDisabled();
+      disabledSell.unmount();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('disables Paste and Enter while To bank is opening', async () => {
+    render(
+      <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} onDone={jest.fn()} network="regtest" sellBusy />,
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+    expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Contacts' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Opening…' })).toBeDisabled();
+  });
+
+  it('ignores a clipboard read that resolves while To bank is opening', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const read = deferred<string>();
+    const readText = jest.fn(() => read.promise);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    const props = {
+      loadFees: async () => FEES,
+      send: jest.fn(),
+      onDone: jest.fn(),
+      network: 'regtest' as const,
+    };
+    try {
+      const view = render(<PasskeySendPanel {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      await waitFor(() => expect(readText).toHaveBeenCalledTimes(1));
+      view.rerender(<PasskeySendPanel {...props} sellBusy />);
+      await act(async () => {
+        read.resolve(ADDR);
+        await read.promise;
+      });
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-paste-invalid')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-paste-unavailable')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('ignores a scanned code while To bank is opening and takes the next one after', async () => {
+    const previousDetector = Object.getOwnPropertyDescriptor(globalThis, 'BarcodeDetector');
+    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const previousRaf = window.requestAnimationFrame;
+    const previousCancel = window.cancelAnimationFrame;
+    const ignored = 'bcrt1qignored-while-busy';
+    const ignoredCode = `  ${ignored}  `;
+    const taken = 'bcrt1qtaken-after-busy';
+    const detect = jest
+      .fn()
+      .mockResolvedValueOnce([{ rawValue: ignoredCode }])
+      .mockResolvedValueOnce([{ rawValue: taken }]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 11;
+    });
+    window.cancelAnimationFrame = jest.fn();
+    const props = {
+      loadFees: async () => FEES,
+      send: jest.fn(),
+      onDone: jest.fn(),
+      network: 'regtest' as const,
+    };
+    try {
+      const view = render(<PasskeySendPanel {...props} sellBusy />);
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeDisabled();
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      expect(screen.getByTestId('passkey-send-scan')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.queryByText(shortMiddle(ignoredCode).trim())).not.toBeInTheDocument();
+
+      view.rerender(<PasskeySendPanel {...props} sellBusy={false} />);
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      await act(async () => nextFrame?.(0));
+      expect(await screen.findByLabelText('Amount (sats)')).toBeInTheDocument();
+      expect(screen.getByText(shortMiddle(taken))).toBeInTheDocument();
+      expect(screen.queryByText(shortMiddle(ignoredCode).trim())).not.toBeInTheDocument();
+    } finally {
+      if (previousDetector) Object.defineProperty(globalThis, 'BarcodeDetector', previousDetector);
+      else Reflect.deleteProperty(globalThis, 'BarcodeDetector');
+      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+      window.requestAnimationFrame = previousRaf;
+      window.cancelAnimationFrame = previousCancel;
+    }
+  });
+
+  it('shows an unavailable paste through the danger notice', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {} });
+    try {
+      await renderSend(jest.fn());
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      const notice = screen.getByTestId('passkey-send-paste-unavailable');
+      expect(notice).toHaveClass('passkey-danger-notice');
+      expect(notice).toHaveAttribute('role', 'alert');
+      expect(notice.querySelector('strong')).toHaveTextContent('Paste is not available in this browser.');
+      expect(notice.querySelector('p')).toBeNull();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+
+  it('reviews the verified summary, re-prepares on speed change and sends only after confirmation', async () => {
+    const secondPrepare = deferred<void>();
+    const finished = deferred<{ txid: string }>();
+    const decisions: boolean[] = [];
+    let staleConfirm: Parameters<SendPayment>[1] | undefined;
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        staleConfirm = confirm;
+        decisions.push(await confirm(REVIEW));
+        throw new Error('superseded');
+      })
+      .mockImplementationOnce(async (input, confirm) => {
+        await secondPrepare.promise;
+        decisions.push(await confirm({ ...REVIEW, feeRate: FEES.rates[input.feeRate] }));
+        return finished.promise;
+      });
     await renderSend(send);
-    fill('  bcrt1qdest  ', '15000');
-    fireEvent.click(screen.getByRole('button', { name: /Slow/ }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-
-    expect(send).toHaveBeenCalledWith(
-      { destination: 'bcrt1qdest', amount: '15000', feeRate: 'slow' },
+    enterAmount(`  ${ADDR}  `, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByRole('heading', { level: 2, name: 'Check the payment' })).toHaveFocus();
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      { destination: ADDR, amount: '15000', feeRate: 'normal' },
       expect.any(Function),
     );
-    const summary = screen.getByTestId('passkey-send-review');
-    expect(summary).toHaveTextContent('0.00015 BTC');
-    expect(summary).toHaveTextContent('0.00000141 BTC (4 sat/vB)');
-    expect(summary).toHaveTextContent('0.00084859 BTC');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    // The review shows what wallet-api returns; it adds up no total of its own.
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(ADDR).querySelector('.addr-long')).toHaveTextContent('bcrt 1qqq');
+    expect(screen.getByLabelText(ADDR).querySelector('.addr-short')).toHaveTextContent(SHORT_ADDR);
+    expect(screen.getAllByText('Network fee').length).toBeGreaterThan(1);
+    expect(screen.queryByText(/CHF/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    if (!staleConfirm) throw new Error('Missing first confirmation callback');
+    await expect(staleConfirm(REVIEW)).resolves.toBe(false);
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+    expect(screen.getByRole('group', { name: 'Network fee' })).toBeDisabled();
+    await act(async () => secondPrepare.resolve());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      { destination: ADDR, amount: '15000', feeRate: 'fast' },
+      expect.any(Function),
+    );
+    expect(decisions[0]).toBe(false);
+    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await waitFor(() => expect(decisions[1]).toBe(true));
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    await act(async () => finished.resolve({ txid: 'abc123' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
+    expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toHaveFocus();
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
+    expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+  });
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-    });
-    await expect(decided.promise).resolves.toBe(true);
+  it('restores a confirmed payment while it submits and after it succeeds or fails', async () => {
+    const fastInput: SendInput = { ...INPUT, feeRate: 'fast' };
+    const pending = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'submitting', input: fastInput, review: REVIEW }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    expect(screen.getByLabelText(REVIEW.destination)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
+    pending.unmount();
+
+    const done = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'restored-tx' } }}
+      />,
+    );
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('restored-tx');
+    done.unmount();
+
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'failed', input: INPUT, review: REVIEW, error: 'Broadcast failed' }}
+      />,
+    );
+    const failed = screen.getByTestId('passkey-send-confirmed-error');
+    expect(failed).toHaveTextContent('Broadcast failed');
+    expect(failed).not.toHaveTextContent('The payment could not be prepared');
+    expect(failed).not.toHaveTextContent('Nothing was sent');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(REVIEW.destination)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue(INPUT.amount);
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('shows a restored send-everything failure after confirm without another payment', () => {
+    const send = jest.fn();
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        progress={{
+          status: 'failed',
+          input: { ...INPUT, amount: 'max', feeRate: 'slow' },
+          review: REVIEW,
+          error: 'Broadcast failed',
+        }}
+      />,
+    );
+    const failed = screen.getByTestId('passkey-send-confirmed-error');
+    expect(failed).toHaveTextContent('Broadcast failed');
+    expect(failed).not.toHaveTextContent('Nothing was sent');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByText('The network fee is taken from the amount.')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Slow/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Slow/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('updates the mounted submitting panel when the payment succeeds', async () => {
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+      />,
+    );
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
 
-    await act(async () => finished.resolve({ txid: 'abc123' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Payment submitted.');
-    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid: 'completed-tx' } }}
+      />,
+    );
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('completed-tx');
+    expect(screen.queryByRole('heading', { name: 'Sent' })).not.toBeInTheDocument();
   });
 
-  it('reports an already submitted payment', async () => {
-    await renderSend(async (_input, confirm) => {
-      await confirm(REVIEW);
-      return { txid: 'abc', alreadySubmitted: true };
-    });
-    fireEvent.click(screen.getByLabelText('Send everything'));
-    expect(screen.getByLabelText('Amount (sats)')).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'bcrt1qdest' } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
-    });
-    expect(screen.getByRole('status')).toHaveTextContent('This payment was already submitted.');
+  it('updates the mounted submitting send-everything panel when the payment succeeds', async () => {
+    const maxInput: SendInput = { ...INPUT, amount: 'max', feeRate: 'fast' };
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+      />,
+    );
+
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'done', input: maxInput, review: REVIEW, result: { txid: 'completed-max-tx' } }}
+      />,
+    );
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('completed-max-tx');
+    expect(screen.getByText(`15000 sats`)).toBeInTheDocument();
+    expect(screen.queryByText('The network fee is taken from the amount.')).not.toBeInTheDocument();
   });
 
-  it('sends "max" and returns to the form when the user goes back', async () => {
-    const decided = deferred<boolean>();
+  it('shows the real error when a mounted send-everything payment fails after confirm', async () => {
+    const maxInput: SendInput = { ...INPUT, amount: 'max', feeRate: 'fast' };
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>();
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+      />,
+    );
+
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        progress={{ status: 'failed', input: maxInput, review: REVIEW, error: 'Broadcast failed' }}
+      />,
+    );
+
+    const failed = await screen.findByTestId('passkey-send-confirmed-error');
+    expect(failed).toHaveTextContent('Broadcast failed');
+    expect(failed).not.toHaveTextContent('Nothing was sent');
+    expect(failed).not.toHaveTextContent('The payment could not be prepared');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByText('The network fee is taken from the amount.')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Slow/ }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('retries send-everything and its fee when preparation fails before the review is accepted', async () => {
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        const accepted = await confirm(REVIEW);
+        if (!accepted) throw new Error('superseded');
+        return { txid: 'unused' };
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('Broadcast failed');
+      })
+      .mockImplementationOnce(async (_input, confirm) => {
+        await confirm({ ...REVIEW, feeRate: FEES.rates.fast });
+        return new Promise<{ txid: string }>(() => undefined);
+      });
+    render(
+      <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+        <PasskeySendPanel loadFees={async () => FEES} send={send} onDone={jest.fn()} network="regtest" />
+      </PasskeyWalletPage>,
+    );
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The payment could not be prepared');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    expect(alert).toHaveTextContent('Broadcast failed');
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      { destination: ADDR, amount: 'max', feeRate: 'fast' },
+      expect.any(Function),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenNthCalledWith(
+      3,
+      { destination: ADDR, amount: 'max', feeRate: 'fast' },
+      expect.any(Function),
+    );
+    expect(screen.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(screen.queryByText('The network fee is taken from the amount.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('updates the mounted submitting panel when the funds are insufficient without replacing later input', async () => {
+    const failedProgress = {
+      status: 'failed' as const,
+      input: INPUT,
+      review: REVIEW,
+      error: 'Insufficient funds',
+    };
+    const view = render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={failedProgress}
+      />,
+    );
+
+    const failed = await screen.findByTestId('passkey-send-amount-over');
+    expect(failed).toHaveTextContent('That is more than you have.');
+    expect(failed).not.toHaveTextContent('Insufficient funds');
+    const amount = screen.getByLabelText('Amount (sats)');
+    expect(amount).toHaveValue(INPUT.amount);
+    fireEvent.change(amount, { target: { value: '42' } });
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ ...failedProgress }}
+      />,
+    );
+    expect(amount).toHaveValue('42');
+  });
+
+  it('shows the complete verified destination on the review screen', () => {
+    const destination = 'bcrt1qstart-review-middle-marker-that-must-stay-visible-end';
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{
+          status: 'submitting',
+          input: { ...INPUT, destination },
+          review: { ...REVIEW, destination },
+        }}
+      />,
+    );
+    const shown = screen.getByLabelText(destination);
+    expect(shown).toHaveClass('passkey-review-to', 'font-mono');
+    expect(shown.querySelector('.addr-long')).toHaveTextContent('revi');
+    expect(shown.querySelector('.addr-short')).toHaveTextContent('bcrt1qstar…ible-end');
+    expect(shown).not.toHaveTextContent(destination);
+  });
+
+  it('keeps send-max when a fee change re-prepares the payment', async () => {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
       const accepted = await confirm(REVIEW);
-      decided.resolve(accepted);
-      throw new Error('declined');
+      if (!accepted) throw new Error('superseded');
+      return new Promise<{ txid: string }>(() => undefined);
     });
     await renderSend(send);
-    fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'bcrt1qdest' } });
-    fireEvent.click(screen.getByLabelText('Send everything'));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    expect(send.mock.calls[0][0].amount).toBe('max');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    });
-    await expect(decided.promise).resolves.toBe(false);
-    expect(screen.getByRole('button', { name: 'Review payment' })).toBeEnabled();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      { destination: ADDR, amount: 'max', feeRate: 'normal' },
+      expect.any(Function),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      { destination: ADDR, amount: 'max', feeRate: 'fast' },
+      expect.any(Function),
+    );
   });
 
-  it('ignores a late result after going back', async () => {
+  it('cancels review without signing and ignores its late result', async () => {
     let release: (value: { txid: string }) => void = () => undefined;
-    await renderSend(async (_input, confirm) => {
+    const send: SendPayment = async (_input, confirm) => {
       void confirm(REVIEW);
       return new Promise((resolve) => (release = resolve));
-    });
-    fill('bcrt1qdest', '100');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
+    };
+    await renderSend(send);
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
     await act(async () => release({ txid: 'late' }));
     expect(screen.queryByTestId('passkey-send-done')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
   });
 
-  it('shows the wallet-api error on the form', async () => {
+  it('returns to the send-everything note after cancellation and shows an insufficient notice', async () => {
+    const waiting: SendPayment = async (_input, confirm) => {
+      await confirm(REVIEW);
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    const first = await renderSend(waiting);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    first.unmount();
+
     await renderSend(async () => {
       throw new Error('Insufficient funds');
     });
-    fill('bcrt1qdest', '100');
-    expect(screen.getByRole('button', { name: 'Review payment' })).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    });
-    expect(screen.getByRole('alert')).toHaveTextContent('Insufficient funds');
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const failedAlert = await screen.findByTestId('passkey-send-amount-over');
+    expect(failedAlert).toHaveTextContent('That is more than you have.');
+    expect(failedAlert).toHaveTextContent('Enter a smaller amount, or use Send everything.');
+    expect(failedAlert).not.toHaveTextContent('Insufficient funds');
+    expect(failedAlert.querySelector('strong')).toHaveTextContent('That is more than you have.');
+    expect(failedAlert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
   });
 
-  it('shows the preparing state and declines an open review on unmount', async () => {
-    const prepared = deferred<void>();
-    let accepted: boolean | undefined;
+  it.each(['InsufficientFunds', 'Insufficient funds'])(
+    'keeps %s on the amount step beside the fee-estimate notice',
+    async (code) => {
+      await renderSend(async () => {
+        throw new Error(code);
+      }, () => Promise.reject(new Error('503')));
+      enterAmount(ADDR, '100');
+      const feeHelp = screen.getByText('Fee estimates are not available.');
+      expect(feeHelp).not.toHaveAttribute('role');
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      const alert = await screen.findByTestId('passkey-send-amount-over');
+      expect(alert).toHaveTextContent('That is more than you have.');
+      expect(alert).toHaveTextContent('Enter a smaller amount, or use Send everything.');
+      expect(alert).not.toHaveTextContent(code);
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      const amount = screen.getByLabelText('Amount (sats)');
+      expect(amount).toHaveFocus();
+      expect(amount).toHaveAttribute('aria-invalid', 'true');
+      expect(amount).toHaveAttribute('aria-describedby', `${alert.id} ${feeHelp.id}`);
+      expect(alert.id).not.toBe(feeHelp.id);
+      expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
+    },
+  );
+
+  it('shows the wallet-api message as the extra line when preparation fails before a review exists', async () => {
+    await renderSend(async () => {
+      throw new Error('AmountBelowDust');
+    }, () => Promise.reject(new Error('503')));
+    enterAmount(ADDR, '100');
+    expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The payment could not be prepared');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    expect(alert).toHaveTextContent('AmountBelowDust');
+    expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+    expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
+  });
+
+  it('shows an already-submitted result, copies the full id and calls onDone from Done', async () => {
+    const txid = 'ab'.repeat(32);
+    const onDone = jest.fn();
+    const view = await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      return { txid, alreadySubmitted: true };
+    }, undefined, onDone);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('ababababab…abababab');
+    expect(screen.queryByText(txid)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' }));
+    expect(mockCopy).toHaveBeenCalledWith(txid);
+    mockIsCopying = true;
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={onDone}
+        network="regtest"
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid, alreadySubmitted: true } }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    mockIsCopying = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies the transaction id from an icon button in the done facts', async () => {
+    const txid = 'ab'.repeat(32);
+    const view = await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      return { txid };
+    });
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const id = await screen.findByTestId('passkey-send-txid');
+    expect(id).toHaveClass('whitespace-nowrap', 'font-mono');
+    expect(id).toHaveClass('text-sm', 'font-normal');
+    const copy = screen.getByRole('button', { name: 'Copy transaction ID' });
+    expect(copy.textContent ?? '').not.toMatch(/\S/);
+    expect(copy.querySelector('svg')).not.toBeNull();
+    expect(copy).toHaveClass('h-9', 'w-9');
+    expect(copy.closest('dl')).toHaveClass('overflow-hidden', 'rounded-[16px]', 'bg-dfxGray-300');
+    expect(copy.closest('dl')?.parentElement).toHaveClass('passkey-send-done-content', 'grid-cols-1');
+    const statusSaysCopied = (status: HTMLElement): boolean => status.textContent === 'Copied';
+    expect(screen.queryAllByRole('status').filter(statusSaysCopied)).toHaveLength(0);
+    fireEvent.click(copy);
+    expect(mockCopy).toHaveBeenCalledWith(txid);
+    mockIsCopying = true;
+    try {
+      view.rerender(
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid } }}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      const copied = screen.getAllByRole('status').filter(statusSaysCopied);
+      expect(copied).toHaveLength(1);
+      expect(copied[0]).toHaveClass('sr-only');
+    } finally {
+      mockIsCopying = false;
+    }
+  });
+
+  it.each([
+    'The network fee rate of this payment is above the current fast rate.',
+    'The network fee of this payment is too high for its amount.',
+    'The prepared payment pays to an address type this wallet cannot size.',
+    'The prepared payment does not match your request. Nothing was signed.',
+  ])('adds the wallet-api check %s under the generic review notice', async (message) => {
+    await renderSend(async () => {
+      throw new Error(message);
+    });
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const notice = await screen.findByTestId('passkey-send-review-error');
+    expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
+    expect(notice).toHaveTextContent('Nothing was sent. Try again.');
+    expect(notice).toHaveTextContent(message);
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+    expect(screen.queryByText(/sat\/vB/)).not.toBeInTheDocument();
+  });
+
+  it('shows a destination rejection under the review notice', async () => {
+    await renderSend(async () => {
+      throw new Error('Invalid destination address');
+    });
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const notice = await screen.findByTestId('passkey-send-review-error');
+    expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
+    expect(notice).toHaveTextContent('Nothing was sent. Try again.');
+    expect(notice).toHaveTextContent('Invalid destination address');
+    expect(notice.querySelectorAll('p')).toHaveLength(2);
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('does not repeat the generic passkey message under the review notice', async () => {
+    await renderSend(async () => {
+      throw new Error('Something went wrong. Please try again.');
+    });
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const notice = await screen.findByTestId('passkey-send-review-error');
+    expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
+    expect(notice).toHaveTextContent('Nothing was sent. Try again.');
+    expect(notice).not.toHaveTextContent('Something went wrong. Please try again.');
+    expect(notice.querySelectorAll('p')).toHaveLength(1);
+  });
+
+  it('does not start another payment from a fee button after confirmation failed', () => {
+    const send = jest.fn();
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        progress={{ status: 'failed', input: INPUT, review: REVIEW, error: 'Broadcast failed' }}
+      />,
+    );
+    expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Broadcast failed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing was sent')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Slow/ }));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Normal/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /Slow/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('clears the previous review when a fee change cannot be prepared', async () => {
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        const accepted = await confirm(REVIEW);
+        if (!accepted) throw new Error('superseded');
+        return { txid: 'unused' };
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('Rate unavailable');
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('Rate unavailable');
+      });
+    await renderSend(send);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    // The review shows what wallet-api returns; it adds up no total of its own.
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fast/ }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The payment could not be prepared');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Fast/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenNthCalledWith(
+      3,
+      { destination: ADDR, amount: '15000', feeRate: 'fast' },
+      expect.any(Function),
+    );
+  });
+
+  it('clears the previous review when preparing an edited amount fails', async () => {
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async (_input, confirm) => {
+        const accepted = await confirm(REVIEW);
+        if (!accepted) throw new Error('superseded');
+        return { txid: 'unused' };
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('AmountBelowDust');
+      })
+      .mockImplementationOnce(async () => {
+        throw new Error('AmountBelowDust');
+      });
+    await renderSend(send);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByText('15000 sats')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '20000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The payment could not be prepared');
+    expect(alert).toHaveTextContent('Nothing was sent. Try again.');
+    expect(alert).toHaveTextContent('AmountBelowDust');
+    expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Normal/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenNthCalledWith(
+      3,
+      { destination: ADDR, amount: '20000', feeRate: 'normal' },
+      expect.any(Function),
+    );
+  });
+
+  it('tries the same whole amount again when preparation fails before the review is accepted', async () => {
+    const send = jest
+      .fn<ReturnType<SendPayment>, Parameters<SendPayment>>()
+      .mockImplementationOnce(async () => {
+        throw new Error('Broadcast failed');
+      })
+      .mockImplementationOnce(() => new Promise<never>(() => undefined));
+    await renderSend(send);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const failed = await screen.findByTestId('passkey-send-review-error');
+    expect(failed).toHaveTextContent('The payment could not be prepared');
+    expect(failed).toHaveTextContent('Nothing was sent. Try again.');
+    expect(failed).toHaveTextContent('Broadcast failed');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '15000', feeRate: 'normal' },
+      expect.any(Function),
+    );
+    expect(screen.getByLabelText('Amount (sats)')).toBeDisabled();
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('does not continue an insufficient payment that has no destination', () => {
+    const send = jest.fn();
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        progress={{
+          status: 'failed',
+          input: { ...INPUT, destination: '' },
+          review: { ...REVIEW, destination: '' },
+          error: 'InsufficientFunds',
+        }}
+      />,
+    );
+    expect(screen.getByTestId('passkey-send-amount-over')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the verified facts when sending fails after confirmation', async () => {
+    await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw new Error('Broadcast failed');
+    }, () => Promise.reject(new Error('503')));
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const alert = await screen.findByTestId('passkey-send-confirmed-error');
+    expect(alert).toHaveTextContent('Broadcast failed');
+    expect(alert).not.toHaveTextContent('The payment could not be prepared');
+    expect(alert).not.toHaveTextContent('Nothing was sent');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(ADDR)).toBeInTheDocument();
+    // The review shows what wallet-api returns; it adds up no total of its own.
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
+    expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
+    expect(screen.queryByText(/sat\/vB/)).not.toBeInTheDocument();
+  });
+
+  it('declines an open review and drops fee results on unmount', async () => {
+    const accepted = deferred<boolean>();
+    const fees = deferred<SendFees>();
     const send: SendPayment = async (_input, confirm) => {
-      await prepared.promise;
-      accepted = await confirm(REVIEW);
+      accepted.resolve(await confirm(REVIEW));
       return { txid: 'never' };
     };
-    const view = await renderSend(send);
-    fill('bcrt1qdest', '100');
-    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
-    expect(screen.getByRole('button', { name: 'Preparing the payment…' })).toBeDisabled();
-    await act(async () => prepared.resolve());
-    expect(screen.getByTestId('passkey-send-review')).toBeInTheDocument();
+    const view = await renderSend(send, () => fees.promise);
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
     view.unmount();
-    await act(async () => undefined);
-    expect(accepted).toBe(false);
+    await act(async () => fees.resolve(FEES));
+    await expect(accepted.promise).resolves.toBe(false);
+    expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+
+    const failedFees = deferred<SendFees>();
+    const second = await renderSend(jest.fn(), () => failedFees.promise);
+    second.unmount();
+    await act(async () => failedFees.reject(new Error('offline')));
+    expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
   });
 
-  it('drops fees that arrive after unmount', async () => {
-    const fees = deferred<SendFees>();
-    const failing = deferred<SendFees>();
-    const first = render(<PasskeySendPanel loadFees={() => fees.promise} send={jest.fn()} />);
-    first.unmount();
-    await act(async () => fees.resolve(FEES));
-    const second = render(<PasskeySendPanel loadFees={() => failing.promise} send={jest.fn()} />);
-    second.unmount();
-    await act(async () => failing.reject(new Error('late')));
-    expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+  it('rejects a confirmation callback that arrives after unmounting during preparation', async () => {
+    let confirmAfterUnmount: Parameters<SendPayment>[1] | undefined;
+    const send: SendPayment = async (_input, confirm) => {
+      confirmAfterUnmount = confirm;
+      return new Promise<{ txid: string }>(() => undefined);
+    };
+    const view = await renderSend(send);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    if (!confirmAfterUnmount) throw new Error('Missing confirmation callback');
+    view.unmount();
+    await expect(confirmAfterUnmount(REVIEW)).resolves.toBe(false);
+  });
+
+  it('puts one send step title in the page bar and drops that bar after sending', async () => {
+    const onBack = jest.fn();
+    const send: SendPayment = async (_input, confirm) => {
+      const accepted = await confirm(REVIEW);
+      if (!accepted) throw new Error('cancelled');
+      return { txid: 'kept-tx' };
+    };
+    const view = render(
+      <PasskeyWalletPage title="Send Bitcoin to an address" onBack={onBack}>
+        <PasskeySendPanel loadFees={async () => FEES} send={send} onDone={jest.fn()} network="regtest" />
+      </PasskeyWalletPage>,
+    );
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Send' })).toHaveFocus();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'Send Bitcoin to an address' })).not.toBeInTheDocument();
+    expect(document.title).toBe('Send · DFX Wallet');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    enterAmount(ADDR, '15000');
+    const amountHeading = screen.getByRole('heading', { level: 1, name: 'Send' });
+    expect(amountHeading.closest('section')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+    expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(SHORT_ADDR)).toBeInTheDocument();
+    expect(document.title).toBe('Send · DFX Wallet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+    expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
+
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    const reviewHeading = screen.getByRole('heading', { level: 1, name: 'Check the payment' });
+    expect(reviewHeading).toHaveFocus();
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-review')).not.toContainElement(reviewHeading);
+    expect(screen.getByTestId('passkey-send-review')).toHaveClass('group', 'data-[send-desk]:min-h-0');
+    expect(screen.getByTestId('passkey-send-review')).not.toHaveClass('sm:min-h-0');
+    expect(screen.getAllByText('Network fee').length).toBeGreaterThan(1);
+    expect(screen.queryByText('Speed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Change back to your wallet')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(ADDR)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Payment sent' })).toHaveFocus();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Payment sent' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('kept-tx');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-done')).toHaveClass('group', 'data-[send-desk]:justify-center');
+    expect(screen.getByTestId('passkey-send-done').className).not.toContain('100dvh');
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement).toHaveClass('group-data-[send-desk]:mt-0');
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement).not.toHaveClass('sm:mt-0');
+    expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
+    expect(document.title).toBe('Payment sent · DFX Wallet');
+
+    view.unmount();
+  });
+
+  it('returns a preparing send to the scanner from the page Back control', async () => {
+    const onBack = jest.fn();
+    let rejectSend: (reason?: unknown) => void = () => undefined;
+    const send: SendPayment = () =>
+      new Promise<SendResult>((_resolve, reject) => {
+        rejectSend = reject;
+      });
+    render(
+      <PasskeyWalletPage title="Send" onBack={onBack}>
+        <PasskeySendPanel loadFees={async () => FEES} send={send} onDone={jest.fn()} network="regtest" />
+      </PasskeyWalletPage>,
+    );
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('button', { name: 'Continue' })).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+    await act(async () => rejectSend(new Error('Broadcast failed')));
+    expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+  });
+
+  it('returns from the payment review to the amount step from the page Back control', async () => {
+    const onBack = jest.fn();
+    const send: SendPayment = async (_input, confirm) => {
+      const accepted = await confirm(REVIEW);
+      if (!accepted) throw new Error('cancelled');
+      return { txid: 'kept-tx' };
+    };
+    render(
+      <PasskeyWalletPage title="Send" onBack={onBack}>
+        <PasskeySendPanel loadFees={async () => FEES} send={send} onDone={jest.fn()} network="regtest" />
+      </PasskeyWalletPage>,
+    );
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    const backs = screen.getAllByRole('button', { name: 'Back' });
+    expect(backs[0]).toBeEnabled();
+    fireEvent.click(backs[0]);
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
+  });
+
+  it('focuses nothing when a confirmed send failure is shown with the title in the content', () => {
+    render(
+      <PasskeyWalletPage title="Send" titleInContent onBack={jest.fn()}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          progress={{ status: 'failed', input: INPUT, review: REVIEW, error: 'Broadcast failed' }}
+        />
+      </PasskeyWalletPage>,
+    );
+    expect(document.getElementById('passkey-wallet-page-title')).toBeNull();
+    const failed = screen.getByTestId('passkey-send-confirmed-error');
+    expect(failed).toHaveTextContent('Broadcast failed');
+    expect(failed).not.toHaveTextContent('Nothing was sent');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('keeps the review heading and both Back controls disabled while a restored send is still submitting', () => {
+    const onBack = jest.fn();
+    const view = render(
+      <PasskeyWalletPage title="Send Bitcoin to an address" busy onBack={onBack}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          progress={{ status: 'submitting', input: INPUT, review: REVIEW }}
+        />
+      </PasskeyWalletPage>,
+    );
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-send-review')).not.toContainElement(
+      screen.getByRole('heading', { name: 'Check the payment' }),
+    );
+    const backs = screen.getAllByRole('button', { name: 'Back' });
+    expect(backs).toHaveLength(2);
+    expect(backs[0]).toBeDisabled();
+    expect(backs[1]).toBeDisabled();
+    fireEvent.click(backs[0]);
+    fireEvent.click(backs[1]);
+    expect(onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    expect(screen.getByLabelText(REVIEW.destination)).toBeInTheDocument();
+    expect(screen.getAllByText('Network fee').length).toBeGreaterThan(1);
+    expect(screen.queryByText('Change back to your wallet')).not.toBeInTheDocument();
+
+    view.rerender(
+      <PasskeyWalletPage title="Send Bitcoin to an address" onBack={onBack}>
+        <p>left the send flow</p>
+      </PasskeyWalletPage>,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Send Bitcoin to an address' })).toBeInTheDocument();
+    expect(screen.getByText('left the send flow')).toBeInTheDocument();
+  });
+});
+
+describe('PasskeySendPanel after a failed submit', () => {
+  // What BitcoinSend throws after signing: the documented code with the kept payment.
+  const submitError = (code: string, cause?: unknown) =>
+    Object.assign(new Error('submit failed'), {
+      code,
+      prepared: { prepare: { prepareId: 'prep-1' } },
+      signed: { txid: 'b'.repeat(64), hex: '02ab' },
+      cause,
+    });
+  type Resubmit = jest.Mock<ReturnType<ResubmitPayment>, Parameters<ResubmitPayment>>;
+
+  async function failAfterConfirm(error: unknown, resubmit?: Resubmit, everything = false) {
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw error;
+    });
+    const view = await renderSend(send, undefined, undefined, resubmit ? { resubmit } : undefined);
+    enterAmount(ADDR, everything ? '' : '15000');
+    if (everything) fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const notice = await screen.findByTestId('passkey-send-confirmed-error');
+    return { send, view, notice };
+  }
+
+  it('submits the same signed payment again after an unknown outcome and never starts a second send', async () => {
+    const failure = submitError('submit-unknown');
+    const resubmit: Resubmit = jest.fn(async () => ({ txid: 'c'.repeat(64), alreadySubmitted: true }));
+    const { send, notice } = await failAfterConfirm(failure, resubmit);
+    expect(notice).toHaveTextContent('The payment may have been sent.');
+    expect(notice).toHaveTextContent('Try again submits this same payment again.');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    expect(await screen.findByText('This payment was already submitted.')).toBeInTheDocument();
+    expect(resubmit).toHaveBeenCalledTimes(1);
+    expect(resubmit).toHaveBeenCalledWith(failure, INPUT, REVIEW);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows wallet-api's refusal, retries the next refusal and offers no retry once nothing is kept", async () => {
+    const resubmit: Resubmit = jest
+      .fn()
+      .mockRejectedValueOnce(submitError('submit-refused', new Error('PrepareExpired')))
+      .mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+    const { send, notice } = await failAfterConfirm(
+      submitError('submit-refused', new Error('InvalidTransaction')),
+      resubmit,
+    );
+    expect(notice).toHaveTextContent('The payment was refused.');
+    expect(notice).toHaveTextContent('InvalidTransaction');
+    expect(notice).not.toHaveTextContent('Try again submits');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('PrepareExpired'));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your passkey wallet first.'),
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(resubmit).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
+    expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('hands the send-everything payment to the resubmit as it was confirmed', async () => {
+    const failure = submitError('submit-unknown');
+    const resubmit: Resubmit = jest.fn(async () => ({ txid: 'c'.repeat(64) }));
+    const { send } = await failAfterConfirm(failure, resubmit, true);
+    expect(send).toHaveBeenCalledWith({ ...INPUT, amount: 'max' }, expect.any(Function));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Payment sent');
+    expect(resubmit).toHaveBeenCalledWith(failure, { ...INPUT, amount: 'max' }, REVIEW);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no Try again for a failure without a kept payment or without a resubmit', async () => {
+    const plain = await failAfterConfirm(new Error('Broadcast failed'), jest.fn());
+    expect(plain.notice).toHaveTextContent('Broadcast failed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    plain.view.unmount();
+
+    const without = await failAfterConfirm(submitError('submit-unknown'));
+    expect(without.notice).toHaveTextContent('The payment may have been sent.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a resubmit that settles after the panel unmounted', async () => {
+    const success = deferred<SendResult>();
+    const failure = deferred<SendResult>();
+    const resubmit: Resubmit = jest.fn().mockReturnValueOnce(success.promise).mockReturnValueOnce(failure.promise);
+
+    const first = await failAfterConfirm(submitError('submit-unknown'), resubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    first.view.unmount();
+    await act(async () => success.resolve({ txid: 'late' }));
+
+    const second = await failAfterConfirm(submitError('submit-unknown'), resubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    second.view.unmount();
+    await act(async () => failure.reject(new Error('late')));
+    expect(resubmit).toHaveBeenCalledTimes(2);
   });
 });
