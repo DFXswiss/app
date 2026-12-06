@@ -1724,6 +1724,59 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
+  `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
+  unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,
+  `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign, attestation) or
+  refuses the connection. A green run proves that each state of the gate and the admin lists and dialogs render
+  those fixtures. It does not prove that the API returns those states or error codes, that a helper signs, that
+  Chrome lets the page reach the loopback helper, or that a signature or attestation is valid.
+- **The hardware-key unit tests replace the SDK, the API client and the helper.**
+  `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
+  stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
+  renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
+  renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+- **The full-stack hardware-key cases replace the local signing helper and plant the keys.**
+  `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
+  Ed25519 key and real SSHSIG signatures, and plants that key in `hardware_key` (Pending, Active, Rejected or Revoked,
+  placeholder attestation) as the starting state, one wallet per case. The staff sign-in and the admin approve, reject
+  and revoke in `e2e-stack/specs/hardware-key.spec.ts` run the guided proof in every position of the API's
+  `hardwareKeyLogin` switch. So do the guided states on the staff sign-in: the approval wait that signs in by itself
+  once another admin approved the key through the API, the rejected and the revoked key, another YubiKey followed by
+  the registered one, a missing YubiKey and a helper that is not running until the case plugs in or starts the
+  stand-in, a helper whose status route fails (asks to plug in the YubiKey, continues by itself), a helper that refuses
+  the signature with an error status (its own screen, asked again only with "Try again"), the end of the sign-in
+  token with "Sign in again", and the renewal shortly before the proof runs out. The self-registration runs for real:
+  every `scripts/up.sh` generates a fresh PIV attestation test chain in memory (`scripts/piv-test-chain.mjs`, never
+  committed) and passes its root certificate to the API, whose local environment alone trusts it, and its f9
+  certificate and key to the tests. The stand-in's `/attestation` then answers a slot certificate signed with that f9
+  key (`specs/fixtures/hardware-key-attestation.ts`), the API checks it and stores the key as Pending, another admin
+  approves it through the API, and the waiting screen signs in with it; "Register the plugged-in YubiKey instead" on
+  the waiting screen stores the other key as Pending and the API revokes the one it replaces. With placeholder certificates the API refuses
+  the registration with `HardwareKeyAttestationInvalid` and writes no key, also after "Register another YubiKey". A
+  green run does not prove that a real YubiKey's attestation chains to a Yubico root. The menu entries "Staff sign-in" (pending session)
+  and "Hardware keys" (proven admin) are clicked, not opened by URL. The
+  last two move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not
+  prove that the API refuses a token that ran out. The admin role check runs in every position: while the API
+  requires the proof it runs the guided proof first, otherwise the page's role check refuses at once. The gate of
+  another staff area is covered only while the switch is on, the pass-through of a staff area only while it is off.
+  The paired stack runs the backend's local
+  environment with the switch on, so a green paired run does not prove the pass-through. All of them need an API that
+  serves the hardware-key routes. A green run does not prove the helper program, Chrome's access to the loopback
+  port, a YubiKey or its Yubico attestation.
+- **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
+  hardware-key proof, a staff login gives a pending token; `e2e-stack/specs/fixtures/hardware-key-proof.ts` plants a
+  deterministic key per wallet (Active, placeholder attestation) and turns the token into the proven role token
+  through the API's challenge and verification. A green run of those suites does not prove the guided proof in the
+  browser; `hardware-key.spec.ts` covers that. The compliance case that logs its staff wallet in through the browser
+  (`/compliance/pending-merges` after a real login) confirms the gate with the stand-in helper and that planted key.
+- **The existing staff handbook specs carry a proven session.** The synthetic staff tokens of the specs under `e2e/`
+  that open a staff screen (`compliance-account-merge`, `compliance-bank-tx-unassigned`, `compliance-call-queue-list`,
+  `compliance-call-queue-outcome`, `compliance-review-kyc-status`, `compliance-tag-list`, `compliance`,
+  `dashboard-financial-kundengelder`, `dashboard-financial-log-validity`, `realunit-compliance`, `realunit-dashboard`,
+  `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
+  key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
+  gate.
 
 ## Known gaps
 

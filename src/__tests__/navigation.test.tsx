@@ -4,6 +4,7 @@ let mockIsEmbedded = true;
 let mockHasCustody = false;
 let mockIsLoggedIn = false;
 let mockSession: { role?: string } | undefined;
+let mockToken: string | undefined;
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
 const mockCloseServices = jest.fn();
@@ -16,7 +17,7 @@ jest.mock('src/util/web-component-mode', () => ({
 
 jest.mock('@dfx.swiss/react', () => ({
   UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support', PARTNER: 'Partner' },
-  useAuthContext: () => ({ session: mockSession }),
+  useAuthContext: () => ({ session: mockSession, getAuthToken: () => mockToken }),
   useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
   useUserContext: () => ({ hasCustody: mockHasCustody }),
 }));
@@ -453,6 +454,64 @@ describe('Navigation', () => {
       expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
     });
 
+    it('links an Admin to the hardware-key administration', () => {
+      mockSession = { role: 'Admin' };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Hardware keys');
+      expect(link).toHaveAttribute('data-url', '/admin/hardware-keys');
+      fireEvent.click(link as HTMLElement);
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it.each(['Compliance', 'Support', 'User'])('does not show the hardware-key administration to %s', (role) => {
+      mockSession = { role };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      expect(linkLabels()).not.toContain('Hardware keys');
+    });
+
+    describe('staff sign-in link', () => {
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
+
+      afterEach(() => {
+        mockToken = undefined;
+      });
+
+      it('leads a staff account that still needs its YubiKey to the staff sign-in', () => {
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Staff sign-in');
+        expect(link).toHaveAttribute('data-url', '/hardware-key');
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is not shown to a customer account', () => {
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account' });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+
+      it('is not shown without a session', () => {
+        mockSession = undefined;
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+    });
+
     it('links a Partner to the partner onboarding-fee screen', () => {
       mockSession = { role: 'Partner' };
       renderNavigation({ title: 'Login' });
@@ -532,7 +591,7 @@ describe('Navigation', () => {
 
       openMenu();
       const count = screen.getAllByTestId('nav-link').length;
-      expect(count).toBe(19);
+      expect(count).toBe(20);
 
       for (let i = 0; i < count; i++) {
         if (!screen.queryByRole('navigation')) openMenu();
