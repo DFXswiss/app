@@ -202,6 +202,9 @@
       "^src/(.*)$": "<rootDir>/src/$1",
       "^maplibre-gl$": "<rootDir>/src/__mocks__/maplibre-gl.ts"
     },
+    "transform": {
+      "^(?!.*\\.(js|jsx|mjs|cjs|ts|tsx|css|json)$)": "<rootDir>/scripts/jest/file-transform.js"
+    },
     "collectCoverageFrom": [
       "src/**/*.{ts,tsx,js,jsx}",
       "!src/**/*.d.ts"

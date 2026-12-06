@@ -799,6 +799,8 @@ describe('TransactionList load effects and sorting', () => {
   });
 
   it('auto-opens the assignment form when the path is /tx/:id/assign', async () => {
+    // The route id also scrolls the transaction into view, which jsdom cannot; React 19 runs it within this test.
+    Element.prototype.scrollIntoView = jest.fn();
     mockGetDetailTransactions.mockResolvedValue([]);
     mockGetUnassignedTransactions.mockResolvedValue([makeListTx({ id: 1, uid: 'tx-uid-1', state: 'Unassigned' })]);
     mockGetTransactionTargets.mockResolvedValue([TARGET_A, TARGET_B]);

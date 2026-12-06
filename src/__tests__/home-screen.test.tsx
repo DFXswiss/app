@@ -123,8 +123,9 @@ jest.mock('../components/home/connect-wrapper', () => ({
       mockWrapperMounts += 1;
       mounted.current = true;
     }
+    // Keeps suspending while the test says the screen is loading: React 19 renders a suspended subtree again
+    // after the fallback is shown, and a component that is still loading suspends again.
     if (mockState.suspend) {
-      mockState.suspend = false;
       throw new Promise(() => undefined);
     }
     const chain = props.blockchain === undefined ? 'undefined' : props.blockchain;
