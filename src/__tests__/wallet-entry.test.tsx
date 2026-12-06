@@ -555,6 +555,25 @@ describe('/wallet passkey entry', () => {
     expect(container.querySelector('img[src="/buy.jpg"]')).not.toBeNull();
   });
 
+  it('shows an open passkey wallet without the sign-in surface on /wallet and its pages', () => {
+    setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' });
+    const wallet = renderStandaloneAt('/wallet');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(screen.queryByRole('heading', { name: 'Connect your wallet' })).not.toBeInTheDocument();
+    expect(document.querySelector('.dfx-wallet-auth')).toBeNull();
+    wallet.unmount();
+
+    const send = renderStandaloneAt('/wallet/send');
+    expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+    expect(document.querySelector('.dfx-wallet-auth')).toBeNull();
+    send.unmount();
+
+    setOpenPasskey(undefined);
+    renderStandaloneAt('/wallet');
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(document.querySelector('.dfx-wallet-auth')).not.toBeNull();
+  });
+
   it('opens mail login, address connect, and the plain home grid', () => {
     const mail = renderAt('/login/mail');
     expect(screen.getByTestId('connect')).toHaveTextContent('Mail');

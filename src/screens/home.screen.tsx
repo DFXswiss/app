@@ -156,8 +156,11 @@ function HomeScreenContent(): JSX.Element {
         (tile.next != null &&
           getPage(tile.next.page)?.tiles.every((nextTile) => nextTile.disabled || isWalletChoice(nextTile)) === true),
     );
+  // An open passkey wallet is the wallet itself, not a sign-in step: it keeps its own frame.
+  const openWallet = openPasskey != null && connectTo?.type === WalletType.PASSKEY;
   const usesAuthSurface =
     walletDesign &&
+    !openWallet &&
     ((specialMode != null && specialMode !== SpecialMode.WALLET) ||
       connectTo != null ||
       unfilteredCurrentPage?.id === 'login' ||
