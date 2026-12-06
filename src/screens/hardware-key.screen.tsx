@@ -1,5 +1,5 @@
 import { useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { HardwareKeyGate } from 'src/components/hardware-key/hardware-key-gate';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
