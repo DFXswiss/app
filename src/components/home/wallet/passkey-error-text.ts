@@ -59,6 +59,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_LOGIN_MISMATCH,
   'The DFX session does not belong to this wallet. Nothing was signed.',
   'Open your passkey wallet first.',
+  'Another payment from this wallet is still being sent.',
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
@@ -203,7 +204,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'missing-previous-transaction': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'network-not-allowed': null,
   'no-credential': PASSKEY_ERROR_NOT_CONFIRMED,
-  // DFX refused the passkey (reported compromised or lost).
+  // WalletApiAuth refused the passkey after wallet-api's answer; that answer (`refusal`: PasskeyCredentialRevoked or
+  // PasskeyCredentialNotFound) names the reason and wins when it has a text (DEFERRING_CODES).
   'passkey-refused': PASSKEY_ERROR_REVOKED,
   'platform-unsupported': PASSKEY_ERROR_PLATFORM,
   'prepare-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
@@ -259,13 +261,14 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example
-// `PrepareExpired`), `provider-unavailable` the answer it could not use. `submit-unknown` is no such wrapper: its
-// cause may be a network error, and the payment may have gone out all the same.
-const DEFERRING_CODES = ['submit-refused', 'provider-unavailable'];
+// `PrepareExpired`), `provider-unavailable` the answer it could not use, `passkey-refused` wallet-api's answer to the
+// passkey. `submit-unknown` is no such wrapper: its cause may be a network error, and the payment may have gone out
+// all the same.
+const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused'];
 
-// Where an SDK error may carry the wallet-api body or the error it wraps (the same keys passkeyUnknownCredential
-// searches), and how deep: a self-referencing error cannot loop.
-const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response'];
+// Where an SDK error may carry the wallet-api body or the error it wraps (the keys passkeyUnknownCredential searches,
+// and `refusal` of the wallet package's PasskeyRefusedError), and how deep: a self-referencing error cannot loop.
+const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response', 'refusal'];
 const MAX_WRAP_DEPTH = 3;
 
 // An answer of @dfx.swiss/core without a code: status 0 is a network failure, 408 and the gateway statuses mean

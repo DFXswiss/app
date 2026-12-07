@@ -297,6 +297,20 @@ describe('wrapped errors', () => {
     expect(passkeyMessage(expired)).toBe(PASSKEY_ERROR_OUTCOME_UNKNOWN);
   });
 
+  it("takes wallet-api's answer under passkey-refused", () => {
+    // PasskeyRefusedError of the wallet package keeps wallet-api's answer as `refusal`.
+    const refusedWith = (code: string, statusCode: number) =>
+      Object.assign(new WalletError('passkey-refused', code), { refusal: { statusCode, code, message: code } });
+    expect(passkeyMessage(refusedWith('PasskeyCredentialNotFound', 404))).toBe(PASSKEY_ERROR_UNKNOWN_PASSKEY);
+    expect(passkeyMessage(refusedWith('PasskeyCredentialRevoked', 401))).toBe(
+      'This passkey was blocked. Log in with another passkey of this wallet.',
+    );
+    expect(passkeyErrorCode(refusedWith('PasskeyCredentialNotFound', 404))).toBe('PasskeyCredentialNotFound');
+    expect(passkeyMessage(new WalletError('passkey-refused'))).toBe(
+      'This passkey was blocked. Log in with another passkey of this wallet.',
+    );
+  });
+
   it('takes the answer under provider-unavailable', () => {
     const provider = new WalletError('provider-unavailable', 'down', { cause: apiError('ChainSyncStale', 503) });
     expect(passkeyMessage(provider)).toBe(PASSKEY_ERROR_SYNCING);
@@ -350,7 +364,7 @@ describe('texts', () => {
       'passkey-dfx-account.ts',
       [PASSKEY_ERROR_LOGIN_MISMATCH, 'The DFX session does not belong to this wallet. Nothing was signed.'],
     ],
-    ['passkey-payment.ts', ['Open your passkey wallet first.']],
+    ['passkey-payment.ts', ['Open your passkey wallet first.', 'Another payment from this wallet is still being sent.']],
   ];
 
   it.each(SOURCES)('repeats the texts of %s exactly', (file, texts) => {

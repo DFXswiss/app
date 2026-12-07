@@ -52,6 +52,7 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from this wallet is still being sent.',
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
@@ -1702,7 +1703,7 @@ describe('PasskeyDesk', () => {
 
     // While the resubmit holds the slot, another resubmit is refused and submits nothing.
     await act(async () => {
-      await expect(props.resubmit(failure, input, review)).rejects.toThrow('Sending…');
+      await expect(props.resubmit(failure, input, review)).rejects.toThrow('Another payment from this wallet is still being sent.');
     });
     expect(mockPasskeyResubmit).toHaveBeenCalledTimes(1);
 
@@ -2081,14 +2082,14 @@ describe('PasskeyDesk', () => {
     await act(async () => setOpenPasskey(undefined));
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
     await expect(send({ destination: 'other', amount: '2', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     await act(async () => {
       open(ring(), { token: 'other' });
     });
     expect((mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps).progress).toBeUndefined();
     await expect(send({ destination: 'third', amount: '3', feeRate: 'slow' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
     expect(getDeskSend()?.session.token).toBe('wallet-token');
@@ -2777,7 +2778,7 @@ describe('PasskeyDesk', () => {
     expect(within(page('Send Bitcoin to an address')).getByRole('button', { name: 'Bank account' })).toBeDisabled();
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     await expect(send({ destination: 'd', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Sending…',
+      'Another payment from this wallet is still being sent.',
     );
     expect(mockPasskeySend).not.toHaveBeenCalled();
     expect(getDeskSend()?.operation).toBe(sellOperation);

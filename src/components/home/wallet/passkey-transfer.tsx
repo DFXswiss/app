@@ -74,7 +74,8 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 // Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-// The text of a payment error: the two documented submit codes by their code, any other error by its message.
+// The text of a payment error: the two documented submit codes by their own title, any other error by the text of
+// its code (passkeyMessage, never the raw message).
 export function paymentErrorText(error: unknown): string {
   const code = submitFailureCode(error);
   if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;

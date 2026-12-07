@@ -27,7 +27,7 @@ import {
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
-import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
+import { PASSKEY_LOCKED, PASSKEY_PAYMENT_IN_FLIGHT, passkeyResubmit, passkeySend } from './passkey-payment';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
 import { sendReview } from './passkey-send-review';
@@ -94,7 +94,9 @@ type DfxPath = '/buy' | '/sell';
 type DfxMode = 'push' | 'replace';
 
 const TOAST_DURATION_MS = 4000;
-const SEND_IN_FLIGHT = 'Sending…';
+// Thrown when another payment holds the send slot: a sentence of its own, which the send panel shows as it is
+// (PASSKEY_APP_ERROR_TEXTS), not a button label.
+const SEND_IN_FLIGHT = PASSKEY_PAYMENT_IN_FLIGHT;
 export const ADDRESS_REUSE_HINT =
   'All Bitcoin addresses of this wallet are used. This address is shown again; payments to a reused address are easier to link to you.';
 
