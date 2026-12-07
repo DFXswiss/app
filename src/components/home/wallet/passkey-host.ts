@@ -8,7 +8,6 @@ const DEV_HOST = 'dev-app.dfx.swiss';
 const STG_HOST = 'stg-app.dfx.swiss';
 
 export const PASSKEY_PLATFORM_BLOCK = 'This browser has no passkey support';
-export const PASSKEY_GENERIC_ERROR = 'Something went wrong. Please try again.';
 export const PASSKEY_LOGIN_HEADING = 'Log in with your passkey';
 export const PASSKEY_PREPARING = 'Preparing your login…';
 // The entry speaks of the wallet, not of an account (M-14 of the passkey wallet gap analysis).

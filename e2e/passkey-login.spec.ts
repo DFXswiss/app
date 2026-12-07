@@ -84,7 +84,7 @@ test.describe('Passkey login', () => {
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await waitForPlatform(page);
     await registerThroughGuidance(page);
-    const sentence = page.getByText('Something went wrong. Please try again.', { exact: true });
+    const sentence = page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true });
     await expect(sentence).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
@@ -104,7 +104,7 @@ test.describe('Passkey login', () => {
     await expect(sentence).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await expect(page.getByText('Something went wrong. Please try again.', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true })).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-prf.png', { fullPage: true });
   });
 

@@ -12,9 +12,14 @@ describe('passkey submit failure', () => {
     expect(submitFailureCode('submit-unknown')).toBeUndefined();
   });
 
-  it("shows wallet-api's own answer of a refused submit when the cause carries one", () => {
+  it("names the reason of a refused submit by the text of wallet-api's code, never its raw message", () => {
     const refused = (cause: unknown) => Object.assign(new Error('wallet-api refused the transaction'), { cause });
-    expect(refusalDetail(refused(new Error('PrepareExpired')))).toBe('PrepareExpired');
+    const coded = (code: string, statusCode: number) => Object.assign(new Error(code), { statusCode, code });
+    expect(refusalDetail(refused(coded('PrepareExpired', 410)))).toBe(
+      'This payment has expired. Nothing was sent. Please start it again.',
+    );
+    expect(refusalDetail(refused(coded('TransactionInvalid', 400)))).toBeUndefined();
+    expect(refusalDetail(refused(new Error('PrepareExpired')))).toBeUndefined();
     expect(refusalDetail(refused(new Error('  ')))).toBeUndefined();
     expect(refusalDetail(refused('PrepareExpired'))).toBeUndefined();
     expect(refusalDetail(new Error('no cause'))).toBeUndefined();

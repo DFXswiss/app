@@ -28,7 +28,6 @@ import {
   PASSKEY_COPY_LINK,
   PASSKEY_CREATE,
   PASSKEY_EXISTING,
-  PASSKEY_GENERIC_ERROR,
   PASSKEY_IN_APP_BODY,
   PASSKEY_IN_APP_HEADING,
   PASSKEY_IN_APP_IOS,
@@ -45,7 +44,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
-import { passkeyLoginErrorText } from './passkey-error-text';
+import { PASSKEY_ERROR_FALLBACK, passkeyLoginErrorText } from './passkey-error-text';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -218,11 +217,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setView('error');
       return;
     }
-    // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else keeps the
-    // generic sentence, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
+    // A known code (wallet-api unreachable, too many attempts, …) names what happened; anything else shows the
+    // general sentence of the wallet, never the raw message. The unknown-passkey and wallet-name texts belong to their own card
     // and field above, so they do not stand here for another ceremony.
     const text = passkeyLoginErrorText(caught);
-    setSheetError(text === undefined || OWN_PLACE_TEXTS.includes(text) ? PASSKEY_GENERIC_ERROR : text);
+    setSheetError(text === undefined || OWN_PLACE_TEXTS.includes(text) ? PASSKEY_ERROR_FALLBACK : text);
     setView('error');
   }
 

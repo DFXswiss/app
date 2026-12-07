@@ -2217,16 +2217,17 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
   });
 
-  it('does not repeat the generic passkey message under the review notice', async () => {
+  it('does not repeat the general sentence under the review notice', async () => {
     await renderSend(async () => {
-      throw new Error('Something went wrong. Please try again.');
+      throw new Error('raw text of an error without a code');
     });
     enterAmount(ADDR, '100');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const notice = await screen.findByTestId('passkey-send-review-error');
     expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
     expect(notice).toHaveTextContent('Nothing was sent. Try again.');
-    expect(notice).not.toHaveTextContent('Something went wrong. Please try again.');
+    expect(notice).not.toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+    expect(notice).not.toHaveTextContent('raw text of an error without a code');
     expect(notice.querySelectorAll('p')).toHaveLength(1);
   });
 
@@ -2647,21 +2648,27 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("shows wallet-api's refusal, retries the next refusal and offers no retry once nothing is kept", async () => {
+  it("names wallet-api's refusal by its code, retries the next refusal and offers no retry once nothing is kept", async () => {
     const resubmit: Resubmit = jest
       .fn()
-      .mockRejectedValueOnce(submitError('submit-refused', new Error('PrepareExpired')))
+      .mockRejectedValueOnce(submitError('submit-refused', coded('PrepareExpired', 410)))
       .mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
     const { send, notice } = await failAfterConfirm(
-      submitError('submit-refused', new Error('InvalidTransaction')),
+      submitError('submit-refused', coded('TransactionInvalid', 400)),
       resubmit,
     );
     expect(notice).toHaveTextContent('The payment was refused.');
-    expect(notice).toHaveTextContent('InvalidTransaction');
+    // TransactionInvalid has no text of its own: no extra line, and never the raw code.
+    expect(notice).not.toHaveTextContent('TransactionInvalid');
     expect(notice).not.toHaveTextContent('Try again submits');
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('PrepareExpired'));
+    await waitFor(() =>
+      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(
+        'This payment has expired. Nothing was sent. Please start it again.',
+      ),
+    );
+    expect(screen.getByTestId('passkey-send-confirmed-error')).not.toHaveTextContent('PrepareExpired');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
       expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your passkey wallet first.'),

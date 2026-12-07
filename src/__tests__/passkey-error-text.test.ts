@@ -141,8 +141,9 @@ describe('wallet package codes', () => {
       }
     };
     walk(root);
-    // WalletError and its subclasses with a code argument; SparkSendMismatchError takes a reason, not a code.
-    const pattern = /(?:new (?:Wallet|Passkey|BitcoinSubmit)Error|super)\(\s*'([a-z0-9-]+)'/g;
+    // WalletError and its subclasses with a code argument, and the factories that build one (signerError of the
+    // Spark device signer); SparkSendMismatchError takes a reason, not a code.
+    const pattern = /(?:new (?:Wallet|Passkey|BitcoinSubmit)Error|super|signerError)\(\s*'([a-z0-9-]+)'/g;
     const codes = new Set<string>();
     for (const file of files) {
       for (const match of readFileSync(file, 'utf8').matchAll(pattern)) codes.add(match[1]);

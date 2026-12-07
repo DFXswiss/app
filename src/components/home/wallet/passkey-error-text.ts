@@ -9,6 +9,7 @@ export const PASSKEY_ERROR_UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
 export const PASSKEY_ERROR_SYNCING = 'The data is being updated. Please try again in a minute.';
 export const PASSKEY_ERROR_UNAVAILABLE = 'This part of the wallet is not available right now. Please try again later.';
+export const PASSKEY_ERROR_BUSY = 'Another payment of this wallet is being prepared. Please try again in a moment.';
 export const PASSKEY_ERROR_RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
 export const PASSKEY_ERROR_SESSION = 'Your wallet session has ended. Please log in again.';
 export const PASSKEY_ERROR_NOT_CONFIRMED = 'The passkey was not confirmed. Please try again.';
@@ -71,6 +72,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountSyncPending: PASSKEY_ERROR_SYNCING,
   AddressConflict: null,
   AddressInvalid: null,
+  // A spending address that is not one of this wallet's: a request the app built wrongly, nothing to do for the user.
+  AddressNotOwned: null,
   AmountBelowDust: PASSKEY_ERROR_DUST,
   AmountInvalid: PASSKEY_ERROR_AMOUNT,
   BadRequest: null,
@@ -123,17 +126,24 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   RegistrationRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   SessionInvalid: PASSKEY_ERROR_SESSION,
   SessionRequired: PASSKEY_ERROR_SESSION,
+  // Answered at submit when a signature does not verify: wallet-api queued nothing.
+  SignatureInvalid: PASSKEY_ERROR_NOT_SENT,
   SparkAddressMissing: null,
   SparkAmountRequired: PASSKEY_ERROR_AMOUNT,
   SparkAnswerTooLarge: null,
   SparkDestinationUnsupported: PASSKEY_ERROR_DESTINATION,
+  SparkIdentityInUse: null,
   SparkIdentityMismatch: null,
+  SparkIdentityProofInvalid: null,
+  SparkIdentityProofRequired: null,
   SparkInvoiceSendOpen: PASSKEY_ERROR_INVOICE_OPEN,
   SparkRequestClosed: null,
   SparkRequestExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
   SparkRequestNotFound: null,
   SparkSessionRequired: null,
   SparkTooManyOpenRequests: PASSKEY_ERROR_RATE_LIMITED,
+  // Another prepare or submit of this wallet holds the spend lock for a moment (503 with Retry-After).
+  SpendLockBusy: PASSKEY_ERROR_BUSY,
   SubmitPayloadInvalid: null,
   TooManyAddresses: null,
   TooManyDescriptors: null,
@@ -228,6 +238,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'spark-target-unsupported': null,
   'spark-timeout': PASSKEY_ERROR_UNREACHABLE,
   'spark-token-unsupported': null,
+  'spark-unknown-method': null,
   'spark-username-invalid': null,
   'storage-failed': PASSKEY_ERROR_STORAGE,
   'storage-unavailable': PASSKEY_ERROR_STORAGE,

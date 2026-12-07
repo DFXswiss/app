@@ -98,7 +98,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef, StrictMode, useLayoutEffect, useState } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import {
-  PASSKEY_GENERIC_ERROR,
   passkeyDismissed,
   passkeyMessage,
   passkeyOsTooOld,
@@ -112,7 +111,7 @@ import {
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const READY = { available: true, prf: 'yes' };
-const GENERIC = 'Something went wrong. Please try again.';
+const GENERIC = 'Something went wrong. Your bitcoin is safe. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
 const SEED_MISMATCH = 'This passkey does not match the addresses of this wallet. The wallet was not opened.';
 const UNREACHABLE =
@@ -507,7 +506,7 @@ describe('ConnectPasskey', () => {
     expect(getOpenPasskey()).toBe(before);
     expect(screen.queryByRole('heading', { name: 'Creating your wallet' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create wallet' })).not.toBeInTheDocument();
-    expect(screen.queryByText(PASSKEY_GENERIC_ERROR)).not.toBeInTheDocument();
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     const nextRing = keys();
     const opened = session(nextRing);
@@ -553,7 +552,7 @@ describe('ConnectPasskey', () => {
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     await act(async () => fail(new Error('late')));
-    expect(screen.queryByText(PASSKEY_GENERIC_ERROR)).not.toBeInTheDocument();
+    expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
@@ -999,6 +998,6 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyMessage(new Error('Insufficient funds'))).toBe(FALLBACK);
     expect(passkeyMessage('nope')).toBe(FALLBACK);
     expect(passkeyMessage(new Error('  '))).toBe(FALLBACK);
-    expect(FALLBACK).not.toBe(PASSKEY_GENERIC_ERROR);
+    expect(FALLBACK).toBe(GENERIC);
   });
 });

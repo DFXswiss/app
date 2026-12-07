@@ -1,3 +1,4 @@
+import { passkeyErrorText } from './passkey-error-text';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
 // BitcoinSend reports a failure after signing as a BitcoinSubmitError with the code `submit-unknown` (it may have
@@ -15,8 +16,9 @@ export function submitFailureCode(error: unknown): SubmitFailureCode | undefined
   return code === 'submit-unknown' || code === 'submit-refused' ? code : undefined;
 }
 
-// wallet-api's own answer to a refused submit: BitcoinSend keeps the ApiException as the cause.
+// The reason of a refused submit: BitcoinSend keeps wallet-api's ApiException as the cause. Its message only repeats
+// wallet-api's code, so the reason is the text of that code (M-14), or nothing when the code has no text of its own.
 export function refusalDetail(error: unknown): string | undefined {
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
-  return cause instanceof Error && cause.message.trim() !== '' ? cause.message : undefined;
+  return cause === undefined ? undefined : passkeyErrorText(cause);
 }
