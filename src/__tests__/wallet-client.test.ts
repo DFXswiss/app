@@ -36,7 +36,6 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return { deps };
   },
   walletApiBitcoinNetwork: (env: unknown) => mockNetwork(env),
-  WALLET_API_BITCOIN_BLOCKCHAINS: { mainnet: 'Bitcoin', testnet4: 'BitcoinTestnet4', regtest: 'BitcoinRegtest' },
   ImportedWallets: function ImportedWallets(deps: unknown, session: unknown) {
     mockImportsCreated(deps, session);
     return { imported: true };

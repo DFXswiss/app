@@ -90,7 +90,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
   it('adds a wallet: checks the words, shows the first address, and passes words, passphrase and name', async () => {
     const imports = fakeImports();
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Add existing wallet'));
+    // The list has loaded (the sheet is no longer busy) before Add is pressed.
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Add existing wallet'));
     const words = screen.getByLabelText('Recovery words') as HTMLTextAreaElement;
     fireEvent.change(words, { target: { value: 'abandon ab' } });
     expect(screen.getByText('Recovery words are 12, 15, 18, 21 or 24 words.')).toBeTruthy();
@@ -121,7 +123,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
   it('shows the plain reason of a refused import', async () => {
     const imports = fakeImports({ add: jest.fn(async () => Promise.reject(Object.assign(new Error('x'), { code: 'import-duplicate' }))) });
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Add existing wallet'));
+    // The list has loaded (the sheet is no longer busy) before Add is pressed.
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Add existing wallet'));
     fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mine' } });
     await act(async () => {
@@ -225,7 +229,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
     const imports = fakeImports();
     const setItem = jest.spyOn(Storage.prototype, 'setItem');
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Add existing wallet'));
+    // The list has loaded (the sheet is no longer busy) before Add is pressed.
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Add existing wallet'));
     fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Hidden' } });
     expect(setItem).not.toHaveBeenCalled();

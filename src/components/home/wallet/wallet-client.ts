@@ -5,14 +5,13 @@ import {
   ImportedWallets,
   PasskeyCeremonies,
   RP_IDS,
-  WALLET_API_BITCOIN_BLOCKCHAINS,
   WalletApiAuth,
   walletApiBitcoinNetwork,
   type KeyRing,
   type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
-import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
 import { browserStorage, credentialCacheStorageKey, dropLegacyCredentialEntries } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
@@ -85,7 +84,7 @@ export function createWalletClient() {
     }
     // Imported seeds (M-03 part B): opened with the slot key of this passkey's second PRF output, in memory only.
     const imports = new ImportedWallets(
-      { api, blockchain: WALLET_API_BITCOIN_BLOCKCHAINS[bitcoinNetwork], bitcoinNetwork, env },
+      { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
       { token: session.token, walletAccountId: session.accountId, slotKey: session.slotKey },
     );
     return {

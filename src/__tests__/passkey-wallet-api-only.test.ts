@@ -167,9 +167,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'PasskeyCeremonies',
       'WalletApiAuth',
       'walletApiBitcoinNetwork',
-      // Imported seeds (M-03 part B) on the same WalletApi, and the blockchain id of the network for it.
+      // Imported seeds (M-03 part B) on the same WalletApi.
       'ImportedWallets',
-      'WALLET_API_BITCOIN_BLOCKCHAINS',
     ]),
   },
   'passkey-dfx-account.ts': {
