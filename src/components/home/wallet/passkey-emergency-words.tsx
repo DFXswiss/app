@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PASSKEY_PRF_UNSUPPORTED, passkeyDismissed, passkeyPrfUnsupported } from './passkey-host';
+import { SECONDARY_BUTTON } from './passkey-login-frame';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import { createWalletClient } from './wallet-client';
 
@@ -123,8 +124,8 @@ export default function PasskeyEmergencyWords({ highlighted }: { highlighted: bo
         type="button"
         className={
           highlighted
-            ? 'min-h-[44px] w-full rounded-md border border-dfxBlue-800 px-4 text-base font-semibold text-dfxBlue-800'
-            : 'min-h-[44px] text-sm text-dfxGray-700 underline'
+            ? SECONDARY_BUTTON
+            : 'min-h-[44px] text-sm text-dfxGray-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2'
         }
         onClick={() => setOpen(true)}
       >
