@@ -2,11 +2,14 @@ import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';
 import {
   BitcoinSend,
   CredentialCache,
+  ImportedWallets,
   PasskeyCeremonies,
   RP_IDS,
+  WALLET_API_BITCOIN_BLOCKCHAINS,
   WalletApiAuth,
   walletApiBitcoinNetwork,
   type KeyRing,
+  type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
@@ -19,7 +22,7 @@ import type { OpenPasskey } from './passkey-session';
 // from the SDK type makes a shape change in the package a compile error here instead of a silent
 // undefined at runtime.
 type WalletApiAuthResult = Awaited<ReturnType<WalletApiAuth['login']>> | Awaited<ReturnType<WalletApiAuth['register']>>;
-type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'keys' | 'state'>;
+type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'keys' | 'state' | 'accountId' | 'slotKey'>;
 
 // wallet-api answers register/finish and authenticate/finish with only the session token and the account
 // id; it does not name the passkey that opened the session. A result that does carry a non-empty
@@ -80,7 +83,19 @@ export function createWalletClient() {
       if (session.state === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
       return { token: session.token, credentialId, bitcoinNetwork };
     }
-    return { token: session.token, credentialId, keys: session.keys, bitcoinNetwork };
+    // Imported seeds (M-03 part B): opened with the slot key of this passkey's second PRF output, in memory only.
+    const imports = new ImportedWallets(
+      { api, blockchain: WALLET_API_BITCOIN_BLOCKCHAINS[bitcoinNetwork], bitcoinNetwork, env },
+      { token: session.token, walletAccountId: session.accountId, slotKey: session.slotKey },
+    );
+    return {
+      token: session.token,
+      credentialId,
+      keys: session.keys,
+      bitcoinNetwork,
+      imports,
+      slotCredentialId: session.slotKey?.credentialId,
+    };
   }
 
   return {
@@ -97,6 +112,9 @@ export function createWalletClient() {
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
+    // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them).
+    importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
+      new BitcoinSend({ api, keys: opened.keys, token: session.token }),
   };
 }
 

@@ -74,6 +74,7 @@ import {
   type WalletSubpage,
 } from './passkey-wallet-routes';
 import PasskeyWordsSheet from './passkey-words-sheet';
+import PasskeyImportsSheet, { importsOnlyThisPasskeyOpens } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
@@ -219,9 +220,11 @@ export default function PasskeyDesk({
   const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'imports'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
+  // Names of the imported wallets only this passkey can open; the revoke sheet warns about them (M-03 part B).
+  const [revokeImports, setRevokeImports] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [dfxPending, setDfxPending] = useState(false);
   const [note, setNoteValue] = useState<string>();
@@ -556,6 +559,7 @@ export default function PasskeyDesk({
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    getOpenPasskey()?.imports?.wipe();
     clearChartCache();
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
@@ -954,6 +958,7 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
+          onImports={() => openSheet('imports')}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
               await reloadWallet(session);
@@ -983,7 +988,9 @@ export default function PasskeyDesk({
           onRevoke={() => {
             // The confirmation itself can revoke the session. Do not open it over an outstanding send.
             if (busyRef.current || getDeskSend()?.operation) return;
+            setRevokeImports([]);
             openSheet('revoke');
+            void importsOnlyThisPasskeyOpens(getOpenPasskey()).then(setRevokeImports);
           }}
           // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
           onCancel={requestCloseSheet}
@@ -1001,8 +1008,12 @@ export default function PasskeyDesk({
           onDone={closeSheet}
         />
       )}
+      {sheet === 'imports' && (
+        <PasskeyImportsSheet session={open} onClose={requestCloseSheet} />
+      )}
       {sheet === 'revoke' && (
         <PasskeyRevokeSheet
+          importNames={revokeImports}
           note={note}
           acknowledged={revokeAcknowledged}
           busy={busy || submissionPending}

@@ -6,6 +6,8 @@ import { getOpenPasskey, setOpenPasskey } from './passkey-session';
 // cannot show an unlocked desk or sign a payment without the passkey.
 export function lockOpenPasskey(): void {
   getOpenPasskey()?.keys?.wipe();
+  // Opened imported seeds and the passkey's slot key go too (M-03 part B).
+  getOpenPasskey()?.imports?.wipe();
   clearChartCache();
   setOpenPasskey(undefined);
 }

@@ -3,6 +3,8 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 
 interface PasskeyRevokeSheetProps {
+  // Imported wallets only this passkey can open (M-03 part B): a warning, never a forced step.
+  importNames?: string[];
   note?: string;
   acknowledged: boolean;
   busy: boolean;
@@ -49,6 +51,15 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
       <p className="text-sm leading-[1.43] text-dfxGray-800">
         {t('This passkey will no longer open the wallet. This cannot be undone.')}
       </p>
+      {props.importNames && props.importNames.length > 0 && (
+        <p role="note" className="mt-5 rounded-[16px] bg-[#fff6e5] p-4 text-sm leading-[1.43] text-dfxGray-800">
+          {translate(
+            'screens/home',
+            'After this, DFX can no longer open these imported wallets: {{names}}. Do you have their recovery words?',
+            { names: props.importNames.join(', ') },
+          )}
+        </p>
+      )}
       <p className="mt-5 text-sm leading-[1.43] text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
       <label className="mt-5 flex items-start gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3 text-base leading-[1.5]">
         <input
