@@ -137,9 +137,9 @@ and Jest use `loc.json` (`npm start` and every other local start, also those aga
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
-`src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses an unknown
-environment name and checks that `stg.json` equals `prd.json` (`loc.json` is excluded). A build whose environment has
-no file stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file
+`src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
+written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
+is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file
 directly. Secrets and connection settings (for example the API address) are not feature switches: they stay in the
 build environment. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and
 test a feature in the state it has there (for example the service notice on `/sell` and `/swap`), so switching a

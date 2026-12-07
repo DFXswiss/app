@@ -36,6 +36,14 @@ describe('feature configuration files', () => {
     expect(FEATURE_CONFIG[environment]).toEqual(config);
   });
 
+  // JSON.parse keeps only the last of two equal keys, so a file must read back exactly as it parses: this refuses a
+  // switch that is written twice.
+  it.each(ENVIRONMENTS)('writes every switch of %s once', (environment) => {
+    const text = readFileSync(join(FEATURES_DIR, `${environment}.json`), 'utf8');
+
+    expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
+  });
+
   // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
   // features. An activation or deactivation changes stg.json and prd.json in the same pull request.
   it('gives Staging the feature configuration of Production', () => {
