@@ -79,6 +79,7 @@
   "scripts": {
     "start": "react-app-rewired start",
     "start:dev": "./scripts/start-dev.sh",
+    "start:stg": "./scripts/start-dev.sh stg",
     "build": "node scripts/generate-version.js && ./scripts/build.sh",
     "build:dev": "node scripts/generate-version.js && ./scripts/build.sh dev",
     "build:lib": "tsc -p tsconfig.build.json",
