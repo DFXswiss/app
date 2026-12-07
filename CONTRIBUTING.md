@@ -234,7 +234,17 @@ Spark is merged and switched off by configuration; it is completed rule-conformi
 wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
 through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device is incomplete.
+that moves the seed or the private key off the device in plaintext is incomplete.
+
+Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
+import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
+only as ciphertext made on the device by `@dfx.swiss/wallet`: the words, the BIP39 passphrase, the data key and the
+key that wraps it (derived from the passkey's PRF output) never leave the device. wallet-api stores the ciphertext and
+cannot decrypt it; it holds no key and no code for that. The encryption and the keyring of imported seeds live in
+`@dfx.swiss/wallet`, not in this app. Words, passphrase, keys and the decrypted wallet name stay in the memory of the
+tab: never in `localStorage`, `sessionStorage`, IndexedDB, a cookie, a URL, a log, an error report or analytics. A
+pull request that sends any of them, or that decrypts or encrypts a seed in this app instead of the package, is
+incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
 existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
