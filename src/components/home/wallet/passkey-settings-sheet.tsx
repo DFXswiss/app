@@ -97,7 +97,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
         </div>
       </div>
       {props.note && !refreshResult && !diagnosticsResult && !statusResult && (
-        <p role="alert" className="my-3 break-all text-dfxRedBlue-400">
+        <p role="alert" className="my-3 break-words text-dfxRedBlue-400">
           {t(props.note)}
         </p>
       )}

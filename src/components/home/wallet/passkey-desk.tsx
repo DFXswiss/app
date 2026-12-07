@@ -761,7 +761,7 @@ export default function PasskeyDesk({
   function pageAlert(): JSX.Element | null {
     if (!note || noteKind === 'dfx') return null;
     return (
-      <p role="alert" className="my-3 shrink-0 break-all px-4 text-dfxRed-150">
+      <p role="alert" className="my-3 shrink-0 break-words px-4 text-dfxRed-150">
         {t(note)}
       </p>
     );
