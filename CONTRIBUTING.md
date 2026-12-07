@@ -100,7 +100,9 @@ binds in this repository; a change of the rule comes into this section through a
 ### Who merges
 
 An agent merges a pull request into `develop`, and `develop` into `staging`, itself once every condition of this
-repository is met on the final head of that pull request:
+repository is met on the final head of that pull request. `develop` reaches `staging` only through a pull request with
+base `staging` and head `develop`, which the agent opens as long as no workflow does; a direct push or a local merge
+into `staging` is not allowed. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
 - the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect;
@@ -129,8 +131,7 @@ the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
 these scripts. The images of the full-stack harness set `loc` themselves. Without that variable only a development run
-and Jest use `loc.json` (`npm start`, also `npm run start:dev` and `npm run start:stg` against a hosted API, and
-Jest); every other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+and Jest use `loc.json` (`npm start`, also `npm run start:dev` against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
@@ -162,10 +163,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
    and a test checks it.
 
-This app meets points 1, 2, 4 and 7, and point 5 for its one switch: the service notice renders nothing when it is
-off, it has no route, menu entry or backend request of its own, and `src/__tests__/service-notice-banner.test.tsx`
-tests both positions. Point 7 holds in the files themselves: Staging and Production differ only for a while during an
-explicitly ordered release, by deploying different commits, never by different values in `stg.json` and `prd.json`.
+This app meets points 1 and 2. It meets points 4 and 7 for the switches in the files, and point 5 for its one switch:
+the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
+`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
+and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
+different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
+not in the files and so miss points 4, 6 and 7.
 The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
 needs the owner's order.
 
@@ -174,12 +177,12 @@ needs the owner's order.
   build any argument they do not know as Production. The fallback is the most restrictive file, not a permissive
   one, but it is a fallback. Recommendation: let the build scripts refuse an unknown argument, and decide whether an
   app that bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
-- Point 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
+- Points 4 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
   (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
-  home Wallet tile and the menu entry Wallet show only with the flag, on every host. The URL flag switches a feature
-  on at runtime, outside the files. Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`,
+  home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
+  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`,
   with Staging and Production as the owner orders) that the URL flag may only narrow further, never widen.
-- Point 6 and point 7, the page host: the DFX Wallet tile of the wallet selection shows always on the Develop,
+- Points 4, 6 and 7, the page host: the DFX Wallet tile of the wallet selection shows always on the Develop,
   Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in
   `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
@@ -245,9 +248,9 @@ from develop`). Only a person merges into `main`; an agent never does (see
 The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 Feature pull requests target `develop`, never `staging`. Under the
 [Development and release workflow](#development-and-release-workflow), `staging`
-receives `develop`: an agent merges `develop` into `staging` once the change
-passed its tests on Develop and the conditions of [Who merges](#who-merges) are
-met, and then tests on Staging. Do not merge other branches into `staging`, and
+receives `develop`: once the change passed its tests on Develop, an agent merges
+a pull request with base `staging` and head `develop` when the conditions of
+[Who merges](#who-merges) are met on its head, and then tests on Staging. Do not merge other branches into `staging`, and
 do not rebase or force-push it: Staging shows the state of `develop` that is
 being tested for Production. `staging` has no branch protection yet, so nothing
 but this rule stops a force push (see
