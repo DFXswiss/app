@@ -74,7 +74,7 @@ describe('ServiceNoticeBanner', () => {
     FeatureFlags.serviceNotice = true;
   });
 
-  // The value per environment is in src/config/features/; switching it on or off changes only those files.
+  // The value per environment is in src/config/features/; switching it on or off changes no unit test.
   it('takes the service notice switch from the feature configuration', () => {
     expect(SHIPPED_FLAGS).toEqual(FEATURE_CONFIG.loc);
     expect(typeof SHIPPED_FLAGS.serviceNotice).toBe('boolean');
