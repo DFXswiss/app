@@ -12,13 +12,21 @@ function payment(id: number, date = new Date('2026-12-01T00:00:00.000Z')): Clien
   return { id, date } as unknown as ClientPayment;
 }
 
-function completedPayment(id: number, type: 'Buy' | 'Sell', amount: unknown, includeAmount = true): ClientPayment {
+function completedPayment(
+  id: number,
+  type: 'Buy' | 'Sell',
+  amount: unknown,
+  includeAmount = true,
+  currency = 'CHF',
+): ClientPayment {
   const amountField = type === 'Buy' ? { inputAmount: amount } : { outputAmount: amount };
+  const currencyField = type === 'Buy' ? { inputAsset: currency } : { outputAsset: currency };
   return {
     ...payment(id),
     type,
     state: 'Completed',
     ...(includeAmount ? amountField : {}),
+    ...currencyField,
   } as ClientPayment;
 }
 
@@ -35,7 +43,7 @@ describe('loadPayments', () => {
     expect(getPage).toHaveBeenCalledWith({ from, to, limit: 1000 });
   });
 
-  it('loads pages sequentially, advances by the oldest date and removes boundary duplicates', async () => {
+  it('loads pages sequentially, advances one millisecond past the oldest date and removes boundary duplicates', async () => {
     const newest = new Date('2026-11-20T00:00:00.000Z').getTime();
     const first = Array.from({ length: 1000 }, (_, id) => payment(id, new Date(newest - id * 1000)));
     const oldest = first[first.length - 1].date;
@@ -57,8 +65,50 @@ describe('loadPayments', () => {
     expect(result).toHaveLength(2000);
     expect(new Set(result.map(({ id }) => id)).size).toBe(2000);
     expect(getPage).toHaveBeenCalledTimes(3);
-    expect(getPage.mock.calls[1][0].to).toEqual(oldest);
+    expect(getPage.mock.calls[1][0].to).toEqual(new Date(oldest.getTime() + 1));
     expect(maximumActive).toBe(1);
+  });
+
+  it('never advances a page boundary beyond the requested range end', async () => {
+    const fullPage = Array.from({ length: 1000 }, (_, id) => payment(id, to));
+    const getPage = jest.fn().mockResolvedValueOnce(fullPage).mockResolvedValueOnce([]);
+
+    await expect(loadPayments(getPage, from, to, new AbortController().signal)).resolves.toEqual(fullPage);
+    expect(getPage).toHaveBeenCalledTimes(2);
+    expect(getPage.mock.calls[1][0].to).toEqual(to);
+  });
+
+  it('keeps a payment stored later within the truncated boundary millisecond', async () => {
+    const baseMilliseconds = new Date('2026-11-20T00:00:00.000Z').getTime();
+    const rows = [
+      ...Array.from({ length: 999 }, (_, index) => ({
+        id: index + 1,
+        storedMicroseconds: (baseMilliseconds - (index + 1)) * 1000,
+      })),
+      { id: 1000, storedMicroseconds: (baseMilliseconds - 1000) * 1000 + 600 },
+      { id: 1001, storedMicroseconds: (baseMilliseconds - 1000) * 1000 + 300 },
+    ];
+    const getPage = jest.fn(async ({ from: pageFrom, to: pageTo, limit }: { from: Date; to: Date; limit: number }) =>
+      rows
+        .filter(
+          ({ storedMicroseconds }) =>
+            storedMicroseconds >= pageFrom.getTime() * 1000 && storedMicroseconds <= pageTo.getTime() * 1000,
+        )
+        .sort((left, right) => right.storedMicroseconds - left.storedMicroseconds || right.id - left.id)
+        .slice(0, limit)
+        .map(({ id, storedMicroseconds }) => payment(id, new Date(Math.floor(storedMicroseconds / 1000)))),
+    );
+
+    const result = await loadPayments(
+      getPage,
+      new Date(baseMilliseconds - 2000),
+      new Date(baseMilliseconds),
+      new AbortController().signal,
+    );
+
+    expect(result).toHaveLength(1001);
+    expect(new Set(result.map(({ id }) => id))).toEqual(new Set(rows.map(({ id }) => id)));
+    expect(getPage).toHaveBeenCalledTimes(2);
   });
 
   it('fails closed when a payment has no numeric id', async () => {
@@ -96,17 +146,20 @@ describe('loadPayments', () => {
     await expect(loadPayments(getPage, from, to, new AbortController().signal)).resolves.toEqual([pending, swap]);
   });
 
-  it('accepts the safe fiat bound and rejects a sum just above it', async () => {
+  it('checks the safe fiat bound independently for each currency', async () => {
     const bound = Number.MAX_SAFE_INTEGER / 100;
-    const atBound = jest
+    const mixedCurrencies = jest
       .fn()
-      .mockResolvedValue([completedPayment(1, 'Buy', bound / 2), completedPayment(2, 'Sell', bound / 2)]);
-    await expect(loadPayments(atBound, from, to, new AbortController().signal)).resolves.toHaveLength(2);
+      .mockResolvedValue([
+        completedPayment(1, 'Buy', bound * 0.75, true, 'CHF'),
+        completedPayment(2, 'Sell', bound * 0.75, true, 'EUR'),
+      ]);
+    await expect(loadPayments(mixedCurrencies, from, to, new AbortController().signal)).resolves.toHaveLength(2);
 
-    const aboveBound = jest
+    const oneCurrencyAboveBound = jest
       .fn()
       .mockResolvedValue([completedPayment(1, 'Buy', bound), completedPayment(2, 'Sell', 0.02)]);
-    await expect(loadPayments(aboveBound, from, to, new AbortController().signal)).rejects.toBeInstanceOf(
+    await expect(loadPayments(oneCurrencyAboveBound, from, to, new AbortController().signal)).rejects.toBeInstanceOf(
       PaymentAmountLimitError,
     );
   });

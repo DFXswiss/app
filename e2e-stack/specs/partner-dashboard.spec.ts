@@ -5,14 +5,24 @@
  * Preconditions written by SQL: this spec inserts its own company `wallet`, attaches only its two
  * factory-created customers through `user.walletId`, and writes payment starting rows because partner onboarding
  * and the bank/chain processing jobs are disabled in this stack. Isolated wallets cover the tenant boundary,
- * KycClientCompany role, real API paging beyond 1,000 rows, and recovery from a real mapper failure. The
- * session-expiry case temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API
- * cron to reject the real token. The injected EIP-1193 provider stands in for the external browser-wallet extension.
+ * KycClientCompany role, exact fractional sums, every API-reachable client data guard, real API paging beyond 1,000
+ * rows, and recovery from a real mapper failure. The session-expiry case temporarily writes the company address to
+ * the `jwtAddressDenylist` setting and waits for the API cron to reject the real token. The injected EIP-1193 provider
+ * stands in for the external browser-wallet extension.
  */
 
 import type { Page } from '@playwright/test';
 import { apiGet, expect, queryOne, queryRows, test, testWallet } from './fixtures';
-import { cleanupCreatedData, createBuy, createTransaction, createUser } from './fixtures/factories';
+import {
+  cleanupCreatedData,
+  createBuy,
+  createCompletedBuyBatch,
+  createTransaction,
+  createUser,
+  resizeCompletedBuyBatch,
+  trackRow,
+  untrackRow,
+} from './fixtures/factories';
 import { injectWallet, USER_REJECTION, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 
 test.describe.configure({ mode: 'serial' });
@@ -24,6 +34,12 @@ const pagingPartnerWallet = testWallet(903);
 const recoverableErrorPartnerWallet = testWallet(904);
 const kycClientPartnerWallet = testWallet(905);
 const completedSwapPartnerWallet = testWallet(907);
+const fractionalPartnerWallet = testWallet(908);
+const invalidAmountPartnerWallet = testWallet(909);
+const amountLimitPartnerWallet = testWallet(910);
+const stagnantPagePartnerWallet = testWallet(911);
+const pageLimitPartnerWallet = testWallet(912);
+const subMillisecondPartnerWallet = testWallet(913);
 let partnerWalletId: number | undefined;
 let otherPartnerWalletId: number | undefined;
 let seededCustomers: Array<{ id: number; walletId: number | null }> = [];
@@ -185,6 +201,7 @@ async function createDedicatedPartner(
     [`e2e-${tag}`, wallet.address, isKycClient, original.walletId],
   );
   if (!inserted) throw new Error(`${tag} partner wallet could not be inserted`);
+  trackRow('wallet', inserted.id);
   await queryRows(`UPDATE "user" SET "walletId" = $1 WHERE id = $2`, [inserted.id, customer.userId]);
 
   return {
@@ -200,6 +217,28 @@ async function createDedicatedPartner(
 async function cleanupDedicatedPartner(partner: DedicatedPartner): Promise<void> {
   await queryRows(`UPDATE "user" SET "walletId" = $1 WHERE id = $2`, [partner.previousWalletId, partner.customerId]);
   await queryRows(`DELETE FROM wallet WHERE id = $1`, [partner.walletId]);
+  untrackRow('wallet', partner.walletId);
+}
+
+async function repairAndRetry(
+  page: Page,
+  repair: () => Promise<void>,
+  transactions: RegExp,
+  volume: RegExp,
+  timeout = PAGED_PAYMENTS_LOAD_TIMEOUT_MS,
+): Promise<void> {
+  await expect(page.getByTestId('dashboard-error')).toBeVisible({ timeout });
+  const retry = page.getByRole('button', { name: /try again|wiederholen/i });
+  await expect(retry).toBeVisible();
+  await repair();
+  const recoveredPayments = page.waitForResponse(
+    (response) => response.status() === 200 && new URL(response.url()).pathname === '/v2/kyc/client/payments',
+  );
+  await retry.click();
+  expect((await recoveredPayments).status()).toBe(200);
+  await page.getByTestId('lang-en').click();
+  await expect(page.getByTestId('kpi-transactions')).toHaveText(transactions, { timeout });
+  await expect(page.getByTestId('kpi-volume')).toHaveText(volume, { timeout });
 }
 
 test.describe('Partner Wallets dashboard', () => {
@@ -522,6 +561,283 @@ test.describe('Partner Wallets dashboard', () => {
     }
   });
 
+  test('adds fractional payment amounts exactly before displaying the total and average', async ({ page }) => {
+    const partner = await createDedicatedPartner(fractionalPartnerWallet, 'partner-dashboard-fractions');
+    try {
+      const first = await createTransaction({
+        tag: 'partner-dashboard-fraction-one',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: 0.1,
+        inputAsset: 'CHF',
+      });
+      await createTransaction({
+        tag: 'partner-dashboard-fraction-two',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        buyId: first.buyId,
+        amount: 0.2,
+        inputAsset: 'CHF',
+      });
+      await createTransaction({
+        tag: 'partner-dashboard-fraction-three',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        buyId: first.buyId,
+        amount: 0.015,
+        inputAsset: 'CHF',
+      });
+
+      await signIn(page, partner.wallet);
+      await page.getByTestId('lang-en').click();
+      await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*3/u);
+      await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*0\.32 CHF/u);
+      await expect(page.getByTestId('kpi-avg')).toHaveText(/Average transaction volume\s*0\.11 CHF/u);
+    } finally {
+      await cleanupDedicatedPartner(partner);
+    }
+  });
+
+  test('recovers when a completed payment has a negative fiat amount', async ({ page }) => {
+    const partner = await createDedicatedPartner(invalidAmountPartnerWallet, 'partner-dashboard-invalid-amount');
+    try {
+      const malformed = await createTransaction({
+        tag: 'partner-dashboard-invalid-amount',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: -1,
+        inputAsset: 'CHF',
+      });
+      if (
+        malformed.buyCryptoId === undefined ||
+        malformed.transactionId === undefined ||
+        malformed.bankTxId === undefined
+      ) {
+        throw new Error('invalid-amount payment rows were not inserted');
+      }
+      const paymentsResponse = page.waitForResponse(
+        (response) => response.status() === 200 && new URL(response.url()).pathname === '/v2/kyc/client/payments',
+      );
+      await signIn(page, partner.wallet);
+      const apiPayments = (await (await paymentsResponse).json()) as Array<{ inputAmount?: unknown }>;
+      expect(apiPayments.some(({ inputAmount }) => Number(inputAmount) === -1)).toBe(true);
+
+      await repairAndRetry(
+        page,
+        async () => {
+          await queryRows(
+            `UPDATE buy_crypto
+             SET "inputAmount" = 321, "inputReferenceAmount" = 321, "amountInChf" = 321, "amountInEur" = 321
+             WHERE id = $1`,
+            [malformed.buyCryptoId],
+          );
+          await queryRows(`UPDATE bank_tx SET amount = 321 WHERE id = $1`, [malformed.bankTxId]);
+          await queryRows(`UPDATE transaction SET "amountInChf" = 321 WHERE id = $1`, [malformed.transactionId]);
+        },
+        /Transactions\s*1/u,
+        /Total volume\s*321\.00 CHF/u,
+      );
+    } finally {
+      await cleanupDedicatedPartner(partner);
+    }
+  });
+
+  test('recovers when one fiat currency exceeds the safe display range', async ({ page }) => {
+    const partner = await createDedicatedPartner(amountLimitPartnerWallet, 'partner-dashboard-amount-limit');
+    try {
+      const aboveLimit = await createTransaction({
+        tag: 'partner-dashboard-amount-limit',
+        state: 'completed_buy',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        amount: Number.MAX_SAFE_INTEGER / 100 + 1,
+        inputAsset: 'CHF',
+      });
+      if (
+        aboveLimit.buyCryptoId === undefined ||
+        aboveLimit.transactionId === undefined ||
+        aboveLimit.bankTxId === undefined
+      ) {
+        throw new Error('amount-limit payment rows were not inserted');
+      }
+      const initialPayments = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/v2/kyc/client/payments',
+      );
+      await signIn(page, partner.wallet);
+      const initialResponse = await initialPayments;
+      expect(initialResponse.status()).toBe(200);
+      const apiPayments = (await initialResponse.json()) as Array<{ inputAmount?: unknown; inputAsset?: unknown }>;
+      expect(
+        apiPayments.some(
+          ({ inputAmount, inputAsset }) => inputAsset === 'CHF' && Number(inputAmount) > Number.MAX_SAFE_INTEGER / 100,
+        ),
+      ).toBe(true);
+      await repairAndRetry(
+        page,
+        async () => {
+          await queryRows(
+            `UPDATE buy_crypto
+             SET "inputAmount" = 123.45, "inputReferenceAmount" = 123.45,
+                 "amountInChf" = 123.45, "amountInEur" = 123.45
+             WHERE id = $1`,
+            [aboveLimit.buyCryptoId],
+          );
+          await queryRows(`UPDATE bank_tx SET amount = 123.45 WHERE id = $1`, [aboveLimit.bankTxId]);
+          await queryRows(`UPDATE transaction SET "amountInChf" = 123.45 WHERE id = $1`, [aboveLimit.transactionId]);
+        },
+        /Transactions\s*1/u,
+        /Total volume\s*123\.45 CHF/u,
+      );
+    } finally {
+      await cleanupDedicatedPartner(partner);
+    }
+  });
+
+  test('recovers when a full page adds no new payment', async ({ page }) => {
+    test.slow();
+    let partner: DedicatedPartner | undefined;
+    let batch: Awaited<ReturnType<typeof createCompletedBuyBatch>> | undefined;
+    try {
+      partner = await createDedicatedPartner(stagnantPagePartnerWallet, 'partner-dashboard-stagnant-page');
+      const createdBatch = await createCompletedBuyBatch({
+        tag: 'partner-dashboard-stagnant-page',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        count: 1000,
+        sameDate: true,
+      });
+      batch = createdBatch;
+      const observedPayments: Array<Promise<{ status: number; payments: Array<{ id?: unknown }> }>> = [];
+      page.on('response', (response) => {
+        if (new URL(response.url()).pathname !== '/v2/kyc/client/payments') return;
+        observedPayments.push(
+          response.json().then((payments: Array<{ id?: unknown }>) => ({ status: response.status(), payments })),
+        );
+      });
+      await signIn(page, partner.wallet);
+      await expect.poll(() => observedPayments.length).toBeGreaterThanOrEqual(2);
+      expect(observedPayments).toHaveLength(2);
+      const [firstPage, secondPage] = await Promise.all(observedPayments);
+      for (const pageResponse of [firstPage, secondPage]) {
+        expect(pageResponse.status).toBe(200);
+        expect(pageResponse.payments).toHaveLength(1000);
+      }
+      const firstIds = new Set(firstPage.payments.map(({ id }) => id));
+      const secondIds = new Set(secondPage.payments.map(({ id }) => id));
+      expect(firstIds.size).toBe(1000);
+      expect(secondIds.size).toBe(1000);
+      expect([...secondIds].every((id) => firstIds.has(id))).toBe(true);
+      await repairAndRetry(
+        page,
+        () => resizeCompletedBuyBatch(createdBatch.uidPrefix, 999),
+        /Transactions\s*999/u,
+        /Total volume\s*999\.00 CHF/u,
+      );
+    } finally {
+      try {
+        if (batch) await resizeCompletedBuyBatch(batch.uidPrefix, 0);
+      } finally {
+        if (partner) await cleanupDedicatedPartner(partner);
+      }
+    }
+  });
+
+  test('recovers after more than thirty full advancing payment pages', async ({ page }) => {
+    test.setTimeout(180_000);
+    let partner: DedicatedPartner | undefined;
+    let batch: Awaited<ReturnType<typeof createCompletedBuyBatch>> | undefined;
+    try {
+      partner = await createDedicatedPartner(pageLimitPartnerWallet, 'partner-dashboard-page-limit');
+      const createdBatch = await createCompletedBuyBatch({
+        tag: 'partner-dashboard-page-limit',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        count: 30_001,
+      });
+      batch = createdBatch;
+      let successfulPaymentResponses = 0;
+      page.on('response', (response) => {
+        if (response.status() === 200 && new URL(response.url()).pathname === '/v2/kyc/client/payments') {
+          successfulPaymentResponses += 1;
+        }
+      });
+      await signIn(page, partner.wallet);
+      await expect.poll(() => successfulPaymentResponses, { timeout: 120_000 }).toBeGreaterThanOrEqual(30);
+      await repairAndRetry(
+        page,
+        () => resizeCompletedBuyBatch(createdBatch.uidPrefix, 2),
+        /Transactions\s*2/u,
+        /Total volume\s*2\.00 CHF/u,
+        120_000,
+      );
+    } finally {
+      try {
+        if (batch) await resizeCompletedBuyBatch(batch.uidPrefix, 0);
+      } finally {
+        if (partner) await cleanupDedicatedPartner(partner);
+      }
+    }
+  });
+
+  test('keeps two payments created within the same millisecond at a page boundary', async ({ page }) => {
+    test.slow();
+    let partner: DedicatedPartner | undefined;
+    let batch: Awaited<ReturnType<typeof createCompletedBuyBatch>> | undefined;
+    try {
+      partner = await createDedicatedPartner(subMillisecondPartnerWallet, 'partner-dashboard-sub-millisecond');
+      const createdBatch = await createCompletedBuyBatch({
+        tag: 'partner-dashboard-sub-millisecond',
+        userId: partner.customerId,
+        userDataId: partner.customerDataId,
+        jwt: partner.customerJwt,
+        count: 1001,
+        subMillisecondTie: true,
+      });
+      batch = createdBatch;
+      const observedPayments: Array<Promise<{ status: number; payments: Array<{ id?: unknown }> }>> = [];
+      page.on('response', (response) => {
+        if (new URL(response.url()).pathname !== '/v2/kyc/client/payments') return;
+        observedPayments.push(
+          response.json().then((payments: Array<{ id?: unknown }>) => ({ status: response.status(), payments })),
+        );
+      });
+
+      await signIn(page, partner.wallet);
+      await page.getByTestId('lang-en').click();
+      await expect.poll(() => observedPayments.length).toBeGreaterThanOrEqual(2);
+      expect(observedPayments).toHaveLength(2);
+      const [firstPage, secondPage] = await Promise.all(observedPayments);
+      expect(firstPage.status).toBe(200);
+      expect(secondPage.status).toBe(200);
+      expect(firstPage.payments).toHaveLength(1000);
+      const firstIds = new Set(firstPage.payments.map(({ id }) => id));
+      const secondIds = new Set(secondPage.payments.map(({ id }) => id));
+      expect(firstIds.size).toBe(1000);
+      expect([...secondIds].filter((id) => !firstIds.has(id))).toHaveLength(1);
+      await expect(page.getByTestId('kpi-transactions')).toHaveText(/Transactions\s*1,001/u, {
+        timeout: PAGED_PAYMENTS_LOAD_TIMEOUT_MS,
+      });
+      await expect(page.getByTestId('kpi-volume')).toHaveText(/Total volume\s*1,001\.00 CHF/u);
+    } finally {
+      try {
+        if (batch) await resizeCompletedBuyBatch(batch.uidPrefix, 0);
+      } finally {
+        if (partner) await cleanupDedicatedPartner(partner);
+      }
+    }
+  });
+
   test('loads all 1,001 payments through the real paged API', async ({ page }) => {
     test.slow();
     const partner = await createDedicatedPartner(pagingPartnerWallet, 'partner-dashboard-paging');
@@ -555,11 +871,11 @@ test.describe('Partner Wallets dashboard', () => {
             "inputAmount", "inputAsset", "inputReferenceAmount", "inputReferenceAsset", "amountInChf", "amountInEur",
             "outputAmount", "outputAssetId", "outputReferenceAmount", "outputReferenceAssetId", "outputDate", "txId")
          SELECT transaction.id, bank_tx.id, $2, 1, 'Complete', true, true, 'Pass', 1, 'CHF', 1, 'CHF', 1, 1,
-                0.001, $3, 0.001, $3, transaction."outputDate", '0xe2epaging' || transaction.id::text
+                0.001, $3, 0.001, $4, transaction."outputDate", '0xe2epaging' || transaction.id::text
          FROM generate_series(1, 1001) AS series
          JOIN transaction ON transaction.uid = $1 || series::text
          JOIN bank_tx ON bank_tx."transactionId" = transaction.id`,
-        [uidPrefix, buy.buyId, buy.assetId],
+        [uidPrefix, buy.buyId, buy.assetId, buy.assetId],
       );
 
       const paymentRequests: string[] = [];

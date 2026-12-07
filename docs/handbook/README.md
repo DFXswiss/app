@@ -142,12 +142,12 @@ Der Image-Build prüft jedes PNG und SVG im fertig gebauten Handbook-Output. Dam
 Prüfmenge per Konstruktion dieselbe Menge, die nginx später ausliefert. PNGs werden über
 Magic-Bytes und SHA-256 gebunden; SVGs über ihren SHA-256 und eine einmalig mit 144 dpi auf
 weissem Hintergrund erzeugte PNG-Rasterung, die danach genau wie ein PNG geprüft wird. Andere
-Rasterformate brechen den Build ab. Für jedes Bild werden die QR-/Barcode-Payloads in
-Ausgabereihenfolge und die OCR-Tokens aus drei Pässen exakt freigegeben: Original, Graustufen
-bei 300 % Grösse sowie Graustufen bei 300 % mit 88-%-Schwellwert. Fehlen `tesseract`, `zbarimg`
-oder ImageMagicks `convert`, schlägt die Prüfung laut fehl.
-Bilddateien über 4000 px Höhe werden vollständig in 3000-px-Kacheln mit 500 px Überlappung
-geprüft; die Audit-Stufe hebt dafür die ImageMagick-Ressourcenlimits an.
+Rasterformate brechen den Build ab. Für jedes Bild werden die QR-/Barcode-Payloads einmal auf dem
+vollständigen PNG-Raster in Ausgabereihenfolge und die OCR-Tokens aus drei Pässen exakt freigegeben:
+Original, Graustufen bei 300 % Grösse sowie Graustufen bei 300 % mit 88-%-Schwellwert. Fehlen
+`tesseract`, `zbarimg` oder ImageMagicks `convert`, schlägt die Prüfung laut fehl. Für Bilddateien
+über 4000 px Höhe bleibt die QR-Prüfung auf dem vollständigen Raster; nur die OCR-Pässe laufen in
+3000-px-Kacheln mit 500 px Überlappung. Die Audit-Stufe hebt dafür die ImageMagick-Ressourcenlimits an.
 
 Eine neue Prüfliste wird ausschliesslich als Sichtungsgrundlage ausgegeben:
 

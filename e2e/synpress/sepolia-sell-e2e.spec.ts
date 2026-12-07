@@ -15,7 +15,7 @@
  *
  * Prerequisites:
  * - TEST_SEED in .env (with Sepolia ETH + USDT for gas and sell)
- * - TEST_IBAN in .env or the environment (fresh invented Swiss IBAN for this run)
+ * - TEST_IBAN in the environment (fresh invented Swiss IBAN for this run)
  * - npm run synpress:setup (Chrome 126 + MetaMask installed)
  * - Services running on localhost:3001 (or webServer starts it)
  */
@@ -24,6 +24,7 @@ import { test as base, chromium, BrowserContext, Page, expect } from '@playwrigh
 import { MetaMask } from '@synthetixio/synpress/playwright';
 import path from 'path';
 import * as dotenv from 'dotenv';
+import { getTestIban } from '../test-iban';
 
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '../../.env') });
@@ -45,10 +46,7 @@ const METAMASK_PATH = path.join(process.cwd(), '.cache-synpress/metamask-chrome-
 // Credentials from environment
 const WALLET_PASSWORD = 'Tester@1234';
 const TEST_SEED_PHRASE = process.env.TEST_SEED!;
-const TEST_IBAN = process.env.TEST_IBAN;
-if (!TEST_IBAN) {
-  throw new Error('TEST_IBAN environment variable is required. Set it in .env or as environment variable.');
-}
+const TEST_IBAN = getTestIban();
 
 // Sepolia Etherscan API for transaction verification
 const SEPOLIA_ETHERSCAN_API = 'https://api-sepolia.etherscan.io/api';

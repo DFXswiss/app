@@ -169,6 +169,19 @@ the "level 50 but no limit granted" case instead.
 3. `crypto_input` — linked to the transaction
 4. `buy_crypto` — NOT NULL: `transactionId`; completed and linked by `cryptoInputId` and `cryptoRouteId` to the route
 
+### `createCompletedBuyBatch(options)` / `resizeCompletedBuyBatch(uidPrefix, keep)`
+
+- **Path:** SQL bulk inserts into `transaction`, `bank_tx` and `buy_crypto`, one statement per table;
+  resize deletes rows above the retained count in foreign-key order.
+- **Returns:** `{ uidPrefix, buyId, count }`.
+- **Options:** `tag`, `userId`, `userDataId`, `jwt`, `count`, optional `amount`, `inputAsset`,
+  `sameDate`, `subMillisecondTie` (default `false`; `sameDate` and `subMillisecondTie` are mutually
+  exclusive).
+- **Why SQL:** The Partner Wallets pagination guards need 1,000 identical-boundary payments and more
+  than 30,000 advancing payments. The boundary-tie case needs stored microsecond timestamps that the
+  API cannot create. Creating those starting rows through individual API calls is not reasonable, and
+  the processing jobs are off.
+
 ### `createBankTx(options?)`
 
 |             |                                                                              |

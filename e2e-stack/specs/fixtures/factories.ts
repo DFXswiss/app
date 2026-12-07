@@ -218,6 +218,24 @@ function track(table: string, id: number | undefined | null): void {
   created.push({ table, id: requireId(id, 'track', `id for table "${table}"`) });
 }
 
+function untrack(refs: CreatedRef[]): void {
+  if (refs.length === 0) return;
+  const idsByTable = new Map<string, Set<number>>();
+  for (const { table, id } of refs) {
+    const ids = idsByTable.get(table);
+    if (ids) ids.add(id);
+    else idsByTable.set(table, new Set([id]));
+  }
+
+  let writeIndex = 0;
+  for (const ref of created) {
+    if (idsByTable.get(ref.table)?.has(ref.id)) continue;
+    created[writeIndex] = ref;
+    writeIndex += 1;
+  }
+  created.length = writeIndex;
+}
+
 /**
  * Register a row a spec caused the application itself to write, so teardown removes it like any
  * factory-created row. Deletion runs in reverse registration order, so register a child after the
@@ -225,6 +243,11 @@ function track(table: string, id: number | undefined | null): void {
  */
 export function trackRow(table: string, id: number | undefined | null): void {
   track(table, id);
+}
+
+/** Remove a row after a spec has explicitly deleted it successfully. */
+export function untrackRow(table: string, id: number): void {
+  untrack([{ table, id: requireId(id, 'untrackRow', `id for table "${table}"`) }]);
 }
 
 // ---------------------------------------------------------------------------
@@ -392,6 +415,25 @@ export interface CreateTransactionResult {
    * account and does not persist bankId/virtualIbanId, so no IBAN is returned.
    */
   remittanceInfo?: string;
+}
+
+export interface CreateCompletedBuyBatchOptions {
+  tag: string;
+  userId: number;
+  userDataId: number;
+  jwt: string;
+  count: number;
+  amount?: number;
+  inputAsset?: string;
+  sameDate?: boolean;
+  /** Defaults to false and cannot be combined with sameDate. */
+  subMillisecondTie?: boolean;
+}
+
+export interface CreateCompletedBuyBatchResult {
+  uidPrefix: string;
+  buyId: number;
+  count: number;
 }
 
 export interface CreateBankTxOptions {
@@ -1179,7 +1221,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
       type ?? null,
       txUid,
       amount,
-      isSwap ? swapInputAsset?.name : options.inputAsset ?? (isBuy ? 'CHF' : 'ETH'),
+      isSwap ? swapInputAsset?.name : (options.inputAsset ?? (isBuy ? 'CHF' : 'ETH')),
       options.amlCheck ?? (isComplete ? 'Pass' : 'Pending'),
       userId,
       userDataId,
@@ -1289,7 +1331,7 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
       [
         transactionId,
         bankTxId ?? null,
-        isSwap ? null : buyId ?? null,
+        isSwap ? null : (buyId ?? null),
         ...(isSwap ? [cryptoInputId, swapId] : []),
         1,
         isComplete ? 'Complete' : 'Created',
@@ -1298,9 +1340,9 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
         options.amlCheck ?? (isComplete ? 'Pass' : 'Pending'),
         options.amlReason ?? null,
         amount,
-        isSwap ? swapInputAsset?.name : options.inputAsset ?? 'CHF',
+        isSwap ? swapInputAsset?.name : (options.inputAsset ?? 'CHF'),
         amount,
-        isSwap ? swapInputAsset?.name : options.inputAsset ?? 'CHF',
+        isSwap ? swapInputAsset?.name : (options.inputAsset ?? 'CHF'),
         amount,
         amount,
         isComplete ? amount * 0.001 : null,
@@ -1404,6 +1446,152 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
     userId,
     userDataId,
   };
+}
+
+/**
+ * Inserts a large completed-buy starting set with one SQL statement per payment table. This is
+ * reserved for pagination states that would be unreasonable to create through thousands of API calls.
+ */
+export async function createCompletedBuyBatch(
+  options: CreateCompletedBuyBatchOptions,
+): Promise<CreateCompletedBuyBatchResult> {
+  if (options.sameDate && options.subMillisecondTie) {
+    throw new Error('createCompletedBuyBatch sameDate and subMillisecondTie are mutually exclusive');
+  }
+  const amount = options.amount ?? 1;
+  const inputAsset = options.inputAsset ?? 'CHF';
+  const buy = await createBuy(options.jwt);
+  const outputAssetId = requireId(buy.assetId, 'createCompletedBuyBatch', 'assetId');
+  const uidPrefix = `T${uniqueRef(options.tag)
+    .replace(/[^a-zA-Z0-9]/gu, '')
+    .slice(0, 9)
+    .toUpperCase()}`;
+
+  await withDb(async (client) => {
+    const tracked: CreatedRef[] = [];
+    await client.query('BEGIN');
+    try {
+      const transactions = await client.query(
+        `WITH batch AS (
+           SELECT series,
+                  CASE WHEN $6::boolean THEN NOW() - INTERVAL '1 day'
+                       WHEN $7::boolean THEN
+                         CASE WHEN series <= $8::integer - 2
+                                THEN date_trunc('milliseconds', NOW() - INTERVAL '1 day')
+                                     - series * INTERVAL '1 millisecond'
+                              WHEN series = $8::integer - 1
+                                THEN date_trunc('milliseconds', NOW() - INTERVAL '1 day')
+                                     - ($8::integer - 1) * INTERVAL '1 millisecond'
+                                     + INTERVAL '600 microseconds'
+                              ELSE date_trunc('milliseconds', NOW() - INTERVAL '1 day')
+                                   - ($8::integer - 1) * INTERVAL '1 millisecond'
+                                   + INTERVAL '300 microseconds' END
+                       ELSE NOW() - series * INTERVAL '1 millisecond' END AS batch_date
+           FROM generate_series(1, $8::integer) AS series
+         )
+         INSERT INTO transaction
+           ("sourceType", type, uid, "amountInChf", assets, "amlCheck", "userId", "userDataId", created,
+            "eventDate", "outputDate")
+         SELECT 'BankTx', 'BuyCrypto', $1 || series::text, $2, $3, 'Pass', $4, $5,
+                batch_date, batch_date, batch_date
+         FROM batch
+         RETURNING id`,
+        [
+          uidPrefix,
+          amount,
+          inputAsset,
+          options.userId,
+          options.userDataId,
+          options.sameDate === true,
+          options.subMillisecondTie === true,
+          options.count,
+        ],
+      );
+      const bankTransactions = await client.query(
+        `INSERT INTO bank_tx
+           ("accountServiceRef", amount, currency, "creditDebitIndicator", iban, type, "bookingDate", "valueDate",
+            "transactionId", name)
+         SELECT 'e2e-bulk-' || transaction.id::text, $2, $3, 'CRDT', NULL, 'BuyCrypto',
+                transaction."eventDate", transaction."eventDate", transaction.id, 'E2E Sender'
+         FROM transaction
+         WHERE transaction.uid LIKE $1 || '%'
+         RETURNING id`,
+        [uidPrefix, amount, inputAsset],
+      );
+      const completedBuys = await client.query(
+        `INSERT INTO buy_crypto
+           ("transactionId", "bankTxId", "buyId", version, status, "isComplete", "amlPostProcessed", "amlCheck",
+            "inputAmount", "inputAsset", "inputReferenceAmount", "inputReferenceAsset", "amountInChf", "amountInEur",
+            "outputAmount", "outputAssetId", "outputReferenceAmount", "outputReferenceAssetId", "outputDate", "txId")
+         SELECT transaction.id, bank_tx.id, $2, 1, 'Complete', true, true, 'Pass', $3, $4, $5, $6, $7, $8,
+                $9, $10, $11, $12, transaction."outputDate", '0xe2ebulk' || transaction.id::text
+         FROM transaction
+         JOIN bank_tx ON bank_tx."transactionId" = transaction.id
+         WHERE transaction.uid LIKE $1 || '%'
+         RETURNING id`,
+        [
+          uidPrefix,
+          buy.buyId,
+          amount,
+          inputAsset,
+          amount,
+          inputAsset,
+          amount,
+          amount,
+          amount * 0.001,
+          outputAssetId,
+          amount * 0.001,
+          outputAssetId,
+        ],
+      );
+
+      tracked.push(
+        ...transactions.rows.map(({ id }) => ({ table: 'transaction', id: Number(id) })),
+        ...bankTransactions.rows.map(({ id }) => ({ table: 'bank_tx', id: Number(id) })),
+        ...completedBuys.rows.map(({ id }) => ({ table: 'buy_crypto', id: Number(id) })),
+      );
+      for (const { table, id } of tracked) track(table, id);
+      await client.query('COMMIT');
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } finally {
+        untrack(tracked);
+      }
+      throw error;
+    }
+  });
+
+  return { uidPrefix, buyId: buy.buyId, count: options.count };
+}
+
+/** Keeps the oldest `keep` rows of a bulk batch and removes the rest in foreign-key order. */
+export async function resizeCompletedBuyBatch(uidPrefix: string, keep: number): Promise<void> {
+  const params = [uidPrefix, keep];
+  const batchIds = `SELECT id FROM transaction WHERE uid LIKE $1 || '%' ORDER BY id ASC OFFSET $2::integer`;
+  await withDb(async (client) => {
+    await client.query('BEGIN');
+    try {
+      const completedBuys = await client.query(
+        `DELETE FROM buy_crypto WHERE "transactionId" IN (${batchIds}) RETURNING id`,
+        params,
+      );
+      const bankTransactions = await client.query(
+        `DELETE FROM bank_tx WHERE "transactionId" IN (${batchIds}) RETURNING id`,
+        params,
+      );
+      const transactions = await client.query(`DELETE FROM transaction WHERE id IN (${batchIds}) RETURNING id`, params);
+      await client.query('COMMIT');
+      untrack([
+        ...completedBuys.rows.map(({ id }) => ({ table: 'buy_crypto', id: Number(id) })),
+        ...bankTransactions.rows.map(({ id }) => ({ table: 'bank_tx', id: Number(id) })),
+        ...transactions.rows.map(({ id }) => ({ table: 'transaction', id: Number(id) })),
+      ]);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

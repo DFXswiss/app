@@ -177,11 +177,12 @@ function verifyHandbookImages(options) {
 
       const width = pngBytes.readUInt32BE(16);
       const height = pngBytes.readUInt32BE(20);
+      const qr = decodeQr(auditPath, image.key);
 
       if (height <= 4000) {
         return {
           sha256,
-          qr: decodeQr(auditPath, image.key),
+          qr,
           ocr: auditOcr(auditPath, image.key, temporaryDirectory),
         };
       }
@@ -196,7 +197,6 @@ function verifyHandbookImages(options) {
       }
 
       const tiles = tileOffsets.length;
-      const qr = [];
       const ocr = { original: [], gray3x: [], threshold3x: [] };
       for (const [index, offset] of tileOffsets.entries()) {
         const suffix = `-${String(index).padStart(4, '0')}`;
@@ -208,7 +208,6 @@ function verifyHandbookImages(options) {
           'ImageMagick tile crop',
           tileKey,
         );
-        qr.push(...decodeQr(tilePath, tileKey));
         const tileOcr = auditOcr(tilePath, tileKey, temporaryDirectory, suffix);
         for (const pass of OCR_PASSES) ocr[pass].push(...tileOcr[pass]);
       }

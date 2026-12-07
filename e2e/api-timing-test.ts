@@ -9,6 +9,7 @@ import { ethers } from 'ethers';
 import * as dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getTestIban } from './test-iban';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,7 +18,6 @@ dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const API_URL = process.env.REACT_APP_API_URL!;
 const TEST_SEED = process.env.TEST_SEED!;
-const TEST_IBAN = process.env.TEST_IBAN;
 
 async function main() {
   console.log('=== API Timing Test ===\n');
@@ -27,9 +27,7 @@ async function main() {
     console.error('ERROR: TEST_SEED not in .env');
     process.exit(1);
   }
-  if (!TEST_IBAN) {
-    throw new Error('TEST_IBAN environment variable is required. Set it in .env or as environment variable.');
-  }
+  const testIban = getTestIban();
 
   // Create wallet from seed
   const wallet = ethers.Wallet.fromPhrase(TEST_SEED);
@@ -58,7 +56,7 @@ async function main() {
   const startWithout = Date.now();
 
   const request = {
-    iban: TEST_IBAN,
+    iban: testIban,
     asset: { id: 407 }, // Sepolia USDT
     amount: 0.01,
     currency: { id: 2 }, // EUR

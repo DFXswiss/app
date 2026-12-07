@@ -50,7 +50,7 @@ export async function loadPayments(
   signal: AbortSignal,
 ): Promise<ClientPayment[]> {
   const payments: ClientPayment[] = [];
-  const fiatAmounts: number[] = [];
+  const fiatAmountsByCurrency = new Map<string | undefined, number[]>();
   const seen = new Set<number>();
   let pageTo = to;
   let pageNumber = 0;
@@ -70,10 +70,13 @@ export async function loadPayments(
 
       if (payment.state === 'Completed' && (payment.type === 'Buy' || payment.type === 'Sell')) {
         const amount = payment.type === 'Buy' ? payment.inputAmount : payment.outputAmount;
+        const currency = payment.type === 'Buy' ? payment.inputAsset : payment.outputAsset;
         if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
           throw new InvalidPaymentAmountError();
         }
-        fiatAmounts.push(amount);
+        const amounts = fiatAmountsByCurrency.get(currency) ?? [];
+        amounts.push(amount);
+        fiatAmountsByCurrency.set(currency, amounts);
       }
 
       payments.push(payment);
@@ -81,10 +84,13 @@ export async function loadPayments(
     }
 
     if (page.length !== PAGE_SIZE) {
-      if (!isSafeFiatSum(fiatAmounts)) throw new PaymentAmountLimitError();
+      if ([...fiatAmountsByCurrency.values()].some((amounts) => !isSafeFiatSum(amounts))) {
+        throw new PaymentAmountLimitError();
+      }
       return payments;
     }
     if (added === 0) throw new PaymentsPaginationError();
-    pageTo = new Date(page[page.length - 1].date);
+    // The API returns dates truncated to milliseconds but stores and filters timestamps in microseconds.
+    pageTo = new Date(Math.min(to.getTime(), new Date(page[page.length - 1].date).getTime() + 1));
   }
 }

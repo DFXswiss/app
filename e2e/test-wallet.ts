@@ -78,7 +78,6 @@ export interface BlockchainCredentials extends TestCredentials {
  */
 export interface TestConfig {
   seed: string;
-  iban: string;
 }
 
 /**
@@ -90,15 +89,7 @@ export function getTestConfig(): TestConfig {
     throw new Error('TEST_SEED environment variable is required. Set it in .env or as environment variable.');
   }
 
-  const iban = process.env.TEST_IBAN;
-  if (!iban) {
-    throw new Error('TEST_IBAN environment variable is required. Set it in .env or as environment variable.');
-  }
-
-  return {
-    seed,
-    iban,
-  };
+  return { seed };
 }
 
 /**
@@ -127,10 +118,7 @@ async function fetchSignMessage(address: string): Promise<string> {
  * Creates EVM test credentials from a mnemonic seed phrase.
  * Derives an EVM address and signs the DFX authentication message.
  */
-export async function createTestCredentials(
-  mnemonic: string,
-  derivationPath = '',
-): Promise<TestCredentials> {
+export async function createTestCredentials(mnemonic: string, derivationPath = ''): Promise<TestCredentials> {
   const hdNode = HDNodeWallet.fromPhrase(mnemonic);
   const wallet = derivationPath ? hdNode.derivePath(derivationPath.replace('m/', '')) : hdNode;
 
@@ -364,7 +352,6 @@ export function getTestWalletAddressesFromEnv(): { WALLET_1: string; WALLET_2: s
   const config = getTestConfig();
   return getTestWalletAddresses(config.seed);
 }
-
 
 /**
  * Creates EVM credentials for Wallet 2 (with BIP-44 derivation path)

@@ -240,12 +240,12 @@ test('inventories SVGs case-insensitively, hashes their bytes, and audits one ra
   }
 });
 
-test('reads the IHDR dimensions and concatenates tiled QR and OCR results in tile order', () => {
+test('reads the IHDR dimensions, decodes QR once from the full image and concatenates tiled OCR', () => {
   const scope = createScope();
   try {
     const png = replacePng(scope, 1440, 10000, {
       tiles: 4,
-      qr: ['qr-0000', 'qr-0001', 'qr-0002', 'qr-0003'],
+      qr: ['full-image'],
       ocr: {
         original: ['original-0000', 'original-0001', 'original-0002', 'original-0003'],
         gray3x: ['gray3x-0000', 'gray3x-0001', 'gray3x-0002', 'gray3x-0003'],
@@ -255,7 +255,7 @@ test('reads the IHDR dimensions and concatenates tiled QR and OCR results in til
     const { result, tools } = verify(scope, {
       tools: {
         qrStatus: 0,
-        qrText: (filePath) => `qr-${path.basename(filePath).match(/\d{4}/u)[0]}\n`,
+        qrText: () => 'full-image\n',
         ocr: (pass, filePath) => `${pass}-${path.basename(filePath).match(/\d{4}/u)[0]}`,
       },
     });
@@ -276,13 +276,10 @@ test('reads the IHDR dimensions and concatenates tiled QR and OCR results in til
       cropCalls.map(({ args }) => path.basename(args.at(-1))),
       ['tile-0000.png', 'tile-0001.png', 'tile-0002.png', 'tile-0003.png'],
     );
-    assert.deepEqual(
-      tools.calls
-        .filter(({ command }) => command === 'zbarimg')
-        .slice(1)
-        .map(({ args }) => path.basename(args.at(-1))),
-      ['tile-0000.png', 'tile-0001.png', 'tile-0002.png', 'tile-0003.png'],
-    );
+    const qrCalls = tools.calls.filter(({ command, args }) => command === 'zbarimg' && args[0] !== '--version');
+    assert.equal(qrCalls.length, 1);
+    assert.equal(qrCalls[0].args.at(-1), path.join(scope.outputDir, 'nested/a.PNG'));
+    assert.doesNotMatch(qrCalls[0].args.at(-1), /tile/u);
     assert.ok(tools.temporaryDirectories.every((directory) => !fs.existsSync(directory)));
   } finally {
     removeScope(scope);
@@ -310,7 +307,7 @@ test('does not duplicate the final tile when its 3000-pixel height begins on an 
   }
 });
 
-test('applies overlapping tiles to the rasterized SVG', () => {
+test('decodes QR once from the full rasterized SVG and applies overlapping tiles only to OCR', () => {
   const scope = createScope(['assets/tall.svg']);
   try {
     scope.manifest.files['assets/tall.svg'] = entry({
@@ -328,6 +325,11 @@ test('applies overlapping tiles to the rasterized SVG', () => {
       tools.calls.filter(({ args }) => args.includes('-crop')).map(({ args }) => args[2]),
       ['200x3000+0+0', '200x3000+0+1001'],
     );
+    const rasterizeCall = tools.calls.find(({ args }) => args.includes('-density'));
+    const qrCalls = tools.calls.filter(({ command, args }) => command === 'zbarimg' && args[0] !== '--version');
+    assert.equal(qrCalls.length, 1);
+    assert.equal(qrCalls[0].args.at(-1), rasterizeCall.args.at(-1));
+    assert.doesNotMatch(qrCalls[0].args.at(-1), /tile/u);
   } finally {
     removeScope(scope);
   }

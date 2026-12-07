@@ -6,15 +6,13 @@
 import { ethers } from 'ethers';
 import * as dotenv from 'dotenv';
 import path from 'path';
+import { getTestIban } from '../test-iban';
 
 dotenv.config({ path: path.join(process.cwd(), '.env.test') });
 
 const API_URL = process.env.API_URL!;
 const TEST_SEED = process.env.TEST_SEED_2!;
-const TEST_IBAN = process.env.TEST_IBAN;
-if (!TEST_IBAN) {
-  throw new Error('TEST_IBAN environment variable is required. Set it in .env or as environment variable.');
-}
+const TEST_IBAN = getTestIban();
 
 async function test() {
   const wallet = ethers.Wallet.fromPhrase(TEST_SEED);

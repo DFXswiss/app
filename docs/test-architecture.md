@@ -264,11 +264,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
     company wallet with its own customer and distinctive payment verifies that the API and dashboard keep the tenant
     boundary. Two completed buys are moved to opposite sides of an ISO-week boundary to prove weekly grouping, and a
     mismatched injected signing key makes the real sign-in endpoint reject the company login. Further dedicated
-    wallets cover the `KycClientCompany` role, and one dedicated wallet has a completed crypto-to-crypto swap whose
-    Crypto route, `crypto_input` and completed `buy_crypto` are SQL-written by `createTransaction`. A 1,001-payment
-    data set is inserted with one `generate_series` statement per payment table, and a completed `buy_crypto` row
-    whose unknown `inputAsset` makes the real payments endpoint fail until the spec repairs it to `CHF` and clicks
-    Retry. For session expiry it
+    wallets cover the `KycClientCompany` role, exact fractional sums, the client guards for a negative completed
+    amount and a one-currency total above the safe display range, and one dedicated wallet has a completed
+    crypto-to-crypto swap whose Crypto route, `crypto_input` and completed `buy_crypto` are SQL-written by
+    `createTransaction`. Bulk SQL inserts one statement per payment table for the 1,001-payment paging case, a
+    sub-millisecond tie at the 1,000-payment page boundary, 1,000 payments at one timestamp that repeat the inclusive
+    date page, and 30,001 advancing payments that reach the 30-page client limit. Each guard case repairs the
+    SQL-written starting state and exercises the real Retry action
+    to load the corrected totals. A completed `buy_crypto` row whose unknown `inputAsset` makes the real payments
+    endpoint fail is likewise repaired to `CHF` before Retry. For session expiry it
     temporarily writes the company address to the `jwtAddressDenylist` setting and waits for the API cron to reload
     it. Every prior customer association and setting value is restored and all dedicated wallets, bulk rows and
     tracked factory data are removed afterwards.
@@ -276,7 +280,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
     and customer association, and bank/chain processing jobs create completed transactions.
   - **Does NOT prove:** A green run does not prove a real extension, partner onboarding, transaction arrival or
     processing, the migration chain, natural JWT expiry, or a network-failure retry; the completed buy, sell and swap
-    rows and the expired-session, paging, retry and weekly-grouping paths begin from SQL-written starting state.
+    rows and the expired-session, fractional, guard, paging, retry and weekly-grouping paths begin from SQL-written
+    starting state.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
