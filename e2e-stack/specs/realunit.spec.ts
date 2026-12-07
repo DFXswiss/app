@@ -4,9 +4,11 @@
  * Quotes screens use useRealunitQuotesGuard (Admin | RealUnit | Compliance | Support).
  * All other RealUnit routes use useRealunitGuard (Admin | RealUnit | Compliance only).
  *
- * getAdminQuotes is a DB query against transaction_request (not the subgraph). A SQL-inserted
- * WaitingForPayment Buy row can exercise list/detail/deactivate against the real API; that does
- * not prove a customer created the quote through /buy.
+ * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev, stg and
+ * prd): DFXswiss/backend mounts only the RealUnit account view, bank buy, sell and receipt
+ * controllers, so every RealUnit staff route (admin quotes, stats, holders, compliance, support,
+ * referral admin) answers 404. The cases below assert what the screens show for that answer; see
+ * the RealUnit entries of docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (holders / tokenInfo / account history) remain unreachable here;
  * Aktionariat price is mocked. Admin transactions may be empty or error without a seed.
@@ -141,14 +143,21 @@ test.describe('RealUnit area', () => {
   });
 
   // Redirect-only coverage (above) proves the FRONTEND guard (useRealunitGuard) reacts to the
-  // role claim it decodes from the JWT itself; it says nothing about the server. This call
-  // proves the server's own RoleGuard(RealUnit) also rejects a plain User for the same area,
-  // independently of whatever the frontend does.
-  test('plain User role is denied the underlying RealUnit API, not just the frontend route', async () => {
-    const { jwt } = await loginAs('User');
-    let status: number | undefined;
-    await apiGet('realunit/compliance/customers', { jwt, expectOk: false, onStatus: (s) => (status = s) });
-    expect(status, 'GET /v1/realunit/compliance/customers must reject a plain User role').toBe(403);
+  // role claim it decodes from the JWT itself; it says nothing about the server. This call proves
+  // the server gives a plain User nothing of the same area, independently of whatever the frontend
+  // does. The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev,
+  // stg and prd): RealUnitComplianceController is not mounted at all, so the API answers 404 before
+  // any role check, for the RealUnit role as much as for a plain User. The second call shows that
+  // it is the switch and not a role decision; RoleGuard(RealUnit) itself is not reachable here.
+  test('plain User gets no RealUnit staff API: the route is not mounted while realUnit is off', async () => {
+    const statusFor = async (role: 'User' | 'RealUnit'): Promise<number | undefined> => {
+      const { jwt } = await loginAs(role);
+      let status: number | undefined;
+      await apiGet('realunit/compliance/customers', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+      return status;
+    };
+    expect(await statusFor('User'), 'GET /v1/realunit/compliance/customers as a plain User').toBe(404);
+    expect(await statusFor('RealUnit'), 'GET /v1/realunit/compliance/customers as RealUnit').toBe(404);
   });
 
   // The section nav lives outside the overview body, so its links mount even while the body
@@ -385,37 +394,50 @@ test.describe('RealUnit area', () => {
     return id;
   }
 
-  test('RealUnit can deactivate a seeded WaitingForPayment Buy quote', async ({ page }) => {
-    const quoteId = await seedWaitingForPaymentBuyQuote();
-    const { jwt } = await loginAs('RealUnit');
+  /**
+   * The e2e API runs with the product switch `realUnit` off (ENVIRONMENT=loc, like dev, stg and prd), so
+   * RealUnitController and its GET /v1/realunit/admin/quotes are not mounted and answer 404. The detail screen of a
+   * quote that exists in the database then shows its load error and offers no action, and the quote stays as it is.
+   * This is the unavailable answer the RealUnit quotes entry of docs/test-architecture.md declares; it does not prove
+   * that deactivating a quote works.
+   */
+  async function expectQuoteDetailUnavailable(page: Page, quoteId: number, jwt: string): Promise<void> {
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    let adminQuotes404 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/quotes') {
+        adminQuotes404 += 1;
+      }
+    });
 
     await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
 
-    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
-    await page.getByRole('button', { name: 'Deactivate Quote' }).click();
-    await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByText('Failed to load quote details.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
+    expect(adminQuotes404, 'GET admin/quotes answered 404').toBeGreaterThan(0);
 
-    await expect
-      .poll(
-        async () => {
-          const row = await queryOne<{ deactivatedAt: string | Date | null }>(
-            `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
-            [quoteId],
-          );
-          return row?.deactivatedAt ?? null;
-        },
-        { timeout: 15000 },
-      )
-      .not.toBeNull();
-
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/realunit/quotes');
+    const row = await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
+      `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(row).toEqual({ status: 'WaitingForPayment', deactivatedAt: null });
 
     assertNoErrors(pageErrors, consoleErrors);
+  }
+
+  test('RealUnit sees the load error and no action for a seeded quote while admin/quotes is not mounted', async ({
+    page,
+  }) => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+    const { jwt } = await loginAs('RealUnit');
+
+    await expectQuoteDetailUnavailable(page, quoteId, jwt);
   });
 
-  test('Support can open quotes detail, see Deactivate (not Confirm Payment), and deactivate', async ({ page }) => {
+  test('Support reaches the quote detail and sees the load error while admin/quotes is not mounted', async ({
+    page,
+  }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const { jwt, wallet } = await loginAs('Support');
     const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
@@ -426,32 +448,9 @@ test.describe('RealUnit area', () => {
     }
     await ensureStaffKycClearance(userRow.userDataId, 'Support');
 
-    const { pageErrors, consoleErrors } = attachErrorListeners(page);
-    await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
-
-    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Deactivate Quote' }).click();
-    await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-
-    await expect
-      .poll(
-        async () => {
-          const row = await queryOne<{ deactivatedAt: string | Date | null }>(
-            `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
-            [quoteId],
-          );
-          return row?.deactivatedAt ?? null;
-        },
-        { timeout: 15000 },
-      )
-      .not.toBeNull();
-
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/realunit/quotes');
-
-    assertNoErrors(pageErrors, consoleErrors);
+    // useRealunitQuotesGuard lets Support in (unlike useRealunitGuard), so the screen stays on the quote's path.
+    await expectQuoteDetailUnavailable(page, quoteId, jwt);
+    expect(normPath(new URL(page.url()).pathname)).toBe(`/realunit/quotes/${quoteId}`);
   });
 
   test('Support is denied non-quotes RealUnit routes that use useRealunitGuard', async ({ page }) => {
@@ -600,20 +599,33 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('/realunit/compliance list renders search UI and result count or empty copy', async ({ page }) => {
+  // The screen reads the name-check batch on open (GET /v1/realunit/compliance/name-check). With `realUnit` off in the
+  // e2e API that controller is not mounted, so the GET answers 404: the screen keeps its search UI and the empty copy,
+  // shows the error hint and keeps "Screen all" disabled (no batch state). This is the unavailable answer the RealUnit
+  // compliance entry of docs/test-architecture.md declares; it does not prove the search, the list or the screening.
+  test('/realunit/compliance list keeps its search UI and shows the error hint while the API is not mounted', async ({
+    page,
+  }) => {
     const { jwt } = await loginAs('RealUnit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    let nameCheck404 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/compliance/name-check') {
+        nameCheck404 += 1;
+      }
+    });
 
     await openScreen(page, '/realunit/compliance', jwt);
 
     await expect(page.getByPlaceholder('Search by ID, email, phone or name...')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Load all customers' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Screen all' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load all customers' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeDisabled();
     await expect(page.getByText('No customers loaded. Search for a name or load all customers.')).toBeVisible();
     await expect(
       page.getByText('Something went wrong. Please try again. If the issue persists please reach out to our support.'),
-    ).toHaveCount(0);
+    ).toBeVisible();
+    expect(nameCheck404, 'GET compliance/name-check answered 404').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
