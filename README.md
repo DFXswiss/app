@@ -242,7 +242,7 @@ In case of a sell or swap, the service returns the information (`isComplete`) as
 
 #### Redirect
 
-If a redirect URI was provided (`redirect-uri` parameter), the user will be redirected to this URI on cancel or completion. Depending on the type of closing, a suffix will be appended to the URI and parameters will be provided. The redirect URI is kept for the current browser session only (`sessionStorage`): a page opened in a new session without `redirect-uri` does not redirect. A login by mail link carries the redirect URI in the link, so the page the link opens keeps it for its own session.
+If a redirect URI was provided (`redirect-uri` parameter), the user will be redirected to this URI on cancel or completion. Depending on the type of closing, a suffix will be appended to the URI and parameters will be provided. The redirect URI is kept for the current browser session only (`sessionStorage`): a page opened in a new session without `redirect-uri` does not redirect. A login by mail link carries the redirect URI in the link, so the page the link opens keeps it for its own session. The `redirect-uri` parameter is followed only for known return targets; any other value is ignored as if no `redirect-uri` was given.
 
 - Cancel: redirected to `{redirect-url}`
 - Buy: redirected to `{redirect-url}/buy`

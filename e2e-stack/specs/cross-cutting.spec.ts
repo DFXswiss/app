@@ -19,6 +19,7 @@ import {
   queryOne,
   test,
   testWallet,
+  UNKNOWN_RETURN_URI,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
@@ -368,6 +369,19 @@ test.describe('Cross-cutting', () => {
       // Closing navigates about 2 s later (setTimeout in closeServices); assert the URL only, because
       // the page then lives on the partner origin with storage of its own.
       await page.waitForURL((url) => url.href === PARTNER_RETURN_URI, { timeout: 15000 });
+    });
+
+    test('session launch ignores a redirect-uri that is not a known return target', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-unknown-redirect', language: 'EN' });
+
+      await gotoWithSession(page, '/?redirect-uri=' + encodeURIComponent(UNKNOWN_RETURN_URI), user.jwt);
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      await expectParamStripped(page, 'redirect-uri');
+
+      // The flow goes on as without a redirect-uri: nothing stored, no way back to it.
+      await expect(page.locator('img[alt="logo"]')).toBeVisible({ timeout: 15000 });
+      expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
+      await expect(headerBackButton(page)).toHaveCount(0);
     });
 
     test('lang param changes UI language and is stripped', async ({ page }) => {

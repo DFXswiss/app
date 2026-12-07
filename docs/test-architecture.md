@@ -1724,7 +1724,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Node's.
 - **The sell and swap hand-off full-stack cases answer the integrator's redirect target themselves.**
   `e2e-stack/specs/sell-swap.spec.ts` opens `/sell`, `/sell/info` and `/swap` with a `redirect-uri` on
-  `wallet.e2e.test` and answers every request to that host with 204. The sell reload case there confirms once,
+  `app.coinsnap.io`, a known return target, and answers every request to that host with 204. The sell reload case there confirms once,
   reloads the page with `page.reload()` and confirms again, all on that answered host. The completed-sell case there
   lets the injected MetaMask accept the transaction and closes the completion screen, whose redirect two seconds
   later goes to that answered host as well. The `/sell/info` case confirms without an active wallet, whose redirect
