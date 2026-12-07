@@ -10,6 +10,7 @@ import {
 } from '@dfx.swiss/wallet';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
 import type { OpenPasskey } from './passkey-session';
 import {
@@ -52,6 +53,15 @@ const MESSAGES: Record<string, string> = {
   'import-unavailable-no-prf': 'This passkey cannot open imported wallets.',
   'import-not-found': 'This wallet is no longer there.',
   'send-cancelled': 'The payment was not sent.',
+  // A payment from an import: wallet-api's and the SDK's refusals before anything was signed.
+  InsufficientFunds: 'The amount and the network fee are more than the balance of this wallet.',
+  DestinationInvalid: 'This is not a Bitcoin address of this network.',
+  DestinationWrongNetwork: 'This is not a Bitcoin address of this network.',
+  AmountInvalid: 'Enter an amount in BTC.',
+  'invalid-amount': 'Enter an amount in BTC.',
+  AccountSyncPending: 'The balance is being updated. Please try again in a moment.',
+  'prepare-mismatch': PAYMENT_MISMATCH,
+  'txid-mismatch': PAYMENT_MISMATCH,
 };
 
 function codeOf(error: unknown): string | undefined {
@@ -327,8 +337,8 @@ function AddImport(props: {
   } else if (!check.ok && words.trim()) {
     message = t(MESSAGES[check.code ?? ''] ?? 'Check the recovery words.');
   }
-  const typed = words.trim().split(/\s+/);
-  const lastWord = words.endsWith(' ') ? '' : typed[typed.length - 1];
+  // The word being typed: the last run of letters, unless the text ends in any space, tab or line break.
+  const lastWord = /(\S+)$/.exec(words)?.[1] ?? '';
   const suggestions = !check.ok && lastWord.length >= 2 ? suggestBip39Words(lastWord, undefined, 4) : [];
   const nameOk = nameValid(name);
   const field =
@@ -358,7 +368,7 @@ function AddImport(props: {
               key={word}
               type="button"
               className="rounded-[8px] bg-dfxGray-300 px-2 py-1 text-sm"
-              onClick={() => setWords(`${words.slice(0, words.length - lastWord.length)}${word} `)}
+              onClick={() => setWords(`${words.replace(/\S+$/, '')}${word} `)}
             >
               {word}
             </button>
@@ -490,6 +500,20 @@ interface KeptPayment {
   review: Review;
 }
 
+// The kept payments of a session's imports, by import id, outside the screen: leaving the screen or the sheet, or a
+// page change that closes it, never drops one, so no second payment can start for that wallet. They end with the
+// session (its ImportedWallets object), on success, or when a refused one is dropped.
+const keptPayments = new WeakMap<object, Map<string, KeptPayment>>();
+
+function keptOf(imports: object): Map<string, KeptPayment> {
+  let kept = keptPayments.get(imports);
+  if (!kept) {
+    kept = new Map();
+    keptPayments.set(imports, kept);
+  }
+  return kept;
+}
+
 function ImportDetail(props: {
   session: OpenPasskey;
   id: string;
@@ -513,9 +537,15 @@ function ImportDetail(props: {
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
   const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void }>();
-  const [kept, setKept] = useState<KeptPayment>();
+  const [kept, setKeptState] = useState<KeptPayment | undefined>(() => keptOf(imports).get(props.id));
+  const setKept = (payment: KeptPayment | undefined) => {
+    if (payment) keptOf(imports).set(props.id, payment);
+    else keptOf(imports).delete(props.id);
+    setKeptState(payment);
+  };
   const [sent, setSent] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [openFailed, setOpenFailed] = useState(false);
   const openedRef = useRef<OpenedImportedWallet>();
   const reviewRef = useRef<(ok: boolean) => void>();
   const busyRef = useRef(false);
@@ -542,10 +572,9 @@ function ImportDetail(props: {
     void (async () => {
       try {
         const wallet = await imports.open(props.id);
-        if (!current) {
-          wallet.wipe();
-          return;
-        }
+        // A late answer is left alone: ImportedWallets hands the same ring to a screen opened meanwhile, and the lock
+        // or sign-out wipes it.
+        if (!current) return;
         openedRef.current = wallet;
         setOpened(wallet);
         const next: Balances = {};
@@ -557,7 +586,9 @@ function ImportDetail(props: {
         setBalances(next);
         setHistory(all.history.map(({ txid, netAmount, confirmed }) => ({ txid, netAmount, confirmed })));
       } catch (caught) {
-        if (current) props.onFail(caught);
+        if (!current) return;
+        setOpenFailed(true);
+        props.onFail(caught);
       }
     })();
     return () => {
@@ -645,15 +676,26 @@ function ImportDetail(props: {
   const field =
     'mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
-  if (!opened) return <p className="text-sm text-dfxBlue-400">{t('Opening the wallet…')}</p>;
+  const back = (
+    <button className={`${button} mb-3`} disabled={busy} onClick={props.onBack}>
+      {t('Back')}
+    </button>
+  );
+
+  // Back is there while the wallet opens, also when opening fails.
+  if (!opened)
+    return (
+      <div>
+        {back}
+        {!openFailed && <p className="text-sm text-dfxBlue-400">{t('Opening the wallet…')}</p>}
+      </div>
+    );
 
   const shownReview = review ?? kept?.review;
 
   return (
     <div>
-      <button className={`${button} mb-3`} disabled={busy} onClick={props.onBack}>
-        {t('Back')}
-      </button>
+      {back}
       <h3 className="text-lg font-semibold">{opened.name}</h3>
       <ul className="mt-3 space-y-1 text-sm" aria-label={t('Balance')}>
         {IMPORT_SCRIPT_TYPES.map((type) => (
@@ -701,7 +743,7 @@ function ImportDetail(props: {
         ))}
       </select>
       {receive && <p className="mt-2 break-all text-sm font-semibold">{receive}</p>}
-      {receiveType !== 'wpkh' && (
+      {!imports.canSpend(receiveType) && (
         <p className="mt-1 text-sm text-dfxGray-800">
           {t('Coins sent to this address type cannot be sent from this app yet.')}
         </p>

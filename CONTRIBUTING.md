@@ -234,7 +234,7 @@ Spark is merged and switched off by configuration; it is completed rule-conformi
 wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
 through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device in plaintext is incomplete.
+that moves the seed or the private key off the device is incomplete; the one exception follows.
 
 Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
 import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
@@ -290,7 +290,8 @@ the review. It allows the wallet files only a fixed list of named imports from `
 `@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
-`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`, and `ImportedWallets`
+for the imported seeds of M-03 part B on the same `WalletApi`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,

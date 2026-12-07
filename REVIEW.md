@@ -98,8 +98,8 @@ names the required API work in its body instead of building it here.
 
 Wallet logic belongs in DFXswiss/wallet-api. Reject a pull request that prepares Bitcoin or EVM
 balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
-that submits that payment from here. Reject a pull request that moves the seed or the private key off the device in
-plaintext. The one exception is an imported seed (M-03 part B, owner approval of 2026-12-07, see
+that submits that payment from here. Reject a pull request that moves the seed or the private key off the device.
+The one exception is an imported seed (M-03 part B, owner approval of 2026-12-07, see
 [Where the logic lives](CONTRIBUTING.md#where-the-logic-lives)): it may leave the device only as ciphertext that
 `@dfx.swiss/wallet` made on the device, which wallet-api stores and cannot decrypt. Reject a pull request that sends
 the words, the passphrase, a key or the decrypted wallet name anywhere else, that writes them to web storage, a log,

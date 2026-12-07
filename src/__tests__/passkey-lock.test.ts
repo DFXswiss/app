@@ -27,6 +27,23 @@ describe('lockOpenPasskey', () => {
     expect(mockClearChartCache).toHaveBeenCalledTimes(1);
   });
 
+  it('wipes the opened imported wallets and the slot key as well (M-03 part B)', () => {
+    const wipe = jest.fn();
+    const importsWipe = jest.fn();
+    setOpenPasskey({
+      token: 'token',
+      bitcoinNetwork: 'regtest',
+      keys: { wipe } as unknown as NonNullable<OpenPasskey['keys']>,
+      imports: { wipe: importsWipe } as unknown as NonNullable<OpenPasskey['imports']>,
+    });
+
+    lockOpenPasskey();
+
+    expect(importsWipe).toHaveBeenCalledTimes(1);
+    expect(wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
   it('closes a session without a key ring and does nothing harmful when none is open', () => {
     setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
     lockOpenPasskey();

@@ -206,6 +206,12 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(words.getAttribute('aria-invalid')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'ability' }));
     expect(words.value).toBe('abandon ability ');
+    // After a line break the next word starts; a suggestion completes only the word being typed.
+    fireEvent.change(words, { target: { value: 'abandon\nab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'able' }));
+    expect(words.value).toBe('abandon\nable ');
+    fireEvent.change(words, { target: { value: 'abandon\n' } });
+    expect(screen.queryByRole('button', { name: 'ability' })).toBeNull();
     fireEvent.change(words, { target: { value: `${'abandon '.repeat(11)}bitcoin` } });
     expect(screen.getByText('Word 12 is not a recovery word.')).toBeTruthy();
     fireEvent.change(words, { target: { value: 'abandon '.repeat(12) } });
@@ -436,7 +442,62 @@ describe('imported wallets sheet (M-03 part B)', () => {
     await waitFor(() => expect(imports.opened.wipe).toHaveBeenCalled());
   });
 
-  it('wipes the opened key ring when the screen closes, also when it opens only afterwards', async () => {
+  it('keeps a payment with an unknown outcome when the screen closes and shows it again, never a new send', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown');
+    });
+    mockSubmit.mockResolvedValueOnce({ txid: 'e'.repeat(64) });
+    const imports = fakeImports();
+    await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    // Back is possible; the payment stays with the session's imports.
+    fireEvent.click(screen.getByText('Back'));
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.queryByText('Review payment')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(screen.getByText(`Sent. Transaction: ${'e'.repeat(64)}`)).toBeTruthy();
+    // Sent: the next opening offers a new payment again.
+    fireEvent.click(screen.getByText('Back'));
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('Review payment')).toBeTruthy();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the refusals of a payment before anything was signed', async () => {
+    for (const [code, text] of [
+      ['InsufficientFunds', 'The amount and the network fee are more than the balance of this wallet.'],
+      ['prepare-mismatch', 'The prepared payment does not match your request. Nothing was signed.'],
+      ['AccountSyncPending', 'The balance is being updated. Please try again in a moment.'],
+    ]) {
+      mockSend.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+      const view = await openSavings(fakeImports());
+      await reviewPayment();
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      view.unmount();
+    }
+  });
+
+  it('offers Back when the wallet cannot be opened', async () => {
+    const imports = fakeImports({
+      open: jest.fn(async () => Promise.reject(Object.assign(new Error('gone'), { code: 'import-not-found' }))),
+    });
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This wallet is no longer there.'));
+    expect(screen.queryByText('Opening the wallet…')).toBeNull();
+    fireEvent.click(screen.getByText('Back'));
+    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+  });
+
+  it('wipes the opened key ring when the screen closes, and leaves a late one to the next screen', async () => {
     const imports = fakeImports();
     const first = await openSavings(imports);
     fireEvent.click(screen.getByText('Back'));
@@ -450,7 +511,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
     fireEvent.click(await screen.findByText('Savings'));
     view.unmount();
     await act(async () => opening.resolve(late.opened));
-    expect(late.opened.wipe).toHaveBeenCalled();
+    // ImportedWallets hands the same ring to a screen opened meanwhile; the lock or sign-out wipes it.
+    expect(late.opened.wipe).not.toHaveBeenCalled();
     expect(late.account).not.toHaveBeenCalled();
   });
 
