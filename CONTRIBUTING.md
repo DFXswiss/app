@@ -726,9 +726,9 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 `e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
-or when a baseline of a catalogued spec (`passkey-login.spec.ts`,
-`passkey-wallet.spec.ts`, `passkey-wallet-states.spec.ts`,
-`wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+or when a baseline of a catalogued spec (`passkey-emergency-words.spec.ts`,
+`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
+`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
