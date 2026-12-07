@@ -175,7 +175,7 @@ any directory above it (wrangler would read it), signs in with `wrangler login` 
 `CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
 `wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
 `functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
-`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: up to 90 seconds),
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: up to 45 seconds),
 because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
 names the source commit. It signs out again when it signed in.
 
@@ -583,14 +583,14 @@ runner: Unit tests, Build app and Build widget (7 each). The required check
 three succeeded, so a failed, cancelled or skipped part fails it. Full-stack
 E2E (2) starts after the same three jobs. The deploys that a push starts are
 built the same way: lint and test, the app build and the widget build run side
-by side (6 each), then the deploy job publishes both builds (DEV 3; STG and PRD
-4, because they also wait for the smoke test). A DEV run therefore ends within
-9 minutes. In an STG or PRD run the deploy job starts only when the three jobs
-before it ended inside their 6 minutes, so the jobs of a run that deploys take
-less than 10 minutes together; a measured run takes 3.5 to 8.5. The limits are guards, not targets: on the GitHub-hosted
+by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
+PRD; on STG and PRD it also runs the smoke test, which waits at most 75
+seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
+together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: on the GitHub-hosted
 runners `npm ci` takes 0:35 to 2:05, the Jest suite 0:36 to 1:30, the app build
 1:35 to 2:50 and the widget build 1:10 to 2:15, so Build app, the slowest job,
-takes 2.5 to 5.25 minutes. Waiting counts too. A run never queues behind another run unless it
+takes 2.5 to 5.25 minutes. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+the tenth for the jobs to get their runners. A run never queues behind another run unless it
 must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
 the older run of the same pull request or branch instead of waiting for it, so
 an older deploy never goes live after a newer one. Only `dfx pr guard`

@@ -886,10 +886,9 @@ test('every deploy builds in parallel, deploys after all three jobs and keeps it
   // [file, target, limit of the deploy job, the most the two stages may add up to]
   const deploys = [
     ['dev.yml', 'DEV', 3, 9],
-    // STG and PRD: the deploy job also waits for the smoke test (up to 2 minutes). It starts only
-    // when the jobs before it ended inside their limit, so a run that deploys stays under 10.
-    ['stg.yml', 'STG', 4, 10],
-    ['prd.yml', 'PRD', 4, 10],
+    // STG and PRD: the deploy job also runs the smoke test, whose budget is checked below.
+    ['stg.yml', 'STG', 3, 9],
+    ['prd.yml', 'PRD', 3, 9],
   ];
   const stage = ['verify', 'build-app', 'build-widget'];
   for (const [file, target, deployLimit, total] of deploys) {
@@ -914,7 +913,19 @@ test('every deploy builds in parallel, deploys after all three jobs and keeps it
     assert.doesNotMatch(deploy, /\n    if:/, `${file} deploy never runs after a failed job`);
     assert.equal(jobMinutes(workflow, 'deploy'), deployLimit, `${file} deploy limit`);
     const slowest = Math.max(...stage.map((name) => jobMinutes(workflow, name)));
-    assert.ok(slowest + jobMinutes(workflow, 'deploy') <= total, `${file} stages add up to at most ${total} minutes`);
+    assert.equal(slowest + jobMinutes(workflow, 'deploy'), total, `${file} stages add up to ${total} minutes`);
+    assert.doesNotMatch(workflow, /queue time/, `${file} does not put waiting on top of its limits`);
+    if (target !== 'DEV') {
+      // The smoke test must fit into the deploy job with the minute the other steps take: the
+      // marker loop ends at most one poll (5 s curl, 5 s pause) after its budget, and every
+      // attempt of the 404 check takes at most 10 s.
+      const number = (name) => Number((deploy.match(new RegExp(`\\n          ${name}=(\\d+)\\n`)) || [])[1]);
+      assert.equal(number('sleep_seconds'), 5, `${file} smoke test pause`);
+      assert.equal((deploy.match(/curl -s .*--max-time 5 /g) || []).length, 2, `${file} smoke test requests`);
+      const smoke = number('marker_budget_seconds') + 10 + number('max_attempts') * 10;
+      assert.equal(smoke, 75, `${file} smoke test waits at most 75 s`);
+      assert.ok(60 + smoke <= deployLimit * 60 - 30, `${file} smoke test leaves headroom in the deploy job`);
+    }
     assert.equal((workflow.match(/secrets\./g) || []).length, 2, `${file} reads its two secrets only to deploy`);
     assert.equal((deploy.match(/secrets\.CLOUDFLARE_(API_TOKEN|ACCOUNT_ID) /g) || []).length, 2);
     assert.equal((workflow.match(/wrangler pages deploy /g) || []).length, 1, `${file} deploys once`);
