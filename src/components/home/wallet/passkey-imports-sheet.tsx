@@ -53,6 +53,8 @@ const MESSAGES: Record<string, string> = {
   'import-unavailable-no-prf': 'This passkey cannot open imported wallets.',
   'import-not-found': 'This wallet is no longer there.',
   'import-syncing': 'This wallet is still being read. Please try again in a moment.',
+  'import-payment-pending':
+    'A payment from this wallet is not final yet. You can remove the wallet once it is confirmed.',
   'send-cancelled': 'The payment was not sent.',
   // A payment from an import: wallet-api's and the SDK's refusals before anything was signed.
   InsufficientFunds: 'The amount and the network fee are more than the balance of this wallet.',
@@ -933,7 +935,14 @@ function ImportDetail(props: {
               disabled={busy}
               onClick={() =>
                 void act(async () => {
-                  await imports.remove(props.id);
+                  try {
+                    await imports.remove(props.id);
+                  } catch (caught) {
+                    // The SDK wiped the opened ring before the delete: back to the list, which opens the wallet afresh
+                    // and shows why it stays (for example a payment that is not final yet).
+                    props.onBack();
+                    throw caught;
+                  }
                   props.onRemoved();
                 })
               }

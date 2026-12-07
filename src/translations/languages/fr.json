@@ -950,7 +950,8 @@
     "This is not a Bitcoin address of this network.": "Ce n’est pas une adresse Bitcoin de ce réseau.",
     "Enter an amount in BTC.": "Saisissez un montant en BTC.",
     "The balance is being updated. Please try again in a moment.": "Le solde est en cours de mise à jour. Veuillez réessayer dans un instant.",
-    "This wallet is still being read. Please try again in a moment.": "Ce wallet est encore en cours de lecture. Veuillez réessayer dans un instant."
+    "This wallet is still being read. Please try again in a moment.": "Ce wallet est encore en cours de lecture. Veuillez réessayer dans un instant.",
+    "A payment from this wallet is not final yet. You can remove the wallet once it is confirmed.": "Un paiement depuis ce wallet n’est pas encore finalisé. Vous pourrez retirer le wallet une fois qu’il sera confirmé."
   },
   "screens/buy": {
     "You spend": "Vous dépensez",

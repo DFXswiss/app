@@ -156,7 +156,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
     await screen.findByText('Savings');
     fireEvent.click(screen.getByText('Remove wallet'));
-    expect(screen.getByText('To add this wallet again later, you need its recovery words. Remove it now?')).toBeTruthy();
+    expect(
+      screen.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByText('Cancel'));
     fireEvent.click(screen.getByText('Remove wallet'));
     await act(async () => {
@@ -308,6 +310,23 @@ describe('imported wallets sheet (M-03 part B)', () => {
     });
     expect(imports.remove).toHaveBeenCalledWith('one');
     expect(imports.opened.wipe).toHaveBeenCalled();
+  });
+
+  it('goes back to the list and says why when an import cannot be removed yet', async () => {
+    const imports = fakeImports({
+      remove: jest.fn(async () =>
+        Promise.reject(Object.assign(new Error('pending'), { code: 'import-payment-pending' })),
+      ),
+    });
+    await openSavings(imports);
+    fireEvent.click(screen.getByText('Remove wallet'));
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
+    });
+    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'A payment from this wallet is not final yet. You can remove the wallet once it is confirmed.',
+    );
   });
 
   it('drops a receive address that arrives after the wallet screen was left', async () => {
@@ -672,7 +691,9 @@ describe('imported wallets sheet (M-03 part B)', () => {
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
     fireEvent.click(await screen.findByText('Savings'));
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe('This wallet is still being read. Please try again in a moment.'),
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This wallet is still being read. Please try again in a moment.',
+      ),
     );
   });
 
