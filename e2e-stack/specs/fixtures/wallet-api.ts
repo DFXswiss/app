@@ -19,9 +19,6 @@ const WALLET_PG_URL = process.env.E2E_WALLET_PG_URL ?? 'postgres://wallet:wallet
 /** The blockchain id the app uses on the loc relying party (`@dfx.swiss/wallet` walletApiBitcoinNetwork). */
 export const REGTEST = 'BitcoinRegtest';
 
-/** The BTC prices of the price mock (images/price-mock/server.mjs). */
-export const MOCK_BTC_PRICES = Object.freeze({ chf: 72514.31, eur: 77810.2, usd: 90233.5 });
-
 /** A GET of wallet-api itself, past the gateway; `path` starts with `/v1/wallet/`. */
 export async function walletApiGet(path: string): Promise<{ status: number; body: unknown }> {
   const response = await fetch(`${WALLET_API_URL}${path}`);
@@ -82,11 +79,6 @@ export async function waitForSyncJobError(job: string, timeoutMs = 90_000): Prom
     (health) => health.jobs.some((entry) => entry.job === job && entry.lastError !== null),
     timeoutMs,
   );
-}
-
-/** Waits until the sync service reports `ok`: every job ran and electrs caught up with bitcoind's tip. */
-export async function waitForWalletSync(timeoutMs = 60_000): Promise<void> {
-  await waitFor('the wallet sync service to report ok', walletSyncHealth, (health) => health.status === 'ok', timeoutMs);
 }
 
 /** Waits until wallet-api's chain index holds at least `height` (the sync service wrote that tip). */

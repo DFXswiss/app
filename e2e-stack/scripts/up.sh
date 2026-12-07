@@ -70,19 +70,21 @@ resolve_wallet_api_repo() {
   fi
 }
 
+# The tags carry the Compose project, so two stacks on one Docker host (for example parallel runs of another
+# repository's workflow with their own E2E_PROJECT) never retag each other's wallet-api.
 if [[ -z "${E2E_WALLET_API_IMAGE:-}" ]]; then
   resolve_wallet_api_repo
-  log_info "Building wallet-api image dfx-wallet-api:e2e from ${wallet_api_repo} ..."
-  docker build -t dfx-wallet-api:e2e "$wallet_api_repo"
-  export E2E_WALLET_API_IMAGE=dfx-wallet-api:e2e
+  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} from ${wallet_api_repo} ..."
+  docker build -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
+  export E2E_WALLET_API_IMAGE="dfx-wallet-api:${E2E_PROJECT}"
 fi
 if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
   resolve_wallet_api_repo
   # A Rust build of several minutes the first time; Docker's layer cache keeps it afterwards. CI builds it with
   # the GitHub Actions cache and passes E2E_ELECTRS_IMAGE (.github/workflows/e2e-stack.yml).
-  log_info "Building electrs image dfx-wallet-api-electrs:e2e from ${wallet_api_repo}/docker/electrs ..."
-  docker build -t dfx-wallet-api-electrs:e2e "$wallet_api_repo/docker/electrs"
-  export E2E_ELECTRS_IMAGE=dfx-wallet-api-electrs:e2e
+  log_info "Building electrs image dfx-wallet-api-electrs:${E2E_PROJECT} from ${wallet_api_repo}/docker/electrs ..."
+  docker build -t "dfx-wallet-api-electrs:${E2E_PROJECT}" "$wallet_api_repo/docker/electrs"
+  export E2E_ELECTRS_IMAGE="dfx-wallet-api-electrs:${E2E_PROJECT}"
 fi
 
 # Same pattern for the two images built from this repository: remember whether the caller
@@ -278,7 +280,7 @@ if ! wait_for_healthy api 540; then
 fi
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
-# 620s. Healthy means /health `ok`: every job ran and electrs indexed the chain up to bitcoind's tip.
+# 620s. Healthy means /health `ok`: no job is overdue and electrs indexed the chain up to bitcoind's tip.
 if ! wait_for_healthy wallet-sync 640; then
   log_error "The wallet-api sync service failed to become healthy. Recent logs:"
   compose logs --tail=200 wallet-sync electrs || true

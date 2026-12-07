@@ -92,7 +92,10 @@ function readBody(req) {
     req.setEncoding('utf8');
     req.on('data', (chunk) => {
       body += chunk;
-      if (body.length > 4096) req.destroy();
+      if (body.length > 4096) {
+        reject(new Error('body too large'));
+        req.destroy();
+      }
     });
     req.on('end', () => resolve(body));
     req.on('error', reject);

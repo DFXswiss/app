@@ -137,7 +137,8 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
     }
-    await page.waitForTimeout(2_000);
+    // A reload asks wallet-api for the balance history, which it allows 10 times a minute per account.
+    await page.waitForTimeout(6_000);
   }
 }
 

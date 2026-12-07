@@ -177,7 +177,7 @@ rates there.
   address outside the wallet and what arrived there.
 - `fixtures/wallet-api.ts`: reads wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForWalletSync`, `waitForSyncJobError`), and switches the outside world:
+  `waitForAccountSynced`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes the gateway's connection to wallet-api fail for the duration of
   `run` (the browser gets the gateway's 502 for a refused upstream connection), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
@@ -374,6 +374,12 @@ No `A38_GUARD_APP_SLUG` variable is used; the guard identity is the committed
 per-repository map.
 
 ## Relationship with the API repository
+
+Since wallet-api is part of the stack, the API repository's workflow, which runs this `up.sh`, also fetches
+wallet-api at the pin and builds wallet-api and electrs (tagged per Compose project, `dfx-wallet-api:<project>`,
+so parallel runs on one host do not collide). That workflow needs a budget like this repository's job (60
+minutes) or passes prebuilt images in `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`.
+
 
 The API repository has its own workflow that checks out this repository (`DFXswiss/app`)
 to obtain `e2e-stack/`. Conversely, this harness builds the API image from a checked-out API

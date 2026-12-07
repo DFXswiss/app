@@ -48,6 +48,8 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
   walletApiGet,
+  setPriceMockMode,
+  setWalletApiReachable,
   walletDb,
   whilePriceSource,
   whileWalletApiUnreachable,
@@ -55,6 +57,13 @@ import {
 } from './fixtures/wallet-api';
 
 test.describe('Passkey wallet with wallet-api', () => {
+  // A test that timed out inside whileWalletApiUnreachable or whilePriceSource may not have reached its finally;
+  // every test starts with wallet-api reachable and the price source answering.
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true);
+    await setPriceMockMode('ok');
+  });
+
   test('wallet-api runs in the stack and offers Bitcoin only', async () => {
     const config = await walletApiGet('/v1/wallet/config');
     expect(config).toEqual({ status: 200, body: { families: { bitcoin: true, spark: false, evm: false } } });
@@ -130,6 +139,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The transaction page of the payment, opened from the history.
     await received.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Transaction' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/^Confirmed/).first()).toBeVisible({ timeout: 30_000 });
   });
 
   test('a payment is prepared by wallet-api, signed on the device, sent by the sync service and confirmed', async ({

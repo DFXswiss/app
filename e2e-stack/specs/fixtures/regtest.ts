@@ -94,11 +94,3 @@ export async function receivedSats(address: string, minConfirmations = 0): Promi
   const btc = await bitcoinRpc<number>('getreceivedbyaddress', [address, minConfirmations], RECEIVER_WALLET);
   return Math.round(btc * SATS_PER_BTC);
 }
-
-/** A transaction as the node decodes it, from the mempool or (with its block hash) from a block. */
-export async function decodedTransaction(
-  txid: string,
-  blockHash?: string,
-): Promise<{ txid: string; vout: { value: number; scriptPubKey: { address?: string } }[] }> {
-  return bitcoinRpc('getrawtransaction', blockHash ? [txid, true, blockHash] : [txid, true]);
-}

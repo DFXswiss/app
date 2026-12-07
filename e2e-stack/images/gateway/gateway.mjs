@@ -18,6 +18,10 @@ const WALLET_API = new URL(process.env.GATEWAY_WALLET_API_UPSTREAM ?? 'http://wa
 // Nothing listens here (port 9, discard, is not served in this container): a refused connection.
 const UNREACHABLE = new URL('http://127.0.0.1:9');
 
+// One upstream connection per request, as the plain TCP forwarder before it: no reused socket that the upstream
+// closed in the meantime can turn a request into a 502.
+const AGENT = new http.Agent({ keepAlive: false });
+
 let walletApiReachable = true;
 const counts = { wallet: 0, api: 0, refused: 0 };
 
@@ -55,6 +59,7 @@ const server = http.createServer((req, res) => {
     {
       hostname: upstream.hostname,
       port: upstream.port || 80,
+      agent: AGENT,
       method: req.method,
       path: req.url,
       headers: { ...req.headers, 'x-forwarded-for': forwardedFor(req), 'x-forwarded-proto': 'http' },
@@ -94,7 +99,10 @@ function readBody(req) {
     req.setEncoding('utf8');
     req.on('data', (chunk) => {
       body += chunk;
-      if (body.length > 4096) req.destroy();
+      if (body.length > 4096) {
+        reject(new Error('body too large'));
+        req.destroy();
+      }
     });
     req.on('end', () => resolve(body));
     req.on('error', reject);
