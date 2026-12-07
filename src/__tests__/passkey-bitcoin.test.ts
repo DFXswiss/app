@@ -132,9 +132,10 @@ describe('passkey bitcoin helpers', () => {
     expect(sendAddresses(keys, MAX_ADDRESSES).changeAddress).toBe(`bcrt1qaddr${MAX_ADDRESSES - 1}`);
   });
 
-  it('parses whole positive sats only', () => {
+  it('parses whole sats only; whether an amount can be paid, zero included, is wallet-api answer', () => {
     expect(parseSats(' 1500 ')).toBe('1500');
-    expect(parseSats('0')).toBeUndefined();
+    expect(parseSats('0')).toBe('0');
+    expect(parseSats('007')).toBe('7');
     expect(parseSats('1.5')).toBeUndefined();
     expect(parseSats('-1')).toBeUndefined();
     expect(parseSats('')).toBeUndefined();

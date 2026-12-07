@@ -102,13 +102,12 @@ export function sendAddresses(keys: KeyRing, receiveIndex: number): { addresses:
   };
 }
 
-// Whole sats as the decimal string wallet-api expects, or undefined for anything else.
+// Whole sats as the decimal string wallet-api expects, or undefined for anything that is no whole number. Which
+// amounts can be paid (zero, dust, more than the wallet holds) is wallet-api's answer, not a check of this device.
 export function parseSats(input: string): string | undefined {
   const trimmed = input.trim();
   if (!/^\d+$/.test(trimmed)) return undefined;
-  const value = new BigNumber(trimmed);
-  if (value.isZero()) return undefined;
-  return value.toFixed(0);
+  return new BigNumber(trimmed).toFixed(0);
 }
 
 // A sell quote is in BTC with at most 8 decimals; wallet-api takes whole sats.

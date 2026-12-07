@@ -5,6 +5,8 @@ const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({ send: 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ bitcoinSend: mockBitcoinSend }),
 }));
+// passkey-submit reads the generic text of passkey-host, which names the package's relying parties.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
   PASSKEY_LOCKED,
