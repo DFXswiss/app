@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   checkedFeatureFlags,
+  exactFeatureFlags,
   FEATURE_CONFIG,
   FEATURE_ENVIRONMENT,
   FEATURE_FLAG_NAMES,
@@ -33,6 +34,12 @@ describe('feature configuration files', () => {
     for (const name of FEATURE_FLAG_NAMES) expect(typeof config[name]).toBe('boolean');
     expect(checkedFeatureFlags(environment, config)).toEqual(config);
     expect(FEATURE_CONFIG[environment]).toEqual(config);
+  });
+
+  // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
+  // features. An activation or deactivation changes stg.json and prd.json in the same pull request.
+  it('gives Staging the feature configuration of Production', () => {
+    expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
   });
 
   // The files hold the same values today, so only identity shows that each environment reads its own file.
@@ -85,6 +92,16 @@ describe('featureEnvironment', () => {
       expect(() => featureEnvironment(value)).toThrow(`Unknown feature environment "${value}"`);
     },
   );
+});
+
+// The type check of the build refuses a file with an unknown or a missing switch; at runtime the helper only hands
+// the file on, and checkedFeatureFlags below refuses such a file.
+describe('exactFeatureFlags', () => {
+  it('returns the configuration it checks', () => {
+    const config = { serviceNotice: true };
+
+    expect(exactFeatureFlags(config)).toBe(config);
+  });
 });
 
 describe('checkedFeatureFlags', () => {

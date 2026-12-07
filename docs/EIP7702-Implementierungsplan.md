@@ -1110,6 +1110,12 @@ test('should complete gasless sell on Sepolia via backend', async () => {
 
 ### 10.2 Feature Flags
 
+> Superseded: this plan predates the development and release workflow in `CONTRIBUTING.md`. A feature switch of
+> this app lives in the versioned files `src/config/features/<env>.json` and is read through `FeatureFlags`, not
+> from an environment variable such as `FF_GASLESS_ENABLED`; a percentage rollout is a runtime switch the rule does
+> not allow. A new switch is on in `dev.json` and `loc.json` and off in `stg.json` and `prd.json`. The sketch below
+> is kept as the plan it was.
+
 ```typescript
 // config/feature-flags.ts
 export const FEATURE_FLAGS = {
@@ -1122,6 +1128,10 @@ export const FEATURE_FLAGS = {
 ```
 
 ### 10.3 Rollback-Strategie
+
+> Superseded as well: a feature is switched off with a config-only pull request that changes its files. Without a
+> pull request it may only be switched off through an operational kill switch, as the emergency exception of
+> `CONTRIBUTING.md` allows, followed by that config pull request.
 
 ```
 Bei kritischem Fehler:

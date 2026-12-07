@@ -87,15 +87,38 @@ binds in this repository; a change of the rule comes into this section through a
   goes to the next stage only after successful tests and then reports to a person that the change is ready for
   Production. Only a person merges into Production.
 - Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
-  files: no code, no fix, no refactoring and no unrelated configuration change. An agent prepares and opens it only
-  after an explicit order of a person; it never decides on its own to switch a feature on or off. An activation is
-  then merged into `develop` and `staging`, tested on Staging, and a person merges it into Production, which switches
-  the feature on there.
+  files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
+  value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
+  prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
+  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop` and `staging`,
+  tested on Staging, and a person merges it into Production, which switches the feature on there.
+- Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
+  operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
+  the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
+  pull request. This app has no such kill switch today.
 
-The other sections of this file stay in force. Where they differ from this rule, in particular
-[Releases into main](#releases-into-main) and [Staging](#staging) (the direction of the branch flow and when to merge
-into `staging`), the existing wording applies until the owner decides. Where an existing rule leaves a merge to a
-person, the agent stops and reports, and a person merges; a merge into `main` (Production) is always a person's.
+### Who merges
+
+An agent merges a pull request into `develop`, and `develop` into `staging`, itself once every condition of this
+repository is met on the final head of that pull request:
+
+- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
+- the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect;
+- the A38 report is posted where this file requires one;
+- where the A38 guard applies to the target branch, the pull request has left draft through the guard, never by a
+  hand that sets it ready;
+- GitHub reports no conflict.
+
+The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
+the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
+approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
+`main` is Production here, and only a person merges into it, including the release pull request
+`Release: develop -> main` (see [Releases into main](#releases-into-main)).
+
+Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
+for a deactivation.
+
+The other sections of this file stay in force where they do not differ from this rule.
 
 ### Feature configuration
 
@@ -109,27 +132,65 @@ these scripts. The images of the full-stack harness set `loc` themselves. Withou
 and Jest use `loc.json` (`npm start`, also `npm run start:dev` and `npm run start:stg` against a hosted API, and
 Jest); every other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
 
-Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other than `true` or
-`false` fails the type check of the build. A missing switch, an unknown switch or another value fails
-`src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. A build whose environment has no file
-stops. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and test a
-feature in the state it has there (for example the service notice on `/sell` and `/swap`), so switching a feature on
-or off in Develop, Staging or Production changes only `dev.json`, `stg.json` or `prd.json`; changing `loc.json` also
-changes those tests.
+Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
+`FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
+switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
+`src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses an unknown
+environment name and checks that `stg.json` equals `prd.json` (`loc.json` is excluded). A build whose environment has
+no file stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file
+directly. Secrets and connection settings (for example the API address) are not feature switches: they stay in the
+build environment. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and
+test a feature in the state it has there (for example the service notice on `/sell` and `/swap`), so switching a
+feature on or off in Develop, Staging or Production changes only `dev.json`, `stg.json` or `prd.json`; changing
+`loc.json` also changes those tests, and they change in the same pull request.
 
-Older gates that decide by URL or page host are not in these files yet and keep their behaviour until the owner
-decides:
+#### The DFX feature configuration model
 
-- The passkey entry points follow the URL flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`) and never show
-  when the app is embedded or framed. The passkey login tile, the home Wallet tile and the menu entry Wallet show only
-  with the flag, on every host. The DFX Wallet tile of the wallet selection shows always on the Develop, Staging and
-  local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in `src/util/test-network.ts`) and
-  on every other host, Production included, only with the flag.
-- The simulated bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
+The DFX team rule set describes how a DFX repository keeps its feature switches, "the DFX feature configuration model":
+
+1. One versioned file per environment (`dev`, `stg`, `prd`, and `loc` for local runs and tests where a repository needs
+   one) that holds only non-secret boolean switches; secrets and connection settings stay in environment variables.
+2. The key set is a type (`Record<Feature, boolean>` over one list of features), so a missing or extra key fails the
+   build; a test checks that every file has exactly the keys and only booleans, and that an unknown environment name
+   is refused.
+3. The environment is selected once (at build time for a browser app); a missing or unknown value fails hard and never
+   falls back to a permissive default.
+4. Code reads a switch only through one accessor, never the file directly.
+5. A switched-off feature is off everywhere: entry points refuse, no route, no menu entry, no request to its backend
+   endpoint; its jobs, observers, alerts and logs are off; tests cover both positions.
+6. Runtime overrides may only switch further off, never on.
+7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
+   and a test checks it.
+
+This app meets points 1, 2, 4 and 7, and point 5 for its one switch: the service notice renders nothing when it is
+off, it has no route, menu entry or backend request of its own, and `src/__tests__/service-notice-banner.test.tsx`
+tests both positions. Point 7 holds in the files themselves: Staging and Production differ only for a while during an
+explicitly ordered release, by deploying different commits, never by different values in `stg.json` and `prd.json`.
+The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
+needs the owner's order.
+
+- Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
+  Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
+  build any argument they do not know as Production. The fallback is the most restrictive file, not a permissive
+  one, but it is a fallback. Recommendation: let the build scripts refuse an unknown argument, and decide whether an
+  app that bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
+- Point 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
+  (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
+  home Wallet tile and the menu entry Wallet show only with the flag, on every host. The URL flag switches a feature
+  on at runtime, outside the files. Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`,
+  with Staging and Production as the owner orders) that the URL flag may only narrow further, never widen.
+- Point 6 and point 7, the page host: the DFX Wallet tile of the wallet selection shows always on the Develop,
+  Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in
+  `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
+  bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
+  checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
+  Recommendation: switches in the files, with the simulated payment kept off in `prd.json` for good and its use on
+  Staging decided by the owner, because it breaks `stg` equals `prd`.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
-  (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch.
+  (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
 - Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
-  switch exists in this repository, so it is not in these files.
+  switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
+  into these files, off in `stg.json` and `prd.json`.
 
 ### Branches and environments today
 
@@ -139,11 +200,26 @@ decides:
 | Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
-A push to each branch builds and deploys its environment. The flow differs from the rule today: a release goes from
-`develop` to `main` directly, through the automatic release pull request `Release: develop -> main` (opened by
-`.github/workflows/auto-release-pr.yaml`; check `Main only from develop` in `.github/workflows/main-from-develop.yml`),
-which asks a person to approve and merge it, and `staging` is a separate branch that is not part of it (see
-[Staging](#staging)).
+A push to each branch builds and deploys its environment. Target state of the rule: a change goes `develop` ->
+`staging` -> `main`; Staging deploys the `staging` branch with the feature configuration of Production, and Production
+deploys `main`. An agent merges into `develop` and from `develop` into `staging` (see [Who merges](#who-merges)); a
+person merges into `main`.
+
+Today's state differs from that target. These deviations stay until their own pull requests change them; this section
+changes no workflow and no branch protection:
+
+- A release goes from `develop` to `main` directly, through the automatic release pull request
+  `Release: develop -> main` (opened by `.github/workflows/auto-release-pr.yaml` after a push to `develop`), which asks
+  a person to approve and merge it. The check `Main only from develop` (`.github/workflows/main-from-develop.yml`)
+  refuses a pull request into `main` whose head is not `develop`, so a release cannot come from `staging` yet.
+- `staging` is therefore not on the path to Production: what was tested on Staging is not by itself what goes to
+  Production. `.github/workflows/stg.yml` already deploys the `staging` branch, built with `build:stg` against the
+  Staging API and with `stg.json`, which equals `prd.json`.
+- `staging` has no branch protection, and no workflow opens a release pull request `develop` -> `staging`.
+
+Follow-up work, each a pull request or a setting of its own: a release pull request `develop` -> `staging`; releases
+into `main` only from `staging` (`main-from-develop.yml` and `auto-release-pr.yaml`); branch protection for `staging`
+without force pushes; and the technical enforcement of who may merge into which branch.
 
 ## Pull requests
 
@@ -161,17 +237,21 @@ next reviewer then finds the same points again and the work is done twice.
 
 Open feature pull requests against `develop`. CI rejects a pull request into
 `main` unless its head is this repository's `develop` (check name `Main only
-from develop`).
+from develop`). Only a person merges into `main`; an agent never does (see
+[Who merges](#who-merges)).
 
 ### Staging
 
 The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
-`staging` is a separate branch: merging into `staging` is the exception a
-contributor consciously chooses; feature pull requests target `develop` by default
-(see above). Which state runs on staging is always a free choice — there
-is NO obligation to keep staging up to date. Staging users decide freely when to
-sync and rebase onto the latest `develop`. No branch protection on `staging`;
-rebasing with force-push to `staging` is allowed.
+Feature pull requests target `develop`, never `staging`. Under the
+[Development and release workflow](#development-and-release-workflow), `staging`
+receives `develop`: an agent merges `develop` into `staging` once the change
+passed its tests on Develop and the conditions of [Who merges](#who-merges) are
+met, and then tests on Staging. Do not merge other branches into `staging`, and
+do not rebase or force-push it: Staging shows the state of `develop` that is
+being tested for Production. `staging` has no branch protection yet, so nothing
+but this rule stops a force push (see
+[Branches and environments today](#branches-and-environments-today)).
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless

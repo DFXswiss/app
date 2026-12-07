@@ -11,16 +11,30 @@ import stg from './features/stg.json';
 // bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
 // every switch as true or false and nothing else: a missing or non-boolean switch fails the type check of
 // the build, a missing, unknown or non-boolean one fails the Jest suite, and the app refuses to load such a
-// file.
-export type FeatureFlagSet = {
-  serviceNotice: boolean; // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
-};
+// file. Code reads a switch only through FeatureFlags below, never a file directly.
+export const FEATURE_FLAG_NAMES = [
+  'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
+] as const;
+
+export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
+
+export type FeatureFlagSet = Record<Feature, boolean>;
 
 export type FeatureEnvironment = 'dev' | 'stg' | 'prd' | 'loc';
 
-export const FEATURE_FLAG_NAMES: readonly (keyof FeatureFlagSet)[] = ['serviceNotice'];
+// A file with a switch that is not in FEATURE_FLAG_NAMES fails the type check here, like one that lacks a switch.
+export function exactFeatureFlags<T extends FeatureFlagSet>(
+  config: T & Record<Exclude<keyof T, Feature>, never>,
+): FeatureFlagSet {
+  return config;
+}
 
-export const FEATURE_CONFIG: Readonly<Record<FeatureEnvironment, FeatureFlagSet>> = { dev, stg, prd, loc };
+export const FEATURE_CONFIG: Readonly<Record<FeatureEnvironment, FeatureFlagSet>> = {
+  dev: exactFeatureFlags(dev),
+  stg: exactFeatureFlags(stg),
+  prd: exactFeatureFlags(prd),
+  loc: exactFeatureFlags(loc),
+};
 
 export function featureEnvironment(
   value: string | undefined,
