@@ -377,7 +377,7 @@ per-repository map.
 
 Since wallet-api is part of the stack, the API repository's workflow, which runs this `up.sh`, also fetches
 wallet-api at the pin and builds wallet-api and electrs (tagged per Compose project, `dfx-wallet-api:<project>`,
-so parallel runs on one host do not collide). That workflow needs a budget like this repository's job (60
+so parallel runs on one host do not collide). That workflow needs a budget like this repository's job (75
 minutes) or passes prebuilt images in `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`.
 
 The API repository has its own workflow that checks out this repository (`DFXswiss/app`)
