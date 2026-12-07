@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: CMS info banner sits inside the app content column, below the
@@ -152,7 +152,6 @@ test.describe('Info banner layout', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('info-banner-layout-01-support.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -177,7 +176,6 @@ test.describe('Info banner layout', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('info-banner-layout-02-tickets.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

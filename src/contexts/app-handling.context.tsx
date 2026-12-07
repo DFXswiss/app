@@ -14,6 +14,7 @@ import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
 import { useStore } from '../hooks/store.hook';
 import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
+import { isKnownReturnTarget } from '../util/return-target';
 import { storageRemove } from '../util/safe-storage';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
@@ -288,7 +289,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   useEffect(() => {
     removeLegacyRedirectUri();
     storageRemove('sessionStorage', LEGACY_LAUNCH_CREDENTIALS_KEY);
-    if (!props.params) setRedirectUri(storeRedirectUri.get());
+    if (!props.params) {
+      const storedRedirectUri = storeRedirectUri.get();
+      if (storedRedirectUri && isKnownReturnTarget(storedRedirectUri)) setRedirectUri(storedRedirectUri);
+      else storeRedirectUri.remove();
+    }
   }, []);
 
   useEffect(() => {
@@ -362,9 +367,14 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
     }
 
-    // standalone only: after a reload in the same session, the redirect URI comes from the session store; a widget
-    // takes it from its attributes alone, not from a value an earlier widget left in the host page's session
-    if (!props.params) queryParams.redirectUri ??= storeRedirectUri.get();
+    // standalone only: a redirect URI of the URL that is not a known return target counts as none, and after a reload
+    // in the same session the redirect URI comes from the session store; a widget takes it from its attributes alone,
+    // not from a value an earlier widget left in the host page's session
+    if (!props.params) {
+      queryParams.redirectUri = [queryParams.redirectUri, storeRedirectUri.get()].find(
+        (uri) => uri && isKnownReturnTarget(uri),
+      );
+    }
 
     setParams(queryParams);
     return queryParams;
@@ -373,6 +383,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   async function init() {
     const params = loadQueryParams();
 
+    // standalone, loadQueryParams kept only a known return target; a widget's comes from the embedding page
     if (params.redirectUri && isSafeRedirectUri(params.redirectUri)) {
       setRedirectUri(params.redirectUri);
       storeRedirectUri.set(params.redirectUri);
@@ -452,12 +463,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
         storeRedirectUri.remove();
         setRedirectUri(undefined);
 
-        // discard unsafe URIs (e.g. javascript:) to prevent script execution and phishing redirects
-        if (isSafeRedirectUri(redirectUri)) {
-          const uri = getRedirectUri(redirectUri, params);
-          setTimeout(() => ((window as Window).location = uri), 2000);
-          closed = true;
-        }
+        const uri = getRedirectUri(redirectUri, params);
+        setTimeout(() => ((window as Window).location = uri), 2000);
+        closed = true;
       }
     }
 
@@ -484,15 +492,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       }
 
       if (redirectUri) {
-        // discard unsafe URIs (e.g. javascript:) to prevent script execution and phishing redirects
-        if (isSafeRedirectUri(redirectUri)) {
-          // keep the URI for this page and session, so the user can hand off again, also after a reload
-          (window as Window).location = getRedirectUri(redirectUri, params);
-          closed = true;
-        } else {
-          storeRedirectUri.remove();
-          setRedirectUri(undefined);
-        }
+        // keep the URI for this page and session, so the user can hand off again, also after a reload
+        (window as Window).location = getRedirectUri(redirectUri, params);
+        closed = true;
       }
     }
 
