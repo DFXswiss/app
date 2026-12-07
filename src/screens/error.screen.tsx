@@ -7,6 +7,33 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { isChunkLoadError, isEmbedded, reloadOnceForChunkError, reportClientError } from 'src/util/client-error';
 import { useSettingsContext } from '../contexts/settings.context';
 
+export interface ErrorScreenState {
+  msg: string;
+}
+
+function errorStateMessage(state: unknown): string | undefined {
+  const msg = (state as Partial<ErrorScreenState> | null)?.msg;
+  return typeof msg === 'string' && msg.length > 0 ? msg : undefined;
+}
+
+// The texts the backend's mail-login redirect puts into /error?msg=. Matched exactly, and shown as
+// the app's own translation, never as the URL's text.
+function knownUrlMessage(
+  msg: string | null,
+  translate: (namespace: string, key: string) => string,
+): string | undefined {
+  switch (msg) {
+    case 'Login link expired':
+      return translate('screens/error', 'Login link expired');
+    case 'User data is merged':
+      return translate('screens/error', 'User data is merged');
+    case 'The country of IP address is not allowed':
+      return translate('screens/error', 'The country of IP address is not allowed');
+    default:
+      return undefined;
+  }
+}
+
 export default function ErrorScreen(): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -14,13 +41,18 @@ export default function ErrorScreen(): JSX.Element {
   const routeError = useRouteError();
   // Not window.location: the widget and library builds run on a memory router, where the browser
   // URL is the host page's and never reflects the screen the customer was actually on.
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   // Read here rather than kept in the reporting module: this screen belongs to the tree that
   // failed, so the account it sees is the one whose screen broke.
   const { user } = useUserContext();
   const hasReported = useRef(false);
 
-  const error = params.get('msg');
+  // App screens hand their message over in router state, which no link can set. A message in the
+  // URL may come from anyone, so it is shown only when it is one of the backend's known texts; it
+  // is still reported as before.
+  const stateMessage = errorStateMessage(state);
+  const error = stateMessage ?? params.get('msg');
+  const shownMessage = stateMessage ?? knownUrlMessage(params.get('msg'), translate);
 
   // Embedded, the app must not reload the host's page, so a stale chunk is not recovered for the
   // customer. Telling them to reload is then the only way out: the support screen is lazy-loaded
@@ -58,7 +90,7 @@ export default function ErrorScreen(): JSX.Element {
         <div>
           <h2 className="text-dfxBlue-800">{translate('screens/error', 'Oh, sorry, something went wrong')}</h2>
           <p className="text-dfxGray-700">
-            {error ??
+            {shownMessage ??
               (needsManualReload
                 ? translate(
                     'screens/error',

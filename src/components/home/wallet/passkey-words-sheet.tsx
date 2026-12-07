@@ -12,6 +12,10 @@ interface PasskeyWordsSheetProps {
   onClose: () => void;
 }
 
+// The recovery words are offered only here, when the user opens "Export recovery phrase" in the settings.
+// Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
+// backup in the passkey wallet" in CONTRIBUTING.md).
+//
 // Every point is confirmed on its own before the words are even requested from the passkey.
 // The order runs from what the words are, to who may ask for them, to how they are kept, to the
 // surroundings right now, to what happens when both ways in are gone.
@@ -70,7 +74,8 @@ export default function PasskeyWordsSheet({
     if (sheet) sheet.scrollTop = 0;
     node.focus({ preventScroll: true });
   }, []);
-  const button = 'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  const button =
+    'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
   function confirm(index: number, value: boolean): void {
     setConfirmed((previous) => previous.map((item, position) => (position === index ? value : item)));
@@ -99,7 +104,10 @@ export default function PasskeyWordsSheet({
                 key={index}
                 className="grid grid-cols-[20px_1fr] gap-2 rounded-[12px] bg-dfxGray-300 p-3 font-mono text-base leading-[1.43]"
               >
-                <span className="text-right text-xs leading-[1.33] text-dfxBlue-400 [font-family:var(--passkey-font)]">{index + 1}</span> {word}
+                <span className="text-right text-xs leading-[1.33] text-dfxBlue-400 [font-family:var(--passkey-font)]">
+                  {index + 1}
+                </span>{' '}
+                {word}
               </li>
             ))}
           </ol>

@@ -1,4 +1,4 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: RealUnit staff Compliance dashboards
@@ -458,9 +458,7 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page.getByText('ACME Example AG')).toBeVisible();
     await expect(page.getByText('bob@example.com')).toBeVisible();
-    await expect(
-      page.getByRole('row', { name: /Bob Beispiel/ }).getByText('Yes', { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('row', { name: /Bob Beispiel/ }).getByText('Yes', { exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Last Dilisense check' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Result' })).toBeVisible();
     await expect(page.getByText('No match')).toBeVisible();
@@ -471,7 +469,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-01-search.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -492,7 +489,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-03-screen-confirm.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -510,7 +506,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-04-screen-all-confirm.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -529,7 +524,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-05-batch-running.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -552,7 +546,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-02-dossier.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -571,7 +564,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-06-insider-confirm.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -588,7 +580,6 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
 
     await expect(page).toHaveScreenshot('realunit-compliance-07-dossier-insider.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 });
