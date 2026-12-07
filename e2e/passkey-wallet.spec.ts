@@ -90,7 +90,9 @@ async function runRecoverySelfCheck(page: Page, dialog: Locator, prefix: string,
   await expect(page).toHaveScreenshot(`${prefix}-check-right.png`, masked);
   await check.getByRole('button', { name: words[1], exact: true }).click();
   await check.getByRole('button', { name: words[2], exact: true }).click();
-  await expect(end).toHaveText('You found every word, but not all at the first try. Correct those words on your paper.');
+  await expect(end).toHaveText(
+    'You found every word, but not all at the first try. Correct those words on your paper.',
+  );
   await expect(end).toBeFocused();
   await expect(page).toHaveScreenshot(`${prefix}-check-missed.png`, { fullPage });
 
