@@ -20,6 +20,7 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
+import { readHardwareKeySession } from '../util/hardware-key-session';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -60,15 +61,7 @@ interface TradeNavigationLinkProps {
 
 export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
   (
-    {
-      title,
-      backButton = true,
-      onBack,
-      isOpen,
-      setIsOpen,
-      small = false,
-      walletDesign = false,
-    }: NavigationIframeProps,
+    { title, backButton = true, onBack, isOpen, setIsOpen, small = false, walletDesign = false }: NavigationIframeProps,
     ref,
   ): JSX.Element => {
     const { params, isEmbedded } = useAppHandlingContext();
@@ -179,27 +172,19 @@ function TradeNavigationLink({ icon, label, path, onClose }: TradeNavigationLink
   };
 
   return (
-    <div
-      className="flex flex-row items-center space-x-2"
-      onClickCapture={handleClick}
-      onAuxClickCapture={handleClick}
-    >
+    <div className="flex flex-row items-center space-x-2" onClickCapture={handleClick} onAuxClickCapture={handleClick}>
       <DfxIcon icon={icon} color={IconColor.RED} />
       <StyledLink label={label} url={href(path)} target="_self" dark />
     </div>
   );
 }
 
-function NavigationMenu({
-  setIsNavigationOpen,
-  small,
-  walletDesign,
-}: NavigationMenuContentProps): JSX.Element {
+function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: NavigationMenuContentProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
   const { hasCustody } = useUserContext();
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
   const { isEnabled } = useFeatureFlags();
   const { isEmbedded } = useAppHandlingContext();
@@ -345,6 +330,24 @@ function NavigationMenu({
                   icon={IconVariant.FILE}
                   label={translate('screens/dashboard-financial', 'Financial')}
                   url="/dashboard/financial/overview"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {session?.role === UserRole.ADMIN && (
+                <NavigationLink
+                  icon={IconVariant.SETTINGS}
+                  label={translate('screens/hardware-key', 'Hardware keys')}
+                  url="/admin/hardware-keys"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {readHardwareKeySession(session && getAuthToken())?.pending && (
+                <NavigationLink
+                  icon={IconVariant.ACCOUNT}
+                  label={translate('screens/hardware-key', 'Staff sign-in')}
+                  url="/hardware-key"
                   target="_self"
                   onClose={() => setIsNavigationOpen(false)}
                 />

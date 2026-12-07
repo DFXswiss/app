@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './visual/fixtures';
 import {
   CHF,
   ETH,
@@ -192,7 +192,9 @@ async function openQuotedTrade(
     await expect(page.getByText(/Der eingegebene Betrag liegt über dem verfügbaren Guthaben/)).toHaveCount(0);
   }
   await expect.poll(() => state.quoteRequests.length).toBeGreaterThan(0);
-  expect(state.quoteRequests.every(({ method, path }) => method === 'PUT' && path === `/v1/${mode}/paymentInfos`)).toBe(true);
+  expect(state.quoteRequests.every(({ method, path }) => method === 'PUT' && path === `/v1/${mode}/paymentInfos`)).toBe(
+    true,
+  );
   expect(state.unexpectedRequests).toEqual([]);
   return state;
 }
@@ -220,12 +222,7 @@ async function expectActionInsideViewport(page: Page, action: Locator): Promise<
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
 }
 
-async function captureTradeFrame(
-  page: Page,
-  name: string,
-  target: Locator,
-  mask: Locator[] = [],
-): Promise<void> {
+async function captureTradeFrame(page: Page, name: string, target: Locator, mask: Locator[] = []): Promise<void> {
   const content = page.locator('.dfx-wallet-content');
   const heading = page.locator('.dfx-wallet-page-heading');
   const [contentBox, headingBox, targetBox] = await Promise.all([
@@ -312,7 +309,7 @@ async function expectExpandedFeeLines(details: Locator, mode: TradeMode): Promis
 }
 
 test.describe('standalone trade design handbook baselines', () => {
-  test.use({ locale: 'de-DE', timezoneId: 'Europe/Zurich', reducedMotion: 'reduce' });
+  test.use({ locale: 'de-DE', timezoneId: 'Europe/Zurich', contextOptions: { reducedMotion: 'reduce' } });
 
   for (const mode of ['buy', 'sell', 'swap'] as const) {
     for (const viewport of ['narrow', 'mobile', 'desktop'] as const) {

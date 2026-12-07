@@ -15,6 +15,7 @@
 
 import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
 import {
   apiGet,
@@ -28,6 +29,7 @@ import {
   queryOne,
   queryRows,
   resolveAppSourcePath,
+  required,
   ROLE_WALLET_INDEX,
   test,
   testWallet,
@@ -45,6 +47,7 @@ import {
   createUser,
   trackRow,
 } from './fixtures/factories';
+import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1124,6 +1127,74 @@ test.describe('Compliance area (overview)', () => {
     expect(pageErrors, `uncaught pageerror on kyc-files: ${pageErrors.join('; ')}`).toEqual([]);
   });
 
+  // A customer's name reaches the compliance CSV exports. A spreadsheet must read it as text: a leading
+  // = becomes '=, embedded quotes are doubled, and a missing value stays a plain dash.
+  test('compliance CSV exports write a formula-like customer name as text', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const name = `=HYPERLINK("http://example.com","e2e-csv-${randomUUID().slice(0, 8)}")`;
+    const escaped = `"'${name.replace(/"/g, '""')}"`;
+    const customer = await createUser({ tag: 'cmp-csv', kycLevel: 30, completePersonalData: true });
+    const kycFileId = await withDb(async (client) => {
+      const { rows } = await client.query<{ id: number }>(
+        `UPDATE user_data
+         SET "kycFileId" = (SELECT COALESCE(MAX("kycFileId"), 0) + 1 FROM user_data),
+             "verifiedName" = $1, "amlListAddedDate" = NOW(), "amlListExpiredDate" = NULL
+         WHERE id = $2 RETURNING "kycFileId" AS id`,
+        [name, customer.userDataId],
+      );
+      return rows[0].id;
+    });
+    const tx = await createTransaction({
+      state: 'completed_buy',
+      tag: 'cmp-csv',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 100,
+      inputAsset: 'CHF',
+    });
+    await queryRows(`UPDATE transaction SET "eventDate" = $1 WHERE id = $2`, [
+      new Date().toISOString(),
+      tx.transactionId,
+    ]);
+
+    async function exportedCsv(path: string, rowText: string): Promise<string> {
+      await openScreen(page, path, jwt);
+      await expect(page.locator('tbody tr', { hasText: rowText }).first()).toBeVisible({ timeout: 20000 });
+      const download = page.waitForEvent('download', { timeout: 30000 });
+      await page.getByTitle('Export CSV').click();
+      return readFileSync(required(await (await download).path(), 'CSV download must be saved'), 'utf8');
+    }
+
+    const list = await exportedCsv('/compliance/kyc-files', name);
+    const listRow = required(
+      list.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file list export must hold the seeded file',
+    );
+    // Columns: KycFileId, AccountId, Type, Name — the name is the last cell.
+    expect(listRow.endsWith(`,${escaped}`)).toBe(true);
+
+    const details = await exportedCsv('/compliance/kyc-files/details', name);
+    const detailsRow = required(
+      details.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file details export must hold the seeded file',
+    );
+    expect(detailsRow).toContain(`,${escaped},"open",`);
+    // The closing date is missing: a plain dash, not a neutralized '-.
+    expect(detailsRow).toContain(',"-",');
+    expect(detailsRow).not.toContain(`"'-"`);
+
+    const transactions = await exportedCsv('/compliance/transactions', String(tx.transactionId));
+    const txRow = required(
+      transactions.split('\n').find((line) => line.startsWith(`"${tx.transactionId}",`)),
+      'the transaction list export must hold the seeded transaction',
+    );
+    expect(txRow).toContain(`,"${customer.userDataId}","${kycFileId}",${escaped},`);
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/kyc-stats
   // -------------------------------------------------------------------------
@@ -1296,8 +1367,13 @@ test.describe('Compliance area (overview)', () => {
 
     // Provision the compliance wallet's role and staff KYC clearance. The browser logs in itself
     // below with the same wallet; the JWT returned here is deliberately not handed to the page.
-    const { userId } = await loginAs('Compliance');
+    const { userId, jwt: provisionedJwt } = await loginAs('Compliance');
     await ensureStaffKycComplete(userId);
+    // While the API requires the hardware-key proof, the browser's own login gives a pending token and the gate of
+    // /compliance asks for the YubiKey: the stand-in helper answers with the account's key, which loginAs planted.
+    const account = tokenClaims(provisionedJwt).account;
+    if (account == null) throw new Error('the compliance token has no account');
+    await serveFakeHelper(page, deterministicHardwareKey(`account-${account}`));
 
     const master = await createUser({ tag: 'cmp-pending-merge-master', kycLevel: 30, completePersonalData: true });
     const slave = await createUser({ tag: 'cmp-pending-merge-slave', kycLevel: 30, completePersonalData: true });
@@ -1348,7 +1424,11 @@ test.describe('Compliance area (overview)', () => {
     // Visitor path: compliance dashboard → quick link → pending merges.
     await page.goto('/compliance');
     await page.waitForLoadState('networkidle');
-    await expect(page.getByText('Quick links', { exact: true })).toBeVisible({ timeout: 20000 });
+    const quickLinks = page.getByText('Quick links', { exact: true });
+    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
+    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
+    if (await confirm.isVisible()) await confirm.click();
+    await expect(quickLinks).toBeVisible({ timeout: 20000 });
     await page.getByText('Pending Merges', { exact: true }).click();
 
     await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);

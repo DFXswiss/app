@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 import { captureExpandedPage } from './helpers/full-page-png';
 
 /**
@@ -33,6 +33,7 @@ function jwt(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: 2000000000,
   })}.synthetic`;
 }
@@ -210,7 +211,7 @@ async function installRoutes(page: Page, extract: unknown = EXTRACT, banks: unkn
   });
 }
 
-const shot = { fullPage: true, maxDiffPixels: 1000, animations: 'disabled' as const };
+const shot = { fullPage: true, animations: 'disabled' as const };
 
 test.describe('Kundengelder year extract', () => {
   test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
@@ -252,9 +253,7 @@ test.describe('Kundengelder year extract', () => {
     await expect(page.getByText('SAMPLE-0001', { exact: true })).toBeVisible();
     await page.waitForTimeout(500);
 
-    await expect(await captureExpandedPage(page)).toMatchSnapshot('dashboard-financial-kundengelder-line.png', {
-      maxDiffPixels: 1000,
-    });
+    await expect(await captureExpandedPage(page)).toMatchSnapshot('dashboard-financial-kundengelder-line.png', {});
   });
 
   test('visual regression - kundengelder opening mismatch', async ({ page }) => {
