@@ -6,6 +6,14 @@ const mockGetCustomers = jest.fn();
 const mockGetCustomer = jest.fn();
 const mockGetCommission = jest.fn();
 
+// The ESM package @dfx.swiss/react is not transformed by jest: keep the real hook module (enums, types) from
+// loading it through guarded-api.hook, and give the utils the component imports what they need at runtime.
+jest.mock('@dfx.swiss/react', () => ({ UserRole: {}, Utils: {} }));
+
+jest.mock('src/hooks/guarded-api.hook', () => ({
+  useGuardedApi: () => ({ call: jest.fn() }),
+}));
+
 jest.mock('src/hooks/partner-customer.hook', () => ({
   ...jest.requireActual('src/hooks/partner-customer.hook'),
   usePartnerCustomers: () => ({
@@ -340,7 +348,9 @@ describe('PartnerCustomerOverview', () => {
 
     expect(await within(item).findByText('Paid out')).toBeInTheDocument();
     expect(mockGetCustomer).toHaveBeenCalledWith('0xcharged');
-    expect(within(item).getByText('1’000 CHF')).toBeInTheDocument();
+    // The de-CH thousands separator depends on the ICU data of Node, so build it like the component does.
+    const buyAmount = (1000).toLocaleString('de-CH', { maximumFractionDigits: 8 });
+    expect(within(item).getByText(`${buyAmount} CHF`)).toBeInTheDocument();
     expect(within(item).getByText('Pending')).toBeInTheDocument();
     expect(within(item).getByText('Fee: 412.5 CHF')).toBeInTheDocument();
     expect(within(item).getByText('Fee: -')).toBeInTheDocument();
