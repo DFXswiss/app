@@ -36,6 +36,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return { deps };
   },
   walletApiBitcoinNetwork: (env: unknown) => mockNetwork(env),
+  IMPORT_SEND_SCAN: 1000,
   ImportedWallets: function ImportedWallets(deps: unknown, session: unknown) {
     mockImportsCreated(deps, session);
     return { imported: true };
@@ -257,7 +258,9 @@ describe('createWalletClient', () => {
     );
     const opened = { keys: { opened: true } } as never;
     client.importSend(login, opened);
-    expect(mockSendCreated).toHaveBeenLastCalledWith(expect.objectContaining({ keys: { opened: true }, token: 'login-token' }));
+    expect(mockSendCreated).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keys: { opened: true }, token: 'login-token', scan: 1000 }),
+    );
   });
 
   it('leaves the credential id unset when the answer carries an empty or non-string id', async () => {

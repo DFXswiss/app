@@ -128,6 +128,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // Imported seeds (M-03 part B): pure local checks of recovery words and names (the SDK's rules, not copies), the
     // list of script types and the import limit; no connection.
     'IMPORT_SCRIPT_TYPES',
+    'IMPORT_SEND_SCAN',
     'MAX_IMPORTED_WALLETS',
     'normalizeImportMnemonic',
     'normalizeImportName',

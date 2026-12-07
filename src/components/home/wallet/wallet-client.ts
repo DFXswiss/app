@@ -2,6 +2,7 @@ import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';
 import {
   BitcoinSend,
   CredentialCache,
+  IMPORT_SEND_SCAN,
   ImportedWallets,
   PasskeyCeremonies,
   RP_IDS,
@@ -111,9 +112,10 @@ export function createWalletClient() {
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
-    // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them).
+    // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them), and the
+    // wider key search an existing wallet may need.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
-      new BitcoinSend({ api, keys: opened.keys, token: session.token }),
+      new BitcoinSend({ api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
   };
 }
 
