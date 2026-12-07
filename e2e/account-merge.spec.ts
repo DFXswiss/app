@@ -126,6 +126,13 @@ async function expectNoButtons(page: Page): Promise<void> {
 }
 
 async function expectScreenshot(page: Page, name: string): Promise<void> {
+  // The header logo is a picture of another host, answered from its copy (e2e/visual/fixtures.ts) after the first
+  // paint. Without this wait a screenshot can be taken, and found stable, before the logo arrives (the loading state
+  // did so in a gate run, with the preview request still open).
+  await expect.poll(() => page.evaluate(() => Array.from(document.images).every((image) => image.complete))).toBe(true);
+  await page.evaluate(() =>
+    Promise.all(Array.from(document.images).map((image) => image.decode().catch(() => undefined))),
+  );
   await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
