@@ -105,7 +105,8 @@ base `staging` and head `develop`, which the agent opens as long as no workflow 
 into `staging` is not allowed. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
-- the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect;
+- the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect; an agent's
+  merge needs both, also for an author in `one_review_authors`, for whom the guard sets Ready after one;
 - the A38 report is posted where this file requires one;
 - where the A38 guard applies to the target branch, the pull request has left draft through the guard, never by a
   hand that sets it ready;
@@ -168,21 +169,26 @@ the service notice renders nothing when it is off, it has no route, menu entry o
 `src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
 different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
-not in the files and so miss points 4, 6 and 7.
+not in the files and so miss points 4, 5, 6 and 7.
 The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
 needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
   build any argument they do not know as Production. The fallback is the most restrictive file, not a permissive
-  one, but it is a fallback. Recommendation: let the build scripts refuse an unknown argument, and decide whether an
-  app that bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
-- Points 4 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
+  one, but it is a fallback. An unknown value of `REACT_APP_FEATURE_ENV` is refused only when the app loads, not by
+  the build: a build that sets it to an unknown value outside the two scripts completes and then fails on every page
+  load. Recommendation: let the build scripts refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the
+  bundler runs, and decide whether an app that bundles `@dfx.swiss/services-react` names its environment instead of
+  getting `prd.json`.
+- Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
   (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
   home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
-  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`,
-  with Staging and Production as the owner orders) that the URL flag may only narrow further, never widen.
-- Points 4, 6 and 7, the page host: the DFX Wallet tile of the wallet selection shows always on the Develop,
+  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
+  flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
+  Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
+  owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
+- Points 4, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the URL flag on the Develop,
   Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in
   `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
