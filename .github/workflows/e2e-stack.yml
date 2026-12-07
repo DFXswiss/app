@@ -50,6 +50,10 @@ on:
         description: Git ref of the companion API to build against
         required: false
         type: string
+      wallet_api_ref:
+        description: Git ref of DFXswiss/wallet-api to build against (empty = the commit in e2e-stack/wallet-api.ref)
+        required: false
+        type: string
       called:
         description: Set by pr.yml when this workflow is invoked as a reusable workflow
         required: false
@@ -59,6 +63,10 @@ on:
     inputs:
       api_ref:
         description: 'Git ref of DFXswiss/backend to check out and build against (empty = staging when base_ref is staging, otherwise develop)'
+        required: false
+        type: string
+      wallet_api_ref:
+        description: 'Git ref of DFXswiss/wallet-api to check out and build against, for example refs/pull/<n>/head (empty = the commit pinned in e2e-stack/wallet-api.ref)'
         required: false
         type: string
       pr_number:
@@ -387,6 +395,91 @@ jobs:
           ssh-key: ${{ secrets.E2E_API_CHECKOUT_KEY }}
           persist-credentials: false
 
+      # wallet-api, the passkey wallet's backend. DFXswiss/wallet-api is public, so no credential is involved.
+      # The ref is the commit this checkout pins in e2e-stack/wallet-api.ref; a pull request that needs a
+      # wallet-api change pins the head commit of its wallet-api pull request there (e2e-stack/README.md,
+      # "wallet-api"). A manual run may name another ref (wallet_api_ref, for example refs/pull/<n>/head).
+      - name: Choose the wallet-api ref
+        id: wallet_api_ref
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
+        env:
+          WALLET_API_REF: ${{ inputs.wallet_api_ref }}
+          BASE_REF: ${{ github.base_ref || inputs.base_ref }}
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
+          if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
+            exit 1
+          fi
+          ref="${WALLET_API_REF:-$pinned}"
+          if [ -n "${WALLET_API_REF:-}" ] && [ "${BASE_REF:-}" = 'main' ]; then
+            echo '::error::A release run builds the pinned wallet-api commit; wallet_api_ref is not accepted there.'
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout wallet-api
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/wallet-api
+          ref: ${{ steps.wallet_api_ref.outputs.ref }}
+          path: wallet-api-repo
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # A release must not ship a harness that tests a wallet-api commit wallet-api never merged: on a pull
+      # request into main the pinned commit has to be on wallet-api's develop branch. A feature pull request
+      # may pin the head of an open wallet-api pull request while both are in review.
+      - name: Check the wallet-api pin of a release
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes' && (github.base_ref || inputs.base_ref) == 'main'
+        working-directory: wallet-api-repo
+        env:
+          PINNED: ${{ steps.wallet_api_ref.outputs.pinned }}
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$PINNED" origin/develop; then
+            echo "::error::e2e-stack/wallet-api.ref pins ${PINNED}, which is not on DFXswiss/wallet-api develop."
+            echo '::error::Pin the merged commit before the release.'
+            exit 1
+          fi
+
+      # electrs is a Rust build of several minutes and wallet-api an npm build; both come from the GitHub
+      # Actions cache when their sources did not change. The E2E images workflow warms the same cache scopes on
+      # every push to develop, so a pull request starts warm. The builder is not made the default: up.sh keeps
+      # building the API and frontend images with the classic `docker build`.
+      - name: Set up Docker Buildx for the wallet-api images
+        id: buildx
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
+        uses: docker/setup-buildx-action@v3
+        with:
+          use: false
+
+      - name: Build electrs
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo/docker/electrs
+          tags: dfx-wallet-api-electrs:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+          cache-to: type=gha,mode=max,scope=e2e-wallet-api-electrs
+
+      - name: Build wallet-api
+        if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo
+          tags: dfx-wallet-api:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api
+          cache-to: type=gha,mode=max,scope=e2e-wallet-api
+
       - name: Setup Node.js
         if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
         uses: actions/setup-node@v4
@@ -416,6 +509,10 @@ jobs:
       # only then tear down in a final always() step.
       - name: Bring stack up
         if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
+        env:
+          # Built above with the Actions cache; up.sh skips its own builds of these two.
+          E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+          E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
         run: E2E_API_REPO=$GITHUB_WORKSPACE/api-repo bash e2e-stack/scripts/up.sh
 
       - name: Run Playwright tests

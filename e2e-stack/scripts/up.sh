@@ -32,6 +32,59 @@ if [[ -z "${E2E_API_IMAGE:-}" ]]; then
   export E2E_API_IMAGE=dfx-api:e2e
 fi
 
+# wallet-api (the passkey wallet's backend) and electrs (the chain index of its sync service). Like the API:
+# a prebuilt image wins (E2E_WALLET_API_IMAGE, E2E_ELECTRS_IMAGE); otherwise both are built from a checkout of
+# DFXswiss/wallet-api, E2E_WALLET_API_REPO when set, else the commit pinned in wallet-api.ref, fetched into
+# .cache/ (DFXswiss/wallet-api is public, so no credential is needed).
+wallet_api_repo=""
+resolve_wallet_api_repo() {
+  if [[ -n "$wallet_api_repo" ]]; then
+    return 0
+  fi
+  if [[ -n "${E2E_WALLET_API_REPO:-}" ]]; then
+    if [[ "$E2E_WALLET_API_REPO" = /* ]]; then
+      wallet_api_repo="$E2E_WALLET_API_REPO"
+    else
+      wallet_api_repo="$(cd "$STACK_DIR/.." && pwd)/${E2E_WALLET_API_REPO}"
+    fi
+    if [[ ! -f "$wallet_api_repo/Dockerfile" ]]; then
+      log_error "E2E_WALLET_API_REPO does not point at a DFXswiss/wallet-api checkout: ${wallet_api_repo}"
+      exit 1
+    fi
+    return 0
+  fi
+  local pinned
+  pinned="$(tr -d '[:space:]' < "$STACK_DIR/wallet-api.ref")"
+  if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+    log_error "e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api."
+    exit 1
+  fi
+  wallet_api_repo="$STACK_DIR/.cache/wallet-api-${pinned}"
+  if [[ "$(git -C "$wallet_api_repo" rev-parse HEAD 2>/dev/null || true)" != "$pinned" ]]; then
+    log_info "Fetching DFXswiss/wallet-api at ${pinned} ..."
+    rm -rf "$wallet_api_repo"
+    mkdir -p "$wallet_api_repo"
+    git -C "$wallet_api_repo" init -q
+    git -C "$wallet_api_repo" fetch -q --depth 1 https://github.com/DFXswiss/wallet-api.git "$pinned"
+    git -C "$wallet_api_repo" checkout -q --detach FETCH_HEAD
+  fi
+}
+
+if [[ -z "${E2E_WALLET_API_IMAGE:-}" ]]; then
+  resolve_wallet_api_repo
+  log_info "Building wallet-api image dfx-wallet-api:e2e from ${wallet_api_repo} ..."
+  docker build -t dfx-wallet-api:e2e "$wallet_api_repo"
+  export E2E_WALLET_API_IMAGE=dfx-wallet-api:e2e
+fi
+if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
+  resolve_wallet_api_repo
+  # A Rust build of several minutes the first time; Docker's layer cache keeps it afterwards. CI builds it with
+  # the GitHub Actions cache and passes E2E_ELECTRS_IMAGE (.github/workflows/e2e-stack.yml).
+  log_info "Building electrs image dfx-wallet-api-electrs:e2e from ${wallet_api_repo}/docker/electrs ..."
+  docker build -t dfx-wallet-api-electrs:e2e "$wallet_api_repo/docker/electrs"
+  export E2E_ELECTRS_IMAGE=dfx-wallet-api-electrs:e2e
+fi
+
 # Same pattern for the two images built from this repository: remember whether the caller
 # provided a prebuilt image BEFORE defaulting — after the exports below the variables are
 # always set and that distinction is gone. CI sets them to tags it already pulled (see
@@ -91,6 +144,8 @@ printf 'E2E_API_IMAGE=%s\n' "$E2E_API_IMAGE" >> "$generated_env"
 # them to the tags decided here, prebuilt or locally built.
 printf 'E2E_FRONTEND_IMAGE=%s\n' "$E2E_FRONTEND_IMAGE" >> "$generated_env"
 printf 'E2E_WIDGET_IMAGE=%s\n' "$E2E_WIDGET_IMAGE" >> "$generated_env"
+printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
+printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
@@ -125,8 +180,35 @@ fi
 # normal Docker layer cache still applies.
 build_tests_image
 
-log_info "Starting stack (db, api, frontend, proxy)..."
-compose up -d db api frontend proxy
+# The small images of this directory (gateway, price mock, wallet-api's database, debug proxy): Compose builds a
+# missing image but never rebuilds an existing one, so a changed gateway or mock would otherwise keep running
+# the old one. Layer cache makes this a few seconds when nothing changed.
+log_info "Building gateway, price-mock, wallet-db and proxy images..."
+compose build gateway price-mock wallet-db proxy
+
+# The regtest chain first: electrs leaves its start-up wait only once bitcoind is past the initial block
+# download, which on a fresh regtest chain means once a block exists.
+log_info "Starting the regtest chain (bitcoind)..."
+compose up -d bitcoind
+if ! wait_for_healthy bitcoind 150; then
+  log_error "bitcoind failed to become healthy. Recent logs:"
+  compose logs --tail=100 bitcoind || true
+  exit 1
+fi
+bitcoin_cli() {
+  compose exec -T bitcoind bitcoin-cli -regtest -rpcuser=e2e -rpcpassword=e2e-regtest "$@"
+}
+# The funding wallet of the tests (specs/fixtures/regtest.ts): 101 blocks, so its first coinbase is spendable.
+if ! bitcoin_cli listwallets | grep -q '"e2e-funding"'; then
+  bitcoin_cli -named createwallet wallet_name=e2e-funding load_on_startup=true > /dev/null
+fi
+if [[ "$(bitcoin_cli getblockcount)" -lt 101 ]]; then
+  funding_address="$(bitcoin_cli -rpcwallet=e2e-funding getnewaddress)"
+  bitcoin_cli generatetoaddress 101 "$funding_address" > /dev/null
+fi
+
+log_info "Starting stack (db, api, frontend, gateway, wallet-api and its sync service, proxy)..."
+compose up -d db api frontend wallet-db electrs price-mock wallet-api wallet-sync gateway proxy
 
 # db healthcheck budget (compose.yml): a probe may take its own timeout before it counts as a
 # failure, so the budget is start_period 10s + retries 20 * (interval 5s + timeout 5s) = 210s.
@@ -171,6 +253,28 @@ if ! wait_for_healthy api 540; then
   exit 1
 fi
 
+# wallet-api healthcheck budget (compose.yml): start_period 20s + retries 30 * (interval 5s + timeout 5s) =
+# 320s; it runs its migrations first.
+if ! wait_for_healthy wallet-api 340; then
+  log_error "wallet-api failed to become healthy. Recent wallet-api logs:"
+  compose logs --tail=200 wallet-api || true
+  exit 1
+fi
+
+# wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
+# 620s. Healthy means /health `ok`: every job ran and electrs indexed the chain up to bitcoind's tip.
+if ! wait_for_healthy wallet-sync 640; then
+  log_error "The wallet-api sync service failed to become healthy. Recent logs:"
+  compose logs --tail=200 wallet-sync electrs || true
+  exit 1
+fi
+
+if ! wait_for_healthy gateway 120; then
+  log_error "Gateway failed to become healthy. Recent gateway logs:"
+  compose logs --tail=200 gateway || true
+  exit 1
+fi
+
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.
 if ! wait_for_healthy frontend 120; then
@@ -191,5 +295,5 @@ api_port="${E2E_PORT_API:-3000}"
 frontend_port="${E2E_PORT_FRONTEND:-3001}"
 
 log_info "E2E stack is up and healthy."
-log_info "  API:      http://localhost:${api_port}"
+log_info "  API:      http://localhost:${api_port} (/v1/wallet/* goes to wallet-api)"
 log_info "  Frontend: http://localhost:${frontend_port}"

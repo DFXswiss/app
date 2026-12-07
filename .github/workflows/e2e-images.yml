@@ -32,7 +32,9 @@ jobs:
   publish:
     name: Build and push E2E images
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The two frontend images take about 8 minutes each; a cold electrs build (only when the wallet-api pin
+    # moves to a commit that changed docker/electrs) adds up to 10. Not a merge gate.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -65,3 +67,48 @@ jobs:
         run: |
           docker push ghcr.io/dfxswiss/services-e2e-frontend:${{ github.sha }}
           docker push ghcr.io/dfxswiss/services-e2e-widget:${{ github.sha }}
+
+      # Warms the GitHub Actions cache of the two wallet-api images the Full-stack E2E jobs build (e2e-stack.yml,
+      # e2e-paired.yml) for the commit develop pins in e2e-stack/wallet-api.ref. A cache written here, on develop,
+      # is readable by every pull request into develop, so a pull request does not start with the Rust build of
+      # electrs. Nothing is pushed to a registry.
+      - name: Read the wallet-api pin
+        id: wallet_api_pin
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
+          if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
+            exit 1
+          fi
+          echo "sha=$pinned" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout wallet-api
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/wallet-api
+          ref: ${{ steps.wallet_api_pin.outputs.sha }}
+          path: wallet-api-repo
+          persist-credentials: false
+
+      - name: Set up Docker Buildx for the wallet-api images
+        id: buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          use: false
+
+      - name: Warm the electrs cache
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo/docker/electrs
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+          cache-to: type=gha,mode=max,scope=e2e-wallet-api-electrs
+
+      - name: Warm the wallet-api cache
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo
+          cache-from: type=gha,scope=e2e-wallet-api
+          cache-to: type=gha,mode=max,scope=e2e-wallet-api

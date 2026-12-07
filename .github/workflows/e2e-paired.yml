@@ -479,6 +479,52 @@ jobs:
             exit 1
           fi
 
+      # wallet-api at the commit the app head pins (e2e-stack/wallet-api.ref), the same images the local
+      # Full-stack E2E job builds. This job runs pull-request code on the default branch's cache scope, so it
+      # only reads the Actions cache (warmed by the E2E images workflow on develop) and never writes it.
+      - name: Read the wallet-api pin
+        id: wallet_api_pin
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
+          if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
+            exit 1
+          fi
+          echo "sha=$pinned" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout wallet-api
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/wallet-api
+          ref: ${{ steps.wallet_api_pin.outputs.sha }}
+          path: wallet-api-repo
+          persist-credentials: false
+
+      - name: Set up Docker Buildx for the wallet-api images
+        id: buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          use: false
+
+      - name: Build electrs
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo/docker/electrs
+          tags: dfx-wallet-api-electrs:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+
+      - name: Build wallet-api
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo
+          tags: dfx-wallet-api:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -494,6 +540,9 @@ jobs:
 
       - name: Bring stack up
         id: stack-up
+        env:
+          E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+          E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
         run: E2E_API_REPO=$GITHUB_WORKSPACE/api-repo bash e2e-stack/scripts/up.sh
 
       - name: Run Playwright tests

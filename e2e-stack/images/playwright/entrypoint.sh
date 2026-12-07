@@ -30,8 +30,12 @@ export TEST_IBAN TEST_COUNTERPARTY_IBAN
 # calls to localhost would miss the API. This script forwards local port 3000 to the real api
 # service so those URLs work. Delete once the API base URL is configurable instead.
 
+# The upstream is the gateway (E2E_LOOPBACK_UPSTREAM, compose.tests.yml): it routes /v1/wallet/* to wallet-api
+# and every other path to the API, as front-api does in the deployed environments. Without that variable the
+# forwarder falls back to E2E_API_URL, the API alone.
+
 LISTEN_PORT="${E2E_LOOPBACK_PORT:-3000}"
-API_URL="${E2E_API_URL:-http://api:3000}"
+API_URL="${E2E_LOOPBACK_UPSTREAM:-${E2E_API_URL:-http://api:3000}}"
 
 # Strip scheme; keep host:port (or host) only — drop any path suffix.
 # Defaults: http → port 80, https → port 443 when no :port is present.
