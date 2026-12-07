@@ -94,7 +94,10 @@ jobs:
   e2e:
     name: Full-stack E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A full run took 28 minutes before wallet-api joined the stack (release run 44071070642). wallet-api adds
+    # its image builds (cached; a cold electrs build is up to 10 minutes once per pin), the regtest chain and
+    # its own specs; 60 minutes keeps a cold run from being cancelled.
+    timeout-minutes: 60
     steps:
       # Event-only: no checkout. Develop PRs without ci:full stop here.
       # Modes are full, none and paired-attested; there is no selected/partial
@@ -467,7 +470,9 @@ jobs:
           tags: dfx-wallet-api-electrs:e2e
           load: true
           cache-from: type=gha,scope=e2e-wallet-api-electrs
-          cache-to: type=gha,mode=max,scope=e2e-wallet-api-electrs
+          # A run that names another wallet-api ref (a manual run, possibly of an unmerged wallet-api pull request)
+          # only reads the cache, so only builds of a pinned commit land in it.
+          cache-to: ${{ inputs.wallet_api_ref == '' && 'type=gha,mode=max,scope=e2e-wallet-api-electrs' || '' }}
 
       - name: Build wallet-api
         if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'
@@ -478,7 +483,7 @@ jobs:
           tags: dfx-wallet-api:e2e
           load: true
           cache-from: type=gha,scope=e2e-wallet-api
-          cache-to: type=gha,mode=max,scope=e2e-wallet-api
+          cache-to: ${{ inputs.wallet_api_ref == '' && 'type=gha,mode=max,scope=e2e-wallet-api' || '' }}
 
       - name: Setup Node.js
         if: steps.scope.outputs.mode != 'none' && steps.scope.outputs.mode != 'paired-attested' && steps.api_cred.outputs.available == 'yes'

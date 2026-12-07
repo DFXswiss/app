@@ -68,7 +68,8 @@ const server = http.createServer((req, res) => {
   req.pipe(proxied);
 });
 
-// WebSocket and other upgrades go through as raw TCP after the request head, as the socat forwarder did before.
+// WebSocket and other upgrades go through as raw TCP after the request head, so the tests container's socat
+// forwarder in front of the gateway keeps carrying them as it did when it pointed at the API directly.
 server.on('upgrade', (req, socket, head) => {
   const upstream = upstreamFor(req.url);
   const target = net.connect(Number(upstream.port || 80), upstream.hostname, () => {

@@ -168,7 +168,8 @@ services:
   # wallet-api in its local environment (ENVIRONMENT=loc): Bitcoin on, Spark and EVM off, LNURL and ENS lookups
   # off (403 LookupDisabled), BitcoinRegtest answered. The entrypoint runs the migrations as the schema owner,
   # then serves as the wallet_api login. The relying party is `localhost` on http://localhost:3001, the page the
-  # passkey specs open (passkey-virtual-authenticator.ts); its CORS allows exactly that origin.
+  # passkey specs open (passkey-virtual-authenticator.ts); in loc its CORS allows that origin and
+  # http://localhost:3000.
   wallet-api:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
     networks:

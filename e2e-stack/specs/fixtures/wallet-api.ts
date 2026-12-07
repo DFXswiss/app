@@ -138,7 +138,7 @@ async function control(url: string, body: unknown): Promise<void> {
 
 /**
  * Switches the gateway's `/v1/wallet/*` route off (`false`) or on (`true`). Off, the gateway's connection to
- * wallet-api is refused and the browser gets 502, as from front-api while wallet-api is down. The DFX API route
+ * wallet-api is refused and the browser gets the gateway's 502 for an unreachable upstream. The DFX API route
  * stays on.
  */
 export async function setWalletApiReachable(reachable: boolean): Promise<void> {

@@ -343,7 +343,8 @@ jobs:
     needs: resolve
     if: github.event_name != 'schedule' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The same budget as the Full-stack E2E job of e2e-stack.yml, which runs the same stack and suite.
+    timeout-minutes: 60
     permissions:
       contents: read
     # One shared run per pair. The resolve job cancels a run only after it has

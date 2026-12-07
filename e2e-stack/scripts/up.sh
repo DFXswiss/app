@@ -207,8 +207,32 @@ if [[ "$(bitcoin_cli getblockcount)" -lt 101 ]]; then
   bitcoin_cli generatetoaddress 101 "$funding_address" > /dev/null
 fi
 
-log_info "Starting stack (db, api, frontend, gateway, wallet-api and its sync service, proxy)..."
-compose up -d db api frontend wallet-db electrs price-mock wallet-api wallet-sync gateway proxy
+# wallet-api before its sync service: the sync service waits for a healthy wallet-api (compose.yml), and a
+# `compose up` that waits on a dependency which never gets healthy fails with one line and no logs. Starting
+# wallet-api on its own lets the wait below print what went wrong (migrations, roles, configuration).
+log_info "Starting wallet-api (wallet-db, wallet-api, price-mock, electrs)..."
+compose up -d --no-deps wallet-db
+# wallet-db healthcheck budget (compose.yml): start_period 10s + retries 20 * (interval 5s + timeout 5s) = 210s.
+if ! wait_for_healthy wallet-db 240; then
+  log_error "wallet-api's database failed to become healthy. Recent logs:"
+  compose logs --tail=200 wallet-db || true
+  exit 1
+fi
+compose up -d --no-deps wallet-api price-mock electrs
+# wallet-api healthcheck budget (compose.yml): start_period 20s + retries 30 * (interval 5s + timeout 5s) =
+# 320s; it runs its migrations first.
+if ! wait_for_healthy wallet-api 340; then
+  log_error "wallet-api failed to become healthy. Recent logs:"
+  compose logs --tail=200 wallet-db wallet-api || true
+  exit 1
+fi
+
+log_info "Starting stack (db, api, frontend, wallet-api's sync service, gateway, proxy)..."
+if ! compose up -d db api frontend wallet-sync gateway proxy; then
+  log_error "The stack did not start. Recent logs:"
+  compose logs --tail=200 api wallet-api wallet-sync electrs price-mock gateway || true
+  exit 1
+fi
 
 # db healthcheck budget (compose.yml): a probe may take its own timeout before it counts as a
 # failure, so the budget is start_period 10s + retries 20 * (interval 5s + timeout 5s) = 210s.
@@ -250,14 +274,6 @@ compose restart api
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy after the seed restart. Recent API logs:"
   compose logs --tail=200 api || true
-  exit 1
-fi
-
-# wallet-api healthcheck budget (compose.yml): start_period 20s + retries 30 * (interval 5s + timeout 5s) =
-# 320s; it runs its migrations first.
-if ! wait_for_healthy wallet-api 340; then
-  log_error "wallet-api failed to become healthy. Recent wallet-api logs:"
-  compose logs --tail=200 wallet-api || true
   exit 1
 fi
 

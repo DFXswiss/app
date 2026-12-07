@@ -79,8 +79,9 @@ Open `http://localhost:3001` (default `E2E_PORT_FRONTEND`) in a host browser to 
 frontend. The frontend's API base URL is baked into its JS bundle at build time
 (`REACT_APP_API_URL`, default `http://localhost:3000`) — the **same** address works for a
 host browser and for the browser running inside the `tests` container: on the host it hits
-the published proxy port that forwards to the API; inside `tests` it hits the `socat`
-loopback forwarder described below that relays to the same API. One address, two networks,
+the published proxy port that forwards to the gateway; inside `tests` it hits the `socat`
+loopback forwarder described below that relays to the same gateway. The gateway sends
+`/v1/wallet/*` to wallet-api and every other path to the API. One address, two networks,
 no branching needed.
 
 That base URL is fixed at `http://localhost:3000` and cannot be changed from the outside:
@@ -89,10 +90,10 @@ default, and `up.sh` rebuilds the frontend image on every run, so an image you b
 with a different `--build-arg` is overwritten before the stack starts.
 
 Overriding `E2E_PORT_API` therefore does not move the API for anyone but the host. The tests are
-unaffected — they run inside the container network and reach the API through the `socat`
+unaffected — they run inside the container network and reach the gateway through the `socat`
 forwarder on `127.0.0.1:3000` described under "Writing tests", never through a published host
 port. A host browser is affected: the bundle it loads still calls `http://localhost:3000`, which
-no longer forwards to the API once you move the published port elsewhere. Leave `E2E_PORT_API`
+no longer forwards to the gateway once you move the published port elsewhere. Leave `E2E_PORT_API`
 at its default when you want to explore the app from a host browser; override it only to dodge a
 port conflict when you are not doing so.
 
@@ -112,16 +113,17 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 Relevant environment variables:
 
-| Variable               | Role                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `E2E_API_IMAGE`        | If set, use this pre-built API image instead of building one                                                    |
-| `E2E_API_REPO`         | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
-| `E2E_WALLET_API_IMAGE` | If set, use this pre-built wallet-api image instead of building one                                             |
-| `E2E_WALLET_API_REPO`  | Path to a checked-out DFXswiss/wallet-api; default: the commit in `wallet-api.ref`, fetched into `.cache/`      |
-| `E2E_ELECTRS_IMAGE`    | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
-| `E2E_PORT_API`         | Host port for the API (default `3000`, `/v1/wallet/*` goes to wallet-api) — debugging only                      |
-| `E2E_PORT_FRONTEND`    | Host port for the frontend (default `3001`) — debugging only                                                    |
-| `E2E_WIDGET_URL`       | Internal URL of the widget host (default `http://frontend-widget`)                                              |
+| Variable                | Role                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                    |
+| `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
+| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one                                             |
+| `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default: the commit in `wallet-api.ref`, fetched into `.cache/`      |
+| `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
+| `E2E_LOOPBACK_UPSTREAM` | Where the tests container forwards the browser's `localhost:3000` (default `http://gateway:3000`)               |
+| `E2E_PORT_API`          | Host port for the API (default `3000`, `/v1/wallet/*` goes to wallet-api) — debugging only                      |
+| `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                    |
+| `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                              |
 
 ## wallet-api
 
@@ -177,7 +179,7 @@ rates there.
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
   `waitForAccountSynced`, `waitForWalletSync`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes the gateway's connection to wallet-api fail for the duration of
-  `run` (the browser gets 502, as from front-api while wallet-api is down), and
+  `run` (the browser gets the gateway's 502 for a refused upstream connection), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
   (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
@@ -210,7 +212,7 @@ Fixtures cover common setup needs such as signature login, email login, and data
 
 The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` otherwise requires for API access: the SDK is a React hooks package built around the component lifecycle and cannot run outside a mounted component tree, while this code runs as plain Node.js in the Playwright test process. It builds requests with raw `fetch` instead. That reasoning covers the whole harness, and the harness uses it accordingly: raw `fetch` is called from 20 places across 13 files in the test process — `fixtures/api-client.ts`, `fixtures/auth.ts`, `fixtures/mail.ts`, `fixtures/regtest.ts` (bitcoind's JSON-RPC), `fixtures/wallet-api.ts` (wallet-api, its sync service's health and the control ports of the gateway and the price mock), `global.setup.ts`, `compliance.spec.ts`, `cross-cutting.spec.ts`, `kyc.spec.ts`, `kyc-continue-race.spec.ts`, `screen-sync.spec.ts`, `sell-swap.spec.ts` and `smoke.spec.ts`. `fixtures/api-client.ts` is the preferred entry point for authenticated calls, not the only permitted one; the exception to the SDK rule is scoped to `e2e-stack/` and does not extend to application code under `src/`.
 
-The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_API_URL`) that relays to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
+The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_LOOPBACK_UPSTREAM`, default `http://gateway:3000`; `E2E_API_URL` is the upstream only when `E2E_LOOPBACK_UPSTREAM` is unset) that relays to the gateway, which sends `/v1/wallet/*` to wallet-api and every other path to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
 
 The `/wallet` unlock-form cases and the payment simulation cases start a second forwarder on `127.0.0.1:3001` to the frontend. That page has to be the relying party `localhost`. The shared address `http://frontend.e2e.test` is a different host, and the ceremony form stays hidden there. The other specs keep using `http://frontend.e2e.test`.
 
