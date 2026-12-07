@@ -903,7 +903,6 @@
     "Give the wallet a name of 1 to 64 characters.": "Gib der Wallet einen Namen mit 1 bis 64 Zeichen.",
     "This wallet is already in your account.": "Diese Wallet ist schon in Deinem Konto.",
     "This wallet belongs to another DFX wallet. It cannot be added here.": "Diese Wallet gehört zu einer anderen DFX-Wallet. Sie kann hier nicht hinzugefügt werden.",
-    "You can add up to 20 wallets.": "Du kannst bis zu 20 Wallets hinzufügen.",
     "This passkey cannot open imported wallets.": "Dieser Passkey kann keine importierten Wallets öffnen.",
     "This wallet is no longer there.": "Diese Wallet gibt es nicht mehr.",
     "The payment was not sent.": "Die Zahlung wurde nicht gesendet.",
@@ -941,7 +940,10 @@
     "Show recovery words": "Wiederherstellungswörter anzeigen",
     "Remove": "Entfernen",
     "To add this wallet again later, you need its recovery words. Remove it now?": "Um diese Wallet später wieder hinzuzufügen, brauchst Du ihre Wiederherstellungswörter. Jetzt entfernen?",
-    "Remove wallet": "Wallet entfernen"
+    "Remove wallet": "Wallet entfernen",
+    "Checking imported wallets…": "Importierte Wallets werden geprüft …",
+    "DFX could not check your imported wallets. Imported wallets that only this passkey opens can no longer be opened after this. Do you have their recovery words?": "DFX konnte Deine importierten Wallets nicht prüfen. Importierte Wallets, die nur dieser Passkey öffnet, lassen sich danach nicht mehr öffnen. Hast Du ihre Wiederherstellungswörter?",
+    "You can add up to {{count}} wallets.": "Du kannst bis zu {{count}} Wallets hinzufügen."
   },
   "screens/buy": {
     "You spend": "Du zahlst",
