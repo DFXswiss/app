@@ -69,6 +69,64 @@ The full-stack harness under `e2e-stack/` (see
 [Full-stack E2E tests](#full-stack-e2e-tests)) is where these end-to-end tests
 run.
 
+## Development and release workflow
+
+This repository follows the work rule "DFX – Verbindlicher Entwicklungs- und Freigabeworkflow" of the DFX team rule
+set (skill `entwicklungs-und-freigabeworkflow` of the team plugin `dfx`). It applies to every new feature and to the
+autonomous work of AI agents. Its binding core:
+
+- Development, deployment and switching a feature on are separate steps.
+- A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
+  Staging and Production. A missing configuration is not allowed. Staging and Production have the same feature
+  configuration; they differ only for a while during an explicitly ordered release, to test the coming change on
+  Staging.
+- A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
+- An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges `develop`
+  into `staging` and tests on Staging that the feature is really off and that the existing functions still work. It
+  goes to the next stage only after successful tests and then reports to a person that the change is ready for
+  Production. Only a person merges into Production.
+- Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
+  files: no code, no fix, no refactoring and no unrelated configuration change. An agent prepares and opens it only
+  after an explicit order of a person; it never decides on its own to switch a feature on or off. An activation is
+  then merged into `develop` and `staging`, tested on Staging, and a person merges it into Production, which switches
+  the feature on there.
+
+The other sections of this file stay in force. Where they differ from this rule, in particular
+[Releases into main](#releases-into-main) and [Staging](#staging) (the direction of the branch flow and when to merge
+into `staging`), the existing wording applies until the owner decides; for a merge that wording leaves to a person or
+does not foresee, the agent stops and reports, and a person merges.
+
+### Feature configuration
+
+The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
+`stg.json` (Staging), `prd.json` (Production) and `loc.json` (local builds). `src/config/feature-flags.ts` names the
+switches and reads the file of the environment the build chose. `scripts/build.sh` and `scripts/build-widget.sh`
+choose it with the environment they build for (`dev`, `stg`, `loc`, and `prd` for `prod` or no argument) and pass it
+as `REACT_APP_FEATURE_ENV`; a build without that variable (`npm start`, Jest, the images of the full-stack harness)
+uses `loc.json`. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
+than `true` or `false` fails the type check of the build. A missing switch, an unknown switch or another value fails
+`src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. A build whose environment has no file
+stops. That test also pins the value of every switch in every environment, so an activation or deactivation changes
+the files and the test, and nothing else.
+
+Two older gates are not in these files yet and keep their behaviour until the owner decides. The passkey entry points
+follow the URL flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`): the passkey login tile, the home Wallet
+tile and the menu entry Wallet show only with it, on every host; the DFX Wallet tile of the wallet selection shows on
+the Develop, Staging and local hosts always and on Production only with it (`src/util/test-network.ts`). The simulated
+bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
+
+### Branches and environments today
+
+| Environment | Branch    | Workflow                    | Feature configuration          |
+| ----------- | --------- | --------------------------- | ------------------------------ |
+| Develop     | `develop` | `.github/workflows/dev.yml` | `src/config/features/dev.json` |
+| Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
+| Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
+
+A push to each branch builds and deploys its environment. The flow differs from the rule today: a release goes from
+`develop` to `main` directly (`Release: develop -> main`, check `Main only from develop`), and `staging` is a separate
+branch that is not part of it (see [Staging](#staging)).
+
 ## Pull requests
 
 ### Every pull request is self-contained
