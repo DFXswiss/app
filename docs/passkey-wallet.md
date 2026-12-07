@@ -21,8 +21,9 @@ Lehnt die Wallet den Namen ab, steht der Fehler im Willkommensschritt rot unter 
 Passkey-Abfrage ab, kommst du mit demselben Namen in den Willkommensschritt zurück. Zeigt das Erstellen eine
 Fehlerkarte, wähle **Try again**. Ein eigener Hinweis erscheint, wenn der gewählte
 Passkey keine Wallet speichern kann. Passt der Passkey nicht zu den Adressen dieser Wallet, öffnet sich die Wallet
-nicht; auch das nennt ein eigener Hinweis, und **Try again** versucht es erneut. Jeder bekannte Fehler hat einen
-eigenen verständlichen Satz, zum Beispiel **The wallet service cannot be reached right now.** Jeder andere Fehler zeigt
+nicht; auch das nennt ein eigener Hinweis, und **Try again** versucht es erneut. Kann die Wallet zu einem Fehler
+etwas Bestimmtes sagen, steht ein eigener verständlicher Satz da, zum Beispiel **The wallet service cannot be reached
+right now. Your bitcoin is safe. Check your connection and try again in a moment.** Jeder andere Fehler zeigt
 **Something went wrong. Your bitcoin is safe. Please try again.**; eine technische Meldung erscheint nie.
 
 ![Registrierungsfehler mit einem Hinweis und der Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-login-error-chromium-darwin.png)
@@ -292,8 +293,8 @@ den Hinweis nur wiederholen würde.
 
 ![Vorbereitung fehlgeschlagen auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-error-chromium-darwin.png)
 
-Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist die echte Meldung der Titel.
-Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
+Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist der Satz zum Fehler der
+Titel, nie die technische Meldung. Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
 
 ![Fehler nach der Bestätigung am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-confirmed-error-chromium-darwin.png)
 
@@ -301,7 +302,7 @@ Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurüc
 
 Schlägt das Einreichen der signierten Zahlung fehl, richtet sich die Seite nach dem Code, den `@dfx.swiss/wallet`
 dafür dokumentiert. Bei `submit-unknown` steht **The payment may have been sent.** mit **Try again submits this same
-payment again.**, bei `submit-refused` **The payment was refused.** mit der Antwort von wallet-api darunter. In
+payment again.**, bei `submit-refused` **The payment was refused.** mit dem Satz zum Grund der Ablehnung darunter, wenn es dafür einen gibt. In
 beiden Fällen reicht **Try again** dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben
 Vorbereitung) und bereitet keine neue vor; dabei steht **Sending…**, danach die Zahlungsbestätigung oder wieder der
 Fehler. **Back** führt zum Betrag zurück. Nur solange die Seite die signierte Zahlung hält, gibt es **Try again**:
@@ -315,9 +316,9 @@ the logic lives»).
 
 ![submit-unknown auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-unknown-chromium-darwin.png)
 
-![submit-refused am Desktop mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-chromium-darwin.png)
+![submit-refused am Desktop mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-chromium-darwin.png)
 
-![submit-refused auf dem Telefon mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-darwin.png)
+![submit-refused auf dem Telefon mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-darwin.png)
 
 ### Zahlungsbestätigung
 
