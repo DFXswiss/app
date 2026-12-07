@@ -2343,6 +2343,39 @@ describe('PasskeyDesk', () => {
     expect(onRevoked).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the imported wallets from the settings and warns before blocking the only passkey of an import', async () => {
+    const imports = {
+      available: true,
+      list: jest.fn(async () => [{ id: 'one', createdAt: 'c', readable: true, name: 'Old wallet', wordCount: 12 }]),
+      onlySlotOf: jest.fn(async () => ['one']),
+      wipe: jest.fn(),
+    };
+    open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+    await renderDesk();
+    await click('Settings');
+    await click('Imported wallets');
+    const sheet = screen.getByRole('dialog', { name: 'Imported wallets' });
+    expect(await within(sheet).findByText('Old wallet')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Imported wallets' })).not.toBeInTheDocument());
+
+    await click('Settings');
+    await click('Block passkey');
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'After this, DFX can no longer open these imported wallets: Old wallet.',
+    );
+    expect(imports.onlySlotOf).toHaveBeenCalledWith('slot-cred');
+  });
+
+  it('wipes the opened imports when the session ends', async () => {
+    const imports = { available: false, wipe: jest.fn() };
+    open(ring(), { imports: imports as unknown as OpenPasskey['imports'] });
+    await renderDesk();
+    await click('Settings');
+    await click('Use another passkey');
+    expect(imports.wipe).toHaveBeenCalledTimes(1);
+  });
+
   it('checks the status, exports the words and revokes a session wallet-api opened without a credential id', async () => {
     const keys = ring();
     // wallet-api's register/finish and authenticate/finish name no credential; the SDK pins it instead.
