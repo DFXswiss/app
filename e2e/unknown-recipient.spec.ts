@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page } from './visual/fixtures';
 
 /**
  * Handbook baselines: the hint for a recipient DFX does not know, on /invoice and /stickers. The name
@@ -25,12 +25,12 @@ test.describe('Unknown recipient hint - Visual Regression Tests', () => {
   test('1. invoice with an unknown recipient from the link', async ({ page }) => {
     await openWithName(page, '/invoice', 'recipient');
 
-    await expect(page).toHaveScreenshot('unknown-recipient-01-invoice.png', { fullPage: true, maxDiffPixels: 5000 });
+    await expect(page).toHaveScreenshot('unknown-recipient-01-invoice.png', { fullPage: true });
   });
 
   test('2. stickers with an unknown route from the link', async ({ page }) => {
     await openWithName(page, '/stickers', 'route');
 
-    await expect(page).toHaveScreenshot('unknown-recipient-02-stickers.png', { fullPage: true, maxDiffPixels: 5000 });
+    await expect(page).toHaveScreenshot('unknown-recipient-02-stickers.png', { fullPage: true });
   });
 });
