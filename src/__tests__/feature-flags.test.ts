@@ -169,8 +169,9 @@ describe.each(['build.sh', 'build-widget.sh'])('scripts/%s', (script) => {
     return execFileSync('bash', [join(project, 'scripts', script), ...args], {
       cwd: project,
       encoding: 'utf8',
-      // Only these two variables, so no REACT_APP_FEATURE_ENV of the shell reaches the script.
-      env: { PATH: `${join(project, 'bin')}:${process.env.PATH ?? ''}`, HOME: project } as NodeJS.ProcessEnv,
+      // Only these two variables, so no REACT_APP_FEATURE_ENV of the shell reaches the script. The cast drops the
+      // NODE_ENV and PUBLIC_URL that the app's ProcessEnv type requires; the script needs neither.
+      env: { PATH: `${join(project, 'bin')}:${process.env.PATH ?? ''}`, HOME: project } as unknown as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   }
