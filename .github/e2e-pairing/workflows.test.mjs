@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -733,7 +734,28 @@ test('every pull_request or push signal has no permissions; privileged ones run 
 
   const guard = read('.github/workflows/a38-guard.yml');
   const triggers = guard.slice(guard.indexOf('\non:\n'), guard.indexOf('\npermissions:'));
-  assert.match(triggers, /\n    workflows:\n      - a38 pr event\n      - PR CI\n    types: \[completed\]\n/);
+  // The guard starts on the completion of its own signal and of every workflow whose completion
+  // can change readiness: the lifecycle.required_workflows of pr-guard.json, by their `name:`.
+  const requiredWorkflows = JSON.parse(read('.github/pr-guard.json')).lifecycle.required_workflows;
+  assert.ok(requiredWorkflows.length > 0, 'pr-guard.json requires workflows');
+  const requiredNames = requiredWorkflows.map((file) => {
+    const name = read(file).match(/^name: (.+)$/m)?.[1];
+    assert.ok(name, `${file} has a name`);
+    return name;
+  });
+  const listed = triggers.match(
+    /\n  workflow_run:\n(?: +#.*\n)*    workflows:\n((?:      - .+\n)+)    types: \[completed\]\n/,
+  );
+  assert.ok(listed, 'the guard lists its workflow_run workflows');
+  assert.deepEqual(
+    listed[1]
+      .trimEnd()
+      .split('\n')
+      .map((line) => line.replace(/^      - /, '')),
+    ['a38 pr event', ...requiredNames],
+    'workflow_run.workflows is the signal plus exactly the required workflows',
+  );
+  assert.ok(!requiredNames.includes('dfx pr guard'), 'the guard never lists itself');
   assert.doesNotMatch(triggers, /\n  (pull_request|push):/, 'the guard runs on no pull-request or push event');
   assert.doesNotMatch(guard, /github\.event\.pull_request\b/, 'the guard reads no pull_request payload');
   assert.match(
@@ -758,6 +780,155 @@ test('every pull_request or push signal has no permissions; privileged ones run 
   }
 });
 
+const BUILD_AND_TEST_PARTS = ['test', 'build-app', 'build-widget'];
+
+function jobMinutes(workflow, name) {
+  return Number(job(workflow, name).match(/\n    timeout-minutes: (\d+)\n/)?.[1]);
+}
+
+function jobNeeds(workflow, name) {
+  const needs = job(workflow, name).match(/\n    needs: (.+)\n/)?.[1];
+  if (needs === undefined) {
+    return null;
+  }
+  return needs.replace(/^\[|\]$/g, '').split(', ');
+}
+
+// The `run: |` script of a step, without its indentation.
+function stepScript(stepText) {
+  const lines = stepText.split('\n');
+  const start = lines.indexOf('        run: |');
+  assert.notEqual(start, -1, 'the step has a run script');
+  const script = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line !== '' && !line.startsWith('          ')) {
+      break;
+    }
+    script.push(line.slice(10));
+  }
+  return script.join('\n');
+}
+
+test('Build and test is the required summary of its three parallel parts', () => {
+  const pr = read('.github/workflows/pr.yml');
+  const required = JSON.parse(read('.github/pr-guard.json')).lifecycle.required_checks['.github/workflows/pr.yml'];
+  assert.deepEqual(required, ['Lint and Markdown format', 'Build and test', 'Full-stack E2E']);
+  for (const [id, name] of [
+    ['lint', 'Lint and Markdown format'],
+    ['build', 'Build and test'],
+    ['e2e', 'Full-stack E2E'],
+  ]) {
+    assert.match(job(pr, id), new RegExp(`^  ${id}:\\n    name: ${name}\\n`), `job ${id} is named ${name}`);
+  }
+
+  const summary = job(pr, 'build');
+  assert.match(summary, /\n    if: always\(\)\n/, 'the summary also runs after a failed, cancelled or skipped part');
+  assert.equal(jobMinutes(pr, 'build'), 1);
+  assert.doesNotMatch(summary, /uses:|secrets\./, 'the summary runs no action and reads no secret');
+  const summaryStep = step(pr, 'Every part passed');
+  const variables = { test: 'UNIT_TESTS', 'build-app': 'BUILD_APP', 'build-widget': 'BUILD_WIDGET' };
+  for (const part of BUILD_AND_TEST_PARTS) {
+    assert.ok(
+      summaryStep.includes(`\n          ${variables[part]}: \${{ needs.${part}.result }}\n`),
+      `the summary reads the result of ${part}`,
+    );
+    assert.doesNotMatch(job(pr, part), /\n    (if|continue-on-error):/, `${part} is never skipped or tolerated`);
+    assert.doesNotMatch(job(pr, part), /secrets\./, `${part} reads no secret`);
+  }
+
+  // The script itself: only three times `success` passes.
+  const script = stepScript(summaryStep);
+  const run = (results) =>
+    spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        UNIT_TESTS: results[0],
+        BUILD_APP: results[1],
+        BUILD_WIDGET: results[2],
+      },
+    });
+  const passed = run(['success', 'success', 'success']);
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.doesNotMatch(passed.stdout, /::error::/);
+  for (const other of ['failure', 'cancelled', 'skipped', '']) {
+    for (let index = 0; index < 3; index += 1) {
+      const results = ['success', 'success', 'success'];
+      results[index] = other;
+      const failed = run(results);
+      assert.equal(failed.status, 1, `${JSON.stringify(results)} fails the summary`);
+      assert.equal((failed.stdout.match(/::error::/g) || []).length, 1, `${JSON.stringify(results)} names one part`);
+    }
+  }
+  const all = run(['cancelled', 'failure', 'skipped']);
+  assert.equal(all.status, 1);
+  assert.match(all.stdout, /::error::Unit tests was cancelled/);
+  assert.match(all.stdout, /::error::Build app did not succeed \(failure\)/);
+  assert.match(all.stdout, /::error::Build widget did not succeed \(skipped\)/);
+
+  // The work of the former single job is still done, each piece once.
+  assert.match(step(pr, 'Run tests'), /CI=true npm test\n/);
+  assert.ok(job(pr, 'test').includes('      - name: Determine test scope\n'));
+  assert.match(job(pr, 'test'), /\n          fetch-depth: 0\n/);
+  assert.match(job(pr, 'build-app'), /\n        run: npm run build:dev\n/);
+  assert.match(job(pr, 'build-widget'), /\n        run: npm run widget:dev\n/);
+  for (const part of BUILD_AND_TEST_PARTS) {
+    const text = job(pr, part);
+    assert.match(text, /\n    runs-on: ubuntu-latest\n/, `${part} runs on a GitHub-hosted runner`);
+    assert.match(text, /\n          cache: 'npm'\n/, `${part} uses the npm cache`);
+    assert.equal((text.match(/\n        run: npm ci( --ignore-scripts --no-audit --no-fund)?\n/g) || []).length, 1);
+  }
+  // Jest runs with the install scripts; the two browser builds need none.
+  assert.match(job(pr, 'test'), /\n        run: npm ci\n/);
+});
+
+test('every deploy builds in parallel, deploys after all three jobs and keeps its limits', () => {
+  // [file, target, limit of the deploy job, the most the two stages may add up to]
+  const deploys = [
+    ['dev.yml', 'DEV', 3, 9],
+    // STG and PRD: the deploy job also waits for the smoke test (up to 2 minutes). It starts only
+    // when the jobs before it ended inside their limit, so a run that deploys stays under 10.
+    ['stg.yml', 'STG', 4, 10],
+    ['prd.yml', 'PRD', 4, 10],
+  ];
+  const stage = ['verify', 'build-app', 'build-widget'];
+  for (const [file, target, deployLimit, total] of deploys) {
+    const workflow = read(`.github/workflows/${file}`);
+    const triggers = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
+    assert.match(triggers, /^\non:\n  push:\n    branches: \[(develop|staging|main)\]\n  workflow_dispatch:\n$/, file);
+    assert.match(workflow, /\npermissions:\n  contents: read\n\n/, `${file} has a read-only token`);
+    for (const name of stage) {
+      const text = job(workflow, name);
+      assert.equal(jobNeeds(workflow, name), null, `${file} ${name} waits for no job`);
+      assert.equal(jobMinutes(workflow, name), 6, `${file} ${name} has 6 minutes`);
+      assert.match(text, /\n    runs-on: ubuntu-latest\n/, `${file} ${name} runs on a GitHub-hosted runner`);
+      assert.match(text, /\n          cache: 'npm'\n/, `${file} ${name} uses the npm cache`);
+      assert.doesNotMatch(text, /secrets\./, `${file} ${name} reads no secret`);
+    }
+    const verify = job(workflow, 'verify');
+    assert.match(verify, /\n        run: npm run lint\n/);
+    assert.match(verify, /\n        run: npm run test\n/);
+    const deploy = job(workflow, 'deploy');
+    assert.match(deploy, new RegExp(`^  deploy:\\n    name: Deploy to ${target}\\n`));
+    assert.deepEqual(jobNeeds(workflow, 'deploy'), stage, `${file} deploys only after lint, tests and both builds`);
+    assert.doesNotMatch(deploy, /\n    if:/, `${file} deploy never runs after a failed job`);
+    assert.equal(jobMinutes(workflow, 'deploy'), deployLimit, `${file} deploy limit`);
+    const slowest = Math.max(...stage.map((name) => jobMinutes(workflow, name)));
+    assert.ok(slowest + jobMinutes(workflow, 'deploy') <= total, `${file} stages add up to at most ${total} minutes`);
+    assert.equal((workflow.match(/secrets\./g) || []).length, 2, `${file} reads its two secrets only to deploy`);
+    assert.equal((deploy.match(/secrets\.CLOUDFLARE_(API_TOKEN|ACCOUNT_ID) /g) || []).length, 2);
+    assert.equal((workflow.match(/wrangler pages deploy /g) || []).length, 1, `${file} deploys once`);
+    const lower = target.toLowerCase();
+    for (const artifact of [`${lower}-app`, `${lower}-widget`]) {
+      assert.equal(
+        (workflow.match(new RegExp(`\\n          name: ${artifact}\\n`, 'g')) || []).length,
+        2,
+        `${file} uploads and downloads ${artifact}`,
+      );
+    }
+  }
+});
+
 test('PR CI never brings the stack up and its sequential jobs share 9 minutes', () => {
   const pr = read('.github/workflows/pr.yml');
   const e2eCall = job(pr, 'e2e');
@@ -766,14 +937,28 @@ test('PR CI never brings the stack up and its sequential jobs share 9 minutes', 
     /full: \$\{\{ github\.event_name != 'pull_request' && \(inputs\.base_ref == '' \|\| inputs\.base_ref == 'main'\) \}\}/,
   );
   assert.doesNotMatch(e2eCall, /ci:full/);
-  const minutes = (name) => Number(job(pr, name).match(/\n    timeout-minutes: (\d+)\n/)?.[1]);
+  const minutes = (name) => jobMinutes(pr, name);
   assert.ok(minutes('lint') <= 9, 'lint ends within 9 minutes');
+  assert.equal(jobNeeds(pr, 'lint'), null, 'lint waits for no job');
   const stack = read('.github/workflows/e2e-stack.yml');
   const called = Number(
     job(stack, 'e2e').match(/timeout-minutes: \$\{\{ \(inputs\.called && !inputs\.full\) && (\d+) \|\| 45 \}\}/)?.[1],
   );
   assert.ok(called > 0, 'the called path has its own limit');
-  assert.ok(minutes('build') + called <= 9, 'Build and test and Full-stack E2E together end within 9 minutes');
+  // Build and test is three parallel jobs. The summary job and Full-stack E2E both start after
+  // the slowest of them, side by side, so the run shares 9 minutes: the parts, then the longer
+  // of the two.
+  for (const part of BUILD_AND_TEST_PARTS) {
+    assert.equal(jobNeeds(pr, part), null, `${part} waits for no job`);
+    assert.ok(minutes(part) > 0, `${part} has a limit`);
+  }
+  assert.deepEqual(jobNeeds(pr, 'build'), BUILD_AND_TEST_PARTS, 'the summary waits for every part');
+  assert.deepEqual(jobNeeds(pr, 'e2e'), BUILD_AND_TEST_PARTS, 'Full-stack E2E stays behind every part');
+  const slowestPart = Math.max(...BUILD_AND_TEST_PARTS.map(minutes));
+  assert.ok(
+    slowestPart + Math.max(minutes('build'), called) <= 9,
+    'the parts of Build and test, then its summary and Full-stack E2E, together end within 9 minutes',
+  );
   assert.match(stack, /\n  schedule:\n    - cron: '0 2 \* \* \*'\n/, 'the stack runs nightly');
   const triggers = stack.slice(stack.indexOf('\non:\n'), stack.indexOf('\npermissions:'));
   assert.doesNotMatch(triggers, /\n  (pull_request|pull_request_target|push|issue_comment):/);

@@ -186,7 +186,7 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on every pull request in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
 
 This harness checks function, not appearance. Draft pull requests run the
-job after Build and test. GitHub may hold fork runs as `action_required`.
+job after the three parts of Build and test. GitHub may hold fork runs as `action_required`.
 Ready does not start CI. After a fresh A38 enforce pass, `dfx pr guard`
 approves those waiting initial runs. In PR CI a pull request without a pair
 records `mode=none` and does not bring the stack up, whatever its base or

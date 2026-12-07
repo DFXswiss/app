@@ -19,14 +19,19 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
-# Two stages that share 9 minutes: lint and test, the app build and the widget build run in
-# parallel (limit 5 each, about 2-3 minutes), then the deploy job (limit 4) publishes both builds
-# and runs the smoke test (at most 2 minutes).
+# Two stages: lint and test, the app build and the widget build run in parallel (limit 6 each),
+# then the deploy job (limit 4) publishes both builds and runs the smoke test (at most 2 minutes).
+# The limits are guards, not targets. Measured on 4-vCPU GitHub-hosted runners, whose speed varies
+# by a factor of two: npm ci 0:35-2:05 (with the npm cache of setup-node), lint 0:12-0:21, the
+# Jest suite 0:36-1:30, the app build 1:35-2:50, the widget build 1:10-2:15. That makes Lint and
+# test 1.5 to 4.25 minutes, Build app 2.5 to 5.25 and Build widget 2 to 4.75, and a whole run 3.5
+# to 8.5 minutes. The deploy job starts only when all three ended inside their 6 minutes, so the
+# jobs of a run that deploys take less than 10 minutes together (runner queue time comes on top).
 jobs:
   verify:
     name: Lint and test
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,7 +54,7 @@ jobs:
   build-app:
     name: Build app
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -60,8 +65,10 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # No install scripts: a browser build uses none of the native modules they compile, and the
+      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
       - name: Install packages
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build code
         env:
@@ -80,7 +87,7 @@ jobs:
   build-widget:
     name: Build widget
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -91,8 +98,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # No install scripts, as in Build app.
       - name: Install packages
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build widget
         run: |

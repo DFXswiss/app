@@ -36,8 +36,23 @@
   "exclusions": [
     {
       "workflow": ".github/workflows/pr.yml",
+      "job": "test",
+      "reason": "GitHub-hosted Jest run of the PR suite on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "build-app",
+      "reason": "GitHub-hosted app build (build:dev) of the PR suite on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "build-widget",
+      "reason": "GitHub-hosted widget build (widget:dev) of the PR suite on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "GitHub-hosted PR suite on public runners (Jest, build:dev, widget:dev). This public repository does not measure that work locally."
+      "reason": "Summary of the PR suite parts test, build-app and build-widget (passes only when all three succeeded). Not a code or test suite of its own."
     },
     {
       "workflow": ".github/workflows/pr.yml",
@@ -141,7 +156,22 @@
     },
     {
       "workflow": ".github/workflows/dev.yml",
-      "job": "build",
+      "job": "verify",
+      "reason": "Lint and Jest before the DEV deploy, on push to develop. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/dev.yml",
+      "job": "build-app",
+      "reason": "DEV app build for the deploy, on push to develop. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/dev.yml",
+      "job": "build-widget",
+      "reason": "DEV widget build for the deploy, on push to develop. Deploy pipeline, not local author CI."
+    },
+    {
+      "workflow": ".github/workflows/dev.yml",
+      "job": "deploy",
       "reason": "Deploy to DEV (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {

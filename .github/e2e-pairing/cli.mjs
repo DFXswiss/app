@@ -1146,7 +1146,7 @@ export async function rerunLocalWorkflow(
   }
   // Only a successful run gets its single Full-stack E2E job rerun. Any other
   // run is rerun as a whole: rerunning Full-stack E2E alone would be skipped
-  // behind a cancelled or failed Build and test (`needs: [build]`), and a
+  // behind a cancelled or failed part of Build and test (its `needs`), and a
   // skipped check counts as passing; rerunning only the failed and cancelled
   // jobs would keep a Full-stack E2E result that already succeeded when, for
   // example, only the lint job failed. A run seen in progress above is read

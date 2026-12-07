@@ -32,7 +32,7 @@
 name: Full-stack E2E
 
 on:
-  # Called from pr.yml after Build and test succeed. A pull_request trigger
+  # Called from pr.yml after the parts of Build and test succeed. A pull_request trigger
   # here would start this job in parallel with unit tests.
   workflow_call:
     inputs:
@@ -100,9 +100,10 @@ jobs:
     name: Full-stack E2E
     runs-on: ubuntu-latest
     # Called from PR CI without a full run (every pull_request event), the job only decides its
-    # scope or verifies a paired attestation; it runs after Build and test (7 minutes), and the two
-    # share 9 minutes. Bringing the stack up builds the API and frontend images and runs the whole
-    # suite; that happens only by hand or on the schedule and keeps 45 minutes.
+    # scope or verifies a paired attestation; it runs after the three parallel parts of Build and
+    # test (7 minutes each), and the two stages share 9 minutes. Bringing the stack up builds the
+    # API and frontend images and runs the whole suite; that happens only by hand or on the
+    # schedule and keeps 45 minutes.
     timeout-minutes: ${{ (inputs.called && !inputs.full) && 2 || 45 }}
     steps:
       # Event-only: no checkout. Every pull_request run stops here (mode=none) or verifies a pair.

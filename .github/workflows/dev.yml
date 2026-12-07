@@ -19,12 +19,18 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
+# Two stages that share 9 minutes, split like stg.yml and prd.yml: lint and test, the app build and
+# the widget build run in parallel (limit 6 each), then the deploy job (limit 3) publishes both
+# builds. The limits are guards, not targets. Measured on 4-vCPU GitHub-hosted runners, whose speed
+# varies by a factor of two: npm ci 0:35-2:05 (with the npm cache of setup-node), lint 0:12-0:21,
+# the Jest suite 0:36-1:30, build:dev 1:35-2:50, widget:dev 1:10-2:15. That makes Lint and test
+# 1.5 to 4.25 minutes, Build app 2.5 to 5.25 and Build widget 2 to 4.75; download, wrangler and
+# the upload take under 1 minute.
 jobs:
-  build:
-    name: Build and deploy to DEV
+  verify:
+    name: Lint and test
     runs-on: ubuntu-latest
-    # Guard, not a target: the whole run takes about 6 minutes on a GitHub-hosted runner.
-    timeout-minutes: 9
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,24 +44,106 @@ jobs:
       - name: Install packages
         run: npm ci
 
-      - name: Read version
-        id: package_version
-        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
-
       - name: Run linter
         run: npm run lint
 
       - name: Run tests
         run: npm run test
 
+  build-app:
+    name: Build app
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts: a browser build uses none of the native modules they compile, and the
+      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build:dev
 
+      - name: Upload app build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-app
+          path: build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  build-widget:
+    name: Build widget
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts, as in Build app.
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build widget
         run: |
           npm run widget:dev
+
+      - name: Upload widget build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-widget
+          path: widget
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to DEV
+    needs: [verify, build-app, build-widget]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # functions/ (the Pages Functions) is deployed from the checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download app build
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-app
+          path: build
+
+      - name: Download widget build
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-widget
+          path: widget
+
+      - name: Read version
+        id: package_version
+        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
 
       - name: Copy widget
         run: |

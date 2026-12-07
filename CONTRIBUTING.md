@@ -574,22 +574,34 @@ characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
 `build:dev` and `widget:dev` always run in full when the job runs. A standard
 PR into `develop` (no `ci:full` and no active pair) must finish CI in under 10
-minutes wall-clock. In fact every run that a pull request, a pull-request
-comment or a push starts finishes in under 10 minutes: each of its jobs has
+minutes wall-clock. In fact every run that a pull request or a pull-request
+comment starts finishes in under 10 minutes: each of its jobs has
 `timeout-minutes` of 9 or less, and jobs that run one after another share those
-9 minutes (Build and test 7, Full-stack E2E 2; the STG and PRD deploys: builds 5,
-deploy 4). Waiting counts too. A run never queues behind another run unless it
+9 minutes. Build and test is three jobs that run side by side, each on its own
+runner: Unit tests, Build app and Build widget (7 each). The required check
+`Build and test` is the summary job after them (1); it passes only when all
+three succeeded, so a failed, cancelled or skipped part fails it. Full-stack
+E2E (2) starts after the same three jobs. The deploys that a push starts are
+built the same way: lint and test, the app build and the widget build run side
+by side (6 each), then the deploy job publishes both builds (DEV 3; STG and PRD
+4, because they also wait for the smoke test). A DEV run therefore ends within
+9 minutes. In an STG or PRD run the deploy job starts only when the three jobs
+before it ended inside their 6 minutes, so the jobs of a run that deploys take
+less than 10 minutes together; a measured run takes 3.5 to 8.5. The limits are guards, not targets: on the GitHub-hosted
+runners `npm ci` takes 0:35 to 2:05, the Jest suite 0:36 to 1:30, the app build
+1:35 to 2:50 and the widget build 1:10 to 2:15, so Build app, the slowest job,
+takes 2.5 to 5.25 minutes. Waiting counts too. A run never queues behind another run unless it
 must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
 the older run of the same pull request or branch instead of waiting for it, so
 an older deploy never goes live after a newer one. Only `dfx pr guard`
-(one group per head commit for its event runs) and the release pull-request job
+(one group per head commit for its event runs, comment runs per pull request) and the release pull-request job
 keep one run at a time and wait for the run in progress; they have a limit of 4,
 so waiting plus running stays at 8 minutes or less. The guard's all-open sweep
 (schedule, or a manual run without `pr_number`) has its own repository-wide
 group and 45 minutes; it is neither a pull-request nor a push run. The full-stack E2E job in PR CI
 therefore never brings the stack up, not with `ci:full` and not for a pull
 request into `main`; it only records `mode=none` or verifies a paired
-attestation. Full-stack E2E is called from PR CI after Build and test succeed,
+attestation. Full-stack E2E is called from PR CI after the three parts of Build and test succeed,
 so it cannot start while unit tests are still queued. The long runs (the stack,
 paired runs) start only by hand, by `repository_dispatch` or on a schedule; see
 [Starting the long runs by hand](#starting-the-long-runs-by-hand).
@@ -905,7 +917,7 @@ The full-stack harness under `e2e-stack/` runs the real frontend, API, and
 Postgres together (external providers are mocked). Unlike the visual-regression
 gate under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
 above, which answers the API itself — this harness runs the real API and is
-called from PR CI after Build and test succeed. Draft pull requests run the job after Build and test. GitHub
+called from PR CI after the three parts of Build and test succeed. Draft pull requests run the job after them. GitHub
 also holds fork runs from external contributors as `action_required`. Ready
 does not start CI. After a
 fresh A38 enforce pass on
@@ -1106,7 +1118,7 @@ the new shared run publishes, or in the reconcile), a run that did not succeed,
 such as one cancelled here or one where only the lint job failed, is rerun as a
 whole, so `Build and test` runs again and `Full-stack E2E` reads the current
 status. Rerunning only `Full-stack E2E` would be skipped behind a cancelled or
-failed `Build and test` (a skipped check counts as passing), and rerunning only
+failed part of `Build and test` (a skipped check counts as passing), and rerunning only
 the failed and cancelled jobs would keep a `Full-stack E2E` success from before
 the invalidation. Only a successful run gets its single `Full-stack E2E` job
 rerun. The pull request's own new run is left alone: its `Full-stack E2E` job has

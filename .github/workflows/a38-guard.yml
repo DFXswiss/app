@@ -19,6 +19,7 @@ on:
     workflows:
       - a38 pr event
       - PR CI
+      - Visual regression
     types: [completed]
 
   issue_comment:
@@ -56,8 +57,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Event runs are started by pull requests (through a38 pr event, at most 1 minute), comments
-    # and PR CI: waiting plus running must stay under 10 minutes, so the limit is 4 (at most 4
-    # waiting behind one run of the same head, plus 4 running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
+    # and the completion of PR CI and Visual regression: waiting plus running must stay under
+    # 10 minutes, so the limit is 4 (at most 4 waiting behind one run of the same head, plus 4
+    # running; a pass takes under 2 minutes). The sweep is neither a pull-request nor a push run
     # and reconciles every open pull request, so it keeps the standard's 45 minutes.
     timeout-minutes: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && 45 || 4 }}
     steps:
