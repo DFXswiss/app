@@ -635,7 +635,8 @@ test.describe('Passkey wallet', () => {
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
       const notice = page.getByTestId('passkey-send-confirmed-error');
-      await expect(notice).toContainText('Broadcast failed');
+      await expect(notice).toContainText('The payment was not sent. Please start it again.');
+      await expect(notice).not.toContainText('BroadcastFailed');
       await expect(notice).not.toContainText('Nothing was sent');
       await expect(notice).not.toContainText('The payment could not be prepared');
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
@@ -645,7 +646,11 @@ test.describe('Passkey wallet', () => {
 
     for (const submit of [
       { mode: 'submit-unknown', title: 'The payment may have been sent.', detail: 'Try again submits this same payment again.' },
-      { mode: 'submit-refused', title: 'The payment was refused.', detail: 'PrepareExpired' },
+      {
+        mode: 'submit-refused',
+        title: 'The payment was refused.',
+        detail: 'This payment has expired. Nothing was sent. Please start it again.',
+      },
     ] as const) {
       test(`offers Try again of the signed payment after ${submit.mode} at ${viewport.width}×${viewport.height}`, async ({
         page,

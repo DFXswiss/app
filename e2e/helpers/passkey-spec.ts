@@ -551,13 +551,16 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
         change: 0,
       });
       if (!accepted) throw new Error('Payment cancelled');
-      if (next === 'confirmed-error') throw new Error('Broadcast failed');
+      // wallet-api's answers as @dfx.swiss/core raises them: the code, and the message repeating it.
+      if (next === 'confirmed-error') {
+        throw Object.assign(new Error('BroadcastFailed'), { statusCode: 502, code: 'BroadcastFailed' });
+      }
       // The shape of a BitcoinSubmitError after signing: its documented code and, when refused, wallet-api's answer.
       if (next === 'submit-unknown') throw Object.assign(new Error('submit failed'), { code: 'submit-unknown' });
       if (next === 'submit-refused') {
         throw Object.assign(new Error('wallet-api refused the transaction'), {
           code: 'submit-refused',
-          cause: new Error('PrepareExpired'),
+          cause: Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }),
         });
       }
       if (next === 'sending') return new Promise(() => undefined);
