@@ -13,6 +13,7 @@ const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unkno
 const mockAuthCreated = jest.fn((_deps: unknown) => undefined);
 const mockCeremoniesCreated = jest.fn((_env: unknown) => undefined);
 const mockSendCreated = jest.fn((_deps: unknown) => undefined);
+const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 
@@ -35,6 +36,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return { deps };
   },
   walletApiBitcoinNetwork: (env: unknown) => mockNetwork(env),
+  WALLET_API_BITCOIN_BLOCKCHAINS: { mainnet: 'Bitcoin', testnet4: 'BitcoinTestnet4', regtest: 'BitcoinRegtest' },
+  ImportedWallets: function ImportedWallets(deps: unknown, session: unknown) {
+    mockImportsCreated(deps, session);
+    return { imported: true };
+  },
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -152,6 +158,7 @@ describe('createWalletClient', () => {
       credentialId: 'cred-1',
       keys,
       bitcoinNetwork: 'regtest',
+      imports: { imported: true },
     });
     await expect(client.register('My wallet')).resolves.toEqual({
       token: 'register-token',
@@ -219,11 +226,39 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
 
     const login = await client.login();
-    expect(login).toEqual({ token: 'login-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
+    expect(login).toEqual({
+      token: 'login-token',
+      credentialId: undefined,
+      keys,
+      bitcoinNetwork: 'regtest',
+      imports: { imported: true },
+    });
     expect(login.credentialId).toBeUndefined();
     const register = await client.register('My wallet');
-    expect(register).toEqual({ token: 'register-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
+    expect(register).toEqual({
+      token: 'register-token',
+      credentialId: undefined,
+      keys,
+      bitcoinNetwork: 'regtest',
+      imports: { imported: true },
+    });
     expect(register.credentialId).toBeUndefined();
+  });
+
+  it('opens the imported wallets of an unlocked session with its account and the passkey slot key (M-03 part B)', async () => {
+    const slotKey = { kind: 'passkey-prf', credentialId: 'c2xvdA', walletAccountId: 'account-1', key: {} };
+    mockAuth.login.mockResolvedValue({ token: 'login-token', accountId: 'account-1', keys, state: 'unlocked', slotKey });
+    const client = createWalletClient();
+
+    const login = await client.login();
+    expect(login.slotCredentialId).toBe('c2xvdA');
+    expect(mockImportsCreated).toHaveBeenCalledWith(
+      expect.objectContaining({ blockchain: 'BitcoinRegtest', bitcoinNetwork: 'regtest', env: 'stg' }),
+      { token: 'login-token', walletAccountId: 'account-1', slotKey },
+    );
+    const opened = { keys: { opened: true } } as never;
+    client.importSend(login, opened);
+    expect(mockSendCreated).toHaveBeenLastCalledWith(expect.objectContaining({ keys: { opened: true }, token: 'login-token' }));
   });
 
   it('leaves the credential id unset when the answer carries an empty or non-string id', async () => {
@@ -236,6 +271,7 @@ describe('createWalletClient', () => {
       credentialId: undefined,
       keys,
       bitcoinNetwork: 'regtest',
+      imports: { imported: true },
     });
     await expect(client.register('My wallet')).resolves.toEqual({
       token: 'register-token',

@@ -125,6 +125,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // Imported seeds (M-03 part B): pure local checks of recovery words and the list of script types; no connection.
+    'IMPORT_SCRIPT_TYPES',
+    'normalizeImportMnemonic',
+    'suggestBip39Words',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   'hooks/navigation.hook': new Set(['useNavigation']),
@@ -163,6 +167,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'PasskeyCeremonies',
       'WalletApiAuth',
       'walletApiBitcoinNetwork',
+      // Imported seeds (M-03 part B) on the same WalletApi, and the blockchain id of the network for it.
+      'ImportedWallets',
+      'WALLET_API_BITCOIN_BLOCKCHAINS',
     ]),
   },
   'passkey-dfx-account.ts': {

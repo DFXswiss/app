@@ -11,6 +11,23 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ importSend: () => ({ send: mockSend }) }),
 }));
+// The package's checks of recovery words are tested in DFXswiss/packages; here a stand-in with the same codes.
+jest.mock('@dfx.swiss/wallet', () => ({
+  IMPORT_SCRIPT_TYPES: ['wpkh', 'tr', 'sh-wpkh', 'pkh'],
+  suggestBip39Words: (prefix: string) => ['ability', 'able', 'about', 'above'].filter((word) => word.startsWith(prefix)),
+  normalizeImportMnemonic: (input: string) => {
+    const words = input.trim().split(/\s+/);
+    const fail = (code: string, wordIndex?: number) => {
+      throw Object.assign(new Error(code), { code, wordIndex });
+    };
+    if (![12, 15, 18, 21, 24].includes(words.length)) fail('mnemonic-word-count');
+    const unknown = words.indexOf('bitcoin');
+    if (unknown >= 0) fail('mnemonic-unknown-word', unknown);
+    if (words.every((word) => word === 'abandon')) fail('mnemonic-checksum');
+    if (words[0] === 'electrum') fail('mnemonic-electrum');
+    return { mnemonic: words.join(' '), language: 'english', wordCount: words.length, electrumLike: words[1] === 'zoo' };
+  },
+}));
 
 import PasskeyImportsSheet, {
   btcToSats,
@@ -83,6 +100,10 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('Word 12 is not a recovery word.')).toBeTruthy();
     fireEvent.change(words, { target: { value: 'abandon '.repeat(12) } });
     expect(screen.getByText('These words do not fit together. Check each word and its order.')).toBeTruthy();
+    fireEvent.change(words, { target: { value: `electrum ${'abandon '.repeat(11)}` } });
+    expect(screen.getByText('These are Electrum recovery words. Only BIP39 recovery words can be added.')).toBeTruthy();
+    fireEvent.change(words, { target: { value: `abandon zoo ${'abandon '.repeat(10)}` } });
+    expect(screen.getByText(/could also come from Electrum/)).toBeTruthy();
     fireEvent.change(words, { target: { value: ABANDON } });
     expect(screen.getByText('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')).toBeTruthy();
     expect(screen.getByText('Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.')).toBeTruthy();

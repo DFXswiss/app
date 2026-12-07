@@ -261,13 +261,8 @@ function AddImport(props: {
     'mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!check.ok || !nameOk) return;
-        void props.onAdd({ mnemonic: words, passphrase: withPassphrase ? passphrase : '', name });
-      }}
-    >
+    // No form element: a form loads from its URL (wallet client rule); the Add button submits.
+    <div>
       <label className="block text-sm font-semibold">
         {t('Recovery words')}
         <textarea
@@ -355,14 +350,15 @@ function AddImport(props: {
           {t('Cancel')}
         </button>
         <button
-          type="submit"
+          type="button"
           className="min-h-[52px] rounded-[12px] bg-dfxBlue-800 px-4 font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
           disabled={props.busy || !check.ok || !nameOk}
+          onClick={() => void props.onAdd({ mnemonic: words, passphrase: withPassphrase ? passphrase : '', name })}
         >
           {t('Add')}
         </button>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -584,12 +580,7 @@ function ImportDetail(props: {
           </div>
         </div>
       ) : (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
+        <div>
           <label className="mt-2 block text-sm">
             {t('Recipient address')}
             <input className={field} value={destination} onChange={(event) => setDestination(event.target.value)} />
@@ -604,13 +595,14 @@ function ImportDetail(props: {
             />
           </label>
           <button
-            type="submit"
+            type="button"
             className={`${button} mt-3 w-full`}
             disabled={busy || !destination.trim() || btcToSats(amount) === undefined}
+            onClick={() => void send()}
           >
             {t('Review payment')}
           </button>
-        </form>
+        </div>
       )}
 
       <h4 className="mt-5 text-sm font-semibold">{t('Recovery words')}</h4>
