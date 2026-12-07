@@ -88,7 +88,7 @@ async function passkeyOnDevice(page: Page): Promise<void> {
 
 async function openWallet(page: Page): Promise<void> {
   await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
-  await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
 }
 
 async function confirmAndReveal(page: Page): Promise<void> {
