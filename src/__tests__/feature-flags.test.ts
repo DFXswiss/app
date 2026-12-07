@@ -55,7 +55,6 @@ describe('featureEnvironment', () => {
   it.each([
     [undefined, 'development'],
     ['', 'test'],
-    [undefined, undefined],
   ])('treats a run without an environment (%p) and NODE_ENV %p as local', (value, nodeEnv) => {
     expect(featureEnvironment(value, nodeEnv)).toBe('loc');
   });
@@ -63,6 +62,17 @@ describe('featureEnvironment', () => {
   it('reads NODE_ENV when it is not given', () => {
     expect(process.env.NODE_ENV).toBe('test');
     expect(featureEnvironment(undefined)).toBe('loc');
+  });
+
+  it('treats a run without an environment and without NODE_ENV as local', () => {
+    const env = process.env as Record<string, string | undefined>;
+    const nodeEnv = env.NODE_ENV;
+    delete env.NODE_ENV;
+    try {
+      expect(featureEnvironment(undefined)).toBe('loc');
+    } finally {
+      env.NODE_ENV = nodeEnv;
+    }
   });
 
   it.each(['prod', 'production', 'DEV', 'toString', '__proto__', 'hasOwnProperty'])(
