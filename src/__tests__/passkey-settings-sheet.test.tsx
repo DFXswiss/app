@@ -1,7 +1,9 @@
 const mockChangeLanguage = jest.fn();
+// The API may answer a language without a foreign name; the sheet then shows its name.
 const LANGUAGES = [
-  { id: 1, symbol: 'DE', foreignName: 'Deutsch' },
-  { id: 2, symbol: 'EN', foreignName: 'English' },
+  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
+  { id: 2, symbol: 'EN', name: 'English', foreignName: 'English' },
+  { id: 3, symbol: 'IT', name: 'Italian', foreignName: '' },
 ];
 
 jest.mock('../contexts/settings.context', () => ({
@@ -44,6 +46,7 @@ describe('PasskeySettingsSheet', () => {
     expect(german).toHaveAttribute('aria-pressed', 'false');
     expect(german).toHaveAttribute('lang', 'de');
     expect(within(group).getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'Italian' })).toHaveAttribute('lang', 'it');
     fireEvent.click(german);
     expect(mockChangeLanguage).toHaveBeenCalledWith(LANGUAGES[0]);
   });
