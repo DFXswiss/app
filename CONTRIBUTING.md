@@ -96,9 +96,10 @@ Every pull request targets `develop`. The branches have these roles:
 A release goes `develop` → `staging` → `main`. `.github/workflows/auto-release-pr.yaml`
 opens the release pull request `Release: develop -> staging` after a push to
 `develop` and `Release: staging -> main` after a push to `staging`, unless one is
-already open. People merge both release pull requests. The workflow opens them
+already open. An AI agent may merge `Release: develop -> staging` under the
+conditions below; only a person merges `Release: staging -> main`. The workflow opens them
 with `GITHUB_TOKEN`, and GitHub starts no workflow for a pull request opened that
-way: a person closes and reopens a new release pull request once to start its
+way: whoever merges a new release pull request closes and reopens it once to start its
 checks. Without that, `Release: develop -> staging` only gets checks at the next
 merge into `develop`, and `Release: staging -> main` not before the next release,
 because its head moves only then. Dispatching `pr.yml` by hand is not enough:
@@ -107,13 +108,31 @@ into `staging` unless its head is this repository's `develop`, and a pull reques
 into `main` unless its head is this repository's `staging` (check name
 `Release source branch`, `.github/workflows/release-source-branch.yml`).
 
-An AI agent may merge its own pull request into `develop` without a human
-review once the pull request has passed the reviews this file requires on its
-current head (see [A38](#a38)) and every CI check on that head is green. Where the A38 guard
-asks for an approval on the current head (it does so, for example, for a pull
-request that changes a workflow under `.github/workflows/`), a person with
-write access gives that approval before the agent merges. Release pull requests
-into `staging` and `main` are merged by people only.
+An AI agent may merge its own pull request into `develop`, and the release pull
+request `Release: develop -> staging`, without a human review once every
+condition holds on the current head of that pull request:
+
+- the first and the second review comment (see [A38](#a38)) name exactly that
+  head and report no blocking defect; this holds for the release pull request
+  into `staging` as well, although the A38 guard does not enforce there;
+- the A38 report is posted where this file requires one, and where the A38 guard
+  applies to the target branch, the guard has set the pull request ready;
+- every required check is green: a check that is red, ends in an error, is
+  cancelled or is absent is not green;
+- every commit is signed and verified by GitHub;
+- GitHub reports the pull request as mergeable, without a conflict;
+- no review comment is left unanswered and no person has requested changes.
+
+Where the A38 guard asks for an approval on the current head (it does so, for
+example, for a pull request that changes a workflow under `.github/workflows/`),
+a person with write access gives that approval before the agent merges; the agent
+never approves its own pull request. Right before the merge the agent checks every
+condition again on the current head, merges with one explicit merge at exactly that
+head (`head_sha`, `--match-head-commit`), never with the auto-merge switch, and then
+checks that the merge commit is on the target branch. If a condition cannot be met,
+it does not merge and reports what is missing. An agent never merges into `main`:
+`main` is production, and only a person merges into it, including
+`Release: staging -> main`.
 
 A release pull request into `staging` or `main` runs the full PR CI suite: the
 whole Jest suite, lint, Markdown format, `build:dev`, `widget:dev` and the

@@ -15,8 +15,9 @@ Open every pull request against `develop`.
 | `main`    | Production; only the release pull request from `staging`        | PRD ([app.dfx.swiss](https://app.dfx.swiss))                                                                  |
 
 A release goes `develop` → `staging` → `main`: a release pull request `develop` → `staging`, then a release pull
-request `staging` → `main`. People merge both. The binding rules, including when an AI agent may merge into `develop`,
-are in [CONTRIBUTING.md](CONTRIBUTING.md#branches-and-releases).
+request `staging` → `main`. An AI agent may merge into `develop` and the release pull request `develop` → `staging`
+once every condition holds on its current head; only a person merges into `main`. The binding rules are in
+[CONTRIBUTING.md](CONTRIBUTING.md#branches-and-releases).
 
 ## Where wallet logic lives
 

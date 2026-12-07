@@ -1,9 +1,11 @@
 # Opens the release pull requests of the branch flow develop -> staging -> main:
 # a push to develop opens "Release: develop -> staging", a push to staging opens
-# "Release: staging -> main". People merge both release pull requests.
+# "Release: staging -> main". An AI agent may merge "Release: develop -> staging"
+# once every condition of CONTRIBUTING.md (Branches and releases) holds on its
+# head; only a person merges "Release: staging -> main".
 # A pull request opened with GITHUB_TOKEN starts no workflow, so its checks
-# (PR CI, Release source branch) only run after a person closes and reopens it,
-# or after a later push to its head branch.
+# (PR CI, Release source branch) only run after whoever merges it closes and
+# reopens it, or after a later push to its head branch.
 
 name: Auto Release PR
 
@@ -85,9 +87,9 @@ jobs:
           BASE_BRANCH: ${{ steps.target.outputs.base }}
         run: |
           if [ "$BASE_BRANCH" = main ]; then
-            goal='Approve and merge when ready for production'
+            goal='A person approves and merges when ready for production; an agent never merges into main'
           else
-            goal='Approve and merge when ready for the release to main'
+            goal='Merge when every condition of CONTRIBUTING.md (Branches and releases) holds on the head; an agent may merge'
           fi
 
           printf '%s\n' \
