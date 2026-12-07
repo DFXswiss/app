@@ -44,6 +44,10 @@ import {
   walletPage,
 } from './helpers/passkey-spec';
 
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
+
 installPasskeySpecHooks();
 
 test.describe('Passkey wallet', () => {
