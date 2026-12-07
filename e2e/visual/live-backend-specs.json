@@ -131,5 +131,17 @@
     "file": "trading-flows.spec.ts",
     "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
   },
-  { "file": "user-flows.spec.ts", "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)." }
+  { "file": "user-flows.spec.ts", "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)." },
+  {
+    "file": "compliance-csv-lists.spec.ts",
+    "reason": "Signs in with the admin seed of the local API (reads the API repository's .env)."
+  },
+  {
+    "file": "error-screen.spec.ts",
+    "reason": "Opens the error screen against the local API; with the closed API port of the gate the app throws on its own API calls."
+  },
+  {
+    "file": "unknown-recipient.spec.ts",
+    "reason": "Runs against the local API, which answers the unknown recipient with 404."
+  }
 ]
