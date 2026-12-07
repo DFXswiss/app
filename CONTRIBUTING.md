@@ -93,8 +93,8 @@ autonomous work of AI agents. Its binding core:
 
 The other sections of this file stay in force. Where they differ from this rule, in particular
 [Releases into main](#releases-into-main) and [Staging](#staging) (the direction of the branch flow and when to merge
-into `staging`), the existing wording applies until the owner decides: until then an agent merges neither into
-`staging` nor into `main` itself; it stops and reports, and a person merges.
+into `staging`), the existing wording applies until the owner decides. In addition, until then an agent merges neither
+into `staging` nor into `main` itself; it stops and reports, and a person merges.
 
 ### Feature configuration
 
