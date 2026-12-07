@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './visual/fixtures';
 
 // Utils.isJwt rejects "="
 function handbookJwt(): string {
@@ -10,7 +10,8 @@ test('KYC wallet mismatch names the requested address and shows Logout', async (
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== '127.0.0.1' || url.port !== '9') {
-      await route.continue();
+      // fallback, not continue: the gate fixture answers pictures of other hosts from their copies.
+      await route.fallback();
       return;
     }
 

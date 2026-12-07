@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
 // The open passkey session of the app (src/components/home/wallet/passkey-session.ts).
 type OpenPasskeySession = { token: string; credentialId: string; bitcoinNetwork: 'mainnet' | 'testnet4' | 'regtest' };

@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
@@ -199,7 +199,7 @@ async function confirm(page: Page): Promise<void> {
 }
 
 async function shot(page: Page, name: string): Promise<void> {
-  await expect(page).toHaveScreenshot(name, { fullPage: true, maxDiffPixels: 5000 });
+  await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
 test.describe('Staff hardware-key gate', () => {

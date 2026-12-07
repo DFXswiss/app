@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 
 // A value jwt-decode cannot read is removed on boot. The expiry is in the future. The signature is not checked.
 function adminToken(): string {
