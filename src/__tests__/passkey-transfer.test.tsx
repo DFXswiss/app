@@ -1,10 +1,13 @@
 const mockCopy = jest.fn();
 let mockIsCopying = false;
 const mockShownQr: string[] = [];
+// Texts a test wants to see in another language; every other text passes through.
+const mockTranslations = new Map<string, string>();
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      mockTranslations.get(text) ??
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
@@ -2680,6 +2683,18 @@ describe('PasskeySendPanel after a failed submit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('translates the reason of a refused submit like the rest of the notice', async () => {
+    const expired = 'This payment has expired. Nothing was sent. Please start it again.';
+    mockTranslations.set(expired, 'Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.');
+    try {
+      const { notice } = await failAfterConfirm(submitError('submit-refused', coded('PrepareExpired', 410)), jest.fn());
+      expect(notice).toHaveTextContent('Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.');
+      expect(notice).not.toHaveTextContent(expired);
+    } finally {
+      mockTranslations.clear();
+    }
   });
 
   it('hands the send-everything payment to the resubmit as it was confirmed', async () => {

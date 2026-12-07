@@ -804,6 +804,11 @@ export function PasskeySendPanel({
   const { translate, locale } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  // The reason of a refused submit is a text of the code table, translated like the rest of the notice.
+  const translatedRefusal = (failure: unknown): string | undefined => {
+    const reason = refusalDetail(failure);
+    return reason === undefined ? undefined : t(reason);
+  };
   const sendPageStep = useSendPageStep();
   const reportSendStep = sendPageStep?.report;
   const setSendBack = sendPageStep?.setBack;
@@ -1383,7 +1388,7 @@ export function PasskeySendPanel({
             testId="passkey-send-confirmed-error"
             title={t(sendError as string)}
             hint={failureCode === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
-            extra={failureCode === 'submit-refused' ? refusalDetail(submitFailure) : undefined}
+            extra={failureCode === 'submit-refused' ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}
         {review ? (
