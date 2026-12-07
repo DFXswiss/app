@@ -103,7 +103,7 @@ const summary: PartnerCommissionSummary = {
       date: DATE,
       customerAddress: '0xcharged',
       transactionId: 210,
-      amount: 0.001,
+      amount: 0.00118,
       asset: 'BTC',
       amountChf: 103.12,
       amountEur: 110,
@@ -188,7 +188,7 @@ describe('PartnerCustomerOverview', () => {
     expect(screen.getByText('EUR 21.00')).toBeInTheDocument();
     expect(screen.getByText('Referral credit payout')).toBeInTheDocument();
     expect(screen.getByText('0xcharged', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.getByText('0.001 BTC')).toBeInTheDocument();
+    expect(screen.getByText('0.00118 BTC')).toBeInTheDocument();
     expect(screen.getByText('Created')).toBeInTheDocument();
     expect(screen.getByText('Complete')).toBeInTheDocument();
   });
@@ -294,7 +294,11 @@ describe('PartnerCustomerOverview', () => {
 
   it('shows a customer without buys and with a commission', async () => {
     mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
-    mockGetCustomer.mockResolvedValue({ ...detail, transactions: [] });
+    mockGetCustomer.mockResolvedValue({
+      ...detail,
+      transactions: [],
+      commissions: [...detail.commissions, { id: 3, date: DATE, amount: 0.5, state: PartnerCommissionState.FAILED }],
+    });
 
     renderOverview();
     const item = await waitFor(() => customerItem('0xcharged'));
@@ -302,6 +306,11 @@ describe('PartnerCustomerOverview', () => {
 
     expect(await within(item).findByText('No buys yet.')).toBeInTheDocument();
     expect(within(item).getByText('CHF 103.12')).toBeInTheDocument();
+    expect(within(item).getByText('0.00118 BTC')).toBeInTheDocument();
+    // An amount without its asset, and a commission without a CHF value.
+    expect(within(item).getByText('0.5')).toBeInTheDocument();
+    expect(within(item).getByText('-')).toBeInTheDocument();
+    expect(within(item).getByText('Failed')).toBeInTheDocument();
   });
 
   it('reports failed details of a customer', async () => {

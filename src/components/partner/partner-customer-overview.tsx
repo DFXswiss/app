@@ -144,8 +144,11 @@ export function PartnerCustomerOverview({
     }
   }
 
+  // Up to eight decimals: a commission paid in crypto is often far below one unit.
   function amountText(amount?: number, asset?: string): string {
-    return amount != null ? `${formatCurrency(amount, 0, 8)} ${asset ?? ''}`.trim() : '-';
+    if (amount == null) return '-';
+    const value = amount.toLocaleString('de-CH', { maximumFractionDigits: 8 });
+    return asset ? `${value} ${asset}` : value;
   }
 
   function chfText(amount?: number): string {
