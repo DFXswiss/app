@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from './visual/fixtures';
+import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
   DESK_RECEIVED,
   DESK_SENT,
@@ -14,14 +14,16 @@ import {
 } from './helpers/passkey-wallet';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
-// Handbook baselines of the passkey wallet states that passkey-login.spec.ts and wallet-entry.spec.ts do
-// not show: the send flow after the input, the transaction page, the hand-off pages, the chart, history
-// and sheet states, the frame note and the entry states of another host and a copied link. Every state
-// is listed in e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see
-// helpers/passkey-wallet.ts); these shots do not prove a signature, a wallet-api answer or a broadcast.
+// Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts
+// do not show: the entry states of another host, a copied link, a seed mismatch and a framing page; the chart,
+// address and history states of the home card; the receive page with several families and the reused-address
+// hint; sending without Bitcoin and without fee estimates; a payment that wallet-api prepares as a real PSBT the
+// SDK verifies and signs (preparing, review, sent, already submitted); the sheet states while an action runs or
+// after it failed; and the transaction page. Every state is listed in e2e/visual/passkey-catalog.json. The
+// wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do not prove a signature, a
+// wallet-api answer or a broadcast.
 
 const MOBILE = { width: 390, height: 844 };
-const SEND_PAGE = 'Send Bitcoin to an address';
 
 type DeskWindow = { __deskGetMode?: 'hold' | 'fail' };
 
@@ -36,24 +38,39 @@ async function openWallet(page: Page, options: DeskRouteOptions = {}): Promise<v
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
 }
 
+// The wallet with its Bitcoin account answered: the history shows the fixture's received payment.
 async function openLoadedWallet(page: Page, options: DeskRouteOptions = {}): Promise<void> {
   await openWallet(page, options);
-  await expect(page.getByTestId('passkey-chart')).toBeVisible();
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
 }
 
-function region(page: Page, title: string) {
+// "Show wallet" opens the card: the chart and the wallet details appear only then.
+async function expandWallet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Show wallet' }).first().click();
+  await expect(page.getByRole('button', { name: 'Hide wallet' }).first()).toBeVisible();
+}
+
+function region(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
 }
 
-async function openSendForm(page: Page, choice: RegExp = /Send Bitcoin to an address/): Promise<void> {
+// Send opens the camera page; "Enter" takes the address, Continue opens the amount.
+async function openSendAmount(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await region(page, 'Send').getByRole('button', { name: choice }).click();
+  await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Enter address' });
+  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(SEND_DESTINATION);
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  const amount = page.getByTestId('passkey-send-amount');
+  await expect(amount).toBeVisible();
+  return amount;
 }
 
-async function fillPayment(page: Page, title = SEND_PAGE): Promise<void> {
-  const send = region(page, title);
-  await send.getByLabel('Destination').fill(SEND_DESTINATION);
-  await send.getByLabel('Amount (sats)').fill(String(SEND_AMOUNT));
+// The amount of the fixture payment, then Continue: the app asks wallet-api to prepare it.
+async function preparePayment(page: Page): Promise<void> {
+  const amount = await openSendAmount(page);
+  await amount.getByLabel('Amount (sats)').fill(String(SEND_AMOUNT));
+  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
 }
 
 // An in-app navigation, as a click on a link inside the app makes it: the wallet stays unlocked.
@@ -142,14 +159,16 @@ test.describe('Passkey wallet home states', () => {
     await openDesk(page, 'unlocked', true);
     await overrideAccount(page);
     await registerThroughGuidance(page);
+    await expandWallet(page);
     await expect(page.getByTestId('passkey-chart-skeleton')).toBeVisible();
     await shot(page, 'passkey-home-loading.png');
   });
 
   test('shows the Bitcoin price chart of an empty wallet', async ({ page }) => {
     await openWallet(page, { account: { empty: true } });
-    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
     await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
     await shot(page, 'passkey-home-empty-price.png');
   });
 
@@ -162,6 +181,8 @@ test.describe('Passkey wallet home states', () => {
 
   test('shows another chart period', async ({ page }) => {
     await openLoadedWallet(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart')).toBeVisible();
     await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '1M' }).click();
     await expect(page.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('passkey-chart')).toBeVisible();
@@ -170,7 +191,7 @@ test.describe('Passkey wallet home states', () => {
 
   test('shows the reused-address hint when every address is used', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
-    await page.getByRole('button', { name: 'Show wallet' }).first().click();
+    await expandWallet(page);
     await expect(page.getByTestId('passkey-address-reuse')).toBeVisible();
     await shot(page, 'passkey-home-address-reuse.png');
   });
@@ -178,7 +199,7 @@ test.describe('Passkey wallet home states', () => {
   test('shows the copied-address toast', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openLoadedWallet(page);
-    await page.getByRole('button', { name: 'Show wallet' }).first().click();
+    await expandWallet(page);
     await page.getByRole('button', { name: /^Copy address/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     await shot(page, 'passkey-home-address-copied.png');
@@ -195,147 +216,68 @@ test.describe('Passkey wallet home states', () => {
   });
 });
 
-test.describe('Passkey wallet page states', () => {
+test.describe('Passkey receive and send states', () => {
   test('shows the receive page with several families before and after a choice', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: true, evm: true, spark: false } } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await region(page, 'Receive')
-      .getByRole('button', { name: /Receive Bitcoin to my address/ })
-      .click();
-    const receive = region(page, 'Receive Bitcoin to my address');
+    const receive = region(page, 'Receive');
     await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toBeVisible();
     await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
     await shot(page, 'passkey-receive-choose.png');
     await receive.getByRole('button', { name: 'EVM', exact: true }).click();
-    await expect(page.getByTestId('passkey-receive-address')).toHaveText(/^0x[0-9a-fA-F]{40}$/);
+    await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
     await shot(page, 'passkey-receive-evm.png');
   });
 
   test('shows the reused-address hint on the receive page', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await region(page, 'Receive')
-      .getByRole('button', { name: /Receive Bitcoin to my address/ })
-      .click();
     await expect(page.getByTestId('passkey-receive-reuse')).toBeVisible();
     await shot(page, 'passkey-receive-reuse.png');
   });
 
-  test('shows the buy hand-off while it connects and after it failed', async ({ page }) => {
-    await openLoadedWallet(page);
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/v1/auth/**', async (route) => {
-      await held;
-      await fulfillJson(route, { statusCode: 503, message: 'The DFX API is not available.' }, 503);
-    });
-    await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await region(page, 'Receive')
-      .getByRole('button', { name: /Buy with a bank transfer/ })
-      .click();
-    await expect(page.getByText('Connecting to your DFX account…', { exact: true })).toBeVisible();
-    await shot(page, 'passkey-handoff-buy-pending.png');
-    release();
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await shot(page, 'passkey-handoff-buy-failed.png');
-  });
-
-  test('shows the sell hand-off after it failed', async ({ page }) => {
-    await openLoadedWallet(page);
-    await page.route('**/v1/auth/**', (route) =>
-      fulfillJson(route, { statusCode: 503, message: 'The DFX API is not available.' }, 503),
-    );
-    await openSendForm(page, /Sell to my bank account/);
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await shot(page, 'passkey-handoff-sell-failed.png');
-  });
-
-  test('shows the pay page', async ({ page }) => {
-    await openLoadedWallet(page);
-    await openSendForm(page, /^Pay/);
-    await expect(region(page, 'Pay').getByLabel('Destination')).toBeVisible();
-    await expect(region(page, 'Pay').getByRole('button', { name: /Normal/ })).toContainText('2 sat/vB');
-    await shot(page, 'passkey-send-pay.png');
-  });
-
   test('shows that sending is not available without Bitcoin', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
-    await openSendForm(page);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText('Sending is not available for this wallet yet.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-unavailable.png');
   });
 
-  test('shows the send form without fee estimates', async ({ page }) => {
+  test('shows the amount without fee estimates', async ({ page }) => {
     await openLoadedWallet(page, { feesFail: true });
-    await openSendForm(page);
-    await expect(page.getByText('Fee estimates are not available.', { exact: true })).toBeVisible();
+    const amount = await openSendAmount(page);
+    await expect(amount.getByText('Fee estimates are not available.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-fees-failed.png');
   });
 
-  test('shows the filled send form and the send-everything choice', async ({ page }) => {
-    await openLoadedWallet(page);
-    await openSendForm(page);
-    await fillPayment(page);
-    await expect(page.getByRole('button', { name: 'Review payment' })).toBeEnabled();
-    await shot(page, 'passkey-send-filled.png');
-    await page.getByLabel('Send everything').check();
-    await expect(page.getByLabel('Amount (sats)')).toBeDisabled();
-    await shot(page, 'passkey-send-max.png');
-  });
-});
-
-test.describe('Passkey send flow', () => {
   test('shows the payment while wallet-api prepares it', async ({ page }) => {
     await openLoadedWallet(page);
     await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/prepare', () => undefined);
-    await openSendForm(page);
-    await fillPayment(page);
-    await page.getByRole('button', { name: 'Review payment' }).click();
-    await expect(page.getByRole('button', { name: 'Preparing the payment…' })).toBeVisible();
+    await preparePayment(page);
+    const amount = page.getByTestId('passkey-send-amount');
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toHaveAttribute('aria-busy', 'true');
+    await expect(amount.getByRole('button', { name: 'Send everything' })).toBeDisabled();
     await shot(page, 'passkey-send-preparing.png');
   });
 
-  test('shows the review, the submitting payment and the success', async ({ page }) => {
+  test('shows the review of a prepared PSBT and the sent payment', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'ok' });
-    await openSendForm(page);
-    await fillPayment(page);
-    await page.getByRole('button', { name: 'Review payment' }).click();
-    await expect(page.getByTestId('passkey-send-review')).toBeVisible();
+    await preparePayment(page);
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review).toBeVisible();
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
     await shot(page, 'passkey-send-review.png');
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByTestId('passkey-send-done')).toBeVisible();
-    await expect(page.getByText('Payment submitted.', { exact: true })).toBeVisible();
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-done.png');
-  });
-
-  test('shows the payment while it is sent', async ({ page }) => {
-    await openLoadedWallet(page, { prepare: true, submit: 'hold' });
-    await openSendForm(page);
-    await fillPayment(page);
-    await page.getByRole('button', { name: 'Review payment' }).click();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByRole('button', { name: 'Sending…' })).toBeDisabled();
-    await shot(page, 'passkey-send-submitting.png');
   });
 
   test('shows a payment that was already submitted', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'already' });
-    await openSendForm(page);
-    await fillPayment(page);
-    await page.getByRole('button', { name: 'Review payment' }).click();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await preparePayment(page);
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('This payment was already submitted.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-already.png');
-  });
-
-  test('shows the refused payment on the form', async ({ page }) => {
-    await openLoadedWallet(page, { prepare: true, submit: 'refused' });
-    await openSendForm(page);
-    await fillPayment(page);
-    await page.getByRole('button', { name: 'Review payment' }).click();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(region(page, SEND_PAGE).getByRole('alert')).toBeVisible();
-    await shot(page, 'passkey-send-refused.png');
   });
 });
 

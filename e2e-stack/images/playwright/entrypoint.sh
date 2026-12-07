@@ -1,6 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Every canonical tests container gets its own synthetic Swiss IBAN pair. The clearing number
+# 00000 cannot identify a bank; the remaining digits are generated independently for each value.
+# Keep the values on stdout only long enough for read to capture them, and never log them.
+read -r TEST_IBAN TEST_COUNTERPARTY_IBAN < <(
+  node <<'NODE'
+const { randomInt } = require('node:crypto');
+
+function createTestIban() {
+  const body = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checksum = 98n - (BigInt(`${body}121700`) % 97n);
+  return `CH${checksum.toString().padStart(2, '0')}${body}`;
+}
+
+const iban = createTestIban();
+let counterpartyIban;
+do {
+  counterpartyIban = createTestIban();
+} while (counterpartyIban === iban);
+
+process.stdout.write(`${iban} ${counterpartyIban}\n`);
+NODE
+)
+export TEST_IBAN TEST_COUNTERPARTY_IBAN
+
 # The API's Config.url() hardcodes http://localhost:<port> for Environment.LOC, assuming
 # frontend and API share one machine. In this multi-container harness that is false, so browser
 # calls to localhost would miss the API. This script forwards local port 3000 to the real api

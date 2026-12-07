@@ -2,7 +2,8 @@ import { expect, type Page, type Route } from '@playwright/test';
 import * as bitcoin from 'bitcoinjs-lib';
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 
-// Fixtures of the passkey wallet screenshots (passkey-login.spec.ts, passkey-wallet-states.spec.ts).
+// Fixtures of the passkey wallet state screenshots (passkey-wallet-states.spec.ts; passkey-login.spec.ts and
+// passkey-wallet.spec.ts use helpers/passkey-spec.ts).
 // Bootstrap calls are mocked so the login screen renders without a live API. The desk uses a fixed
 // in-page authenticator and these wallet-api answers (config, passkey, Bitcoin account, fees, balance
 // history, prepare and submit). They do not prove a real signature, a real wallet-api answer or a

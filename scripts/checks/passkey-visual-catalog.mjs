@@ -3,9 +3,12 @@
 // - a passkey wallet UI file (src/components/home/wallet/passkey-*.tsx, connect-passkey.tsx) has no state,
 // - a route of WALLET_ROUTES (passkey-wallet-routes.ts) has no state, or the catalog names a route that is gone,
 // - a state names no baseline and no reason why it is unreachable, or both,
-// - a state's baseline is not committed (`<baseline>-chromium-linux.png`), or its spec does not take it,
+// - a state's baseline is not committed (`<baseline>-chromium-linux.png`),
 // - a committed baseline of a catalogued spec belongs to no state.
-// The CI gate (.github/workflows/visual.yml) then proves that every catalogued baseline still matches.
+// Specs build many names at run time (desk and phone variants), so the check does not look for the name in
+// the spec source: the update workflow (.github/workflows/visual-update.yml) removes every baseline no test
+// renders any more, so a shot a spec drops makes its state "not committed" on the next update. The CI gate
+// (.github/workflows/visual.yml) then proves that every catalogued baseline still matches.
 //
 // Usage (lint job of the PR workflow): node scripts/checks/passkey-visual-catalog.mjs
 import fs from 'node:fs';
@@ -33,10 +36,10 @@ export function splitBaseline(baseline) {
 }
 
 /**
- * Compares the catalog with the UI files, the routes, the committed baselines and the spec sources.
+ * Compares the catalog with the UI files, the routes and the committed baselines.
  * Returns one line per problem; an empty list means every passkey wallet state has its baseline.
  */
-export function checkCatalog({ catalog, sources, routes, baselines, specTexts }) {
+export function checkCatalog({ catalog, sources, routes, baselines }) {
   const problems = [];
   const states = Array.isArray(catalog.states) ? catalog.states : [];
   const specs = new Set(Array.isArray(catalog.specs) ? catalog.specs : []);
@@ -48,7 +51,8 @@ export function checkCatalog({ catalog, sources, routes, baselines, specTexts })
     if (ids.has(id)) problems.push(`state "${id}" is listed twice`);
     ids.add(id);
     if (!nonEmpty(state.description)) problems.push(`state "${id}" has no description`);
-    if (!sources.includes(state.source)) problems.push(`state "${id}" names "${state.source}", which is no passkey UI file`);
+    if (!sources.includes(state.source))
+      problems.push(`state "${id}" names "${state.source}", which is no passkey UI file`);
     const hasBaseline = nonEmpty(state.baseline);
     const hasReason = nonEmpty(state.unreachable);
     if (hasBaseline === hasReason) {
@@ -64,9 +68,6 @@ export function checkCatalog({ catalog, sources, routes, baselines, specTexts })
     }
     if (!baselines.includes(`${state.baseline}${BASELINE_SUFFIX}`)) {
       problems.push(`state "${id}": ${BASELINE_DIR}/${state.baseline}${BASELINE_SUFFIX} is not committed`);
-    }
-    if (!(specTexts[parts.spec] ?? '').includes(`'${parts.shot}'`)) {
-      problems.push(`state "${id}": ${parts.spec} takes no screenshot named '${parts.shot}'`);
     }
   }
 
@@ -103,12 +104,7 @@ export async function readRepository(root) {
     .map((name) => `${WALLET_DIR}/${name}`);
   const { WALLET_ROUTES } = await import(pathToFileURL(path.join(root, ROUTES_FILE)).href);
   const baselines = fs.readdirSync(path.join(root, BASELINE_DIR)).filter((name) => name.endsWith(BASELINE_SUFFIX));
-  const specTexts = {};
-  for (const spec of catalog.specs ?? []) {
-    const file = path.join(root, 'e2e', spec);
-    specTexts[spec] = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  }
-  return { catalog, sources, routes: WALLET_ROUTES, baselines, specTexts };
+  return { catalog, sources, routes: WALLET_ROUTES, baselines };
 }
 
 export async function main({

@@ -212,20 +212,120 @@ reason to leave the bug unreported.
 
 ## Where the logic lives
 
-This repository stays a thin client for the wallet. Wallet logic, data preparation, and calculations belong in
-[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what that API returns and sends the
-user's intent back. It does not talk to a chain node. A pull request that does that work here is incomplete, including
-work the service does not expose yet.
+**Logic and control belong in the API; the frontend holds only what must be there.** This is binding for the whole
+app, decided by the owner on 2026-12-06. State machines, locks, retries, idempotency, validation, calculations, data
+preparation and decisions about what the user may do belong in the API that owns the data: wallet-api for the wallet,
+the DFX API for the app's own screens. The frontend contains only what cannot live anywhere else: keys and signing on
+the device, rendering, collecting the user's intent and sending it, and showing what the API returns. Where a package
+documents a client protocol, the frontend follows it and adds nothing (see
+[Contracts with wallet-api and the DFX packages](#contracts-with-wallet-api-and-the-dfx-packages)). A pull request
+that puts such logic into the frontend is incomplete, also when the API does not expose it yet; it then states in its
+body what the API must provide (what it stores, which endpoint answers what, its error codes) and what the frontend
+only shows.
+
+For the wallet, that API is [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what it
+returns and sends the user's intent back. It does not talk to a chain node.
 
 For Bitcoin and EVM, balances, prices, fees, input selection, destination checks, history, the unsigned payment, and
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
 challenge, and signs the unsigned payment. It returns the signed payment.
 
-Any Spark step that needs `WALLET_BREEZ_API_KEY` or the seed stays on the device. That service may store the Spark
-address and return destination checks and prices. Lightning-address and LNURL lookup belong in that service. A pull
-request that moves the seed or the private key off the device is incomplete.
+Spark is merged and switched off by configuration; it is completed rule-conforming, with its network traffic through
+wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
+Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
+through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
+that moves the seed or the private key off the device is incomplete.
 
-Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
+The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
+existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
+
+### Wallet client rule
+
+**The passkey wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
+The rule, decided by the owner on 2026-12-01:
+
+1. The passkey wallet (this app and `@dfx.swiss/wallet`) talks to wallet-api only. The client calls no other service
+   directly: no Esplora, no mempool.space, no CoinGecko, no RPC.
+2. Every endpoint of wallet-api reads and writes only the internal database of wallet-api. No endpoint reaches an
+   external service or another program while it answers a request: no HTTP, no RPC, no websocket, no forwarding.
+3. Only a separate sync service reaches external providers and other programs, in both directions. What has to go
+   out, for example a signed transaction to be sent, the endpoint puts into the database, and the sync service takes
+   it out.
+
+In this app:
+The wallet code (`src/components/home/wallet/passkey-*`, `wallet-client.ts`, `connect-passkey.tsx`) gets every wallet
+datum through `WalletApi` of `@dfx.swiss/core` (built in `wallet-client.ts`) or `useWalletApi` of `@dfx.swiss/react`,
+both below `<api>/v1/wallet/`. It calls no other service directly: no Esplora, no mempool.space, no CoinGecko, no RPC
+node, no third-party SDK with its own connections, no other DFX API client or hook, and no `fetch`, `WebSocket`, or
+socket of its own. wallet-api answers from its own database; only its separate sync service talks to providers. Links
+the user opens (for example a transaction on a block explorer) are not calls.
+
+There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
+not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
+sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
+fees, the blocklist) never comes through the DFX API, only from wallet-api.
+
+There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
+off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
+sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
+not allowed in the wallet, and Spark code in the wallet files is not exempt from the check below.
+
+The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
+[docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
+`develop` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it in this app. It checks that
+`createWalletApi` builds its `WalletApi` on the versioned DFX API URL and that only `wallet-client.ts` constructs a
+`DfxHttpClient` or `WalletApi`; that `WalletApi` addresses only `wallet/` below that URL is checked in
+DFXswiss/packages (`packages/core/src/__tests__/wallet-api-base-url.test.ts`), and the URL `useWalletApi` uses is for
+the review. It allows the wallet files only a fixed list of named imports from `@dfx.swiss/core`, `@dfx.swiss/react`,
+`@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
+and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
+wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
+`passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
+`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
+`WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
+`return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
+`wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and
+`@dfx.swiss/react-components`; any other package fails. Type-only imports are free. `import()` and `require` may load
+only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
+computed module name. Also failing are `require` used other than as a direct call (`require.context`),
+`module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
+name, `webpackChunk*`), `import.meta`, workers (`Worker`, `SharedWorker`, `importScripts`, `navigator.serviceWorker`),
+the network globals `fetch`, `fetchLater`, `WebSocket`, `WebSocketStream`, `XMLHttpRequest`, `EventSource`,
+`sendBeacon`, `RTCPeerConnection` (also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image`, `Audio`,
+`PaymentRequest` and `PresentationRequest` in any use, each also reached through a global object (`window['fetch']`,
+`window.navigator.sendBeacon`, through `globalThis`, `window`, `self`, `global`, `top`, `parent`, `frames`, `opener`,
+a frame `window[0]` or `window['0']`, the `defaultView` of any document, `(0, window)` or `ok ? window : self`) or
+destructured from one (in a declaration, also nested; in an assignment, also nested and element by element from an
+array), copying a global object (`{ ...window }`, `const { ...all } = window`), a computed property of a global
+object, code from a string (`eval` and `Function` in any use except `instanceof Function`, also `(0, eval)` and
+through a global object; `constructor` in any use except reading its `.name` or comparing it, also destructured; a
+timer given a string written out, built, chosen by `?:`, `||`, `&&` or `??`, spread in or taken from an array literal,
+also `window.setTimeout`, and a timer used other than as a direct call, `setTimeout.call(…)`), HTML
+written or parsed from a string in any use (`innerHTML`, `outerHTML`, `srcdoc`, `insertAdjacentHTML`,
+`setHTMLUnsafe`, `createContextualFragment`, `parseFromString`, and `write`, `writeln` and `open` of an expression
+named like a document: `document`, `el.ownerDocument`, `frame.contentDocument`, `Document.prototype`; also through
+brackets, and `dangerouslySetInnerHTML`, also as an object key), `<script>`, `<iframe>`, `<frame>`, `<object>`,
+`<embed>`, `<link>`, `<portal>`, `<form>`, `<base>` and `<meta>`, media elements (`img`, `audio`, `video`, `source`,
+`track`, `input`, `image`, `feImage`) whose URL may leave the app (allowed are app paths, `#` fragments, `blob:` and
+`data:` URLs, for `srcSet` in every candidate; `/\` counts as leaving), spread attributes on media elements other than
+`<input>`, and `createElement` of such elements other than `input` (also React's `createElement` imported by name).
+Every wallet file is checked, whatever its script extension (JSX also in `.js`, platform files such as
+`wallet-client.web.ts`) and also in a subfolder of a wallet name (`passkey-*/`); no other file may carry a wallet name
+or sit in such a subfolder (a `package.json` there could redirect the import), and a symbolic link with a wallet name
+fails (webpack resolves imports from its target), so an import of a wallet name always reaches a checked source file.
+The check is by name: a local name equal to a checked global (`const caches = new Map()`) is reported, so rename it. A
+syntax check cannot follow every indirection, and the review rejects these: a global object or a document under
+another name, `Reflect.get`, `Reflect.set`, `Object.getOwnPropertyDescriptor` or `Object.assign` on a global object
+or an element, destructuring in a `for … of` assignment or from nested arrays, a wrapper that hands a per-file
+exception on (`export const useX = () => useWalletContext()`), a computed object key spread into JSX, a tag name or a
+string for a timer passed through a variable, setting `.src` or `setAttribute` on an existing element, an
+`<input type="image">` whose `src` comes through a spread or is set later, `cloneElement` with a new URL, components
+of the allowed packages that render such elements (`StyledVideoGrid` of `@dfx.swiss/react-components`,
+`<Form reloadDocument>` of `react-router-dom`), `FontFace`, `Notification` with an icon, worklets, a link's `ping`,
+navigation by script that carries wallet data (`window.open`, `location`), and styles (a CSS `url(…)` outside the
+app). A pull request that breaks it is rejected.
 
 ## Contracts with wallet-api and the DFX packages
 
@@ -241,8 +341,9 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   credential ID, and HTTP 404 with `PasskeyCredentialNotFound` for a passkey the
   service never registered. Test each of these shapes.
 - **Use the package's protocol.** When the package offers the flow (for example
-  `LoginAutoSigner` for the DFX login signature), use it and handle its errors
-  instead of rebuilding the flow from lower-level calls.
+  `LoginAutoSigner` for the DFX login signature, or `BitcoinSend.submit()` of the
+  kept signed payment after a failed submit, never a new `send()`), use it and
+  handle its errors instead of rebuilding the flow from lower-level calls.
 - **Data the previous code wrote.** Before code reads a storage key, find out
   what earlier versions — of this app or of a package that uses the same key —
   stored there, and handle that shape: a legacy entry under the same key as the
@@ -513,7 +614,8 @@ without an arm64 build, and the dev server needs none of their install scripts.
 
 `playwright.config.ts` fixes everything else a screenshot depends on: viewport
 1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light
-colour scheme, reduced motion, disabled animations and a hidden caret. The gate
+colour scheme, disabled animations and a hidden caret (a spec that needs
+`prefers-reduced-motion` sets it itself; the gate does not force it). The gate
 reaches no deployed environment: the API address of the dev server is a closed
 local port (`http://127.0.0.1:9`), every request to another host fails at once,
 and each spec answers the API calls it needs with `page.route`. Gate specs import
@@ -614,10 +716,13 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 `e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
-when a spec no longer takes a catalogued screenshot, or when a baseline of a
-catalogued spec belongs to no state. A new passkey screen or state therefore
-comes with a screenshot in `e2e/passkey-wallet-states.spec.ts` (or the spec
-that owns it) and a catalog entry.
+or when a baseline of a catalogued spec (`passkey-login.spec.ts`,
+`passkey-wallet.spec.ts`, `passkey-wallet-states.spec.ts`,
+`wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+takes disappears with the next update run, and its state then fails as not
+committed. A new passkey screen or state therefore comes with a screenshot in
+the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
+entry.
 
 ## No forced backup in the passkey wallet
 

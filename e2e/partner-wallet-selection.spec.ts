@@ -117,8 +117,8 @@ test.describe('Partner wallet selection', () => {
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends straight into the wallet list.
-    await expect(page.locator('img[src$="/hardwarewallets_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
 
     await page.waitForLoadState('networkidle');
@@ -143,8 +143,8 @@ test.describe('Partner wallet selection', () => {
 
     // Only the hardware-wallet tile is allowed for this partner, and it has a page of its own, so
     // the single-tile shortcut descends into the hardware-wallet selection.
-    await expect(page.locator('img[src$="/bitbox_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
 
     await page.waitForLoadState('networkidle');
@@ -162,9 +162,9 @@ test.describe('Partner wallet selection', () => {
     await page.goto('/?mode=lightning-wallets&lang=en');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src$="/bitcoinapp_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src$="/command_en.jpg"]')).toBeVisible();
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="cli"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
 
     await page.waitForLoadState('networkidle');

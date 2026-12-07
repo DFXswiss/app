@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 test.describe('Sell Process - UI Flow', () => {
   let token: string;
@@ -10,7 +11,8 @@ test.describe('Sell Process - UI Flow', () => {
   });
 
   test('should load sell page with session token', async ({ page }) => {
-    await page.goto(`/sell?session=${token}&blockchain=Ethereum`);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
+    await page.goto(`/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
 
@@ -68,7 +70,8 @@ test.describe('Sell Process - UI Flow', () => {
   });
 
   test('should handle sell flow with pre-filled amount', async ({ page }) => {
-    await page.goto(`/sell?session=${token}&blockchain=Ethereum&amount-in=0.1`);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
+    await page.goto(`/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -115,9 +118,10 @@ test.describe('Sell Process - Blockchain Transaction UI (Sepolia)', () => {
 
   test('should complete Sepolia ETH sell UI flow', async ({ page }) => {
     test.setTimeout(60000);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
     // Step 1: Navigate to sell page with Sepolia blockchain
-    await page.goto(`/sell?session=${token}&blockchain=Sepolia`);
+    await page.goto(`/sell?session=${token}&blockchain=Sepolia&asset-in=ETH&asset-out=CHF&amount-in=0.01`);
     await page.waitForLoadState('networkidle');
     await page.waitForSelector('text=ETH', { timeout: 10000 });
     await page.waitForSelector('text=Sepolia', { timeout: 10000 });
@@ -133,7 +137,10 @@ test.describe('Sell Process - Blockchain Transaction UI (Sepolia)', () => {
     await page.waitForTimeout(1500);
 
     // Step 3: Wait for quote to load (exchange rate should update)
-    await page.waitForSelector('text=Wechselkurs', { timeout: 10000 });
+    await page
+      .getByText(/^(?:Exchange rate|Wechselkurs)$/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(500);
 
     await expect(page).toHaveScreenshot('sepolia-eth-sell-02-form-filled.png', {
@@ -167,28 +174,21 @@ test.describe('Sell Process - Blockchain Transaction UI (Sepolia)', () => {
 
   test('should complete Sepolia USDT sell UI flow', async ({ page }) => {
     test.setTimeout(60000);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
     // Step 1: Navigate to sell page with Sepolia blockchain
-    await page.goto(`/sell?session=${token}&blockchain=Sepolia`);
+    await page.goto(`/sell?session=${token}&blockchain=Sepolia&asset-in=USDT&asset-out=CHF&amount-in=10`);
     await page.waitForLoadState('networkidle');
-    await page.waitForSelector('text=ETH', { timeout: 10000 });
+    await page.waitForSelector('text=USDT', { timeout: 10000 });
     await page.waitForSelector('text=Sepolia', { timeout: 10000 });
-    await page.waitForTimeout(1000);
-
-    // Step 2: Click on the asset dropdown (the box showing ETH with chevron)
-    // Find the clickable area with ETH and Sepolia Testnet
-    await page.click('text=Sepolia Testnet');
-    await page.waitForTimeout(1000);
-
-    // Step 3: Select USDT from dropdown
-    const usdtOption = page.locator('text=USDT').first();
-    await usdtOption.waitFor({ state: 'visible', timeout: 5000 });
-    await usdtOption.click();
     await page.waitForTimeout(1000);
 
     // Verify USDT is now selected and quote is loaded
     await page.waitForSelector('text=USDT', { timeout: 5000 });
-    await page.waitForSelector('text=Wechselkurs', { timeout: 15000 });
+    await page
+      .getByText(/^(?:Exchange rate|Wechselkurs)$/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 15000 });
     await page.waitForTimeout(500);
 
     await expect(page).toHaveScreenshot('sepolia-usdt-sell-01-initial-page.png', {
@@ -201,7 +201,10 @@ test.describe('Sell Process - Blockchain Transaction UI (Sepolia)', () => {
     await page.waitForTimeout(1500);
 
     // Step 5: Wait for quote to load
-    await page.waitForSelector('text=Wechselkurs', { timeout: 10000 });
+    await page
+      .getByText(/^(?:Exchange rate|Wechselkurs)$/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(500);
 
     await expect(page).toHaveScreenshot('sepolia-usdt-sell-02-form-filled.png', {

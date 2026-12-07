@@ -18,7 +18,7 @@ function b64url(value: object): string {
 function staffSession(): string {
   const header = b64url({ alg: 'none', typ: 'JWT' });
   // Role is required: the staff route redirects any session outside Admin, Compliance, Support, Marketing.
-  const payload = b64url({ account: 8001, exp: 2000000000, role: 'Admin' });
+  const payload = b64url({ account: 8001, exp: 2000000000, role: 'Admin', hardwareKey: 1 });
   return `${header}.${payload}.xx`;
 }
 

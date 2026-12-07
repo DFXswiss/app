@@ -16,8 +16,10 @@ function gateApiUrl(): { REACT_APP_API_URL?: string } {
 // of .github/workflows/visual.yml and visual-update.yml; a run anywhere else (macOS, another image)
 // has no baselines to compare with. Everything that makes a screenshot depend on the machine is fixed
 // here: browser build (the image), viewport and device scale, locale, time zone, colour scheme,
-// reduced motion, animations, caret, and the network (every request outside localhost that a spec
-// does not answer itself fails at once, so no deployed environment is ever reached).
+// animations (disabled in every screenshot), caret, and the network (every request outside localhost
+// that a spec does not answer itself fails at once, so no deployed environment is ever reached).
+// prefers-reduced-motion is not forced for the whole gate: several specs wait for the app's transitions.
+// A spec that needs it sets it itself (page.emulateMedia or contextOptions.reducedMotion).
 //
 // Project `local` holds every other spec: the screenshot specs listed in e2e/visual/live-backend-specs.json,
 // which need a running DFX API (`REACT_APP_API_URL=http://localhost:3000`), and the specs that take no
@@ -37,7 +39,6 @@ const DETERMINISTIC = {
   locale: 'en-US',
   timezoneId: 'Europe/Zurich',
   colorScheme: 'light' as const,
-  reducedMotion: 'reduce' as const,
 };
 
 export default defineConfig({

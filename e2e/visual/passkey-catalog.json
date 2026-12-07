@@ -1,15 +1,14 @@
 {
   "description": "Every user-visible state of the passkey wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
-  "specs": ["passkey-login.spec.ts", "passkey-wallet-states.spec.ts", "wallet-entry.spec.ts"],
+  "specs": ["passkey-login.spec.ts", "passkey-wallet.spec.ts", "passkey-wallet-states.spec.ts", "wallet-entry.spec.ts"],
   "routes": {
     "/wallet": "desk-home",
-    "/wallet/receive": "receive-choice",
+    "/wallet/receive": "receive-bitcoin",
     "/wallet/receive/address": "receive-bitcoin",
-    "/wallet/buy": "handoff-buy-pending",
-    "/wallet/send": "send-choice",
-    "/wallet/send/address": "send-form",
-    "/wallet/pay": "send-pay",
-    "/wallet/sell": "handoff-sell-failed",
+    "/wallet/buy": "desk-receive-bank-pending",
+    "/wallet/send": "send-camera",
+    "/wallet/send/address": "send-camera",
+    "/wallet/sell": "desk-send-bank-pending",
     "/wallet/tx/:txid": "tx-received"
   },
   "states": [
@@ -152,12 +151,6 @@
       "description": "Login form after Use another passkey"
     },
     {
-      "id": "frame-note",
-      "source": "src/components/home/wallet/passkey-frame-note.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-entry-framed",
-      "description": "The wallet framed by another page"
-    },
-    {
       "id": "welcome",
       "source": "src/components/home/wallet/passkey-welcome.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-welcome",
@@ -178,25 +171,25 @@
     {
       "id": "desk-home",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-unlocked",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-unlocked",
       "description": "Unlocked wallet on /wallet (desktop)"
     },
     {
       "id": "desk-home-mobile",
       "source": "src/components/home/wallet/passkey-wallet-card.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-start",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
       "description": "Unlocked wallet, mobile"
     },
     {
       "id": "desk-home-eur",
       "source": "src/components/home/wallet/passkey-wallet-card.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-start-eur",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-start-eur",
       "description": "Total in EUR with the test-value hint"
     },
     {
       "id": "desk-home-balance",
       "source": "src/components/home/wallet/passkey-wallet-card.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-balance",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-balance",
       "description": "A large total"
     },
     {
@@ -208,7 +201,7 @@
     {
       "id": "desk-home-offline",
       "source": "src/components/home/wallet/passkey-balance-chart.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-bitcoin-offline",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline",
       "description": "Chart not available and the error toast when the account fails"
     },
     {
@@ -232,19 +225,19 @@
     {
       "id": "desk-expanded",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-expanded",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-expanded",
       "description": "Wallet details with the addresses"
     },
     {
       "id": "desk-expanded-assets",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-assets",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-assets",
       "description": "Several asset rows"
     },
     {
       "id": "desk-expanded-receive-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-expanded-receive-error",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-expanded-receive-error",
       "description": "An address that could not be derived"
     },
     {
@@ -262,13 +255,13 @@
     {
       "id": "actions",
       "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-unlocked",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-unlocked",
       "description": "Receive and Send actions"
     },
     {
       "id": "logo",
       "source": "src/components/home/wallet/passkey-dfx-logo.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-start",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
       "description": "DFX logo on the wallet card"
     },
     {
@@ -280,19 +273,19 @@
     {
       "id": "history-empty",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-history-empty",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-empty",
       "description": "No transactions yet"
     },
     {
       "id": "history-populated",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-history-populated",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
       "description": "Five rows and Show more, with a pending payout"
     },
     {
       "id": "history-expanded",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-history-expanded",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-expanded",
       "description": "All rows and the end of the list"
     },
     {
@@ -304,44 +297,14 @@
     {
       "id": "history-more-loading",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-history-loading",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-loading",
       "description": "Loading more transactions"
     },
     {
       "id": "history-more-error",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-history-error",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-error",
       "description": "Loading more transactions failed"
-    },
-    {
-      "id": "receive-choice",
-      "source": "src/components/home/wallet/passkey-choice-list.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-receive-choice",
-      "description": "Receive choice page"
-    },
-    {
-      "id": "send-choice",
-      "source": "src/components/home/wallet/passkey-choice-list.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-send-choice",
-      "description": "Send choice page"
-    },
-    {
-      "id": "choice-busy",
-      "source": "src/components/home/wallet/passkey-choice-list.tsx",
-      "unreachable": "The choice pages start no run of the desk (runs start only from a sheet or a hand-off page, which unmount the choice page), so the list is never shown disabled.",
-      "description": "Choice list while the desk is busy"
-    },
-    {
-      "id": "wallet-page",
-      "source": "src/components/home/wallet/passkey-wallet-page.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-receive-choice",
-      "description": "Subpage frame with Back and heading"
-    },
-    {
-      "id": "receive-bitcoin",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-receive-bitcoin",
-      "description": "Bitcoin receive address and QR code"
     },
     {
       "id": "receive-choose",
@@ -368,36 +331,6 @@
       "description": "Receive page with a derivation error"
     },
     {
-      "id": "handoff-buy-pending",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-handoff-buy-pending",
-      "description": "Buy hand-off connecting to the DFX account"
-    },
-    {
-      "id": "handoff-buy-failed",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-handoff-buy-failed",
-      "description": "Buy hand-off failed with Try again"
-    },
-    {
-      "id": "handoff-sell-failed",
-      "source": "src/components/home/wallet/passkey-desk.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-handoff-sell-failed",
-      "description": "Sell hand-off failed with Try again"
-    },
-    {
-      "id": "send-form",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-send",
-      "description": "Empty send form with the fee choice"
-    },
-    {
-      "id": "send-pay",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-send-pay",
-      "description": "Pay page"
-    },
-    {
       "id": "send-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-unavailable",
@@ -410,58 +343,16 @@
       "description": "No fee estimates"
     },
     {
-      "id": "send-filled",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-send-filled",
-      "description": "Filled form, review enabled"
-    },
-    {
-      "id": "send-max",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-send-max",
-      "description": "Send everything chosen"
-    },
-    {
-      "id": "send-paste-failed",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-send-paste",
-      "description": "Paste not available"
-    },
-    {
-      "id": "send-scan-failed",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-send-scan",
-      "description": "Scan not available"
-    },
-    {
-      "id": "send-camera",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-send-camera",
-      "description": "Scan camera open"
-    },
-    {
       "id": "send-preparing",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-preparing",
       "description": "Payment being prepared"
     },
     {
-      "id": "send-prepare-error",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-send-error",
-      "description": "wallet-api refused to prepare"
-    },
-    {
       "id": "send-review",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-review",
       "description": "Review of the prepared payment"
-    },
-    {
-      "id": "send-submitting",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-send-submitting",
-      "description": "Confirmed payment being sent"
     },
     {
       "id": "send-done",
@@ -476,45 +367,39 @@
       "description": "Payment was already submitted"
     },
     {
-      "id": "send-refused",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-send-refused",
-      "description": "Submit refused, back on the form"
-    },
-    {
       "id": "settings",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-settings",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",
       "description": "Settings sheet"
     },
     {
       "id": "settings-display",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-settings-display",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-display",
       "description": "Currency and language choice"
     },
     {
       "id": "settings-danger",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-settings-danger",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-danger",
       "description": "Danger zone"
     },
     {
       "id": "settings-reload",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-reload",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-reload",
       "description": "Data reloaded"
     },
     {
       "id": "settings-status",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-credential",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-credential",
       "description": "Passkeys on this account"
     },
     {
       "id": "settings-diagnostic",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-diagnostic",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-diagnostic",
       "description": "Diagnostic recorded"
     },
     {
@@ -532,7 +417,7 @@
     {
       "id": "sheet",
       "source": "src/components/home/wallet/passkey-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-settings",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",
       "description": "Sheet frame with title and close"
     },
     {
@@ -544,19 +429,19 @@
     {
       "id": "words-warnings",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-recovery-warnings",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-warnings",
       "description": "Six warnings, none confirmed"
     },
     {
       "id": "words-warnings-mobile",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-words-warnings",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words-warnings",
       "description": "Warnings, mobile"
     },
     {
       "id": "words-confirmed",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-recovery-confirmed",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-confirmed",
       "description": "All warnings confirmed"
     },
     {
@@ -574,25 +459,25 @@
     {
       "id": "words-shown",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-recovery",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery",
       "description": "The 12 words and the reminder"
     },
     {
       "id": "words-shown-mobile",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-words",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-words",
       "description": "The words, mobile"
     },
     {
       "id": "words-closed",
       "source": "src/components/home/wallet/passkey-words-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-recovery-hidden",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-recovery-hidden",
       "description": "Words gone after closing"
     },
     {
       "id": "revoke",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-wallet-revoke",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-revoke",
       "description": "Block sheet"
     },
     {
@@ -610,7 +495,7 @@
     {
       "id": "revoke-error",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
-      "baseline": "passkey-login.spec.ts-passkey-desk-revoke-active",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-revoke-active",
       "description": "wallet-api refused the block"
     },
     {
@@ -666,6 +551,456 @@
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-no-clipboard",
       "description": "Clipboard not available"
+    },
+    {
+      "id": "login-frame",
+      "source": "src/components/home/wallet/passkey-login-frame.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-available",
+      "description": "Sign-in column of the passkey login and welcome steps"
+    },
+    {
+      "id": "frame-note",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-entry-framed",
+      "description": "The wallet framed by another page: instead of the passkey login, connect-wrapper shows the frame note (src/components/home/passkey-frame-note.tsx)"
+    },
+    {
+      "id": "wallet-page",
+      "source": "src/components/home/wallet/passkey-wallet-page.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin",
+      "description": "Subpage frame with Back and heading"
+    },
+    {
+      "id": "receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin",
+      "description": "Receive: QR code and Bitcoin address with Copy and Bank purchase (desktop)"
+    },
+    {
+      "id": "send-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-camera",
+      "description": "Send: camera with Paste, Enter, Contacts and To bank (desktop)"
+    },
+    {
+      "id": "login-choice-phone",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-choice-phone",
+      "description": "Account choice on a phone"
+    },
+    {
+      "id": "login-creating",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-creating",
+      "description": "Creating your wallet while the passkey is saved"
+    },
+    {
+      "id": "login-creating-phone",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-creating-phone",
+      "description": "Creating your wallet on a phone"
+    },
+    {
+      "id": "welcome-bytes",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-welcome-bytes",
+      "description": "Welcome step: name too long in bytes"
+    },
+    {
+      "id": "welcome-control",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-welcome-control",
+      "description": "Welcome step: control characters"
+    },
+    {
+      "id": "welcome-phone",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-welcome-phone",
+      "description": "Welcome step on a phone"
+    },
+    {
+      "id": "welcome-too-long",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-welcome-too-long",
+      "description": "Welcome step: more than 64 characters"
+    },
+    {
+      "id": "desk-receive-bank-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bank-error",
+      "description": "Receive: DFX could not be reached (desktop)"
+    },
+    {
+      "id": "desk-receive-bank-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bank-pending",
+      "description": "Receive: Bank purchase while the DFX sign-in runs (desktop)"
+    },
+    {
+      "id": "desk-receive-bitcoin-share",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share",
+      "description": "Receive with Copy, Share and Bank purchase (desktop)"
+    },
+    {
+      "id": "desk-send-all",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-all",
+      "description": "Send everything chosen (desktop)"
+    },
+    {
+      "id": "desk-send-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount",
+      "description": "Amount with the available sats (desktop)"
+    },
+    {
+      "id": "desk-send-amount-21",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-21",
+      "description": "Amount with a 21-digit value, scaled font (desktop)"
+    },
+    {
+      "id": "desk-send-amount-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-empty",
+      "description": "Amount without a value (desktop)"
+    },
+    {
+      "id": "desk-send-amount-zero",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-zero",
+      "description": "Amount 0: enter an amount above 0 sats (desktop)"
+    },
+    {
+      "id": "desk-send-bank-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-error",
+      "description": "Send: DFX could not be reached (desktop)"
+    },
+    {
+      "id": "desk-send-bank-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-pending",
+      "description": "Send: To bank while the DFX sign-in runs (Opening…) (desktop)"
+    },
+    {
+      "id": "desk-send-confirmed-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-confirmed-error",
+      "description": "Failure after the confirmation (desktop)"
+    },
+    {
+      "id": "desk-send-denied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-denied",
+      "description": "Camera access is off (desktop)"
+    },
+    {
+      "id": "desk-send-done",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-done",
+      "description": "Payment sent (desktop)"
+    },
+    {
+      "id": "desk-send-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
+      "description": "The payment could not be prepared (desktop)"
+    },
+    {
+      "id": "desk-send-manual",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual",
+      "description": "Enter address sheet, filled (desktop)"
+    },
+    {
+      "id": "desk-send-manual-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-empty",
+      "description": "Enter address sheet, empty (desktop)"
+    },
+    {
+      "id": "desk-send-paste",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-paste",
+      "description": "Paste not available in this browser (desktop)"
+    },
+    {
+      "id": "desk-send-paste-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-paste-empty",
+      "description": "Empty clipboard: no Bitcoin address to paste (desktop)"
+    },
+    {
+      "id": "desk-send-review",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review",
+      "description": "Check the payment (desktop)"
+    },
+    {
+      "id": "desk-send-review-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-error",
+      "description": "Review: the prepared payment does not match the request (desktop)"
+    },
+    {
+      "id": "desk-send-review-fast",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-fast",
+      "description": "Review with the Fast fee (desktop)"
+    },
+    {
+      "id": "desk-send-review-sending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-sending",
+      "description": "Review while sending (desktop)"
+    },
+    {
+      "id": "desk-send-review-slow",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-slow",
+      "description": "Review with the Slow fee (desktop)"
+    },
+    {
+      "id": "desk-send-scan-unsupported",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported",
+      "description": "QR scanning not available in this browser (desktop)"
+    },
+    {
+      "id": "desk-send-submit-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-refused",
+      "description": "The payment was refused (desktop)"
+    },
+    {
+      "id": "desk-send-submit-unknown",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-submit-unknown",
+      "description": "The payment may have been sent (desktop)"
+    },
+    {
+      "id": "phone-insufficient-funds",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
+      "description": "That is more than you have (phone)"
+    },
+    {
+      "id": "phone-receive-bank-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bank-error",
+      "description": "Receive: DFX could not be reached (phone)"
+    },
+    {
+      "id": "phone-receive-bank-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bank-pending",
+      "description": "Receive: Bank purchase while the DFX sign-in runs (phone)"
+    },
+    {
+      "id": "phone-receive-bitcoin-share",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
+      "description": "Receive with Copy, Share and Bank purchase (phone)"
+    },
+    {
+      "id": "phone-receive-bitcoin-share-h560",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h560",
+      "description": "Receive with Share, 560 px high (phone)"
+    },
+    {
+      "id": "phone-receive-bitcoin-share-h667",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h667",
+      "description": "Receive with Share, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-all",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-all",
+      "description": "Send everything chosen (phone)"
+    },
+    {
+      "id": "phone-send-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount",
+      "description": "Amount with the available sats (phone)"
+    },
+    {
+      "id": "phone-send-amount-21",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-21",
+      "description": "Amount with a 21-digit value, scaled font (phone)"
+    },
+    {
+      "id": "phone-send-amount-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
+      "description": "Amount without a value (phone)"
+    },
+    {
+      "id": "phone-send-amount-h560",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-h560",
+      "description": "Amount, 560 px high (phone)"
+    },
+    {
+      "id": "phone-send-amount-h667",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-h667",
+      "description": "Amount, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-amount-zero",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-zero",
+      "description": "Amount 0: enter an amount above 0 sats (phone)"
+    },
+    {
+      "id": "phone-send-bank-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-bank-error",
+      "description": "Send: DFX could not be reached (phone)"
+    },
+    {
+      "id": "phone-send-bank-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-bank-pending",
+      "description": "Send: To bank while the DFX sign-in runs (Opening…) (phone)"
+    },
+    {
+      "id": "phone-send-camera",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-camera",
+      "description": "Send camera with the four tiles (phone)"
+    },
+    {
+      "id": "phone-send-camera-h560",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-camera-h560",
+      "description": "Send camera, 560 px high (phone)"
+    },
+    {
+      "id": "phone-send-camera-h667",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-camera-h667",
+      "description": "Send camera, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-confirmed-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-confirmed-error",
+      "description": "Failure after the confirmation (phone)"
+    },
+    {
+      "id": "phone-send-denied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-denied",
+      "description": "Camera access is off (phone)"
+    },
+    {
+      "id": "phone-send-done",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done",
+      "description": "Payment sent (phone)"
+    },
+    {
+      "id": "phone-send-done-h560",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-h560",
+      "description": "Payment sent, 560 px high (phone)"
+    },
+    {
+      "id": "phone-send-done-h667",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-done-h667",
+      "description": "Payment sent, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-manual",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual",
+      "description": "Enter address sheet, filled (phone)"
+    },
+    {
+      "id": "phone-send-manual-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-empty",
+      "description": "Enter address sheet, empty (phone)"
+    },
+    {
+      "id": "phone-send-paste",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-paste",
+      "description": "Paste not available in this browser (phone)"
+    },
+    {
+      "id": "phone-send-paste-empty",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-paste-empty",
+      "description": "Empty clipboard: no Bitcoin address to paste (phone)"
+    },
+    {
+      "id": "phone-send-review",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review",
+      "description": "Check the payment (phone)"
+    },
+    {
+      "id": "phone-send-review-error",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-error",
+      "description": "Review: the prepared payment does not match the request (phone)"
+    },
+    {
+      "id": "phone-send-review-fast",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-fast",
+      "description": "Review with the Fast fee (phone)"
+    },
+    {
+      "id": "phone-send-review-h560",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-h560",
+      "description": "Review, 560 px high (phone)"
+    },
+    {
+      "id": "phone-send-review-h667",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-h667",
+      "description": "Review, 667 px high (phone)"
+    },
+    {
+      "id": "phone-send-review-sending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-sending",
+      "description": "Review while sending (phone)"
+    },
+    {
+      "id": "phone-send-review-slow",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-slow",
+      "description": "Review with the Slow fee (phone)"
+    },
+    {
+      "id": "phone-send-scan-unsupported",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported",
+      "description": "QR scanning not available in this browser (phone)"
+    },
+    {
+      "id": "phone-send-submit-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-refused",
+      "description": "The payment was refused (phone)"
+    },
+    {
+      "id": "phone-send-submit-unknown",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
+      "description": "The payment may have been sent (phone)"
     }
   ]
 }

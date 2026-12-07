@@ -49,9 +49,18 @@ test('main defaults to this repository', () => {
 
 test('runEntry runs only as the entry point', () => {
   const processRef = { exitCode: undefined };
-  assert.equal(runEntry(undefined, () => 0, processRef), null);
-  assert.equal(runEntry('/elsewhere.mjs', () => 0, processRef), null);
+  assert.equal(
+    runEntry(undefined, () => 0, processRef),
+    null,
+  );
+  assert.equal(
+    runEntry('/elsewhere.mjs', () => 0, processRef),
+    null,
+  );
   const self = new URL('./visual-image.mjs', import.meta.url).pathname;
-  assert.equal(runEntry(self, () => 1, processRef), 1);
+  assert.equal(
+    runEntry(self, () => 1, processRef),
+    1,
+  );
   assert.equal(processRef.exitCode, 1);
 });

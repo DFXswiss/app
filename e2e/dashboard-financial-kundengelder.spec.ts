@@ -24,7 +24,7 @@ const BANK_FEE = 4.5;
 const SOLL_SUM = OPENING + BUY_CRYPTO_AFTER_FEE + BUY_CRYPTO_FEE;
 const SALDO = SOLL_SUM - BANK_FEE;
 
-const SAMPLE_IBAN = 'CH9300762011623852957';
+const SAMPLE_IBAN = 'CH3500000123456789012';
 const QUIET_IBAN = 'CH2100000000000000002';
 
 function jwt(): string {
@@ -33,6 +33,7 @@ function jwt(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: 2000000000,
   })}.synthetic`;
 }

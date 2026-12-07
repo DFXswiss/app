@@ -30,8 +30,11 @@ function input(overrides = {}) {
     },
     sources: [SOURCE],
     routes: ['/wallet'],
-    baselines: [`${SPEC}-passkey-home-chromium-linux.png`, 'other.spec.ts-shot-chromium-linux.png', 'loose-chromium-linux.png'],
-    specTexts: { [SPEC]: "toHaveScreenshot('passkey-home.png')" },
+    baselines: [
+      `${SPEC}-passkey-home-chromium-linux.png`,
+      'other.spec.ts-shot-chromium-linux.png',
+      'loose-chromium-linux.png',
+    ],
     ...overrides,
   };
 }
@@ -67,16 +70,13 @@ test('reports every kind of problem', () => {
       sources: [SOURCE, `${WALLET_DIR}/passkey-sheet.tsx`],
       routes: ['/wallet', '/wallet/send'],
       baselines: [`${SPEC}-passkey-home-chromium-linux.png`, `${SPEC}-orphan-chromium-linux.png`],
-      specTexts: {},
     }),
   );
   assert.deepEqual(problems, [
-    `state "home": ${SPEC} takes no screenshot named 'passkey-home.png'`,
     'state "home" is listed twice',
     'state "home" has no description',
     'state "home" names "src/other.tsx", which is no passkey UI file',
     `state "home": ${BASELINE_DIR}/${SPEC}-missing-chromium-linux.png is not committed`,
-    `state "home": ${SPEC} takes no screenshot named 'missing.png'`,
     'state "(no id)" needs either a baseline or the reason it is unreachable',
     'state "both" needs either a baseline or the reason it is unreachable',
     'state "foreign": baseline "other.spec.ts-shot" does not start with a spec listed in "specs"',
@@ -96,7 +96,7 @@ test('an empty catalog reports the missing sources and routes', () => {
   ]);
 });
 
-function repository({ withSpec = true, complete = true } = {}) {
+function repository({ complete = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'passkey-catalog-'));
   fs.mkdirSync(path.join(root, WALLET_DIR), { recursive: true });
   fs.mkdirSync(path.join(root, BASELINE_DIR), { recursive: true });
@@ -106,7 +106,6 @@ function repository({ withSpec = true, complete = true } = {}) {
   fs.writeFileSync(path.join(root, ROUTES_FILE), "export const WALLET_ROUTES: string[] = ['/wallet'];\n");
   fs.writeFileSync(path.join(root, BASELINE_DIR, `${SPEC}-passkey-home-chromium-linux.png`), '');
   fs.writeFileSync(path.join(root, BASELINE_DIR, `${SPEC}-passkey-home-chromium-darwin.png`), '');
-  if (withSpec) fs.writeFileSync(path.join(root, 'e2e', SPEC), "toHaveScreenshot('passkey-home.png')");
   const catalog = input().catalog;
   if (!complete) catalog.routes = {};
   fs.writeFileSync(path.join(root, CATALOG_FILE), JSON.stringify(catalog));
@@ -121,11 +120,14 @@ test('main passes on a complete repository', async () => {
 
 test('main fails and lists the problems', async () => {
   const lines = [];
-  const code = await main({ root: repository({ withSpec: false, complete: false }), log: assert.fail, error: (line) => lines.push(line) });
+  const code = await main({
+    root: repository({ complete: false }),
+    log: assert.fail,
+    error: (line) => lines.push(line),
+  });
   assert.equal(code, 1);
   assert.deepEqual(lines, [
-    'The passkey wallet catalog is incomplete (2):',
-    `  - state "home": ${SPEC} takes no screenshot named 'passkey-home.png'`,
+    'The passkey wallet catalog is incomplete (1):',
     `  - route /wallet has no state in ${CATALOG_FILE}`,
     'See "Visual regression tests (Playwright)" in CONTRIBUTING.md.',
   ]);

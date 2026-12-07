@@ -107,6 +107,7 @@ function jwt(): string {
     account: 9001,
     user: 9001,
     role: 'Compliance',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }

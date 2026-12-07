@@ -5,14 +5,7 @@
     "exclude": ["main"],
     "default": "enforce"
   },
-  "one_review_authors": [
-    "davidleomay",
-    "TaprootFreak",
-    "TaprootFreakAI",
-    "Danswar",
-    "davidleomayAI",
-    "Daniel-DFX"
-  ],
+  "one_review_authors": ["davidleomay", "TaprootFreak", "TaprootFreakAI", "Danswar", "davidleomayAI", "Daniel-DFX"],
   "held_run_drain": {
     "enabled": true
   },
