@@ -18,6 +18,19 @@ describe('tailwind-srgb', () => {
     );
   });
 
+  it('writes the color-mix of a development build (no optimizer) as the same sRGB colours', async () => {
+    // Values from the Tailwind CSS 4 development build (npm start, the visual gate).
+    const css =
+      '.a{border-color:color-mix(in oklab, #072440 20%, transparent)}' +
+      '.b{background-color:color-mix(in oklab, #EAECF0 50%, transparent)}.c{color:color-mix(in oklab, #fff 7.5%, transparent)}';
+
+    expect(await run(css)).toBe(
+      '.a{border-color:rgb(7 36 64 / 0.2)}.b{background-color:rgb(234 236 240 / 0.5)}.c{color:rgb(255 255 255 / 0.075)}',
+    );
+    // A mix with another colour than transparent is no opacity modifier and stays.
+    expect(toSrgb('color-mix(in oklab, #072440 20%, white)')).toBe('color-mix(in oklab, #072440 20%, white)');
+  });
+
   it('converts every oklab value of a declaration, with or without alpha, and leaves the rest alone', () => {
     expect(toSrgb('0 1px 2px oklab(0% 0 0/.25), 0 0 0 1px oklab(100% 0 0)')).toBe(
       '0 1px 2px rgb(0 0 0 / 0.25), 0 0 0 1px rgb(255 255 255)',

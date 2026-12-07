@@ -4,7 +4,9 @@
 // color-mix(in oklab, <colour> 40%, transparent), which its minifier folds into an oklab() value. Tailwind CSS 3 wrote
 // rgb(7 36 64 / 0.4). The browser converts oklab back to sRGB to paint it, and the rounding moves some pixels by one
 // colour step. Every colour of the theme is an 8-bit sRGB colour, so the oklab value converts back to exactly that
-// colour; the plugin writes it as rgb(r g b / alpha), the value Tailwind CSS 3 generated.
+// colour; the plugin writes it as rgb(r g b / alpha), the value Tailwind CSS 3 generated. In development
+// (npm start, the visual gate) Tailwind does not optimize and leaves the color-mix() of a hex colour with transparent;
+// mixing with transparent keeps the colour and scales its alpha, so that becomes the same rgb(r g b / alpha).
 // A component is a number, a percentage or `none` (black is oklab(0 none none/.2)), which counts as 0.
 const COMPONENT = '([-+.\\deE]+%?|none)';
 const OKLAB = new RegExp(
@@ -33,18 +35,30 @@ function oklabToSrgb(L, a, b) {
   });
 }
 
+const COLOR_MIX = /color-mix\(\s*in oklab\s*,\s*#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s+([\d.]+)%\s*,\s*transparent\s*\)/g;
+
+function hexToRgb(hex) {
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+}
+
 function toSrgb(value) {
-  return value.replace(OKLAB, (match, L, a, b, alpha) => {
-    const [r, g, bl] = oklabToSrgb(number(L), number(a), number(b));
-    return alpha === undefined ? `rgb(${r} ${g} ${bl})` : `rgb(${r} ${g} ${bl} / ${number(alpha)})`;
-  });
+  return value
+    .replace(COLOR_MIX, (match, hex, percent) => {
+      const [r, g, b] = hexToRgb(hex);
+      return `rgb(${r} ${g} ${b} / ${parseFloat(percent) / 100})`;
+    })
+    .replace(OKLAB, (match, L, a, b, alpha) => {
+      const [r, g, bl] = oklabToSrgb(number(L), number(a), number(b));
+      return alpha === undefined ? `rgb(${r} ${g} ${bl})` : `rgb(${r} ${g} ${bl} / ${number(alpha)})`;
+    });
 }
 
 module.exports = () => ({
   postcssPlugin: 'tailwind-srgb',
   OnceExit(root) {
     root.walkDecls((decl) => {
-      if (decl.value.includes('oklab(')) decl.value = toSrgb(decl.value);
+      if (decl.value.includes('oklab')) decl.value = toSrgb(decl.value);
     });
   },
 });

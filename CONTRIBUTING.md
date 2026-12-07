@@ -909,8 +909,9 @@ size), plain `hover:` (v4 applies it only on devices that can hover), the v3
   ignores `@property`; do not remove it.
 - `scripts/tailwind-srgb.js` writes the colours with an opacity modifier
   (`text-dfxBlue-800/40`, `bg-white/10`) as the sRGB values Tailwind 3
-  generated; Tailwind 4 writes them in oklab, which the browser paints one
-  colour step off on some pixels. Do not remove it.
+  generated; Tailwind 4 writes them in oklab (in development, which the visual
+  gate renders, as `color-mix(in oklab, …, transparent)`), which the browser
+  paints one colour step off on some pixels. Do not remove it.
 
 ## API access goes through the SDK
 
