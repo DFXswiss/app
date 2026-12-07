@@ -33,6 +33,10 @@ interface PasskeyWordsSheetProps {
   onClose: () => void;
 }
 
+// The recovery words are offered only here, when the user opens "Export recovery phrase" in the settings.
+// Nothing reminds of or requires this backup, on purpose (a business decision, not a defect; see "No forced
+// backup in the passkey wallet" in CONTRIBUTING.md).
+//
 // Every point is confirmed on its own before the words are even requested from the passkey.
 // The order runs from what the words are, to who may ask for them, to how they are kept, to the
 // surroundings right now, to what happens when both ways in are gone.
@@ -85,9 +89,15 @@ export default function PasskeyWordsSheet({
   const allConfirmed = confirmed.every(Boolean);
   // Words that arrive without a confirmed reveal on this sheet are never shown.
   const shown = revealed ? words : undefined;
-  // Moves focus to the words once they appear, so a screen reader announces them.
-  const focusOnMount = useCallback((node: HTMLHeadingElement | null) => node?.focus(), []);
-  const button = 'min-h-[52px] rounded-md px-4 text-base font-semibold focus-visible:outline focus-visible:outline-2';
+  // Return from the checklist's scroll position before focusing the words below the sticky header.
+  const focusOnMount = useCallback((node: HTMLHeadingElement | null) => {
+    if (!node) return;
+    const sheet = node.closest<HTMLElement>('[role="dialog"]');
+    if (sheet) sheet.scrollTop = 0;
+    node.focus({ preventScroll: true });
+  }, []);
+  const button =
+    'min-h-[52px] rounded-[12px] px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
   function confirm(index: number, value: boolean): void {
     setConfirmed((previous) => previous.map((item, position) => (position === index ? value : item)));
@@ -118,7 +128,7 @@ export default function PasskeyWordsSheet({
   return (
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
       {note && (
-        <p role="alert" className="my-3 text-[#C81E3C]">
+        <p role="alert" className="my-3 text-dfxRedBlue-400">
           {t(note)}
         </p>
       )}
@@ -129,7 +139,7 @@ export default function PasskeyWordsSheet({
           <h3 ref={focusOnMount} tabIndex={-1} className="mt-2 text-base font-semibold focus-visible:outline-none">
             {t('Check your words')}
           </h3>
-          <p className="my-3 text-sm leading-5 text-dfxGray-800">
+          <p className="my-3 text-sm leading-[1.43] text-dfxGray-800">
             {t('Look at your paper, not at a screen, and choose the word at each position. You can stop at any time.')}
           </p>
           {check.step < check.positions.length ? (
@@ -147,7 +157,7 @@ export default function PasskeyWordsSheet({
                   <button
                     key={option}
                     type="button"
-                    className={`${button} border border-dfxGray-600 font-mono`}
+                    className={`${button} border border-dfxGray-500 bg-white font-mono`}
                     onClick={() => answer(shown, check, option)}
                   >
                     {option}
@@ -170,11 +180,11 @@ export default function PasskeyWordsSheet({
           <p
             data-testid="passkey-recovery-check-feedback"
             role="status"
-            className="mt-3 min-h-[20px] text-sm leading-5"
+            className="mt-3 min-h-[20px] text-sm leading-[1.43]"
           >
             {/* A new node per answer, so a screen reader announces a second wrong answer as well. */}
             {check.result === 'wrong' && (
-              <span key={check.answers} className="text-[#C81E3C]">
+              <span key={check.answers} className="text-dfxRedBlue-400">
                 {t('That is not right. Look at your paper again.')}
               </span>
             )}
@@ -184,7 +194,7 @@ export default function PasskeyWordsSheet({
           </p>
           <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
             <button
-              className={`${button} border border-dfxGray-600`}
+              className={`${button} border border-dfxGray-500 bg-white`}
               disabled={busy}
               onClick={() => setCheck(undefined)}
             >
@@ -208,27 +218,30 @@ export default function PasskeyWordsSheet({
             {shown.map((word, index) => (
               <li
                 key={index}
-                className="flex items-baseline gap-2 rounded-md bg-dfxGray-300 px-3 py-2.5 font-mono text-[15px]"
+                className="grid grid-cols-[20px_1fr] gap-2 rounded-[12px] bg-dfxGray-300 p-3 font-mono text-base leading-[1.43]"
               >
-                <span className="min-w-[16px] text-right font-sans text-xs text-dfxGray-800">{index + 1}</span> {word}
+                <span className="text-right text-xs leading-[1.33] text-dfxBlue-400 [font-family:var(--passkey-font)]">
+                  {index + 1}
+                </span>{' '}
+                {word}
               </li>
             ))}
           </ol>
           <div
             data-testid="passkey-recovery-reminder"
             role="note"
-            className="rounded-[16px] bg-[#EEF2F8] p-4 text-sm leading-5"
+            className="rounded-[16px] bg-[#eef2f8] p-4 text-sm leading-[1.43]"
           >
             <b className="block font-semibold">{t('Before you close this window')}</b>
             {t(
               'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.',
             )}
           </div>
-          <p id="passkey-words-check-offer" className="mt-4 text-sm leading-5 text-dfxGray-800">
+          <p id="passkey-words-check-offer" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
             {t('Would you like to check that you wrote them down correctly?')}
           </p>
           <button
-            className={`${button} mt-2 w-full border border-dfxGray-600`}
+            className={`${button} mt-2 w-full border border-dfxGray-500 bg-white`}
             aria-describedby="passkey-words-check-offer"
             disabled={busy}
             onClick={() => startCheck(shown)}
@@ -245,38 +258,38 @@ export default function PasskeyWordsSheet({
         </Fragment>
       ) : (
         <Fragment key="warnings">
-          <p className="my-3 text-sm leading-5 text-dfxGray-800">
+          <p className="my-3 text-sm leading-[1.43] text-dfxGray-800">
             {t(
               'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
             )}
           </p>
           <fieldset data-testid="passkey-recovery-warnings">
-            <legend className="mb-2 text-sm font-semibold">{t('Before you continue')}</legend>
+            <legend className="mb-2 text-sm font-semibold leading-[1.43]">{t('Before you continue')}</legend>
             <ol className="flex flex-col gap-2">
               {WARNINGS.map((warning, index) => (
                 <li key={warning.label} className="rounded-[16px] bg-dfxGray-300 px-4 py-3">
-                  <label className="flex min-h-[44px] items-start gap-3 text-[15px] leading-[22px]">
+                  <label className="flex min-h-11 items-start gap-3 text-base leading-[1.5]">
                     <input
                       type="checkbox"
-                      className="mt-0.5 h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
+                      className="h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
                       checked={confirmed[index]}
                       disabled={busy || revealed}
                       onChange={(event) => confirm(index, event.target.checked)}
                     />
                     <span>
                       <b className="block font-semibold">{t(warning.label)}</b>{' '}
-                      <span className="mt-1 block text-sm leading-5 text-dfxGray-800">{t(warning.detail)}</span>
+                      <span className="mt-1 block text-sm leading-[1.43] text-dfxBlue-400">{t(warning.detail)}</span>
                     </span>
                   </label>
                 </li>
               ))}
             </ol>
           </fieldset>
-          <p id="passkey-words-reveal-hint" className="mt-4 text-sm leading-5 text-dfxGray-800">
+          <p id="passkey-words-reveal-hint" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
             {t('Next, you confirm with your passkey. The words then appear on this screen.')}
           </p>
           <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
-            <button className={`${button} border border-dfxGray-600`} disabled={busy} onClick={onClose}>
+            <button className={`${button} border border-dfxGray-500 bg-white`} disabled={busy} onClick={onClose}>
               {t('Cancel')}
             </button>
             <button

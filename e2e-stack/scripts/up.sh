@@ -91,6 +91,11 @@ printf 'E2E_API_IMAGE=%s\n' "$E2E_API_IMAGE" >> "$generated_env"
 # them to the tags decided here, prebuilt or locally built.
 printf 'E2E_FRONTEND_IMAGE=%s\n' "$E2E_FRONTEND_IMAGE" >> "$generated_env"
 printf 'E2E_WIDGET_IMAGE=%s\n' "$E2E_WIDGET_IMAGE" >> "$generated_env"
+# A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
+# trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
+# f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
+# always read the same one from this file.
+node "$STACK_DIR/scripts/piv-test-chain.mjs" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."

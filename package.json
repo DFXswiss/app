@@ -79,6 +79,7 @@
   "scripts": {
     "start": "react-app-rewired start",
     "start:dev": "./scripts/start-dev.sh",
+    "start:stg": "./scripts/start-dev.sh stg",
     "build": "node scripts/generate-version.js && ./scripts/build.sh",
     "build:dev": "node scripts/generate-version.js && ./scripts/build.sh dev",
     "build:lib": "tsc -p tsconfig.build.json",
@@ -94,7 +95,7 @@
     "format:md:check": "prettier --check \"**/*.md\"",
     "test": "react-app-rewired test --watchAll=false --passWithNoTests",
     "test:e2e": "./scripts/e2e-test.sh",
-    "test:e2e:local": "npx playwright test",
+    "test:e2e:local": "npx playwright test --project=local",
     "test:e2e:metamask": "npx playwright test --config=playwright.synpress.config.ts",
     "synpress:install-chrome": "npx @puppeteer/browsers install chrome@126.0.6478.0",
     "synpress:download-metamask": "mkdir -p .cache-synpress && curl -L https://github.com/MetaMask/metamask-extension/releases/download/v11.9.1/metamask-chrome-11.9.1.zip -o .cache-synpress/metamask.zip && unzip -o .cache-synpress/metamask.zip -d .cache-synpress/metamask-chrome-11.9.1",
@@ -124,7 +125,7 @@
     "proxy-addr": "~2.0.8",
     "shell-quote": "^1.11.0",
     "tar": "^7.5.21",
-    "websocket-driver": "^0.7.5"
+    "websocket-driver": "^0.8.3"
   },
   "eslintConfig": {
     "extends": [

@@ -1,283 +1,273 @@
-// Paste and QR scan of the passkey send form. Moved from connect-passkey.test.tsx: the send panel
-// now runs on its own props, so these cases render it in a small open/close harness instead of the desk.
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
 }));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
-// passkey-transfer imports passkey-host, which reads RP_IDS at runtime; mock the package like the
-// other passkey specs so this panel spec does not load the ESM wallet bundle.
 jest.mock('@dfx.swiss/wallet', () => ({
-  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
 }));
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
-import { PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  bindCameraSurface,
+  cameraHeaderStyle,
+  cameraSurfaceStyle,
+  PasskeySendPanel,
+} from '../components/home/wallet/passkey-transfer';
 
 const loadFees = () => Promise.resolve({ rates: { fast: 3, normal: 2, slow: 1 } });
+const send = jest.fn();
+const ADDR = `bcrt1q${'q'.repeat(38)}`;
+const SHORT_ADDR = 'bcrt1qqqqq…qqqqqqqq';
+const LATE_ADDR = `bcrt1p${'p'.repeat(38)}`;
+const LATE_SHORT = 'bcrt1ppppp…pppppppp';
 
-function SendHarness(): JSX.Element {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        Send
-      </button>
-      {open && (
-        <div>
-          <button type="button" onClick={() => setOpen(false)}>
-            Close
-          </button>
-          <PasskeySendPanel loadFees={loadFees} send={jest.fn()} />
-        </div>
-      )}
-    </>
-  );
+function descriptors() {
+  return {
+    detector: Object.getOwnPropertyDescriptor(globalThis, 'BarcodeDetector'),
+    devices: Object.getOwnPropertyDescriptor(navigator, 'mediaDevices'),
+    clipboard: Object.getOwnPropertyDescriptor(navigator, 'clipboard'),
+    srcObject: Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject'),
+    raf: window.requestAnimationFrame,
+    cancel: window.cancelAnimationFrame,
+  };
 }
 
-function openSend() {
-  const view = render(<SendHarness />);
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  return view;
+function restore(previous: ReturnType<typeof descriptors>): void {
+  if (previous.detector) Object.defineProperty(globalThis, 'BarcodeDetector', previous.detector);
+  else Reflect.deleteProperty(globalThis, 'BarcodeDetector');
+  if (previous.devices) Object.defineProperty(navigator, 'mediaDevices', previous.devices);
+  else Reflect.deleteProperty(navigator, 'mediaDevices');
+  if (previous.clipboard) Object.defineProperty(navigator, 'clipboard', previous.clipboard);
+  else Reflect.deleteProperty(navigator, 'clipboard');
+  if (previous.srcObject) Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', previous.srcObject);
+  window.requestAnimationFrame = previous.raf;
+  window.cancelAnimationFrame = previous.cancel;
 }
 
-describe('passkey send paste and scan', () => {
-  it('clears the send state when the panel closes', () => {
-    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+describe('passkey send camera and paste', () => {
+  it('shows the blocked-camera alert and keeps Paste and Enter available without browser support', async () => {
+    const previous = descriptors();
+    Reflect.deleteProperty(globalThis, 'BarcodeDetector');
+    Reflect.deleteProperty(navigator, 'mediaDevices');
     try {
-      openSend();
-      fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'bc1qdest' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      expect(screen.getByText('Paste is not available in this browser.')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-      expect(screen.getByLabelText('Destination')).toHaveValue('');
-      expect(screen.queryByText('Paste is not available in this browser.')).not.toBeInTheDocument();
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      const unavailable = await screen.findByRole('status');
+      expect(unavailable).toHaveTextContent('QR scanning is not available in this browser.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      const stage = screen.getByTestId('passkey-send-camera').firstElementChild as HTMLElement;
+      expect(stage).toHaveClass('overflow-hidden', '[container-type:size]');
+      expect(stage).not.toHaveClass('overflow-y-auto');
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Contacts' })).toBeDisabled();
     } finally {
-      if (previousClipboard) Object.defineProperty(navigator, 'clipboard', previousClipboard);
-      else delete (navigator as { clipboard?: Clipboard }).clipboard;
+      restore(previous);
     }
   });
 
-  it('ignores a camera rejection from an older scan', async () => {
-    const previousDetectorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'BarcodeDetector');
-    const previousMediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    let rejectFirst: (reason?: unknown) => void = () => undefined;
-    const firstRequest = new Promise<MediaStream>((_, reject) => {
-      rejectFirst = reject;
-    });
-    const getUserMedia = jest.fn().mockReturnValueOnce(firstRequest).mockRejectedValue(new Error('denied'));
-
-    class MockBarcodeDetector {
+  it('shows the same usable fallback when camera permission is denied', async () => {
+    const previous = descriptors();
+    class Detector {
       detect = jest.fn().mockResolvedValue([]);
     }
-
-    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: MockBarcodeDetector });
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      const unavailable = 'QR scanning is not available in this browser.';
-      expect(await screen.findByText(unavailable)).toBeInTheDocument();
-      await act(async () => {
-        rejectFirst(new Error('older scan failed'));
-        await firstRequest.catch(() => undefined);
-      });
-      expect(screen.getAllByText(unavailable)).toHaveLength(1);
-      expect(screen.getByLabelText('Destination')).toHaveValue('');
-    } finally {
-      if (previousDetectorDescriptor) Object.defineProperty(globalThis, 'BarcodeDetector', previousDetectorDescriptor);
-      else Reflect.deleteProperty(globalThis, 'BarcodeDetector');
-      if (previousMediaDevicesDescriptor) {
-        Object.defineProperty(navigator, 'mediaDevices', previousMediaDevicesDescriptor);
-      } else {
-        Reflect.deleteProperty(navigator, 'mediaDevices');
-      }
-    }
-  });
-
-  test.each(['resolved play', 'rejected play'])('scans after a %s promise', async (playCase) => {
-    const stop = jest.fn();
-    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => {
-      if (playCase === 'resolved play') return Promise.resolve();
-      const rejected = Promise.reject(new Error('no play'));
-      rejected.catch(() => undefined);
-      return rejected;
-    });
-
-    class MockBarcodeDetector {
-      detect(): Promise<{ rawValue: string }[]> {
-        return Promise.resolve([{ rawValue: 'bc1qplayed' }]);
-      }
-    }
-    globalWithDetector.BarcodeDetector = MockBarcodeDetector;
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(screen.getByLabelText('Destination')).toHaveValue('bc1qplayed'));
-      expect(play).toHaveBeenCalled();
-    } finally {
-      play.mockRestore();
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-    }
-  });
-
-  test('ignores a detection result from an earlier scan', async () => {
-    const firstStop = jest.fn();
-    const secondStop = jest.fn();
     const getUserMedia = jest
       .fn()
-      .mockResolvedValueOnce({ getTracks: () => [{ stop: firstStop }] })
-      .mockResolvedValueOnce({ getTracks: () => [{ stop: secondStop }] });
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const previousCancelRaf = window.cancelAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    const requestAnimationFrame = jest.fn((_callback: FrameRequestCallback) => 7);
-    const cancelAnimationFrame = jest.fn();
-    let resolveFirst: (codes: { rawValue: string }[]) => void = () => undefined;
-    const firstDetect = new Promise<{ rawValue: string }[]>((resolve) => {
-      resolveFirst = resolve;
+      .mockRejectedValueOnce(new Error('denied'))
+      .mockResolvedValueOnce({ getTracks: () => [{ stop: jest.fn() }] });
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
     });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByText('Camera access is off')).toBeInTheDocument();
+      expect(
+        screen.getByText('Allow the camera to scan a QR code, or paste or enter the address below.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Allow camera' }));
+      expect(await screen.findByTestId('passkey-send-scan')).toBeInTheDocument();
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  test.each(['media devices', 'getUserMedia'] as const)('falls back when %s support is missing', async (missing) => {
+    const previous = descriptors();
+    class Detector {
+      detect = jest.fn().mockResolvedValue([]);
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    if (missing === 'media devices') Reflect.deleteProperty(navigator, 'mediaDevices');
+    else Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {} });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Camera access is off')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-radial')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  test.each(['resolved play', 'rejected play', 'throwing play'] as const)(
+    'starts the camera immediately with %s',
+    async (playCase) => {
+      const previous = descriptors();
+      const stop = jest.fn();
+      const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => {
+        if (playCase === 'throwing play') throw new Error('autoplay');
+        return playCase === 'resolved play' ? Promise.resolve() : Promise.reject(new Error('autoplay'));
+      });
+      class Detector {
+        detect = jest.fn().mockResolvedValue([]);
+      }
+      Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
+      });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: jest.fn().mockResolvedValue('   ') },
+      });
+      window.requestAnimationFrame = jest.fn(() => 7);
+      try {
+        const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+        const video = await screen.findByTestId('passkey-send-scan');
+        const radial = screen.getByTestId('passkey-send-radial');
+        expect(video).toBeVisible();
+        expect(video).toHaveClass('object-cover', 'z-0');
+        expect(radial.compareDocumentPosition(video) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        const finder = screen.getByTestId('passkey-send-finder');
+        expect(finder).toHaveClass('top-1/2');
+        expect(finder).not.toHaveClass('top-[46%]');
+        expect(finder.parentElement).toHaveClass('overflow-hidden');
+        expect(finder.parentElement).not.toHaveClass('[@container(max-height:440px)]:!static');
+        expect(finder).toHaveStyle({ boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.35)' });
+        const hint = screen.getByText('Point the camera at a Bitcoin QR code');
+        expect(hint).toHaveClass('bottom-4', 'passkey-camera-hint');
+        expect(hint).not.toHaveClass('top-0');
+        fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+        const notice = await screen.findByRole('alert');
+        expect(notice).toHaveTextContent('No Bitcoin address to paste');
+        expect(notice).toHaveTextContent('Copy a Bitcoin address first, or enter it by hand.');
+        expect(notice).not.toHaveTextContent('The clipboard is empty.');
+        expect(notice.closest('[data-testid="passkey-send-scan-notice"]')).not.toBeNull();
+        expect(notice.parentElement).not.toBe(video.parentElement);
+        expect(screen.getByRole('button', { name: 'Paste' }).parentElement).toHaveClass('grid-cols-4');
+        expect(screen.getByRole('button', { name: 'Paste' }).parentElement).not.toHaveClass('mt-auto');
+        expect(play).toHaveBeenCalled();
+        view.unmount();
+        expect(stop).toHaveBeenCalled();
+      } finally {
+        play.mockRestore();
+        restore(previous);
+      }
+    },
+  );
+
+  it('moves to the amount stage after a scan and stops the camera', async () => {
+    const previous = descriptors();
+    const stop = jest.fn();
+    class Detector {
+      detect(): Promise<{ rawValue: string }[]> {
+        return Promise.resolve([{ rawValue: '' }, { rawValue: 'bcrt1qscanned-address-value' }]);
+      }
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByText(/bcrt1qscan/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toBeVisible();
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('recovers from a failed detection frame on the next animation frame', async () => {
+    const previous = descriptors();
     const detect = jest
       .fn()
-      .mockImplementationOnce(() => firstDetect)
-      .mockResolvedValueOnce([]);
-
-    class MockBarcodeDetector {
-      detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> {
-        return detect(source);
-      }
+      .mockRejectedValueOnce(new Error('frame'))
+      .mockResolvedValueOnce([{ rawValue: 'bcrt1qretry' }]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
     }
-    globalWithDetector.BarcodeDetector = MockBarcodeDetector;
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-    window.requestAnimationFrame = requestAnimationFrame;
-    window.cancelAnimationFrame = cancelAnimationFrame;
-
-    const view = openSend();
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 4;
+    });
+    window.cancelAnimationFrame = jest.fn();
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(screen.getByTestId('passkey-send-scan')).toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
-      await act(async () => {
-        resolveFirst([{ rawValue: 'bc1qignored' }]);
-        await firstDetect;
-      });
-      await waitFor(() => expect(requestAnimationFrame).toHaveBeenCalled());
-      expect(screen.getByTestId('passkey-send-scan')).toBeInTheDocument();
-      expect(screen.getByLabelText('Destination')).toHaveValue('');
-      expect(firstStop).toHaveBeenCalled();
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      await act(async () => nextFrame?.(0));
+      expect(await screen.findByText('bcrt1qretry')).toBeInTheDocument();
+      expect(detect).toHaveBeenCalledTimes(2);
+      expect(window.cancelAnimationFrame).toHaveBeenCalledWith(4);
     } finally {
-      view.unmount();
-      window.requestAnimationFrame = previousRaf;
-      window.cancelAnimationFrame = previousCancelRaf;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+      restore(previous);
     }
   });
 
-  it('pastes into the destination and leaves a typed value when paste is rejected', async () => {
-    const readText = jest.fn();
-    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+  it('keeps scanning after a whitespace-only QR payload', async () => {
+    const previous = descriptors();
+    const detect = jest
+      .fn()
+      .mockResolvedValueOnce([{ rawValue: '   ' }])
+      .mockResolvedValueOnce([{ rawValue: 'bcrt1qnext' }]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 8;
+    });
+    window.cancelAnimationFrame = jest.fn();
     try {
-      openSend();
-      readText.mockResolvedValueOnce('bc1qpasted');
-      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      await waitFor(() => expect(screen.getByLabelText('Destination')).toHaveValue('bc1qpasted'));
-      fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'keep-typed' } });
-      readText.mockRejectedValueOnce(new Error('denied'));
-      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      await waitFor(() => expect(screen.getByText('Paste is not available in this browser.')).toBeInTheDocument());
-      expect(screen.getByLabelText('Destination')).toHaveValue('keep-typed');
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      await act(async () => nextFrame?.(0));
+      expect(await screen.findByText('bcrt1qnext')).toBeInTheDocument();
+      expect(detect).toHaveBeenCalledTimes(2);
     } finally {
-      if (previousClipboard) Object.defineProperty(navigator, 'clipboard', previousClipboard);
-      else delete (navigator as { clipboard?: Clipboard }).clipboard;
+      restore(previous);
     }
   });
 
-  it('explains when paste has no clipboard', () => {
-    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
-    try {
-      openSend();
-      fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'keep-typed' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      expect(screen.getByText('Paste is not available in this browser.')).toBeInTheDocument();
-      expect(screen.getByLabelText('Destination')).toHaveValue('keep-typed');
-    } finally {
-      if (previousClipboard) Object.defineProperty(navigator, 'clipboard', previousClipboard);
-      else delete (navigator as { clipboard?: Clipboard }).clipboard;
-    }
-  });
-
-  it('fills the destination from a scanned qr and stops the camera', async () => {
-    const stop = jest.fn();
-    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-
-    class MockBarcodeDetector {
-      detect(): Promise<{ rawValue: string }[]> {
-        return Promise.resolve([{ rawValue: 'bc1qfromqr' }]);
-      }
-    }
-    globalWithDetector.BarcodeDetector = MockBarcodeDetector;
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-    window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
-      callback(0);
-      return 1;
-    }) as typeof requestAnimationFrame;
-
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(screen.getByLabelText('Destination')).toHaveValue('bc1qfromqr'));
-      expect(stop).toHaveBeenCalled();
-    } finally {
-      window.requestAnimationFrame = previousRaf;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-    }
-  });
-
-  it('ignores a late QR detection after the send panel closes', async () => {
-    const react = jest.requireActual<typeof import('react')>('react');
-    const originalUseState = react.useState;
-    const destinationWrite = jest.fn();
-    const spy = jest.spyOn(react, 'useState').mockImplementation(((initial: unknown) => {
-      const [value, setValue] = originalUseState<unknown>(initial);
-      return [
-        value,
-        (next: unknown) => {
-          if (next === 'bc1qlate') destinationWrite(next);
-          setValue(next);
-        },
-      ];
-    }) as typeof react.useState);
-    const stop = jest.fn();
+  it('ignores a late detection after unmount and stops the camera', async () => {
+    const previous = descriptors();
     let finish: (codes: { rawValue: string }[]) => void = () => undefined;
     const detect = jest.fn(
       () =>
@@ -285,417 +275,767 @@ describe('passkey send paste and scan', () => {
           finish = resolve;
         }),
     );
-    const schedule = jest.fn(() => 42);
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    globalWithDetector.BarcodeDetector = class {
-      detect = detect;
-    };
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }) },
-    });
-    window.requestAnimationFrame = schedule;
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(stop).toHaveBeenCalledTimes(1);
-      await act(async () => finish([{ rawValue: 'bc1qlate' }]));
-      expect(destinationWrite).not.toHaveBeenCalled();
-      expect(schedule).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-      window.requestAnimationFrame = previousRaf;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-    }
-  });
-
-  it('retries a failed detect on the next frame and uses a later result', async () => {
     const stop = jest.fn();
-    const detect = jest
-      .fn()
-      .mockRejectedValueOnce(new Error('frame failed'))
-      .mockResolvedValueOnce([{ rawValue: 'bc1qretry' }]);
-    let nextFrame: FrameRequestCallback | undefined;
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const previousCancel = window.cancelAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    globalWithDetector.BarcodeDetector = class {
+    class Detector {
       detect = detect;
-    };
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }) },
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
     });
-    window.requestAnimationFrame = (callback) => {
-      nextFrame = callback;
-      return 17;
-    };
+    window.requestAnimationFrame = jest.fn(() => 8);
     window.cancelAnimationFrame = jest.fn();
     try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(nextFrame).toBeDefined());
-      expect(screen.getByTestId('passkey-send-scan')).toBeInTheDocument();
-      const callback = nextFrame;
-      if (!callback) throw new Error('Expected a retry frame');
-      await act(async () => callback(0));
-      expect(detect).toHaveBeenCalledTimes(2);
-      expect(screen.getByLabelText('Destination')).toHaveValue('bc1qretry');
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
+      view.unmount();
+      await act(async () => finish([{ rawValue: 'late' }]));
+      expect(screen.queryByText('late')).not.toBeInTheDocument();
       expect(stop).toHaveBeenCalledTimes(1);
     } finally {
-      window.requestAnimationFrame = previousRaf;
-      window.cancelAnimationFrame = previousCancel;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+      restore(previous);
     }
   });
 
-  it.each(['missing', 'undefined', 'throws', 'rejects'] as const)(
-    'continues scanning when video play is %s and stream assignment throws',
-    async (mode) => {
-      const stop = jest.fn();
-      const detect = jest.fn().mockResolvedValue([{ rawValue: 'bc1qvideo' }]);
-      const assign = jest.fn((value: unknown) => {
-        if (value !== null) throw new Error('stream rejected');
-      });
-      const play = jest.fn(() => {
-        if (mode === 'throws') throw new Error('play failed');
-        if (mode === 'rejects') return Promise.reject(new Error('play rejected'));
-        return undefined;
-      });
-      const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-      const previousSource = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
-      const previousPlay = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'play');
-      const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-      const previousDetector = globalWithDetector.BarcodeDetector;
-      globalWithDetector.BarcodeDetector = class {
-        detect = detect;
-      };
-      Object.defineProperty(navigator, 'mediaDevices', {
-        configurable: true,
-        value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }) },
-      });
-      Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { configurable: true, set: assign });
-      Object.defineProperty(HTMLMediaElement.prototype, 'play', {
-        configurable: true,
-        value: mode === 'missing' ? undefined : play,
-      });
-      try {
-        openSend();
-        fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-        await waitFor(() => expect(screen.getByLabelText('Destination')).toHaveValue('bc1qvideo'));
-        expect(assign).toHaveBeenCalled();
-        expect(detect).toHaveBeenCalledTimes(1);
-        expect(stop).toHaveBeenCalledTimes(1);
-        expect(play).toHaveBeenCalledTimes(mode === 'missing' ? 0 : 1);
-      } finally {
-        if (previousSource) Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', previousSource);
-        else delete (HTMLMediaElement.prototype as { srcObject?: unknown }).srcObject;
-        if (previousPlay) Object.defineProperty(HTMLMediaElement.prototype, 'play', previousPlay);
-        else delete (HTMLMediaElement.prototype as { play?: unknown }).play;
-        if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-        else globalWithDetector.BarcodeDetector = previousDetector;
-        if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-        else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-      }
-    },
-  );
-
-  it('stops the acquired stream if BarcodeDetector disappears before the camera effect', async () => {
-    const stop = jest.fn();
-    const stopSecond = jest.fn();
-    const detect = jest.fn();
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    globalWithDetector.BarcodeDetector = class {
-      detect = detect;
-    };
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: {
-        getUserMedia: () => {
-          delete globalWithDetector.BarcodeDetector;
-          return Promise.resolve({ getTracks: () => [{ stop }, { stop: stopSecond }] });
-        },
-      },
-    });
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
-      expect(stopSecond).toHaveBeenCalledTimes(1);
-      // The camera effect stops the tracks first and closes the camera with a state update; the
-      // re-render that removes the video runs in a later scheduler task, so wait for it.
-      await waitFor(() => expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument());
-      expect(screen.getByLabelText('Destination')).toHaveValue('');
-      expect(detect).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(stop).toHaveBeenCalledTimes(1);
-    } finally {
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-    }
-  });
-
-  it.each(['next frame', 'scan again', 'close'] as const)('handles a scheduled scan frame on %s', async (action) => {
-    const stop = jest.fn();
+  it('ignores a delayed scan while manual entry is open and resumes scanning after it closes', async () => {
+    const previous = descriptors();
+    let finish: (codes: { rawValue: string }[]) => void = () => undefined;
     const detect = jest
-      .fn()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce(action === 'close' ? [] : [{ rawValue: 'bc1qsecond' }]);
-    const getUserMedia = jest
-      .fn()
-      .mockResolvedValueOnce({ getTracks: () => [{ stop }] })
-      .mockImplementationOnce(() => new Promise(() => undefined));
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const previousCancel = window.cancelAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    let frame: FrameRequestCallback | undefined;
-    const cancel = jest.fn();
-    globalWithDetector.BarcodeDetector = class {
-      detect = detect;
-    };
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-    const schedule = jest.fn((callback: FrameRequestCallback) => {
-      frame = callback;
-      return 42;
-    });
-    window.requestAnimationFrame = schedule;
-    window.cancelAnimationFrame = cancel;
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() => expect(frame).toBeDefined());
-      expect(detect).toHaveBeenCalledTimes(1);
-      if (action === 'next frame') {
-        const callback = frame;
-        if (!callback) throw new Error('Expected a scheduled frame');
-        await act(async () => callback(0));
-        expect(detect).toHaveBeenCalledTimes(2);
-        expect(screen.getByLabelText('Destination')).toHaveValue('bc1qsecond');
-      } else if (action === 'scan again') {
-        fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-        expect(getUserMedia).toHaveBeenCalledTimes(2);
-      } else {
-        const firstFrame = frame;
-        if (!firstFrame) throw new Error('Expected a scheduled frame');
-        await act(async () => firstFrame(0));
-        expect(detect).toHaveBeenCalledTimes(2);
-        expect(schedule).toHaveBeenCalledTimes(2);
-        expect(screen.getByLabelText('Destination')).toHaveValue('');
-        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-        expect(screen.queryByLabelText('Destination')).not.toBeInTheDocument();
-        const callback = frame;
-        if (!callback) throw new Error('Expected a scheduled frame');
-        act(() => callback(0));
-        expect(detect).toHaveBeenCalledTimes(2);
-      }
-      expect(cancel).toHaveBeenCalledWith(42);
-      expect(stop).toHaveBeenCalledTimes(1);
-    } finally {
-      window.requestAnimationFrame = previousRaf;
-      window.cancelAnimationFrame = previousCancel;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-    }
-  });
-
-  it('stops the first camera when scan is pressed again', async () => {
-    const firstStop = jest.fn();
-    const secondStop = jest.fn();
-    let resolveFirst: (stream: { getTracks: () => { stop: () => void }[] }) => void = () => undefined;
-    const getUserMedia = jest
       .fn()
       .mockImplementationOnce(
         () =>
-          new Promise((resolve) => {
-            resolveFirst = resolve;
+          new Promise<{ rawValue: string }[]>((resolve) => {
+            finish = resolve;
           }),
       )
-      .mockResolvedValueOnce({ getTracks: () => [{ stop: secondStop }] });
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-
-    class MockBarcodeDetector {
-      detect(): Promise<{ rawValue: string }[]> {
-        return Promise.resolve([]);
-      }
-    }
-    globalWithDetector.BarcodeDetector = MockBarcodeDetector;
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-    window.requestAnimationFrame = ((_callback: FrameRequestCallback) => 1) as typeof requestAnimationFrame;
-
-    try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      resolveFirst({ getTracks: () => [{ stop: firstStop }] });
-      await waitFor(() => expect(firstStop).toHaveBeenCalled());
-      expect(getUserMedia).toHaveBeenCalledTimes(2);
-      expect(secondStop).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('Destination')).toHaveValue('');
-    } finally {
-      window.requestAnimationFrame = previousRaf;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
-    }
-  });
-
-  it.each(['running', 'pending'] as const)('stops a %s camera when the send panel closes', async (state) => {
+      .mockResolvedValue([]);
     const stop = jest.fn();
-    let finish: (stream: unknown) => void = () => undefined;
-    const stream = { getTracks: () => [{ stop }] };
-    const getUserMedia = jest.fn(() =>
-      state === 'pending'
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
-        : Promise.resolve(stream),
-    );
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const previousRaf = window.requestAnimationFrame;
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    globalWithDetector.BarcodeDetector = class {
-      detect() {
-        return Promise.resolve([]);
-      }
-    };
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-    window.requestAnimationFrame = ((_callback: FrameRequestCallback) => 1) as typeof requestAnimationFrame;
     try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      if (state === 'running') await screen.findByTestId('passkey-send-scan');
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      await waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      await act(async () => finish([{ rawValue: 'bcrt1qlate-scan' }]));
+      expect(dialog).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      if (state === 'pending') await act(async () => finish(stream));
-      await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
-      expect(screen.queryByLabelText('Destination')).not.toBeInTheDocument();
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+      expect(await screen.findByTestId('passkey-send-scan')).toBeVisible();
     } finally {
-      window.requestAnimationFrame = previousRaf;
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+      restore(previous);
     }
   });
 
-  it('ignores a camera rejection after the send panel closes', async () => {
-    const react = jest.requireActual<typeof import('react')>('react');
-    const originalUseState = react.useState;
-    const staleWrite = jest.fn();
-    const spy = jest.spyOn(react, 'useState').mockImplementation(((initial: unknown) => {
-      const [value, setValue] = originalUseState<unknown>(initial);
-      return [
-        value,
-        (next: unknown) => {
-          if (next === 'QR scanning is not available in this browser.') staleWrite(next);
-          setValue(next);
-        },
-      ];
-    }) as typeof react.useState);
-    let fail: (error: Error) => void = () => undefined;
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    globalWithDetector.BarcodeDetector = class {
-      detect() {
-        return Promise.resolve([]);
-      }
-    };
+  it('cancels a queued frame on unmount and ignores it if the browser still invokes it', async () => {
+    const previous = descriptors();
+    const detect = jest.fn().mockResolvedValue([]);
+    let nextFrame: FrameRequestCallback | undefined;
+    class Detector {
+      detect = detect;
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 8;
+    });
+    window.cancelAnimationFrame = jest.fn();
+    try {
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      await waitFor(() => expect(nextFrame).toBeDefined());
+      view.unmount();
+      expect(window.cancelAnimationFrame).toHaveBeenCalledWith(8);
+      await act(async () => nextFrame?.(0));
+      expect(detect).toHaveBeenCalledTimes(1);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('stops a late camera stream when Paste already advanced the flow', async () => {
+    const previous = descriptors();
+    let resolveMedia: (media: MediaStream) => void = () => undefined;
+    const media = new Promise<MediaStream>((resolve) => {
+      resolveMedia = resolve;
+    });
+    const stop = jest.fn();
+    class Detector {
+      detect = jest.fn().mockResolvedValue([]);
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockReturnValue(media) },
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn().mockResolvedValue(ADDR) },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByText(SHORT_ADDR)).toBeInTheDocument();
+      await act(async () => resolveMedia({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('ignores a late camera rejection after Paste already advanced the flow', async () => {
+    const previous = descriptors();
+    let rejectMedia: (error: Error) => void = () => undefined;
+    const media = new Promise<MediaStream>((_resolve, reject) => {
+      rejectMedia = reject;
+    });
+    class Detector {
+      detect = jest.fn().mockResolvedValue([]);
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockReturnValue(media) },
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn().mockResolvedValue(ADDR) },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByLabelText('Amount (sats)')).toBeVisible();
+      await act(async () => rejectMedia(new Error('denied')));
+      expect(screen.getByLabelText('Amount (sats)')).toBeVisible();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('stops the camera if detector support disappears before the video effect starts', async () => {
+    const previous = descriptors();
+    let resolveMedia: (media: MediaStream) => void = () => undefined;
+    const media = new Promise<MediaStream>((resolve) => {
+      resolveMedia = resolve;
+    });
+    const stop = jest.fn();
+    class Detector {
+      detect = jest.fn().mockResolvedValue([]);
+    }
+    const getUserMedia = jest.fn().mockReturnValue(media);
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+      Reflect.deleteProperty(globalThis, 'BarcodeDetector');
+      await act(async () => resolveMedia({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+      expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('stops every camera track when the barcode detector cannot be built', async () => {
+    const previous = descriptors();
+    const tracks = [{ stop: jest.fn() }, { stop: jest.fn() }];
+    let scanned = 0;
+    const assigned: unknown[] = [];
+    class Detector {
+      constructor() {
+        throw new Error('qr_code unsupported');
+      }
+      detect(): Promise<{ rawValue: string }[]> {
+        scanned += 1;
+        return Promise.resolve([{ rawValue: 'bcrt1qnot-scanned' }]);
+      }
+    }
+    const frames = jest.fn(() => 11);
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => tracks }) },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+      configurable: true,
+      get: () => null,
+      set: (value: unknown) => {
+        assigned.push(value);
+      },
+    });
+    window.requestAnimationFrame = frames;
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByRole('status')).toHaveTextContent('QR scanning is not available in this browser.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Allow camera' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-scan')).not.toBeInTheDocument();
+      expect(screen.queryByText('bcrt1qnot-scanned')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Paste' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'To bank' })).toBeEnabled();
+      expect(tracks[0]?.stop).toHaveBeenCalledTimes(1);
+      expect(tracks[1]?.stop).toHaveBeenCalledTimes(1);
+      expect(scanned).toBe(0);
+      expect(frames).not.toHaveBeenCalled();
+      expect(assigned.some((value) => value !== null)).toBe(false);
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('preserves the camera screen on missing or rejected clipboard access', async () => {
+    const previous = descriptors();
+    Reflect.deleteProperty(navigator, 'clipboard');
+    try {
+      const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(screen.getByText('Paste is not available in this browser.')).toBeInTheDocument();
+
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {} });
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(screen.getAllByText('Paste is not available in this browser.')).toHaveLength(1);
+
+      view.unmount();
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: jest.fn().mockRejectedValue(new Error('denied')) },
+      });
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByText('Paste is not available in this browser.')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+    } finally {
+      restore(previous);
+    }
+  });
+
+  it('ignores delayed clipboard text after a manual destination is selected', async () => {
+    const previous = descriptors();
+    let finishPaste: (text: string) => void = () => undefined;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
       value: {
-        getUserMedia: () =>
-          new Promise((_resolve, reject) => {
-            fail = reject;
-          }),
+        readText: jest.fn(
+          () =>
+            new Promise<string>((resolve) => {
+              finishPaste = resolve;
+            }),
+        ),
       },
     });
     try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      await act(async () => fail(new Error('camera denied')));
-      expect(staleWrite).not.toHaveBeenCalled();
-      expect(screen.queryByText('QR scanning is not available in this browser.')).not.toBeInTheDocument();
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: ADDR } });
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await act(async () => finishPaste(LATE_ADDR));
+      expect(screen.getByText(SHORT_ADDR)).toBeInTheDocument();
+      expect(screen.queryByText(LATE_SHORT)).not.toBeInTheDocument();
     } finally {
-      spy.mockRestore();
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+      restore(previous);
     }
   });
 
-  it('explains when qr scanning is not available', () => {
-    const getUserMedia = jest.fn();
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
-    delete globalWithDetector.BarcodeDetector;
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+  it('ignores a delayed clipboard rejection after manual entry opens', async () => {
+    const previous = descriptors();
+    let rejectPaste: (error: Error) => void = () => undefined;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: jest.fn(
+          () =>
+            new Promise<string>((_resolve, reject) => {
+              rejectPaste = reject;
+            }),
+        ),
+      },
+    });
     try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      expect(screen.getByText('QR scanning is not available in this browser.')).toBeInTheDocument();
-      expect(getUserMedia).not.toHaveBeenCalled();
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      await act(async () => rejectPaste(new Error('late denial')));
+      expect(screen.getByRole('dialog', { name: 'Enter address' })).toBeInTheDocument();
+      expect(screen.queryByText('Paste is not available in this browser.')).not.toBeInTheDocument();
     } finally {
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+      restore(previous);
     }
   });
 
-  it('explains when the camera rejects the scan', async () => {
-    const getUserMedia = jest.fn().mockRejectedValue(new Error('denied'));
-    const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-    const globalWithDetector = globalThis as { BarcodeDetector?: unknown };
-    const previousDetector = globalWithDetector.BarcodeDetector;
+  it('keeps the camera screen and reports an empty clipboard', async () => {
+    const previous = descriptors();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn().mockResolvedValue('   ') },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      const notice = await screen.findByRole('alert');
+      expect(notice).toHaveTextContent('No Bitcoin address to paste');
+      expect(notice).toHaveTextContent('Copy a Bitcoin address first, or enter it by hand.');
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled();
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
 
-    class MockBarcodeDetector {
-      detect(): Promise<{ rawValue: string }[]> {
-        return Promise.resolve([]);
+  it('continues detection even when assigning srcObject throws', async () => {
+    const previous = descriptors();
+    class Detector {
+      detect = jest.fn().mockResolvedValue([{ rawValue: 'bcrt1qassignment' }]);
+    }
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+      configurable: true,
+      get: () => null,
+      set: () => {
+        throw new Error('unsupported');
+      },
+    });
+    try {
+      render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} />);
+      expect(await screen.findByText('bcrt1qassignment')).toBeInTheDocument();
+    } finally {
+      restore(previous);
+    }
+  });
+});
+
+function box(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    x: left,
+    y: top,
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+  } as DOMRect;
+}
+
+function place(element: HTMLElement, left: number, top: number, width: number, height: number): void {
+  element.getBoundingClientRect = () => box(left, top, width, height);
+}
+
+function withComputedPadding(run: () => void): void {
+  const original = window.getComputedStyle;
+  window.getComputedStyle = ((element: Element) => {
+    const node = element as HTMLElement;
+    const style = original(element);
+    const left = node.style?.paddingLeft ?? '';
+    const right = node.style?.paddingRight ?? '';
+    if (style.paddingLeft === left && style.paddingRight === right) return style;
+    // Detached nodes may not surface inline padding. The element's own declaration
+    // still has getPropertyValue and the fixture strings, including a non-length.
+    return node.style;
+  }) as typeof window.getComputedStyle;
+  try {
+    run();
+  } finally {
+    window.getComputedStyle = original;
+  }
+}
+
+describe('camera scrollport frame', () => {
+  function framed(pad: { left: string; right: string } | undefined): {
+    scroll: HTMLDivElement;
+    panel: HTMLDivElement;
+  } {
+    const scroll = document.createElement('div');
+    const column = document.createElement('div');
+    const panel = document.createElement('div');
+    if (pad) {
+      column.className = 'p-5';
+      column.style.paddingLeft = pad.left;
+      column.style.paddingRight = pad.right;
+    }
+    scroll.appendChild(column);
+    column.appendChild(panel);
+    return { scroll, panel };
+  }
+
+  it('cancels layout padding when that meets the scrollport edge', () => {
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+        marginLeft: '-20px',
+        width: '390px',
+        height: '756px',
+        maxWidth: 'none',
+      });
+    });
+    const host = document.createElement('main');
+    place(host, 20, 20, 350, 700);
+    expect(cameraHeaderStyle(scroll, host)).toEqual({ marginTop: '-20px' });
+    host.style.marginTop = '-20px';
+    place(host, 0, 0, 350, 700);
+    expect(cameraHeaderStyle(scroll, host).marginTop).toBe('-20px');
+    const widget = document.createElement('div');
+    place(widget, 40, 30, 390, 800);
+    host.style.marginTop = '0px';
+    place(host, 40, 50, 350, 700);
+    expect(cameraHeaderStyle(widget, host)).toEqual({ marginTop: '-20px' });
+  });
+
+  it('keeps the card width on a wide page and leaves a 24px end inset', () => {
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 1280, 720);
+    place(panel.parentElement as HTMLElement, 360, 80, 560, 600);
+    place(panel, 360, 88, 560, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+        marginLeft: '0px',
+        width: '100%',
+        height: '608px',
+        maxWidth: '100%',
+      });
+    });
+    const host = document.createElement('main');
+    place(host, 360, 20, 560, 640);
+    expect(cameraHeaderStyle(scroll, host)).toEqual({ marginTop: '4px' });
+    host.style.marginTop = '4px';
+    place(host, 360, 24, 560, 640);
+    expect(cameraHeaderStyle(scroll, host).marginTop).toBe('4px');
+  });
+
+  it('stays full width of its parent when the layout has no padding', () => {
+    const { scroll, panel } = framed(undefined);
+    place(scroll, 10, 0, 600, 700);
+    place(panel.parentElement as HTMLElement, 30, 40, 560, 640);
+    place(panel, 30, 88, 560, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+        marginLeft: '0px',
+        width: '100%',
+        height: '612px',
+        maxWidth: '100%',
+      });
+    });
+  });
+
+  it('does not bleed when computed padding is not a length', () => {
+    const { scroll, panel } = framed({ left: 'auto', right: 'auto' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    withComputedPadding(() => {
+      expect(cameraSurfaceStyle(scroll, panel).width).toBe('100%');
+      expect(cameraSurfaceStyle(scroll, panel).maxWidth).toBe('100%');
+    });
+  });
+
+  it('uses the full parent when the scrollport is not an ancestor', () => {
+    const host = document.createElement('div');
+    const panel = document.createElement('div');
+    host.appendChild(panel);
+    const scroll = document.createElement('div');
+    place(scroll, 0, 0, 390, 844);
+    place(panel, 0, 900, 100, 40);
+    expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+      marginLeft: '0px',
+      width: '100%',
+      height: '0px',
+      maxWidth: '100%',
+    });
+  });
+
+  it('keeps the full parent width when the panel is detached', () => {
+    const scroll = document.createElement('div');
+    const panel = document.createElement('div');
+    place(scroll, 0, 0, 390, 844);
+    place(panel, 0, 88, 100, 40);
+    expect(cameraSurfaceStyle(scroll, panel)).toEqual({
+      marginLeft: '0px',
+      width: '100%',
+      height: '756px',
+      maxWidth: '100%',
+    });
+  });
+
+  it('stops at the scrollport when no padded column is inside it', () => {
+    const scroll = document.createElement('div');
+    const panel = document.createElement('div');
+    scroll.appendChild(panel);
+    place(scroll, 0, 0, 600, 700);
+    place(panel, 20, 88, 560, 100);
+    expect(cameraSurfaceStyle(scroll, panel).width).toBe('100%');
+  });
+
+  it('returns a disconnected cleanup when there is nothing to measure', () => {
+    expect(bindCameraSurface(null, document.createElement('div'))()).toBeUndefined();
+    expect(bindCameraSurface(document.createElement('div'), null)()).toBeUndefined();
+  });
+
+  it('applies the frame once when ResizeObserver is missing', () => {
+    const previous = global.ResizeObserver;
+    const previousMutationObserver = global.MutationObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    Reflect.deleteProperty(global, 'MutationObserver');
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    const host = document.createElement('main');
+    host.appendChild(scroll);
+    place(host, 0, 20, 390, 844);
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 844 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.width).toBe('390px');
+        expect(panel.style.height).toBe('756px');
+        expect(panel.style.marginBottom).toBe('0px');
+        expect(host.style.marginTop).toBe('-20px');
+        scroll.remove();
+        stop();
+        expect(host.style.marginTop).toBe('');
+      });
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+      global.MutationObserver = previousMutationObserver as typeof MutationObserver;
+    }
+  });
+
+  it('pulls the camera up by whatever still sticks out past the scrollport', () => {
+    const previous = global.ResizeObserver;
+    Reflect.deleteProperty(global, 'ResizeObserver');
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 920 });
+    Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 844 });
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.height).toBe('756px');
+        expect(panel.style.marginBottom).toBe('-76px');
+        stop();
+      });
+    } finally {
+      global.ResizeObserver = previous as typeof ResizeObserver;
+    }
+  });
+
+  it('follows later scrollport changes and disconnects', () => {
+    const previous = global.ResizeObserver;
+    const seen: Array<{
+      emit: ResizeObserverCallback;
+      disconnected: boolean;
+      targets: Element[];
+    }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      targets: Element[] = [];
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.targets.push(target);
+      }
+      disconnect(): void {
+        this.disconnected = true;
       }
     }
-    globalWithDetector.BarcodeDetector = MockBarcodeDetector;
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    const host = document.createElement('main');
+    host.appendChild(scroll);
+    place(host, 0, 20, 390, 844);
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
     try {
-      openSend();
-      fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
-      await waitFor(() =>
-        expect(screen.getByText('QR scanning is not available in this browser.')).toBeInTheDocument(),
-      );
-      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.marginLeft).toBe('-20px');
+        expect(host.style.marginTop).toBe('-20px');
+        expect(seen).toHaveLength(1);
+        expect(seen[0].targets).toEqual([scroll]);
+        place(scroll, 0, 0, 390, 700);
+        seen[0].emit([], seen[0] as unknown as ResizeObserver);
+        expect(panel.style.height).toBe('612px');
+        expect(host.style.marginTop).toBe('-20px');
+        place(scroll, 0, 0, 1280, 720);
+        seen[0].emit([], seen[0] as unknown as ResizeObserver);
+        expect(panel.style.height).toBe('608px');
+        expect(host.style.marginTop).toBe('4px');
+        stop();
+        expect(seen[0].disconnected).toBe(true);
+        expect(host.style.marginTop).toBe('');
+        const detached = document.createElement('div');
+        const stopDetached = bindCameraSurface(scroll, detached);
+        expect(seen[1].targets).toEqual([scroll]);
+        stopDetached();
+        expect(seen[1].disconnected).toBe(true);
+      });
     } finally {
-      if (previousDetector === undefined) delete globalWithDetector.BarcodeDetector;
-      else globalWithDetector.BarcodeDetector = previousDetector;
-      if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
-      else delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+      global.ResizeObserver = previous as typeof ResizeObserver;
     }
+  });
+
+  it('remeasures when content above the camera moves the panel down', () => {
+    const previousResizeObserver = global.ResizeObserver;
+    const previousMutationObserver = global.MutationObserver;
+    const observeResize = jest.fn();
+    const disconnectResize = jest.fn();
+    let emitMutation: MutationCallback | undefined;
+    let mutationTarget: Node | undefined;
+    let mutationOptions: MutationObserverInit | undefined;
+    const disconnectMutation = jest.fn();
+    class RecordingResizeObserver {
+      observe = observeResize;
+      disconnect = disconnectResize;
+    }
+    class RecordingMutationObserver {
+      constructor(callback: MutationCallback) {
+        emitMutation = callback;
+      }
+      observe(target: Node, options: MutationObserverInit): void {
+        mutationTarget = target;
+        mutationOptions = options;
+      }
+      disconnect = disconnectMutation;
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    global.MutationObserver = RecordingMutationObserver as unknown as typeof MutationObserver;
+    const { scroll, panel } = framed({ left: '20px', right: '20px' });
+    place(scroll, 0, 0, 390, 844);
+    place(panel.parentElement as HTMLElement, 20, 80, 350, 700);
+    place(panel, 20, 88, 350, 100);
+    try {
+      withComputedPadding(() => {
+        const stop = bindCameraSurface(scroll, panel);
+        expect(panel.style.height).toBe('756px');
+        expect(observeResize).toHaveBeenCalledTimes(1);
+        expect(observeResize).toHaveBeenCalledWith(scroll);
+        expect(mutationTarget).toBe(panel.parentElement);
+        expect(mutationOptions).toEqual({ childList: true, subtree: true, characterData: true });
+        place(panel, 20, 136, 350, 100);
+        emitMutation?.([], {} as MutationObserver);
+        expect(panel.style.height).toBe('708px');
+        stop();
+        expect(disconnectResize).toHaveBeenCalledTimes(1);
+        expect(disconnectMutation).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      global.ResizeObserver = previousResizeObserver as typeof ResizeObserver;
+      global.MutationObserver = previousMutationObserver as typeof MutationObserver;
+    }
+  });
+
+  it('measures the mounted camera from the layout scrollport and leaves amount alone', async () => {
+    const previousRect = HTMLElement.prototype.getBoundingClientRect;
+    const previousObserver = global.ResizeObserver;
+    let scrollHeight = 844;
+    const seen: Array<{
+      emit: ResizeObserverCallback;
+      disconnected: boolean;
+      target: Element | null;
+    }> = [];
+    class RecordingResizeObserver {
+      disconnected = false;
+      target: Element | null = null;
+      constructor(readonly emit: ResizeObserverCallback) {
+        seen.push(this);
+      }
+      observe(target: Element): void {
+        this.target = target;
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    global.ResizeObserver = RecordingResizeObserver as unknown as typeof ResizeObserver;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.dataset.testid === 'passkey-send-camera') return box(20, 88, 350, 100);
+      return box(0, 0, 390, scrollHeight);
+    };
+    const scroll = document.createElement('div');
+    scroll.className = 'p-5';
+    scroll.style.paddingLeft = '20px';
+    scroll.style.paddingRight = '20px';
+    document.body.appendChild(scroll);
+    let unmount: (() => void) | undefined;
+    try {
+      ({ unmount } = render(
+        <PasskeySendPanel
+          scrollRef={{ current: scroll }}
+          loadFees={loadFees}
+          send={send}
+          onDone={jest.fn()}
+          network="regtest"
+        />,
+        { container: scroll },
+      ));
+      const panel = screen.getByTestId('passkey-send-camera');
+      expect(panel.className).toContain('sm:rounded-[20px]');
+      expect(panel.className).toContain('max-sm:rounded-none');
+      expect(panel.className).not.toContain('w-screen');
+      expect(panel.className).not.toContain('100dvh');
+      const paste = screen.getByRole('button', { name: 'Paste' });
+      expect(paste.className).toContain('border-dfxGray-500');
+      expect(paste.className).toContain('bg-white');
+      expect(paste.className).toContain('text-dfxBlue-800');
+      expect(paste.className).not.toContain('border-white/20');
+      expect(paste.className).not.toContain('focus-visible:outline-white');
+      expect(panel.style.width).toBe('390px');
+      expect(panel.style.height).toBe('756px');
+      expect(seen).toHaveLength(1);
+      expect(seen[0].target).toBe(scroll);
+      scrollHeight = 700;
+      seen[0].emit([], seen[0] as unknown as ResizeObserver);
+      expect(panel.style.height).toBe('612px');
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), {
+        target: { value: ADDR },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+      expect(screen.queryByTestId('passkey-send-camera')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toBeInTheDocument();
+      expect(seen[0].disconnected).toBe(true);
+    } finally {
+      unmount?.();
+      scroll.remove();
+      HTMLElement.prototype.getBoundingClientRect = previousRect;
+      global.ResizeObserver = previousObserver as typeof ResizeObserver;
+    }
+  });
+
+  it('does nothing when the layout scrollport is absent', () => {
+    render(
+      <PasskeySendPanel scrollRef={{ current: null }} loadFees={loadFees} send={send} onDone={jest.fn()} />,
+    );
+    expect(screen.getByTestId('passkey-send-camera').style.height).toBe('');
   });
 });

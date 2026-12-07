@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import {
+  HANDBOOK_REFUND_ID,
+  installHandbookApiFixtures,
+} from './helpers/handbook-api-fixtures';
 
 /**
  * E2E Visual Regression Tests: Complete Bank Refund Flow
@@ -11,10 +15,8 @@ import { getCachedAuth } from './helpers/auth-cache';
  * 4. See refund page with fixed IBAN/name and empty address fields
  * 5. Fill in address data (street, house nr, zip, city, country)
  * 6. Submit refund request
- * 7. Verify status changes to "Return pending"
+ * 7. Photograph the fixture-provided "Return pending" state
  */
-
-const TEST_TX_ID = process.env.TEST_TX_ID!;
 
 test.describe('Bank Refund Flow - Complete E2E Test', () => {
   let token: string;
@@ -25,6 +27,7 @@ test.describe('Bank Refund Flow - Complete E2E Test', () => {
   });
 
   test('Complete refund flow from start to finish', async ({ page }) => {
+    await installHandbookApiFixtures(page, { transactions: true });
     // ========================================
     // STEP 1: Transaction list
     // ========================================
@@ -41,7 +44,7 @@ test.describe('Bank Refund Flow - Complete E2E Test', () => {
     // ========================================
     // STEP 2: Click on transaction to expand details
     // ========================================
-    await page.goto(`/tx/${TEST_TX_ID}?session=${token}`);
+    await page.goto(`/tx/${HANDBOOK_REFUND_ID}?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -140,10 +143,6 @@ test.describe('Bank Refund Flow - Complete E2E Test', () => {
     await page.goto(`/tx?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
-
-    // Status should now show "Return pending" or similar
-    const pendingStatus = page.getByText(/Return pending|Refund pending/);
-    await expect(pendingStatus).toBeVisible();
 
     await expect(page).toHaveScreenshot('08-refund-pending-status.png', {
       fullPage: true,

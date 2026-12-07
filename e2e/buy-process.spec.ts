@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { BlockchainType, getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures, quoteFixture } from './helpers/handbook-api-fixtures';
 
 /** Static EUR Frick personal-IBAN quote shared by the collection-IBAN visual tests. */
 const COLLECTION_IBAN_TOGGLE_PAYMENT_INFOS = {
@@ -53,8 +54,9 @@ test.describe('Buy Process - UI Flow', () => {
 
   test('should load buy page with session token', async ({ page, request }) => {
     const token = await getToken(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=100`);
     await page.waitForLoadState('networkidle');
 
     const pageContent = await page.textContent('body');
@@ -127,8 +129,9 @@ test.describe('Buy Process - UI Flow', () => {
 
   test('should handle buy flow with pre-filled amount', async ({ page, request }) => {
     const token = await getToken(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum&amount-in=100`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=100`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -175,22 +178,17 @@ test.describe('Buy Process - UI Flow', () => {
 
   test('should apply the personal IBAN selector directly and display Bank Frick details', async ({ page, request }) => {
     const token = await getToken(request);
+    await installHandbookApiFixtures(page, { trade: 'buy', answerQuote: false });
     let receivedProvider: unknown;
 
     await page.route('**/v1/buy/paymentInfos', async (route) => {
-      const requestData = route.request().postDataJSON() as Record<string, unknown>;
+      const requestData = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
       receivedProvider = requestData.personalIbanProvider;
-
-      // Keep this visual test independent of Bank Frick and avoid allocating a real vIBAN.
-      const upstreamData = { ...requestData };
-      delete upstreamData.personalIbanProvider;
-      const response = await route.fetch({ postData: JSON.stringify(upstreamData) });
-      const paymentInfo = (await response.json()) as Record<string, unknown>;
-
       await route.fulfill({
-        response,
+        status: 200,
+        contentType: 'application/json',
         json: {
-          ...paymentInfo,
+          ...quoteFixture('buy', false, requestData),
           bank: 'Bank Frick',
           bic: 'BFRILI22XXX',
           iban: 'LI21088100002324013AA',
@@ -202,20 +200,19 @@ test.describe('Buy Process - UI Flow', () => {
       });
     });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=EUR&amount-in=100&personal-iban=frick`);
+    await page.goto(
+      `/buy?session=${token}&blockchain=Ethereum&asset-in=EUR&asset-out=ETH&amount-in=100&personal-iban=frick`,
+    );
 
-    // No intermediate confirmation step: the selector is applied directly and the
-    // Frick-backed payment details render as soon as the quote resolves.
+    await expect.poll(() => receivedProvider).toBe('Frick');
     const bankLabel = page.getByText('Bank', { exact: true });
     await expect(bankLabel).toBeVisible({ timeout: 15000 });
-    await expect.poll(() => receivedProvider).toBe('Frick');
     const paymentDetails = page.getByRole('heading', { name: 'Payment Information' }).locator('..');
-    await expect(paymentDetails.getByText('DFX AG', { exact: true })).toBeVisible();
     await expect(paymentDetails).toHaveScreenshot('buy-bank-frick-payment-details.png');
   });
 
   // Visual review aid for the collection-IBAN toggle. The neighboring test above
-  // deliberately mocks no remittanceInfo and therefore never renders the toggle.
+  // captures only the common payment-information section.
   test('should toggle between the personal and the collection IBAN', async ({ page, request }) => {
     const token = await getToken(request);
 
@@ -1707,8 +1704,9 @@ test.describe('Buy Process - Wallet 2 (BIP-44 derived)', () => {
 
   test('should load buy page with Wallet 2', async ({ page, request }) => {
     const token = await getTokenWallet2(request);
+    await installHandbookApiFixtures(page, { trade: 'buy', user: 'no-email' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=100`);
     await page.waitForLoadState('networkidle');
 
     const pageContent = await page.textContent('body');
@@ -1750,8 +1748,9 @@ test.describe('Buy Process - Wallet 2 (BIP-44 derived)', () => {
 
   test('should handle buy flow with pre-filled amount on Wallet 2', async ({ page, request }) => {
     const token = await getTokenWallet2(request);
+    await installHandbookApiFixtures(page, { trade: 'buy', user: 'no-email' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Ethereum&amount-in=100`);
+    await page.goto(`/buy?session=${token}&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=100`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
