@@ -1794,6 +1794,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   400 for the error shot. It only brings the confirmation into each state for the handbook. A green run does not
   prove that the API adds or rejects a code, or a real session; the full-stack special-code case above is the real
   test.
+- **The link pre-fill visual spec answers the API itself.** `e2e/link-prefill.spec.ts` opens the KYC contact and
+  personal-data steps with a synthetic KYC code and the purchase completion with a synthetic unsigned JWT, fulfils
+  the bootstrap GETs, the KYC step GETs, `GET /v2/user` and the IP location with fixtures, and photographs each form
+  pre-filled from the link. It submits nothing. A green run does not prove what a submit sends or that the API
+  accepts it; the full-stack mail and KYC cases above are the real tests.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
   `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
   unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,

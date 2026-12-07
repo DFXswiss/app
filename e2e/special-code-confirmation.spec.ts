@@ -106,7 +106,8 @@ async function openConfirmation(page: Page): Promise<Locator> {
   const dialog = page.getByRole('dialog', { name: 'Special code' });
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   await expect(dialog.getByText(CODE, { exact: true })).toBeVisible();
-  await page.waitForTimeout(1000);
+  // the confirmation shows while the screen below still loads: wait for the last part of the settings screen
+  await expect(page.getByRole('button', { name: 'Danger Zone' })).toBeVisible({ timeout: 15_000 });
   return dialog;
 }
 
@@ -130,7 +131,8 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
     );
     await dialog.getByRole('button', { name: 'Add special code' }).click();
     await sent;
-    await page.waitForTimeout(500);
+    // while the code is being added, the button is disabled and shows its spinner
+    await expect(dialog.getByRole('button', { name: 'Add special code' })).toBeDisabled();
 
     await expect(page).toHaveScreenshot('special-code-confirmation-02-adding.png', {
       fullPage: true,
