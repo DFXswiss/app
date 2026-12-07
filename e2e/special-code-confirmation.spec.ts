@@ -1,4 +1,4 @@
-import { expect, Locator, Page, Route, test } from '@playwright/test';
+import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
  * Handbook baselines: the special-code confirmation (SEC-082)
@@ -118,10 +118,7 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
     await expect(dialog.getByRole('button', { name: 'Dismiss' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Add special code' })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('special-code-confirmation-01-resting.png', {
-      fullPage: true,
-      maxDiffPixels: 5000,
-    });
+    await expect(page).toHaveScreenshot('special-code-confirmation-01-resting.png', { fullPage: true });
   });
 
   test('adding state while the code is being added', async ({ page }) => {
@@ -137,7 +134,6 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('special-code-confirmation-02-adding.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
       animations: 'disabled',
     });
   });
@@ -149,9 +145,6 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
     await dialog.getByRole('button', { name: 'Add special code' }).click();
     await expect(dialog.getByText('Special code is not valid')).toBeVisible({ timeout: 10_000 });
 
-    await expect(page).toHaveScreenshot('special-code-confirmation-03-error.png', {
-      fullPage: true,
-      maxDiffPixels: 5000,
-    });
+    await expect(page).toHaveScreenshot('special-code-confirmation-03-error.png', { fullPage: true });
   });
 });
