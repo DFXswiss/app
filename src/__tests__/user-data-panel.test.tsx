@@ -34,6 +34,7 @@ const mockOrganizationFormProps: {
   onCancel?: () => void;
 } = {};
 const mockMutateUserData = jest.fn();
+const mockOrganizationFormMounts = { count: 0 };
 const mockRiskStatusProps: {
   userDataId?: number;
   currentRiskStatus?: string;
@@ -154,6 +155,9 @@ jest.mock('src/hooks/user-data-operator-mutation.hook', () => ({
 jest.mock('src/components/compliance/organization-edit-form', () => ({
   OrganizationEditForm: (props: typeof mockOrganizationFormProps) => {
     Object.assign(mockOrganizationFormProps, props);
+    jest.requireActual<typeof import('react')>('react').useEffect(() => {
+      mockOrganizationFormMounts.count += 1;
+    }, []);
     return (
       <div data-testid="organization-edit-form">
         <button
@@ -951,6 +955,40 @@ describe('UserDataPanel', () => {
       expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
       expect(editButton()).toBeInTheDocument();
       expect(onAccountAccessChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts the open form again from reloaded organization values, and only then', () => {
+      mockSession = { role: 'Admin' };
+      mockOrganizationFormMounts.count = 0;
+      const onAccountAccessChanged = jest.fn();
+      const { rerender } = render(
+        <UserDataPanel
+          userData={withOrganization()}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Edit organization data' }));
+      expect(mockOrganizationFormMounts.count).toBe(1);
+
+      rerender(
+        <UserDataPanel
+          userData={withOrganization({ depositLimit: 5 })}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      expect(mockOrganizationFormMounts.count).toBe(1);
+
+      rerender(
+        <UserDataPanel
+          userData={withOrganization({ organization: { ...organization, zip: '6301' } })}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      expect(mockOrganizationFormMounts.count).toBe(2);
+      expect(mockOrganizationFormProps.organization).toMatchObject({ zip: '6301' });
     });
 
     it('does not reopen the form when returning to an account', () => {

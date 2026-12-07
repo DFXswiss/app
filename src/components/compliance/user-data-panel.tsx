@@ -352,8 +352,12 @@ export function UserDataPanel({
   if (!userData.organization) {
     organizationNode = <div className="px-3 py-2 text-sm text-dfxGray-700">No organization linked.</div>;
   } else if (organizationEditTarget) {
+    // The form starts from the stored values once. A reload after a late save (A -> B -> A) brings new
+    // values while the form is open; the key starts the form again from them.
+    const { name, street, houseNumber, zip, location, country } = userData.organization;
     organizationNode = (
       <OrganizationEditForm
+        key={JSON.stringify([name, street, houseNumber, zip, location, country?.symbol])}
         userDataId={organizationEditTarget.userDataId}
         organization={userData.organization}
         onSave={organizationEdit.save}
