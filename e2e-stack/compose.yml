@@ -159,7 +159,9 @@ services:
     volumes:
       - e2e-wallet-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      # Over TCP: the image's init server on a fresh volume listens on the socket only, and wallet-api's
+      # migration run does not retry, so the probe must not pass before the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wallet -d wallet"]
       interval: 5s
       timeout: 5s
       retries: 20
