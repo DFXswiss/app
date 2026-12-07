@@ -885,9 +885,9 @@ size), plain `hover:` (v4 applies it only on devices that can hover), the v3
   file; otherwise it renders with the v4 meaning (margin and border on the other
   side, an outline width that also draws the outline, a sub-pixel width, a
   transition that also fades the outline colour).
-- Four v4 meanings that no element uses today and that differ from Tailwind
-  3: bare `ring` is 1px wide (v3: 3px), the `transform` class no longer sets
-  an identity transform (so it creates no stacking context), a plain CSS or
+- Four v4 meanings that differ from Tailwind 3 and affect no element today:
+  bare `ring` is 1px wide (v3: 3px), the `transform` class no longer sets an
+  identity transform (so it creates no stacking context), a plain CSS or
   inline `transform` adds to a `translate-*`, `rotate-*` or `scale-*` class
   instead of replacing it (v4 uses the `translate`, `rotate` and `scale`
   properties), and a `group-*` variant has the specificity of two classes
