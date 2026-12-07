@@ -471,6 +471,24 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
+  it('closes an open remove confirmation when a payment is kept', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown');
+    });
+    await openSavings(fakeImports());
+    fireEvent.click(screen.getByText('Remove wallet'));
+    expect(screen.getAllByText('Remove wallet')).toHaveLength(2);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    const remove = screen.getAllByText('Remove wallet');
+    expect(remove).toHaveLength(1);
+    expect((remove[0] as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('names the refusals of a payment before anything was signed', async () => {
     for (const [code, text] of [
       ['InsufficientFunds', 'The amount and the network fee are more than the balance of this wallet.'],

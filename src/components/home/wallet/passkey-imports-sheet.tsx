@@ -872,7 +872,8 @@ function ImportDetail(props: {
       )}
 
       <h4 className="mt-5 text-sm font-semibold">{t('Remove')}</h4>
-      {confirmRemove ? (
+      {/* A kept payment keeps the wallet: removing it would drop the payment and allow a second one. */}
+      {confirmRemove && !kept ? (
         <div className="mt-2 text-sm">
           <p>{t('To add this wallet again later, you need its recovery words. Remove it now?')}</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
