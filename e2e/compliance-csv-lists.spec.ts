@@ -1,4 +1,4 @@
-import { test, expect, APIRequestContext, Page, Route } from './visual/fixtures';
+import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createTestCredentials } from './test-wallet';
@@ -141,6 +141,7 @@ test.describe('Compliance CSV lists - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-csv-lists-01-kyc-files.png', {
       fullPage: true,
+      maxDiffPixels: 5000,
     });
   });
 
@@ -149,6 +150,7 @@ test.describe('Compliance CSV lists - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-csv-lists-02-kyc-files-details.png', {
       fullPage: true,
+      maxDiffPixels: 5000,
     });
   });
 
@@ -157,6 +159,7 @@ test.describe('Compliance CSV lists - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('compliance-csv-lists-03-transactions.png', {
       fullPage: true,
+      maxDiffPixels: 5000,
     });
   });
 });

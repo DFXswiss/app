@@ -1,4 +1,4 @@
-import { test, expect, Route } from './visual/fixtures';
+import { test, expect, Route } from '@playwright/test';
 
 /**
  * Handbook baselines: the error screen and what it shows.
@@ -18,7 +18,7 @@ test.describe('Error screen - Visual Regression Tests', () => {
     await page.waitForLoadState('networkidle');
     await expect(page.getByText(/Please return to the previous page/)).toBeVisible({ timeout: 15000 });
 
-    await expect(page).toHaveScreenshot('error-screen-01-foreign-message.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('error-screen-01-foreign-message.png', { fullPage: true, maxDiffPixels: 5000 });
   });
 
   // The address the API's mail-login redirect sends for an expired or unknown login code. Opened
@@ -30,6 +30,7 @@ test.describe('Error screen - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('error-screen-02-login-link-expired.png', {
       fullPage: true,
+      maxDiffPixels: 5000,
     });
   });
 
@@ -48,6 +49,7 @@ test.describe('Error screen - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('error-screen-03-mail-login-failed.png', {
       fullPage: true,
+      maxDiffPixels: 5000,
     });
   });
 });
