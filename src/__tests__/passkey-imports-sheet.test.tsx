@@ -496,6 +496,31 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(await screen.findByText('Review payment')).toBeTruthy();
   });
 
+  it('leaves a payment sent after two screens closed for the third screen to show once', async () => {
+    const gate = later<{ txid: string }>();
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return gate.promise;
+    });
+    const imports = fakeImports();
+    const first = await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    first.unmount();
+    const second = render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('Sending…')).toBeTruthy();
+    second.unmount();
+    // The ring of a payment still being sent is left alone, also by a screen that only followed it.
+    expect(imports.opened.wipe).not.toHaveBeenCalled();
+    await act(async () => gate.resolve({ txid: 'b'.repeat(64) }));
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText(`Sent. Transaction: ${'b'.repeat(64)}`)).toBeTruthy();
+  });
+
   it('follows a payment that fails after its screen closed into the kept payment on the next screen', async () => {
     const gate = later<{ txid: string }>();
     mockSend.mockImplementation(async (_params, confirm) => {

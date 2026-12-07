@@ -572,9 +572,11 @@ function ImportDetail(props: {
     if (found?.kind === 'sent') payments.delete(props.id);
     if (found?.kind === 'sending') {
       void found.settled.then(() => {
+        // A screen closed meanwhile leaves a sent payment for the next screen to show.
+        if (closed.current) return;
         const now = paymentsOf(imports).get(props.id);
         if (now?.kind === 'sent') paymentsOf(imports).delete(props.id);
-        if (!closed.current) setPayment(now);
+        setPayment(now);
       });
     }
   }, []);
@@ -585,7 +587,7 @@ function ImportDetail(props: {
     () => () => {
       closed.current = true;
       reviewRef.current?.(false);
-      if (!busyRef.current) openedRef.current?.wipe();
+      if (!busyRef.current && paymentsOf(imports).get(props.id)?.kind !== 'sending') openedRef.current?.wipe();
       props.onBusy(false);
     },
     [],
