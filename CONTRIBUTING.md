@@ -132,7 +132,7 @@ the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
 these scripts. The images of the full-stack harness set `loc` themselves. Without that variable only a development run
-and Jest use `loc.json` (`npm start`, also `npm run start:dev` against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
