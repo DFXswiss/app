@@ -6,7 +6,8 @@ import {
   TransactionType,
   type ClientPayment,
 } from '@dfx.swiss/react';
-import { aggregatePayments, paymentRange } from '../aggregate';
+import { aggregatePayments, isSafeFiatSum, paymentRange } from '../aggregate';
+import { formatNumber } from '../data';
 import type { Currency, Granularity } from '../types';
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -229,10 +230,27 @@ describe('aggregatePayments', () => {
     expect(cents.volume).toBe(10.01);
     expect(cents.buckets.at(-1)?.volume.total).toBe(10.01);
 
-    expect(aggregate([payment({ inputAmount: Number.MAX_SAFE_INTEGER / 100 })]).volume).toBe(
-      Number.MAX_SAFE_INTEGER / 100,
-    );
+    expect(aggregate([payment({ inputAmount: 10_000_000_000_000 })]).volume).toBe(10_000_000_000_000);
     expect(aggregate([payment({ inputAmount: Number.POSITIVE_INFINITY })]).volume).toBe(0);
+  });
+
+  it('accepts and formats every cent through the safe fiat limit exactly', () => {
+    const limitCents = BigInt(10) ** BigInt(15);
+    const firstCents = limitCents - BigInt(1000);
+
+    for (let cents = firstCents; cents <= limitCents; cents += BigInt(1)) {
+      const value = Number(cents) / 100;
+      const exactDecimal = `${(cents / BigInt(100)).toLocaleString('en-US')}.${(cents % BigInt(100))
+        .toString()
+        .padStart(2, '0')}`;
+
+      expect(isSafeFiatSum([value])).toBe(true);
+      expect(formatNumber(aggregate([payment({ inputAmount: value })]).volume, 'en-US', 2, 2)).toBe(exactDecimal);
+    }
+
+    expect(isSafeFiatSum([10_000_000_000_000])).toBe(true);
+    expect(isSafeFiatSum([10_000_000_000_000.01])).toBe(false);
+    expect(isSafeFiatSum([10_000_000_000_000, 0.01])).toBe(false);
   });
 
   it('rounds exact totals and averages to cents before converting them to numbers', () => {

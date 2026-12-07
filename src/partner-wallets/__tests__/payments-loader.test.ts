@@ -147,7 +147,7 @@ describe('loadPayments', () => {
   });
 
   it('checks the safe fiat bound independently for each currency', async () => {
-    const bound = Number.MAX_SAFE_INTEGER / 100;
+    const bound = 10_000_000_000_000;
     const mixedCurrencies = jest
       .fn()
       .mockResolvedValue([

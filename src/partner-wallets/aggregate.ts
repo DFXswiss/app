@@ -41,7 +41,9 @@ interface MutableBucket {
 }
 
 const ZERO_AMOUNT: ExactAmount = { units: BigInt(0), scale: 0 };
-const MAX_SAFE_FIAT_SUM: ExactAmount = { units: BigInt(Number.MAX_SAFE_INTEGER), scale: 2 };
+// Below 2^46 adjacent doubles are at most 2^-7 apart, so round-to-nearest keeps
+// Number(cents) / 100 within 2^-8 (less than half a cent) and formats to the exact cent.
+const MAX_SAFE_FIAT_SUM: ExactAmount = { units: BigInt(10) ** BigInt(15), scale: 2 };
 
 export function paymentRange(now: Date, period: Period): { from: Date; to: Date } {
   const to = new Date(now);

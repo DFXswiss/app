@@ -1565,7 +1565,7 @@ export async function createCompletedBuyBatch(
   return { uidPrefix, buyId: buy.buyId, count: options.count };
 }
 
-/** Keeps the oldest `keep` rows of a bulk batch and removes the rest in foreign-key order. */
+/** Keeps the first `keep` rows of the batch in insertion order (lowest ids, newest timestamps) and removes the rest. */
 export async function resizeCompletedBuyBatch(uidPrefix: string, keep: number): Promise<void> {
   const params = [uidPrefix, keep];
   const batchIds = `SELECT id FROM transaction WHERE uid LIKE $1 || '%' ORDER BY id ASC OFFSET $2::integer`;

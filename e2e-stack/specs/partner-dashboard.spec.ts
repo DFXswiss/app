@@ -659,7 +659,7 @@ test.describe('Partner Wallets dashboard', () => {
         userId: partner.customerId,
         userDataId: partner.customerDataId,
         jwt: partner.customerJwt,
-        amount: Number.MAX_SAFE_INTEGER / 100 + 1,
+        amount: 10_000_000_000_001,
         inputAsset: 'CHF',
       });
       if (
@@ -678,7 +678,7 @@ test.describe('Partner Wallets dashboard', () => {
       const apiPayments = (await initialResponse.json()) as Array<{ inputAmount?: unknown; inputAsset?: unknown }>;
       expect(
         apiPayments.some(
-          ({ inputAmount, inputAsset }) => inputAsset === 'CHF' && Number(inputAmount) > Number.MAX_SAFE_INTEGER / 100,
+          ({ inputAmount, inputAsset }) => inputAsset === 'CHF' && Number(inputAmount) > 10_000_000_000_000,
         ),
       ).toBe(true);
       await repairAndRetry(
