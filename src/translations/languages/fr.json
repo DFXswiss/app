@@ -947,7 +947,8 @@
     "The amount and the network fee are more than the balance of this wallet.": "Le montant et les frais de réseau dépassent le solde de ce wallet.",
     "This is not a Bitcoin address of this network.": "Ce n’est pas une adresse Bitcoin de ce réseau.",
     "Enter an amount in BTC.": "Saisissez un montant en BTC.",
-    "The balance is being updated. Please try again in a moment.": "Le solde est en cours de mise à jour. Veuillez réessayer dans un instant."
+    "The balance is being updated. Please try again in a moment.": "Le solde est en cours de mise à jour. Veuillez réessayer dans un instant.",
+    "This wallet is still being read. Please try again in a moment.": "Ce wallet est encore en cours de lecture. Veuillez réessayer dans un instant."
   },
   "screens/buy": {
     "You spend": "Vous dépensez",

@@ -579,7 +579,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     });
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
     fireEvent.click(await screen.findByText('Savings'));
-    await screen.findByText('Back');
+    await screen.findByRole('heading', { name: 'Savings' });
     expect(screen.getAllByText('…')).toHaveLength(4);
     await act(async () => finish({ balance: { total: 0 }, history: [] }));
     expect(await screen.findByText('No transactions yet.')).toBeTruthy();
@@ -622,7 +622,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
       );
       const view = render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
       fireEvent.click(await screen.findByText('Savings'));
-      if (stage === 'account') await screen.findByText('Back');
+      if (stage === 'account') await screen.findByRole('heading', { name: 'Savings' });
       view.unmount();
       await act(async () => {
         if (stage === 'open-fails') opening.reject(new Error('late'));
