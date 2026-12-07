@@ -164,7 +164,8 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
    and a test checks it.
 
-This app meets points 1 and 2. It meets points 4 and 7 for the switches in the files, and point 5 for its one switch:
+This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
+sets them), and point 5 for its one switch:
 the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
 `src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
@@ -175,8 +176,8 @@ needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
-  build any argument they do not know as Production. The fallback is the most restrictive file, not a permissive
-  one, but it is a fallback. An unknown value of `REACT_APP_FEATURE_ENV` is refused only when the app loads, not by
+  build any argument they do not know as Production. For a build the fallback is the most restrictive file, not a
+  permissive one, but it is a fallback; only a development run and Jest fall back to `loc.json`. An unknown value of `REACT_APP_FEATURE_ENV` is refused only when the app loads, not by
   the build: a build that sets it to an unknown value outside the two scripts completes and then fails on every page
   load. Recommendation: let the build scripts refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the
   bundler runs, and decide whether an app that bundles `@dfx.swiss/services-react` names its environment instead of
@@ -188,7 +189,7 @@ needs the owner's order.
   flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
   Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
   owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
-- Points 4, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the URL flag on the Develop,
+- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the URL flag on the Develop,
   Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in
   `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
