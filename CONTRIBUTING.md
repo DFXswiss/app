@@ -591,48 +591,165 @@ for it rather than discovering it in review.
 
 ### Visual regression tests (Playwright)
 
-The Playwright end-to-end tests under `e2e/` render the app and compare
-screenshots against committed baselines in `e2e/screenshots/baseline/`.
+The Playwright specs under `e2e/` render the app and compare screenshots with
+the committed baselines in `e2e/screenshots/baseline/`. **Every pull request
+runs the comparison in GitHub Actions** (`.github/workflows/visual.yml`, check
+`Visual regression`). A difference or a missing baseline fails the check, and
+the `visual-diff-*` artifact of the run holds the expected, actual and diff
+images.
 
-**These tests are a local development and code-review aid. They intentionally do
-NOT run in CI.**
+#### One environment
 
-Their purpose is review quality: when a change affects the UI, the author
-regenerates the affected screenshots locally and commits them together with the
-change. The reviewer then sees the visual difference (before → after) directly in
-the pull-request diff, instead of having to infer it from the code. Running them
-in CI would add no value for that purpose and would be flaky — the baselines are
-platform-, font- and data-dependent — needlessly blocking PRs.
+Baselines are made and compared only in CI, in one pinned environment: the
+official Playwright image (`mcr.microsoft.com/playwright`, the version of
+`@playwright/test` in `package-lock.json`, pinned by digest) on a GitHub-hosted
+`ubuntu-24.04-arm` runner. Their names end in `-chromium-linux.png`. A run on
+macOS or in another image has no baselines to compare with; do not commit
+screenshots from your machine. `node scripts/checks/visual-image.mjs` (lint
+job) keeps both workflows on the same pinned image of the lock file. A new
+Playwright version changes the image and every baseline in the same pull
+request. The digest names a multi-architecture image; the runner uses its
+`linux/arm64` variant, so a run to reproduce CI uses that variant too
+(`docker run --platform linux/arm64 …`). The workflows install with
+`npm ci --ignore-scripts`: the image has no compiler for the native modules
+without an arm64 build, and the dev server needs none of their install scripts.
 
-#### Workflow
+`playwright.config.ts` fixes everything else a screenshot depends on: viewport
+1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light
+colour scheme, disabled animations and a hidden caret (a spec that needs
+`prefers-reduced-motion` sets it itself; the gate does not force it). The gate
+reaches no deployed environment: the API address of the dev server is a closed
+local port (`http://127.0.0.1:9`), every request to another host fails at once,
+and each spec answers the API calls it needs with `page.route`. Gate specs import
+`test` and `expect` from `e2e/visual/fixtures.ts`: it answers pictures of other
+hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
+copies in `e2e/fixtures/external/<host>/<path>`. A picture without a copy fails
+the test with its address, so a broken picture never becomes a baseline: add the
+copy (`VISUAL_RECORD_EXTERNAL=<file>` lists every missing one in a full run
+instead of failing). The fixture also fails a test when the dev server's error
+overlay ("Uncaught runtime errors") is open at its end: the app threw, and a
+baseline of the overlay would test no page. A spec that shows the date of today,
+or a time span up to now (for example how long a customer has waited), fixes the
+clock (`page.clock`) at an instant, so the result depends neither on the
+runner's time zone nor on the hour of the run. `e2e/visual/screenshot.css` is
+applied to every screenshot: it hides what differs between runner machines
+although the page is the same (the moving arc of the loading spinner, frozen as
+a dot of a few pixels), each rule with its reason. Before its screenshot a gate
+spec waits for the last part of the page to appear (a text or field of the
+loaded page), never only for something that already shows while the page loads
+(a banner, the URL, the header): on a busy runner the update run would otherwise
+commit the loading page as the baseline.
 
-1. Start the local stack. See the API repository's README quick start (local
-   database via `docker compose up -d`, then `npm run setup`). The API and this
-   repository must be checked out as sibling folders.
-2. Run the relevant test(s) against the local API:
-   ```
-   REACT_APP_API_URL=http://localhost:3000 npx playwright test <spec> --project=chromium
-   ```
-   Specs that log in by mail against the local API reuse the full-stack harness
-   fixtures: install their dependencies with `npm ci --prefix e2e-stack` and set
-   the `E2E_*` variables the spec lists in its header.
-3. When your change affects the UI, regenerate the affected screenshots and commit
-   them with the change:
-   ```
-   npx playwright test <spec> -g "<test title>" --update-snapshots
-   ```
+#### What runs where
 
-#### Rules
+- **Gate** (project `chromium`): every spec directly under `e2e/` whose own
+  source takes a screenshot, except the specs in
+  `e2e/visual/live-backend-specs.json`. Six shards run side by side, each with
+  `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
+  passes only when every shard passed. A cancelled shard (timeout or cancelled
+  run) is reported as such and still fails the check. The only tolerance is
+  Playwright's per-pixel colour threshold of 0.2 (written out in
+  `playwright.config.ts`), which absorbs anti-aliasing noise: one pixel beyond
+  it fails the check. A gate spec sets no tolerance of its own (`maxDiffPixels`,
+  `maxDiffPixelRatio`, `threshold`, or its own `toHaveScreenshot`
+  configuration), and the lint job refuses a gate spec that does. A colour
+  change smaller than that threshold can pass, so check colours in the updated
+  images as well.
+- **Live backend** (project `local`, not in CI): the specs listed in
+  `e2e/visual/live-backend-specs.json`, each with its reason. They sign in
+  against a running DFX API or read its database, so they cannot be
+  deterministic in CI. The one exception is `spar-place-map.spec.ts`: it
+  answers the API itself, but its map renders a live third-party map style with
+  WebGL, a declared deviation named in the list. A test that needs no live
+  backend belongs in a gate spec of its own, not in one of these files. Their
+  baselines keep the old macOS names
+  (`*-chromium-darwin.png`) and are not compared anywhere. Moving such a spec
+  into the gate means answering its API calls with `page.route` and taking it
+  off the list. The specs that take no screenshot are in this project as well.
+  Run them by hand against the local API (see the API repository's README quick
+  start; the API and this repository are sibling folders):
+  ```
+  REACT_APP_API_URL=http://localhost:3000 npx playwright test <spec> --project=local
+  ```
+  Specs that log in by mail reuse the full-stack harness fixtures: install them
+  with `npm ci --prefix e2e-stack` and set the `E2E_*` variables the spec names.
 
-- Regenerate only the screenshots your change actually affects — never update all
-  baselines at once.
-- Baselines are platform-specific (`*-chromium-darwin.png`); generate them on the
-  same platform as the existing ones (macOS).
-- Baselines for screens you did not touch may not match the current app, because
-  the screen or the local seed data has drifted since the baseline was taken. That
-  is expected — these tests are not a regression gate and do not fail the build.
-- For a clean, reviewable diff, regenerate on a realistic data set so the
-  screenshot isolates your actual UI change rather than seed-data noise.
+#### Updating baselines
+
+When your change affects the UI, regenerate the baselines in CI and keep the
+commit in your pull request:
+
+- Add the label `visual:update` to the pull request (its branch must be in
+  this repository), or run
+  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`.
+- `.github/workflows/visual-update.yml` renders every gate screenshot of the
+  branch in the pinned image and commits the changed and new baselines, removes
+  the ones no test takes any more, and removes the macOS baselines of every gate
+  spec. A screenshot that the gate would still accept as its committed baseline
+  keeps the committed file (`scripts/visual/keep-matching.cjs` with Playwright's
+  comparator at the gate's threshold), so a few pixels of noise between runner
+  machines never rewrite the baseline of a screen you did not touch. It commits through the GitHub API, so the commit is signed and verified,
+  and it moves the branch only from the commit it rendered. The branch and its
+  commit come from the event, never from the rendering jobs, and `main`,
+  `develop` and `staging` are refused. The rendering jobs run the branch's code
+  and npm packages with a read-only token and no secret; only the commit job
+  writes, and no npm package or app code runs there (only
+  `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
+  workflow file, only people with write access change). It removes the label
+  when it starts, so adding the label again starts the next update whatever the
+  outcome.
+- GitHub does not run the workflows of the baseline commits by itself: their
+  runs wait for a maintainer's approval ("requires action"). Push your next
+  commit (or run `gh workflow run visual.yml --ref <branch>`) to run the gate on
+  the new head.
+- A pull request from a fork cannot use the label. Its author runs the same
+  workflow in the fork
+  (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
+  renders in the same image and commits to the fork's branch.
+
+Review the updated images in the pull-request diff: only the screens your
+change touches may differ.
+
+#### Passkey wallet coverage
+
+Every user-visible state of the passkey wallet (the files
+`src/components/home/wallet/passkey-*.tsx` and `connect-passkey.tsx`, and every
+route of `passkey-wallet-routes.ts`) has a baseline, listed in
+`e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
+reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
+(lint job) fails when a UI file, a route or a state has no committed baseline,
+or when a baseline of a catalogued spec (`passkey-login.spec.ts`,
+`passkey-wallet.spec.ts`, `passkey-wallet-states.spec.ts`,
+`wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+takes disappears with the next update run, and its state then fails as not
+committed. A new passkey screen or state therefore comes with a screenshot in
+the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
+entry.
+
+## No forced backup in the passkey wallet
+
+Creating a passkey wallet does **not** offer, require or chase a backup of the
+recovery words. This is a deliberate business decision of the product owner,
+not a bug. The user can start right away and is not patronised: whether to make
+a first transaction of any size without a backup is solely the user's decision
+and responsibility. The words stay available on request under Settings →
+"Export recovery phrase" (`passkey-words-sheet.tsx`), behind the warnings that
+sheet shows.
+
+- Reviews do not report a missing forced backup, a missing backup reminder or a
+  missing backup step at creation as a defect.
+- A pull request that adds such a step, a reminder or a block before the first
+  transaction changes this decision and needs the product owner's written
+  approval on the pull request.
+
+Possible later, **not implemented** and not to be implemented without a
+decision of the product owner:
+
+1. A strong, amount-dependent warning later in the flow when no backup exists:
+   nothing at about 100 EUR, a clear "You have no backup yet. Are you sure?" at
+   about 1000 EUR.
+2. DFX delivers bought coins to a passkey wallet above an amount X only when the
+   receiving wallet has a sufficient backup.
 
 ## Handbook
 
@@ -651,10 +768,11 @@ changes has to be represented there:
   description.
 
 If the screen you touched has no baseline yet, create one. That is the case this
-rule exists for, and it does not conflict with "regenerate only the screenshots
-your change actually affects" above: a screen you changed is affected, whether or
-not it had a baseline before. `--update-snapshots` writes missing baselines as
-well as changed ones, so the same command covers both. If the screen has no spec
+rule exists for: a screen you changed is affected, whether or not it had a
+baseline before. The update workflow (see
+[Updating baselines](#updating-baselines)) writes missing baselines as well as
+changed ones, so the same run covers both, and the review of the updated images
+still applies. If the screen has no spec
 at all, add one next to the existing specs in `e2e/` — a spec that navigates to
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.
@@ -685,9 +803,9 @@ source calls `toHaveScreenshot` or `toMatchSnapshot` has none, when an entry
 lacks a title or a description, and when an entry has no committed baselines.
 The specs listed in its `KNOWN_ORPHANS` had no committed baseline when the check
 was introduced. A spec that leaves the list never returns to it. Adding a new
-spec to the list (for example because its baselines can only be taken on macOS
-and you have none) is a declared deviation that needs the reviewer's written
-grant; a test pins the list, so the addition shows in the diff. Whether every
+spec to the list is a declared deviation that needs the reviewer's written
+grant; a test pins the list, so the addition shows in the diff. Baselines of a
+gate spec come from the update workflow, never from your machine. Whether every
 changed screen and every visual variant has a baseline is still checked in
 review: the check sees files, not screens.
 
@@ -752,9 +870,9 @@ SDK family for one staff route is not a finding (#1696, #1699).
 
 The full-stack harness under `e2e-stack/` runs the real frontend, API, and
 Postgres together (external providers are mocked). Unlike the visual-regression
-suite under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
-above, which does not run in CI — this harness is called from PR CI after Build
-and test succeed. Draft pull requests run the job after Build and test. GitHub
+gate under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
+above, which answers the API itself — this harness runs the real API and is
+called from PR CI after Build and test succeed. Draft pull requests run the job after Build and test. GitHub
 also holds fork runs from external contributors as `action_required`. Ready
 does not start CI. After a
 fresh A38 enforce pass on

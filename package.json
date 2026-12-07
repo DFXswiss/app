@@ -94,7 +94,7 @@
     "format:md:check": "prettier --check \"**/*.md\"",
     "test": "react-app-rewired test --watchAll=false --passWithNoTests",
     "test:e2e": "./scripts/e2e-test.sh",
-    "test:e2e:local": "npx playwright test",
+    "test:e2e:local": "npx playwright test --project=local",
     "test:e2e:metamask": "npx playwright test --config=playwright.synpress.config.ts",
     "synpress:install-chrome": "npx @puppeteer/browsers install chrome@126.0.6478.0",
     "synpress:download-metamask": "mkdir -p .cache-synpress && curl -L https://github.com/MetaMask/metamask-extension/releases/download/v11.9.1/metamask-chrome-11.9.1.zip -o .cache-synpress/metamask.zip && unzip -o .cache-synpress/metamask.zip -d .cache-synpress/metamask-chrome-11.9.1",
