@@ -885,12 +885,15 @@ size), plain `hover:` (v4 applies it only on devices that can hover), the v3
   file; otherwise it renders with the v4 meaning (margin and border on the other
   side, an outline width that also draws the outline, a sub-pixel width, a
   transition that also fades the outline colour).
-- Three v4 meanings that no element uses today and that differ from Tailwind
+- Four v4 meanings that no element uses today and that differ from Tailwind
   3: bare `ring` is 1px wide (v3: 3px), the `transform` class no longer sets
-  an identity transform (so it creates no stacking context), and a plain CSS
-  or inline `transform` adds to a `translate-*`, `rotate-*` or `scale-*` class
+  an identity transform (so it creates no stacking context), a plain CSS or
+  inline `transform` adds to a `translate-*`, `rotate-*` or `scale-*` class
   instead of replacing it (v4 uses the `translate`, `rotate` and `scale`
-  properties). Check the rendering when you use one of them.
+  properties), and a `group-*` variant has the specificity of two classes
+  (v3: three), so it ties with a `hover:` class or a two-class rule on the
+  same element and the order decides. Check the rendering when you use one of
+  them.
 - Plain CSS of the app (`src/index.css`, `src/wallet-design.css`,
   `src/components/home/wallet-transfer.css`) stays in `@layer utilities`:
   unlayered CSS beats every Tailwind 4 utility, whatever its specificity. The
@@ -902,8 +905,10 @@ size), plain `hover:` (v4 applies it only on devices that can hover), the v3
   line: the CSS minimizer keeps only the last of identical `@layer`
   statements, so a copy in a later file removes the one at the top and breaks
   the order again (the widget pixel comparison caught this once). `passkey-fonts.css` holds only font faces and a variable.
-  Stylesheets of npm packages (MapLibre, React Flow) stay unlayered; their class
-  selectors do not compete with the utilities on the same elements today.
+  Stylesheets of npm packages (MapLibre, React Flow, and
+  `react-lazy-load-image-component/src/effects/opacity.css` in
+  `src/screens/payment-link.screen.tsx`) stay unlayered; their class selectors
+  do not compete with the utilities on the same elements today.
 - `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
   variables without the `@supports` guard, because the widget's shadow root
   ignores `@property`; do not remove it.
