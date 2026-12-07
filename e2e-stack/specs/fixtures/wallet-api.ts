@@ -63,10 +63,25 @@ export async function waitFor<T>(
   throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}; last value: ${JSON.stringify(last)}`);
 }
 
+export type WalletSyncHealth = {
+  status: string;
+  jobs: { job: string; lastSuccessAt: string | null; lastError: string | null; healthy: boolean }[];
+};
+
 /** The sync service's own health answer (`ok`, `degraded` or `unhealthy`, with its jobs and checks). */
-export async function walletSyncHealth(): Promise<{ status: string }> {
+export async function walletSyncHealth(): Promise<WalletSyncHealth> {
   const response = await fetch(`${WALLET_SYNC_URL}/health`);
-  return (await response.json()) as { status: string };
+  return (await response.json()) as WalletSyncHealth;
+}
+
+/** Waits until the sync job `job` (for example `price-quotes`) has failed its latest run. */
+export async function waitForSyncJobError(job: string, timeoutMs = 90_000): Promise<void> {
+  await waitFor(
+    `the sync job ${job} to fail`,
+    walletSyncHealth,
+    (health) => health.jobs.some((entry) => entry.job === job && entry.lastError !== null),
+    timeoutMs,
+  );
 }
 
 /** Waits until the sync service reports `ok`: every job ran and electrs caught up with bitcoind's tip. */
@@ -83,6 +98,31 @@ export async function waitForChainTip(height: number, timeoutMs = 60_000): Promi
       return rows[0]?.height ?? -1;
     },
     (tip) => tip >= height,
+    timeoutMs,
+  );
+}
+
+/**
+ * Waits until the sync service has read every address the account asked wallet-api about since that request
+ * (wallet-api answers such an address as `syncing`, and `prepare` refuses it with 409 AccountSyncPending, until
+ * then). A visitor who sends right after a new address appeared meets that refusal; a test that is not about
+ * it waits here first.
+ */
+export async function waitForAccountSynced(walletAccountId: string, timeoutMs = 60_000): Promise<void> {
+  await waitFor(
+    'the sync service to read every requested address of the account',
+    async () => {
+      const rows = await walletDb<{ pending: number }>(
+        `SELECT count(*)::int AS pending
+           FROM btc_address_request r
+           LEFT JOIN btc_watched_address w ON w.blockchain = r.blockchain AND w.address = r.address
+          WHERE r.wallet_account_id = $1 AND r.blockchain = $2
+            AND (w.synced_at IS NULL OR w.synced_at < r.first_requested_at)`,
+        [walletAccountId, REGTEST],
+      );
+      return rows[0]?.pending ?? -1;
+    },
+    (pending) => pending === 0,
     timeoutMs,
   );
 }
@@ -120,6 +160,16 @@ export type PriceMockMode = 'ok' | 'malformed' | 'error' | 'rate-limited';
 /** Sets the answer of the price mock: a valid price, a malformed answer, HTTP 500 or CoinGecko's 429. */
 export async function setPriceMockMode(mode: PriceMockMode): Promise<void> {
   await control(`${PRICE_MOCK_CONTROL_URL}/mode`, { mode });
+}
+
+/** Runs `run` while the price source answers `mode`, and always restores valid answers. */
+export async function whilePriceSource<T>(mode: Exclude<PriceMockMode, 'ok'>, run: () => Promise<T>): Promise<T> {
+  await setPriceMockMode(mode);
+  try {
+    return await run();
+  } finally {
+    await setPriceMockMode('ok');
+  }
 }
 
 /** The account wallet-api keeps for a passkey credential (base64url credential id). */

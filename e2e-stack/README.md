@@ -14,10 +14,16 @@ This harness runs the full application in one pass: the frontend, a real API, an
   container is recreated.
 - The API
 - The frontend
+- wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there),
+  its sync service, and a gateway that forwards `/v1/wallet/*` to it as front-api does (see
+  [wallet-api](#wallet-api) below)
+- A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
+  sends to; regtest is the network the passkey wallet uses on the `localhost` relying party
 
 **Mocked**
 
 - All external providers: banks, KYC/AML (for example SumSub, Dilisense, Scorechain), exchanges, blockchain nodes, pricing, storage, and similar outbound integrations
+- The price source of the wallet-api sync service (CoinGecko behind DFXswiss/pricing-proxy): `images/price-mock`
 
 Mocking happens on two levels at once:
 
@@ -98,19 +104,95 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 - Docker with Compose v2
 - Node 20
+- git, and internet access while `up.sh` fetches and builds DFXswiss/wallet-api the first time (the stack
+  itself runs without it)
 - Either:
   - the API repository checked out as a sibling directory (default `../api`, overridable via `E2E_API_REPO`), or
   - `E2E_API_IMAGE` set to a pre-built API image (skips building from a local checkout)
 
 Relevant environment variables:
 
-| Variable            | Role                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| `E2E_API_IMAGE`     | If set, use this pre-built API image instead of building one                           |
-| `E2E_API_REPO`      | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set) |
-| `E2E_PORT_API`      | Host port for the API (default `3000`) — debugging only                                |
-| `E2E_PORT_FRONTEND` | Host port for the frontend (default `3001`) — debugging only                           |
-| `E2E_WIDGET_URL`    | Internal URL of the widget host (default `http://frontend-widget`)                     |
+| Variable               | Role                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `E2E_API_IMAGE`        | If set, use this pre-built API image instead of building one                                                            |
+| `E2E_API_REPO`         | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                                  |
+| `E2E_WALLET_API_IMAGE` | If set, use this pre-built wallet-api image instead of building one                                                     |
+| `E2E_WALLET_API_REPO`  | Path to a checked-out DFXswiss/wallet-api; default: the commit in `wallet-api.ref`, fetched into `.cache/`              |
+| `E2E_ELECTRS_IMAGE`    | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`)         |
+| `E2E_PORT_API`         | Host port for the API (default `3000`, `/v1/wallet/*` goes to wallet-api) — debugging only                              |
+| `E2E_PORT_FRONTEND`    | Host port for the frontend (default `3001`) — debugging only                                                            |
+| `E2E_WIDGET_URL`       | Internal URL of the widget host (default `http://frontend-widget`)                                                      |
+
+## wallet-api
+
+The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
+`<api>/v1/wallet/` (`src/components/home/wallet/wallet-client.ts`). The harness runs it the way it runs in
+the deployed environments, with every outside party replaced inside the `sandbox` network:
+
+| Service       | What it is                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `gateway`     | front-api's role: `/v1/wallet` and below to `wallet-api`, every other path to `api` (`images/gateway`)       |
+| `wallet-api`  | wallet-api with `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                      |
+| `wallet-sync` | its sync service (same image, command `sync`), the only process that reaches electrs and the price source    |
+| `wallet-db`   | Postgres of wallet-api with the roles `wallet_api` and `wallet_sync` and one login each (`images/wallet-db`) |
+| `bitcoind`    | Bitcoin Core on regtest, the image and digest of wallet-api's `docker-compose.yml`                           |
+| `electrs`     | romanz/electrs v0.12.1 from wallet-api's `docker/electrs`, the sync service's only chain source              |
+| `price-mock`  | the price source, CoinGecko's `simple/price` and `market_chart` with fixed prices (`images/price-mock`)      |
+
+wallet-api's entrypoint runs its real migration chain as the schema owner and then serves as the
+`wallet_api` login, as on PRD. The sync service is healthy only when its `/health` says `ok`, so the tests
+start once electrs has indexed the chain.
+
+**Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the commit in `wallet-api.ref`
+(DFXswiss/wallet-api is public; the commit is fetched into `.cache/`), from `E2E_WALLET_API_REPO` when set,
+or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. The first electrs build compiles Rust for several
+minutes; Docker's layer cache keeps it afterwards. In CI the Full-stack E2E job builds both with the GitHub
+Actions cache, which the E2E images workflow warms on every push to `develop`.
+
+**Paired with a wallet-api pull request.** An app pull request that needs a wallet-api change sets
+`wallet-api.ref` to the head commit of its wallet-api pull request; CI then builds exactly that commit.
+Before the app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`; a
+release pull request into `main` fails while the pin is not on that branch. A manual run of the Full-stack
+E2E workflow takes `wallet_api_ref` (a branch, tag, commit or `refs/pull/<n>/head`) instead of the pin.
+
+**What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
+every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
+the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does not resolve them yet (step
+7b of its sync migration plan). There is no LNURL server to mock until wallet-api's sync service contacts
+one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
+rates there.
+
+### Writing passkey wallet tests
+
+- `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
+  platform authenticator with resident keys, user verification and PRF) and returns the device, whose
+  passkeys a test can read, add, or clear. `openWallet`, `registerWallet`, `loginWallet`,
+  `openReceiveAddress` and `openSendAmount` drive the screens. Do not combine it with `installVirtualPasskey`
+  of `passkey-virtual-authenticator.ts`, which adds a fixed PRF result for the specs that never reach
+  wallet-api.
+- `fixtures/regtest.ts`: `payTo(address, sats)` pays from the funding wallet `e2e-funding` (up.sh mines its
+  first 101 blocks), `mineBlocks(n)` confirms, `receiverAddress()` and `receivedSats(address)` give an
+  address outside the wallet and what arrived there.
+- `fixtures/wallet-api.ts`: reads wallet-api's database (`walletDb`, `walletAccountOfCredential`,
+  `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
+  `waitForAccountSynced`, `waitForWalletSync`, `waitForSyncJobError`), and switches the outside world:
+  `whileWalletApiUnreachable(run)` makes the gateway's connection to wallet-api fail for the duration of
+  `run` (the browser gets 502, as from front-api while wallet-api is down), and
+  `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
+  (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
+  callback do it themselves.
+- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
+  recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
+  wallet it opened.
+
+The desk loads the wallet when it opens and when the visitor chooses Settings › Reload data; it does not
+poll. `reloadUntilShown(page, locator)` does what a visitor would do until a payment shows up. wallet-api
+answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
+refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
+`waitForAccountSynced` before it sends.
+
+A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
+starting state; it does not write wallet-api's tables.
 
 ## Frontend widget service
 
@@ -126,7 +208,7 @@ Specs live under `e2e-stack/specs/`.
 
 Fixtures cover common setup needs such as signature login, email login, and database queries. For the authoritative, up-to-date list of fixtures (names, signatures, import paths), see `e2e-stack/specs/fixtures/` — that directory is the source of truth and may grow as the harness matures.
 
-The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` otherwise requires for API access: the SDK is a React hooks package built around the component lifecycle and cannot run outside a mounted component tree, while this code runs as plain Node.js in the Playwright test process. It builds requests with raw `fetch` instead. That reasoning covers the whole harness, and the harness uses it accordingly: raw `fetch` is called from 15 places across 10 files — `fixtures/api-client.ts`, `fixtures/auth.ts`, `fixtures/mail.ts`, `global.setup.ts`, `cross-cutting.spec.ts`, `kyc.spec.ts`, `kyc-continue-race.spec.ts`, `screen-sync.spec.ts`, `sell-swap.spec.ts` and `smoke.spec.ts`. `fixtures/api-client.ts` is the preferred entry point for authenticated calls, not the only permitted one; the exception to the SDK rule is scoped to `e2e-stack/` and does not extend to application code under `src/`.
+The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` otherwise requires for API access: the SDK is a React hooks package built around the component lifecycle and cannot run outside a mounted component tree, while this code runs as plain Node.js in the Playwright test process. It builds requests with raw `fetch` instead. That reasoning covers the whole harness, and the harness uses it accordingly: raw `fetch` is called from 20 places across 13 files in the test process — `fixtures/api-client.ts`, `fixtures/auth.ts`, `fixtures/mail.ts`, `fixtures/regtest.ts` (bitcoind's JSON-RPC), `fixtures/wallet-api.ts` (wallet-api, its sync service's health and the control ports of the gateway and the price mock), `global.setup.ts`, `compliance.spec.ts`, `cross-cutting.spec.ts`, `kyc.spec.ts`, `kyc-continue-race.spec.ts`, `screen-sync.spec.ts`, `sell-swap.spec.ts` and `smoke.spec.ts`. `fixtures/api-client.ts` is the preferred entry point for authenticated calls, not the only permitted one; the exception to the SDK rule is scoped to `e2e-stack/` and does not extend to application code under `src/`.
 
 The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_API_URL`) that relays to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
 

@@ -482,8 +482,9 @@ jobs:
       # wallet-api at the commit the app head pins (e2e-stack/wallet-api.ref), the same images the local
       # Full-stack E2E job builds. This job runs pull-request code on the default branch's cache scope, so it
       # only reads the Actions cache (warmed by the E2E images workflow on develop) and never writes it.
-      - name: Read the wallet-api pin
-        id: wallet_api_pin
+      # DFXswiss/wallet-api is public: a plain fetch without any credential, verified against the pin. Not an
+      # actions/checkout step, so the checkouts of this workflow stay the four opted-in ones.
+      - name: Fetch wallet-api at the pin
         run: |
           set -euo pipefail
           pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
@@ -491,15 +492,11 @@ jobs:
             echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
             exit 1
           fi
-          echo "sha=$pinned" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout wallet-api
-        uses: actions/checkout@v4
-        with:
-          repository: DFXswiss/wallet-api
-          ref: ${{ steps.wallet_api_pin.outputs.sha }}
-          path: wallet-api-repo
-          persist-credentials: false
+          rm -rf -- wallet-api-repo
+          git init --quiet --template= wallet-api-repo
+          git -C wallet-api-repo -c core.hooksPath=/dev/null fetch --quiet --depth=1 https://github.com/DFXswiss/wallet-api.git "$pinned"
+          git -C wallet-api-repo -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git -C wallet-api-repo rev-parse HEAD)" = "$pinned"
 
       - name: Set up Docker Buildx for the wallet-api images
         id: buildx

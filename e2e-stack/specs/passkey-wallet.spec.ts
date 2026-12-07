@@ -8,6 +8,12 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
+ * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
+ * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
+ * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
+ * checked against the shown address, blocking the passkey, wallet-api unreachable at login, and a passkey
+ * wallet-api never registered.
+ *
  * What the tests plant: nothing in wallet-api. The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
@@ -30,19 +36,23 @@ import {
   openSendAmount,
   openWallet,
   registerWallet,
+  reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { regtestReceiveAddress } from './fixtures/bip84';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
   outgoingTransactions,
   registeredAddresses,
   waitFor,
+  waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
   walletApiGet,
+  walletDb,
+  whilePriceSource,
   whileWalletApiUnreachable,
+  waitForSyncJobError,
 } from './fixtures/wallet-api';
-
-test.describe.configure({ mode: 'serial' });
 
 test.describe('Passkey wallet with wallet-api', () => {
   test('wallet-api runs in the stack and offers Bitcoin only', async () => {
@@ -84,7 +94,7 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(300_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
@@ -92,18 +102,33 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     const txid = await payTo(address, 100_000);
-    const history = page.getByTestId('passkey-wallet-history');
-    await expect(history.getByText(/100[’',.\s]?000 sats/).first()).toBeVisible({ timeout: 90_000 });
+    const history = page.getByRole('region', { name: 'History' });
+    const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).filter({ hasText: '+0.001 BTC' });
+    await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
+    // The total is valued at the price mock's BTC price: 100 000 sats at 72 514.31 CHF/BTC = 72.51 CHF, marked as
+    // the test value of a regtest coin.
+    await expect(page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ })).toBeVisible();
 
-    const tip = (await mineBlocks(1)).length + (await blockCount()) - 1;
-    await waitForChainTip(tip);
-    // The total is valued at the price mock's BTC price: 100 000 sats at 72 514.31 CHF/BTC = 72.51 CHF.
-    await expect(page.getByText('Total balance').first()).toBeVisible();
-    await expect(page.getByText(/72[.,]51/).first()).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId('passkey-test-value')).toBeVisible();
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    await reloadUntilShown(page, received.filter({ hasNotText: 'Unconfirmed' }));
+    await expect(page.getByRole('button', { name: /^Total balance 72 \.51 CHF/ })).toBeVisible();
+
+    // The visitor switches the currency; wallet-api values the same balance in EUR: 77 810.20 EUR/BTC.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+
+    // The price source fails (CoinGecko's rate limit): wallet-api keeps answering the last price it stored, so a
+    // reload still values the wallet.
+    await whilePriceSource('rate-limited', async () => {
+      await waitForSyncJobError('price-quotes');
+      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+    });
 
     // The transaction page of the payment, opened from the history.
-    await history.getByText(/100[’',.\s]?000 sats/).first().click();
+    await received.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}`));
   });
 
@@ -118,7 +143,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
     await payTo(address, 200_000);
     await mineBlocks(1);
-    await expect(page.getByText(/145[.,]0[23]/).first()).toBeVisible({ timeout: 90_000 });
+    await waitForChainTip(await blockCount());
+    // 200 000 sats at 72 514.31 CHF/BTC.
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }));
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
+    await waitForAccountSynced(account!.wallet_account_id);
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
@@ -133,8 +163,6 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
 
     // wallet-api's outbox holds the transaction, the sync service broadcast it, and the node has it.
-    const credentialId = await device.onlyCredentialId();
-    const account = await walletAccountOfCredential(credentialId);
     const [sent] = await waitFor(
       'the payment to be broadcast',
       () => outgoingTransactions(account!.wallet_account_id),
@@ -161,7 +189,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
     await payTo(address, 50_000);
     await mineBlocks(1);
-    await expect(page.getByText(/36[.,]2[56]/).first()).toBeVisible({ timeout: 90_000 });
+    await waitForChainTip(await blockCount());
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 36 \.26 CHF/ }));
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
 
     const amount = await openSendAmount(page, await receiverAddress());
     await amount.getByLabel('Amount (sats)').fill('900000');
@@ -170,7 +201,6 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(notice).toContainText('That is more than you have.', { timeout: 30_000 });
     await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
 
-    const account = await walletAccountOfCredential(await device.onlyCredentialId());
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
   });
 
@@ -182,18 +212,81 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
+    // The login's first request to wallet-api (authenticate/begin) meets a refused connection at the gateway.
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-      await expect(page.getByText(/Something went wrong|could not reach|not reachable|try again/i).first()).toBeVisible({
-        timeout: 30_000,
-      });
     });
 
-    await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await loginWallet(page);
+    // wallet-api is back: Try again runs the login again, and the same passkey opens the wallet.
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expectDesk(page);
+  });
+
+  test('settings: passkey status, a diagnostic and the currency come from wallet-api', async ({ page }) => {
+    test.setTimeout(180_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E settings wallet');
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Check passkey status' }).click();
+    await expect(page.getByText('Passkeys on this account: 1.')).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+    await expect(page.getByText('Diagnostic recorded.')).toBeVisible({ timeout: 30_000 });
+    const diagnostics = await walletDb<{ n: number }>(
+      `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1`,
+      [account!.wallet_account_id],
+    );
+    expect(diagnostics[0].n).toBe(1);
+  });
+
+  test('the recovery phrase is the seed of the wallet the passkey opens', async ({ page }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E words wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+    const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+    await expect(warnings).toHaveCount(6);
+    for (const box of await warnings.all()) await box.check();
+    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+
+    const words = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+    await expect(words).toHaveCount(12, { timeout: 30_000 });
+    const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
+    // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
+    expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
+  });
+
+  test('a blocked passkey ends the wallet session and opens the wallet no more', async ({ page }) => {
+    test.setTimeout(180_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E block wallet');
+    const credentialId = await device.onlyCredentialId();
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await page.getByLabel('I understand that this cannot be undone.').check();
+    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
+
+    // wallet-api refuses the revoked passkey; today the screen shows only the generic sentence (M-14 owns the
+    // wording of this refusal).
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   });
 
   test('a passkey wallet-api never registered is not an account', async ({ page }) => {

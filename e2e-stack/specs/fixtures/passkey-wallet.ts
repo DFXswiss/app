@@ -125,6 +125,27 @@ export async function loginWallet(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
+/**
+ * The desk loads the wallet when it opens and when the visitor asks for it: Settings › Reload data. A payment
+ * that arrives later shows up after such a reload. Reloads, as a visitor would, until `shown` is visible; each
+ * round waits for «Data reloaded.» and closes the sheet again.
+ */
+export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 90_000): Promise<void> {
+  const started = Date.now();
+  for (;;) {
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+    if (await shown.isVisible()) return;
+    if (Date.now() - started > timeoutMs) {
+      await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
+    }
+    await page.waitForTimeout(2_000);
+  }
+}
+
 /** A wallet subpage: a region named after its heading. */
 export function walletPage(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
@@ -135,9 +156,10 @@ export async function openReceiveAddress(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-  const address = receive.getByText(/^bcrt1q[02-9ac-hj-np-z]{38,58}$/);
-  await expect(address).toBeVisible({ timeout: 30_000 });
-  return (await address.innerText()).trim();
+  // The address is shown in groups; the paragraph carries the whole address as its accessible name.
+  const address = receive.getByTestId('passkey-receive-address');
+  await expect(address).toHaveAttribute('aria-label', /^bcrt1q[02-9ac-hj-np-z]{38,58}$/, { timeout: 30_000 });
+  return (await address.getAttribute('aria-label')) ?? '';
 }
 
 /** Leaves a wallet subpage through its Back control. */

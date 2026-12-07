@@ -803,6 +803,24 @@ npm run e2e:stack
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
 
+### The passkey wallet in the harness
+
+The harness also runs the passkey wallet's backend: [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api)
+with its own Postgres, its migrations and its sync service. The sync service reads a Bitcoin regtest chain
+(bitcoind and electrs, as in wallet-api's regtest profile) and takes its prices from a mock of the price
+source. A gateway forwards `<api>/v1/wallet/*` to wallet-api and every other path to the DFX API, as
+front-api does in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
+extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
+therefore gets its real test in this harness like any other website function
+(`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
+`wallet-api.ts` and `regtest.ts`).
+
+wallet-api is built from the commit pinned in `e2e-stack/wallet-api.ref`. A pull request that needs a
+wallet-api change pins the head commit of its wallet-api pull request there, so CI tests both together.
+Before that app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`. A
+release pull request into `main` fails while the pin is not on that branch. A manual run of the Full-stack
+E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/<n>/head`.
+
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
 and proves only the paused state; switch the product on in
