@@ -10,6 +10,7 @@ export const PASSKEY_ERROR_UNREACHABLE =
 export const PASSKEY_ERROR_SYNCING = 'The data is being updated. Please try again in a minute.';
 export const PASSKEY_ERROR_UNAVAILABLE = 'This part of the wallet is not available right now. Please try again later.';
 export const PASSKEY_ERROR_BUSY = 'Another payment of this wallet is being prepared. Please try again in a moment.';
+export const PASSKEY_ERROR_SERVICE_BUSY = 'The wallet service is busy. Please try again in a moment.';
 export const PASSKEY_ERROR_RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
 export const PASSKEY_ERROR_SESSION = 'Your wallet session has ended. Please log in again.';
 export const PASSKEY_ERROR_NOT_CONFIRMED = 'The passkey was not confirmed. Please try again.';
@@ -84,6 +85,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   ChainNotSynced: PASSKEY_ERROR_SYNCING,
   ChainSyncStale: PASSKEY_ERROR_SYNCING,
   ChallengeInvalid: null,
+  // A passkey begin waited too long for its lock (503 with Retry-After: 2); nothing was stored.
+  ChallengeLockBusy: PASSKEY_ERROR_SERVICE_BUSY,
   ChallengeRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   CrossDeviceRegistration: PASSKEY_ERROR_CROSS_DEVICE,
   CurrencyInvalid: null,

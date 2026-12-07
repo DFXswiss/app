@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 2001;
 const STAFF_ACCOUNT = 9001;
@@ -190,9 +190,7 @@ test.describe('Call-queue outcome form signature', () => {
 
     const form = signatureBlock.locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
     await form.scrollIntoViewIfNeeded();
-    await expect(form).toHaveScreenshot('compliance-call-queue-outcome-signature.png', {
-      maxDiffPixels: 5000,
-    });
+    await expect(form).toHaveScreenshot('compliance-call-queue-outcome-signature.png', {});
 
     expect(seenGets).toContain('/v1/support/issue/clerk');
     expect(seenGets).not.toContain(`/v1/support/${STAFF_ACCOUNT}`);

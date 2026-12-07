@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: service notice banner.
@@ -113,12 +113,19 @@ test.describe('Service notice banner', () => {
 
   const token = jwt();
 
+  // `ready`: the last part of the form to appear. The notice shows while the form still loads, so a
+  // screenshot after the notice alone can catch the empty loading page (it did in a CI update run).
   const cases = [
-    { path: '/sell', text: `${TEXT_EN}${MORE_EN}`, file: 'service-notice-banner-02-sell.png' },
-    { path: '/swap', text: `${TEXT_EN}${MORE_EN}`, file: 'service-notice-banner-03-swap.png' },
+    {
+      path: '/sell',
+      text: `${TEXT_EN}${MORE_EN}`,
+      ready: 'Add or select your IBAN',
+      file: 'service-notice-banner-02-sell.png',
+    },
+    { path: '/swap', text: `${TEXT_EN}${MORE_EN}`, ready: 'You get about', file: 'service-notice-banner-03-swap.png' },
   ];
 
-  for (const { path, text, file } of cases) {
+  for (const { path, text, ready, file } of cases) {
     test(`${path} shows the slim notice at the top of the content`, async ({ page }) => {
       await installRoutes(page);
 
@@ -132,9 +139,10 @@ test.describe('Service notice banner', () => {
         'href',
         'https://dfx.swiss/security-incident.html',
       );
+      await expect(page.getByText(ready, { exact: true })).toBeVisible({ timeout: 15_000 });
 
       await page.waitForTimeout(1000);
-      await expect(page).toHaveScreenshot(file, { fullPage: true, maxDiffPixels: 1000 });
+      await expect(page).toHaveScreenshot(file, { fullPage: true });
     });
   }
 

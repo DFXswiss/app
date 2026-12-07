@@ -672,6 +672,7 @@
     "This part of the wallet is not available right now. Please try again later.": "Cette partie du wallet n’est pas disponible pour le moment. Veuillez réessayer plus tard.",
     "Too many attempts in a short time. Please wait a few minutes and try again.": "Trop de tentatives en peu de temps. Attendez quelques minutes, puis réessayez.",
     "Another payment of this wallet is being prepared. Please try again in a moment.": "Un autre paiement de ce wallet est en cours de préparation. Veuillez réessayer dans un instant.",
+    "The wallet service is busy. Please try again in a moment.": "Le service du wallet est occupé. Veuillez réessayer dans un instant.",
     "Your wallet session has ended. Please log in again.": "Votre session du wallet a expiré. Veuillez vous reconnecter.",
     "The passkey was not confirmed. Please try again.": "La clé d’accès n’a pas été confirmée. Veuillez réessayer.",
     "This passkey was blocked. Log in with another passkey of this wallet.": "Cette clé d’accès a été bloquée. Connectez-vous avec une autre clé d’accès de ce wallet.",

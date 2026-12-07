@@ -46,6 +46,7 @@ import {
   acceptEnteredAddress,
   bindReceiveMain,
   bindSendStageFrame,
+  paymentErrorText,
   cameraScanParts,
   clearReceiveMainFrame,
   clearSendStageFrame,
@@ -2069,6 +2070,42 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
+  });
+
+  it("keeps wallet-api's InsufficientFunds refusal on the amount step by its code, whatever its message", async () => {
+    // The shape of ApiException of @dfx.swiss/core: status, a placeholder message and the documented code.
+    const refusal = Object.assign(new Error('The confirmed balance does not cover this payment.'), {
+      statusCode: 422,
+      code: 'InsufficientFunds',
+    });
+    await renderSend(async () => {
+      throw refusal;
+    });
+    enterAmount(ADDR, '100');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-amount-over');
+    expect(alert).toHaveTextContent('That is more than you have.');
+    expect(alert).not.toHaveTextContent('The confirmed balance does not cover this payment.');
+    expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('reads the payment error text by the documented codes, never by the message', () => {
+    expect(paymentErrorText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }))).toBe(
+      'Your balance is not enough for this (including the network fee).',
+    );
+    expect(paymentErrorText(Object.assign(new Error('x'), { code: 'submit-unknown' }))).toBe(
+      'The payment may have been sent.',
+    );
+    expect(paymentErrorText(Object.assign(new Error('x'), { code: 'submit-refused' }))).toBe('The payment was refused.');
+    expect(paymentErrorText(Object.assign(new Error('AmountBelowDust'), { code: 'AmountBelowDust' }))).toBe(
+      'The amount is too small to send. Enter a larger amount.',
+    );
+    expect(paymentErrorText(new Error('Broadcast failed'))).toBe(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(paymentErrorText(null)).toBe(paymentErrorText(undefined));
+    expect(paymentErrorText('InsufficientFunds')).toBe(paymentErrorText(undefined));
   });
 
   it.each(['InsufficientFunds'])(

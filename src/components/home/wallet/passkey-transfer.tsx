@@ -75,7 +75,8 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
 // The text of a payment error: the two documented submit codes by their own title, any other error by the text of
-// its code (passkeyMessage, never the raw message).
+// its code (passkeyMessage, never the raw message). wallet-api's InsufficientFunds (WalletApiErrorCode of
+// @dfx.swiss/core, ApiException.code) and the wallet package's insufficient-funds both give PASSKEY_ERROR_FUNDS.
 export function paymentErrorText(error: unknown): string {
   const code = submitFailureCode(error);
   if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
@@ -716,9 +717,9 @@ function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payme
   return { heading: 'Send', inset: true };
 }
 
-// The send error is kept as its text (it survives a remount in SendProgress). passkeyMessage() gives
+// The send error is kept as its text (it survives a remount in SendProgress). paymentErrorText gives
 // wallet-api's InsufficientFunds and the wallet package's insufficient-funds this one text of the code table
-// (passkey-error-text.ts), so the text stands for the code.
+// (passkey-error-text.ts), so the text stands for the code; a raw message never does.
 function insufficientFunds(message: string): boolean {
   return message === PASSKEY_ERROR_FUNDS;
 }

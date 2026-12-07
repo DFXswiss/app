@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from './visual/fixtures';
 
 /**
  * Visual baselines for the merchant page on /pl?merchant=<route>.
@@ -6,7 +6,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
  * The page reads its content from GET /v1/paymentLink/merchant and the wallet list from
  * GET /v1/paymentLink/walletApp, which these specs answer themselves, and creates no payment.
  * The wallets and their icons are synthetic, so the pictures do not depend on the live list.
- * These specs are a local review aid and do not run in CI.
+ * These specs run in the visual gate (.github/workflows/visual.yml).
  * A green run does not prove that the API returns this merchant info or this wallet list,
  * or that it answers an unknown route with this 404.
  */
