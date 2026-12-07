@@ -35,6 +35,18 @@
     "title": "Transaktion zuordnen",
     "description": "Zuweisungs-Formular für nicht zugeordnete Banküberweisungen: Liste, Vorauswahl bei genau einem Ziel und deaktivierter Button bei mehreren Zielen."
   },
+  "error-screen": {
+    "title": "Fehlerseite",
+    "description": "Fehlerseite mit drei Fällen: Ein fremder Text in der Adresse (?msg=) erscheint nicht, stattdessen der allgemeine Hinweis. Ein abgelaufener Mail-Login-Link zeigt den bekannten Text der API als Text der App („Login link expired“). Ein fehlgeschlagener Mail-Login zeigt die Meldung der API, die der Screen im Router-State übergibt."
+  },
+  "unknown-recipient": {
+    "title": "Unbekannter Empfänger",
+    "description": "Hinweis auf /invoice und /stickers, wenn DFX den Empfänger bzw. die Route nicht kennt. Der Name kommt aus einem geteilten Link und enthält Tags; sie erscheinen als Text im fett gesetzten Namen, nicht als Link oder Formatierung."
+  },
+  "compliance-csv-lists": {
+    "title": "Compliance-Listen mit CSV-Export",
+    "description": "KYC-File-Liste, KYC-File-Details und Transaktionsliste mit einem Kundennamen, der mit „=“ beginnt. Der CSV-Export dieser Listen schreibt solche Zellen als Text (mit vorangestelltem Apostroph) und verdoppelt Anführungszeichen."
+  },
   "transaction-invoice": {
     "title": "Rechnung bei offenem Kauf",
     "description": "Transaktionsliste mit einem Bankkauf, der auf die Zahlung wartet: Aufgeklappt zeigt die Zeile den Button „Open invoice“ („Rechnung öffnen“); „Open receipt“ („Bestätigung öffnen“) erscheint erst nach Abschluss des Kaufs."

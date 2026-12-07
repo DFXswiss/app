@@ -287,6 +287,37 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `user_data.verifiedName` by SQL before the search, because no identification runs in the stack. A green
   run proves that the search lists the stored name next to the transaction, not that an identification
   sets it.
+- **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
+  itself.** `e2e-stack/specs/compliance.spec.ts`
+  (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,
+  `verifiedName`, `amlListAddedDate` and `amlListExpiredDate` by SQL, because no identification or AML listing
+  runs in the stack. It also writes a completed buy transaction through
+  `createTransaction` (state `completed_buy`) and sets its `eventDate` by SQL. A green run proves that the three
+  exports write that stored name as a text cell, not that an identification or an AML listing produces such a
+  row, and not that normal processing creates that transaction.
+- **The Kundengelder CSV export test writes a bank row itself.** `e2e-stack/specs/dashboard-financial.spec.ts`
+  (`/dashboard/financial/kundengelder: CSV export writes a formula-like account name as text`) inserts a `bank` row
+  with a formula-like `name`, an e2e IBAN and `receive`, `send` and `amlEnabled` off by SQL, and deletes it again,
+  because no API creates banks. A green run proves that the export writes that stored bank title as a text cell
+  and keeps the sum numeric, not that a real bank account carries such a name.
+- **The RealUnit payouts CSV export has no full-stack case.** `src/components/realunit/payouts-panel.tsx` builds
+  the payouts file with `toSemicolonCsv`, but the e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
+  `realUnit` is off and `GET /v1/realunit/referral/admin/payouts` is not mounted, so no payout row reaches the
+  panel and its export cannot be clicked against the real API. No green run proves that this export writes a
+  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts:247`
+  (`/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted`) accepts the
+  unavailable answer: the `404` of that GET, the panel's error hint, a disabled `Export CSV` button and no table. A
+  green run proves only that unavailable state, not that the export writes a formula-leading cell as text.
+  `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
+  `src/util/semicolon-csv.ts` check the escaping itself.
+- **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
+  `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
+  that the three lists render those rows, not that the API returns them or that the export is escaped (that is
+  the full-stack test above).
+- **The failed-mail-login visual fails the redirect call itself.** `e2e/error-screen.spec.ts` (variant 3)
+  answers `GET /v1/auth/mail/redirect` with HTTP 503 and a fixed message. A green run proves how the error
+  screen shows a message handed over in router state, not that the API ever fails that call or returns that
+  message.
 - **The non-Frick buy screens inject a currency list.** `e2e/buy-process.spec.ts` and
   `e2e/buy-info.spec.ts` fulfil `**/v1/fiat` with CHF, EUR, and one buyable row outside the
   Bank Frick set, and they fulfil the quote in that currency. The product does not offer that
