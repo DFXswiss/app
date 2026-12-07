@@ -104,8 +104,8 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    // Three price-source failures, each waiting up to two runs of the 30-second price job.
-    test.setTimeout(540_000);
+    // Three price-source failures, each waiting for a run of the 2-minute 1D price series job.
+    test.setTimeout(900_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
@@ -131,16 +131,31 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
-    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit): wallet-api
-    // keeps answering the last price it stored, so a reload still values the wallet. A failure stays in the job's
-    // state until the next success, so each mode starts after a successful run.
-    for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
-      await waitForSyncJobSuccess('price-quotes');
-      await whilePriceSource(mode, async () => {
-        await waitForSyncJobError('price-quotes');
+    // The total is the last point of wallet-api's balance history of the chart period, valued with the price
+    // series the sync service keeps per period. The visitor shows the chart and picks 1D, whose series the sync
+    // service renews every 2 minutes (the default 1W only every 5).
+    await page.getByRole('button', { name: 'Show wallet' }).click();
+    await page.getByRole('button', { name: '1D', exact: true }).click();
+    await expect(page.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+
+    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for both the
+    // current price and the series: wallet-api keeps what it stored, so a reload still values the wallet, and
+    // its price route still answers the stored price.
+    await waitForSyncJobSuccess('price-history-1d');
+    await whilePriceSource('error', async () => {
+      let historyError: string | null = null;
+      let quoteError: string | null = null;
+      for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
+        await setPriceMockMode(mode);
+        historyError = await waitForSyncJobError('price-history-1d', historyError);
+        quoteError = await waitForSyncJobError('price-quotes', quoteError);
         await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
-      });
-    }
+        const prices = await walletApiGet('/v1/wallet/prices');
+        expect(prices.status).toBe(200);
+        expect((prices.body as { bitcoin: { eur: number } }).bitcoin.eur).toBe(77810.2);
+      }
+    });
 
     // The transaction page of the payment, opened from the history.
     await received.click();

@@ -72,7 +72,7 @@ export async function walletSyncHealth(): Promise<WalletSyncHealth> {
 }
 
 /** Waits until the latest run of the sync job `job` succeeded (its `lastError` is cleared by a success). */
-export async function waitForSyncJobSuccess(job: string, timeoutMs = 90_000): Promise<void> {
+export async function waitForSyncJobSuccess(job: string, timeoutMs = 200_000): Promise<void> {
   await waitFor(
     `the sync job ${job} to succeed`,
     walletSyncHealth,
@@ -81,14 +81,19 @@ export async function waitForSyncJobSuccess(job: string, timeoutMs = 90_000): Pr
   );
 }
 
-/** Waits until the sync job `job` (for example `price-quotes`) has failed its latest run. */
-export async function waitForSyncJobError(job: string, timeoutMs = 90_000): Promise<void> {
-  await waitFor(
-    `the sync job ${job} to fail`,
+/**
+ * Waits until the latest run of the sync job `job` (for example `price-history-1d`) failed with an error other
+ * than `previous`, and returns it. A failure stays in the job's state until the next success, so a test that
+ * switches from one failure form to the next passes the error it saw last.
+ */
+export async function waitForSyncJobError(job: string, previous: string | null = null, timeoutMs = 200_000): Promise<string> {
+  const health = await waitFor(
+    `the sync job ${job} to fail with a new error`,
     walletSyncHealth,
-    (health) => health.jobs.some((entry) => entry.job === job && entry.lastError !== null),
+    (current) => current.jobs.some((entry) => entry.job === job && entry.lastError !== null && entry.lastError !== previous),
     timeoutMs,
   );
+  return health.jobs.find((entry) => entry.job === job)?.lastError ?? '';
 }
 
 /** Waits until wallet-api's chain index holds at least `height` (the sync service wrote that tip). */
