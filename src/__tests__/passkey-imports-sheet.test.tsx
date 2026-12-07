@@ -168,21 +168,22 @@ describe('imported wallets sheet (M-03 part B)', () => {
 
   it('keeps the list when removing an unreadable import fails, and drops a late answer', async () => {
     const failing = fakeImports({ remove: jest.fn(async () => Promise.reject(new Error('offline'))) });
-    render(<PasskeyImportsSheet session={session(failing)} onClose={jest.fn()} />);
+    const first = render(<PasskeyImportsSheet session={session(failing)} onClose={jest.fn()} />);
     await screen.findByText('Savings');
     fireEvent.click(screen.getByText('Remove wallet'));
     await act(async () => {
       fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
     });
     expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+    first.unmount();
 
     const removal = later<undefined>();
     const slow = fakeImports({ remove: jest.fn(() => removal.promise) });
     const view = render(<PasskeyImportsSheet session={session(slow)} onClose={jest.fn()} />);
-    await screen.findAllByText('Savings');
-    const buttons = screen.getAllByText('Remove wallet');
-    fireEvent.click(buttons.at(-1) as HTMLElement);
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Remove wallet'));
     fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
+    expect(slow.remove).toHaveBeenCalledWith('two');
     view.unmount();
     await act(async () => removal.resolve(undefined));
     expect(slow.list).toHaveBeenCalledTimes(1);
@@ -437,15 +438,16 @@ describe('imported wallets sheet (M-03 part B)', () => {
 
   it('wipes the opened key ring when the screen closes, also when it opens only afterwards', async () => {
     const imports = fakeImports();
-    await openSavings(imports);
+    const first = await openSavings(imports);
     fireEvent.click(screen.getByText('Back'));
     expect(imports.opened.wipe).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+    first.unmount();
 
     const opening = later<typeof imports.opened>();
     const late = fakeImports({ open: jest.fn(() => opening.promise) });
     const view = render(<PasskeyImportsSheet session={session(late)} onClose={jest.fn()} />);
-    fireEvent.click((await screen.findAllByText('Savings')).at(-1) as HTMLElement);
+    fireEvent.click(await screen.findByText('Savings'));
     view.unmount();
     await act(async () => opening.resolve(late.opened));
     expect(late.opened.wipe).toHaveBeenCalled();
