@@ -5,9 +5,10 @@ import stg from './features/stg.json';
 
 // Feature switches, one versioned file per environment in src/config/features/. The values live only in
 // those files: no env var or remote setting sets a switch, so changing one needs a reviewed PR and a
-// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh and
-// scripts/build-widget.sh); a build without it (npm start, Jest, the full-stack harness images) is local.
-// Every file defines every switch as true or false and nothing else: a missing or non-boolean switch fails
+// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh,
+// scripts/build-widget.sh and the full-stack harness images). Without it a production build (NODE_ENV
+// production, for example an app that bundles this package) uses prd and every other run (npm start, Jest)
+// uses loc, so no build ships a feature that is only on locally. Every file defines every switch as true or false and nothing else: a missing or non-boolean switch fails
 // the type check of the build, a missing, unknown or non-boolean one fails the Jest suite, and the app
 // refuses to load such a file.
 export type FeatureFlagSet = {
@@ -20,8 +21,11 @@ export const FEATURE_FLAG_NAMES: readonly (keyof FeatureFlagSet)[] = ['serviceNo
 
 export const FEATURE_CONFIG: Readonly<Record<FeatureEnvironment, FeatureFlagSet>> = { dev, stg, prd, loc };
 
-export function featureEnvironment(value: string | undefined): FeatureEnvironment {
-  if (value === undefined || value === '') return 'loc';
+export function featureEnvironment(
+  value: string | undefined,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+): FeatureEnvironment {
+  if (value === undefined || value === '') return nodeEnv === 'production' ? 'prd' : 'loc';
   if (Object.prototype.hasOwnProperty.call(FEATURE_CONFIG, value)) return value as FeatureEnvironment;
   throw new Error(`Unknown feature environment "${value}"`);
 }
@@ -44,7 +48,10 @@ export function checkedFeatureFlags(environment: string, config: unknown): Featu
   return { ...(entries as FeatureFlagSet) };
 }
 
-const ENVIRONMENT = featureEnvironment(process.env.REACT_APP_FEATURE_ENV);
+export const FEATURE_ENVIRONMENT: FeatureEnvironment = featureEnvironment(process.env.REACT_APP_FEATURE_ENV);
 
 // A copy, so a test that switches a flag never changes the configuration of an environment.
-export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(ENVIRONMENT, FEATURE_CONFIG[ENVIRONMENT]);
+export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
+  FEATURE_ENVIRONMENT,
+  FEATURE_CONFIG[FEATURE_ENVIRONMENT],
+);

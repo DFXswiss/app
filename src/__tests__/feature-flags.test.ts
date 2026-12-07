@@ -5,6 +5,7 @@ import { join } from 'path';
 import {
   checkedFeatureFlags,
   FEATURE_CONFIG,
+  FEATURE_ENVIRONMENT,
   FEATURE_FLAG_NAMES,
   FeatureEnvironment,
   featureEnvironment,
@@ -33,15 +34,35 @@ describe('feature configuration files', () => {
     expect(checkedFeatureFlags(environment, config)).toEqual(config);
     expect(FEATURE_CONFIG[environment]).toEqual(config);
   });
+
+  // The files hold the same values today, so only identity shows that each environment reads its own file.
+  it.each(ENVIRONMENTS)('maps %s to its own file', (environment) => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    expect(FEATURE_CONFIG[environment]).toBe(require(`src/config/features/${environment}.json`));
+  });
 });
 
 describe('featureEnvironment', () => {
   it.each(ENVIRONMENTS)('selects %s by its name', (environment) => {
-    expect(featureEnvironment(environment)).toBe(environment);
+    expect(featureEnvironment(environment, 'production')).toBe(environment);
+    expect(featureEnvironment(environment, 'development')).toBe(environment);
   });
 
-  it.each([undefined, ''])('treats a build without an environment (%p) as local', (value) => {
-    expect(featureEnvironment(value)).toBe('loc');
+  it.each([undefined, ''])('treats a production build without an environment (%p) as production', (value) => {
+    expect(featureEnvironment(value, 'production')).toBe('prd');
+  });
+
+  it.each([
+    [undefined, 'development'],
+    ['', 'test'],
+    [undefined, undefined],
+  ])('treats a run without an environment (%p) and NODE_ENV %p as local', (value, nodeEnv) => {
+    expect(featureEnvironment(value, nodeEnv)).toBe('loc');
+  });
+
+  it('reads NODE_ENV when it is not given', () => {
+    expect(process.env.NODE_ENV).toBe('test');
+    expect(featureEnvironment(undefined)).toBe('loc');
   });
 
   it.each(['prod', 'production', 'DEV', 'toString', '__proto__', 'hasOwnProperty'])(
@@ -88,15 +109,19 @@ describe('checkedFeatureFlags', () => {
 
 describe('FeatureFlags', () => {
   const original = process.env.REACT_APP_FEATURE_ENV;
+  const env = process.env as Record<string, string | undefined>;
+  const originalNodeEnv = env.NODE_ENV;
 
   afterEach(() => {
     if (original === undefined) delete process.env.REACT_APP_FEATURE_ENV;
     else process.env.REACT_APP_FEATURE_ENV = original;
+    env.NODE_ENV = originalNodeEnv;
   });
 
-  function loadWith(value: string | undefined): typeof import('src/config/feature-flags') {
+  function loadWith(value: string | undefined, nodeEnv = originalNodeEnv): typeof import('src/config/feature-flags') {
     if (value === undefined) delete process.env.REACT_APP_FEATURE_ENV;
     else process.env.REACT_APP_FEATURE_ENV = value;
+    env.NODE_ENV = nodeEnv;
     let loaded: typeof import('src/config/feature-flags') | undefined;
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -106,20 +131,32 @@ describe('FeatureFlags', () => {
   }
 
   it('uses the configuration of the environment Jest runs with (local unless the variable is set)', () => {
-    const config = FEATURE_CONFIG[featureEnvironment(original)];
+    const environment = featureEnvironment(original);
 
-    expect(FeatureFlags).toEqual(config);
-    expect(FeatureFlags).not.toBe(config);
+    expect(FEATURE_ENVIRONMENT).toBe(environment);
+    expect(FeatureFlags).toEqual(FEATURE_CONFIG[environment]);
+    expect(FeatureFlags).not.toBe(FEATURE_CONFIG[environment]);
   });
 
   it.each(ENVIRONMENTS)('loads the configuration of %s chosen by the build', (environment) => {
-    const loaded = loadWith(environment);
+    const loaded = loadWith(environment, 'production');
 
+    expect(loaded.FEATURE_ENVIRONMENT).toBe(environment);
     expect(loaded.FeatureFlags).toEqual(readConfigFile(environment));
   });
 
-  it('loads the local configuration without a build environment', () => {
-    expect(loadWith(undefined).FeatureFlags).toEqual(readConfigFile('loc'));
+  it('loads the local configuration without a build environment outside a production build', () => {
+    const loaded = loadWith(undefined);
+
+    expect(loaded.FEATURE_ENVIRONMENT).toBe('loc');
+    expect(loaded.FeatureFlags).toEqual(readConfigFile('loc'));
+  });
+
+  it('loads the production configuration in a production build without a build environment', () => {
+    const loaded = loadWith(undefined, 'production');
+
+    expect(loaded.FEATURE_ENVIRONMENT).toBe('prd');
+    expect(loaded.FeatureFlags).toEqual(readConfigFile('prd'));
   });
 
   it('refuses to load with an unknown build environment', () => {

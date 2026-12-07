@@ -103,10 +103,12 @@ The feature switches of this app are in `src/config/features/`, one file per env
 `stg.json` (Staging), `prd.json` (Production) and `loc.json` (local builds and Jest). A new feature is on in
 `loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the
 switches and reads the file of the environment the build chose. `scripts/build.sh` and `scripts/build-widget.sh`
-choose it with the environment they build for (`dev`, `stg`, `loc`, and `prd` for `prod` or no argument) and pass it
-as `REACT_APP_FEATURE_ENV`; a build without that variable (`npm start`, also `npm run start:dev` and
-`npm run start:stg` against a hosted API, Jest, the images of the full-stack harness) uses `loc.json`. Only the
-deployed Develop, Staging and Production builds use `dev.json`, `stg.json` and `prd.json`. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
+choose it with the environment they build for (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other
+argument) and pass it as `REACT_APP_FEATURE_ENV`. The deploy workflows, PR CI, the deploy by hand and a local
+`npm run build`, `build:dev` or `build:stg` build through these scripts. The images of the full-stack harness set `loc` themselves. Without that
+variable a production build uses `prd.json` (for example an app that bundles the npm package
+`@dfx.swiss/services-react`), and every other run uses `loc.json`: `npm start`, also `npm run start:dev` and
+`npm run start:stg` against a hosted API, and Jest. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
 than `true` or `false` fails the type check of the build. A missing switch, an unknown switch or another value fails
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. A build whose environment has no file
 stops. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and test a
