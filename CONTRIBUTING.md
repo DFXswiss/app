@@ -71,10 +71,10 @@ run.
 
 ## Development and release workflow
 
-This repository follows the work rule "DFX – Verbindlicher Entwicklungs- und Freigabeworkflow" of the DFX team rule
-set (skill `entwicklungs-und-freigabeworkflow` of the team plugin `dfx`). It applies to every new feature and to the
-autonomous work of AI agents. Its binding core, as written here, is what binds in this repository; a change of the
-rule comes into this section through a pull request of its own:
+This repository follows the work rule "DFX – Verbindlicher Entwicklungs- und Freigabeworkflow" (binding development
+and release workflow) of the DFX team rule set (skill `entwicklungs-und-freigabeworkflow` of the team plugin `dfx`).
+It applies to every new feature and to the autonomous work of AI agents. Its binding core, as written here, is what
+binds in this repository; a change of the rule comes into this section through a pull request of its own:
 
 - Development, deployment and switching a feature on are separate steps.
 - A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
@@ -83,9 +83,9 @@ rule comes into this section through a pull request of its own:
   Staging.
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges `develop`
-  into `staging` and tests on Staging that the feature is really off and that the existing functions still work. It
-  goes to the next stage only after successful tests and then reports to a person that the change is ready for
-  Production. Only a person merges into Production.
+  into `staging` (for agents suspended until the owner decides, see below) and tests on Staging that the feature is
+  really off and that the existing functions still work. It goes to the next stage only after successful tests and
+  then reports to a person that the change is ready for Production. Only a person merges into Production.
 - Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
   files: no code, no fix, no refactoring and no unrelated configuration change. An agent prepares and opens it only
   after an explicit order of a person; it never decides on its own to switch a feature on or off. An activation is
