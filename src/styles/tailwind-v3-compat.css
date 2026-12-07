@@ -155,6 +155,19 @@
   }
 }
 
+/* v4 drop-shadow-none removes the filter; v3 kept a transparent drop shadow, so the element is still painted through a
+   filter (the placeholder of the react-components dropdowns), which changes how its text is anti-aliased. The v4
+   utility is not generated; this is the v3 rule with v4's filter variables. */
+@source not inline("drop-shadow-none");
+
+@layer utilities {
+  .drop-shadow-none {
+    --tw-drop-shadow: drop-shadow(0 0 #0000);
+    filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,)
+      var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,);
+  }
+}
+
 /* v4 interpolates gradients in oklab; v3 used sRGB, the CSS default. The v4 utility is not generated. */
 @source not inline("bg-gradient-to-r");
 

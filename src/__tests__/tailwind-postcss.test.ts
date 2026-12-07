@@ -1,6 +1,7 @@
 import tailwindPostcss from '@tailwindcss/postcss';
 import { applyTailwind4 } from '../../scripts/tailwind-postcss';
 import tailwindProperties from '../../scripts/tailwind-properties';
+import tailwindSrgb from '../../scripts/tailwind-srgb';
 
 // The plugin itself is Tailwind's (its ESM dependencies do not load in Jest); the test checks where it goes.
 jest.mock('@tailwindcss/postcss', () => jest.fn());
@@ -23,11 +24,12 @@ describe('applyTailwind4', () => {
     };
 
     expect(applyTailwind4(config)).toBe(2);
-    expect(top).toEqual([tailwindPostcss, tailwindProperties, 'postcss-flexbugs-fixes']);
+    expect(top).toEqual([tailwindPostcss, tailwindProperties, tailwindSrgb, 'postcss-flexbugs-fixes']);
     expect(nested).toEqual([
       'postcss-flexbugs-fixes',
       tailwindPostcss,
       tailwindProperties,
+      tailwindSrgb,
       ['postcss-preset-env', { stage: 3 }],
     ]);
   });

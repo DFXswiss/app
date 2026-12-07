@@ -738,9 +738,9 @@ Tailwind 3 Preflight (`src/styles/tailwind-v3-preflight.css`) and
 `src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, plain
 `hover:` (v4 applies it only on devices that can hover), the v3 `space-*`,
 `divide-*`, `outline`, `outline-2`, `outline-none`, `transition`,
-`transition-colors`, fraction (`w-1/3`, `basis-*/12`) and `bg-gradient-to-r`
-rules and the `*-opacity-*` combinations that `@dfx.swiss/react-components`
-ships. Tailwind scans only the `content` globs of `tailwind.config.js`
+`transition-colors`, fraction (`w-1/3`, `basis-*/12`), `drop-shadow-none` and
+`bg-gradient-to-r` rules and the `*-opacity-*` combinations that
+`@dfx.swiss/react-components` ships. Tailwind scans only the `content` globs of `tailwind.config.js`
 (`source(none)` in `src/index.css`), as Tailwind 3 did. When you change it:
 
 - The display classes (`block`, `inline-block`, `inline`, `flex`,
@@ -771,6 +771,10 @@ ships. Tailwind scans only the `content` globs of `tailwind.config.js`
 - `scripts/tailwind-properties.js` emits the defaults of Tailwind's `--tw-*`
   variables without the `@supports` guard, because the widget's shadow root
   ignores `@property`; do not remove it.
+- `scripts/tailwind-srgb.js` writes the colours with an opacity modifier
+  (`text-dfxBlue-800/40`, `bg-white/10`) as the sRGB values Tailwind 3
+  generated; Tailwind 4 writes them in oklab, which the browser paints one
+  colour step off on some pixels. Do not remove it.
 
 ## API access goes through the SDK
 
