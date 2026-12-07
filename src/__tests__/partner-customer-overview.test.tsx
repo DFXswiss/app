@@ -282,6 +282,29 @@ describe('PartnerCustomerOverview', () => {
     expect(mockGetCustomers).toHaveBeenLastCalledWith(1, PARTNER_CUSTOMER_PAGE_SIZE);
   });
 
+  it('drops an earlier answer for a customer that was closed and opened again', async () => {
+    const first = deferred<PartnerCustomerDetail>();
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockReturnValueOnce(first.promise).mockResolvedValueOnce(detail);
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+    const toggle = (name: string) => fireEvent.click(within(item).getByRole('button', { name }));
+
+    // A slow first request, closed and asked again: the second answer shows.
+    toggle('Show details');
+    toggle('Hide details');
+    toggle('Show details');
+    expect(await within(item).findByText('Paid out')).toBeInTheDocument();
+
+    await act(async () => {
+      first.reject({ statusCode: 500, message: 'Late failure' });
+    });
+    expect(screen.queryByText('Late failure')).toBeNull();
+    expect(within(item).getByText('Paid out')).toBeInTheDocument();
+    expect(mockGetCustomer).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a late detail failure with its own customer', async () => {
     const first = deferred<PartnerCustomerDetail>();
     mockGetCustomers.mockResolvedValue({ total: 2, customers: [charged, assigned] });

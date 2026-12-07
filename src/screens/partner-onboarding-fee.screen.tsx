@@ -202,13 +202,13 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     setAssignError(undefined);
     setAssignNotice(undefined);
     setAssignValue('address', address, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
-    assignSectionRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+    assignSectionRef.current?.scrollIntoView?.();
   }
 
   // "Remove fee" in the customer overview opens the confirmation of the remove form and brings it into view.
   function removeFromOverview(address: string): void {
     requestRemove({ address });
-    removeSectionRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+    removeSectionRef.current?.scrollIntoView?.();
   }
 
   function cancelRemove(): void {

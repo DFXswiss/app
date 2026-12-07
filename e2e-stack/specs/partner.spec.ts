@@ -653,9 +653,27 @@ test.describe('Partner onboarding fee', () => {
     await expect(item.getByText('Onboarding fee charged', { exact: true })).toBeVisible();
     await expect(item.getByText('Commission: EUR 4.75', { exact: true })).toBeVisible();
 
-    // The partner's commission names the customer the bonus came from.
+    // The partner's commission names the customer the bonus came from, and its sums include the new reward.
+    // The Partner wallet is shared with other files, so the expected sums are read from its reward rows.
     const commission = sectionOf(page, 'Your commission');
     await expect(commission.getByText(customer.address, { exact: true })).toBeVisible();
+    const sums = await queryOne<{ total: number | null; complete: number | null; open: number | null }>(
+      `SELECT SUM(CASE WHEN status <> 'Failed' THEN "amountInChf" END) AS total,
+              SUM(CASE WHEN status IN ('Complete', 'UserSwitch') THEN "amountInChf" END) AS complete,
+              SUM(CASE WHEN status NOT IN ('Complete', 'UserSwitch', 'Failed') THEN "amountInChf" END) AS open
+       FROM ref_reward WHERE "userId" = $1`,
+      [userId],
+    );
+    expect(Number(sums?.complete)).toBeGreaterThanOrEqual(12.5);
+    const chf = (value: number | null | undefined): string =>
+      `CHF ${new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+        Number(value ?? 0),
+      )}`;
+    const summaryValue = (label: string): Locator =>
+      commission.locator('dl').getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await expect(summaryValue('Total')).toHaveText(chf(sums?.total));
+    await expect(summaryValue('Paid out')).toHaveText(chf(sums?.complete));
+    await expect(summaryValue('Open')).toHaveText(chf(sums?.open));
 
     // One page holds 20 customers; the next page comes with "Show more".
     await expect(page.getByTestId('partner-customer')).toHaveCount(20);

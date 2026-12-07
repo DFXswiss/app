@@ -70,6 +70,7 @@ export function PartnerCustomerOverview({
 
   // Every (re)load raises the attempt; an answer of an earlier attempt or after unmount changes nothing.
   const attemptRef = useRef(0);
+  const detailRequestRef = useRef<Record<string, number>>({});
 
   function failureMessage(e: unknown, fallback: string): string {
     const message = onboardingFeeFailureMessage(e, fallback);
@@ -137,13 +138,19 @@ export function PartnerCustomerOverview({
     setOpenAddress(address);
     if (details[address]) return;
 
+    // Only the newest request of this address, of the current load, may write its answer: a customer that is
+    // closed and opened again asks again, and the earlier answer arriving late changes nothing.
     const attempt = attemptRef.current;
+    const request = (detailRequestRef.current[address] ?? 0) + 1;
+    detailRequestRef.current[address] = request;
+    const isCurrent = (): boolean => attempt === attemptRef.current && detailRequestRef.current[address] === request;
+
     setDetailErrors(({ [address]: _previous, ...others }) => others);
     try {
       const detail = await getCustomer(address);
-      if (attempt === attemptRef.current) setDetails((current) => ({ ...current, [address]: detail }));
+      if (isCurrent()) setDetails((current) => ({ ...current, [address]: detail }));
     } catch (e: unknown) {
-      if (attempt === attemptRef.current) {
+      if (isCurrent()) {
         const message = failureMessage(e, translate('screens/partner', 'Failed to load the customer details'));
         setDetailErrors((current) => ({ ...current, [address]: message }));
       }

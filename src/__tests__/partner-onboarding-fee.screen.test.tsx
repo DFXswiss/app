@@ -792,7 +792,7 @@ describe('PartnerOnboardingFeeScreen', () => {
 
         await waitFor(() => expect(assignAddress().value).toBe('0xlisted'));
         expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth' });
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
 
         fireEvent.click(assignButton());
         await waitFor(() =>
@@ -822,7 +822,7 @@ describe('PartnerOnboardingFeeScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: 'overview remove fee' }));
 
         expect(await screen.findByText('Remove the onboarding fee of 0xlisted?')).toBeInTheDocument();
-        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth' });
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
 
         await waitFor(() => expect(mockRemovePartnerOnboardingFee).toHaveBeenCalledWith('0xlisted'));
