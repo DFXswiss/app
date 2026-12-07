@@ -328,8 +328,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `404`, `Failed to load holders.`, the empty table and disabled paging; the Insights part of
   `RealUnit opens treasury and insights from the section nav` expects the `404` and `Failed to load holder count.`.
   A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
-  other RealUnit staff screens of that spec (quotes list, transactions, support, promo codes, referrals) accept an
-  empty state or an error hint and prove no more than that the screen does not crash.
+  quotes list expects the `404` of `GET /v1/realunit/admin/quotes` and its load error with no row, and proves no
+  list. The other RealUnit staff screens of that spec (transactions, support, promo codes, referrals, and the quote
+  detail and compliance dossier with an implausible id) accept an empty state or an error hint and prove no more than
+  that the screen does not crash.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is

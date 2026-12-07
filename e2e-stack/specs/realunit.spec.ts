@@ -12,7 +12,7 @@
  * docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (holders / tokenInfo / account history) remain unreachable here;
- * Aktionariat price is mocked. Admin transactions may be empty or error without a seed.
+ * Aktionariat price is mocked. Admin transactions answer 404 like every staff route (see above).
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -299,9 +299,17 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('/realunit/quotes list renders empty or ErrorHint without crash', async ({ page }) => {
+  // With `realUnit` off GET /v1/realunit/admin/quotes is not mounted and answers 404, so the list can only show its
+  // load error: no row, also not of a quote another case seeded, and no empty copy.
+  test('/realunit/quotes list shows the load error while admin/quotes is not mounted', async ({ page }) => {
     const { jwt } = await loginAs('RealUnit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    let adminQuotes404 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/quotes') {
+        adminQuotes404 += 1;
+      }
+    });
 
     await openScreen(page, '/realunit/quotes', jwt);
 
@@ -312,13 +320,10 @@ test.describe('RealUnit area', () => {
     await expect(tableHeader(page, 'Name')).toBeVisible();
     await expect(tableHeader(page, 'Created')).toBeVisible();
 
-    // Empty success → "No pending transactions found"; fetch failure → ErrorHint with quotesError copy.
-    // A prior test may have left a seeded quote in the same worker DB — either outcome is fine.
-    const settled = page
-      .getByText('No pending transactions found')
-      .or(page.getByText('Failed to load pending transactions.'))
-      .or(page.locator('tbody tr').first());
-    await expect(settled.first()).toBeVisible();
+    await expect(page.getByText('Failed to load pending transactions.')).toBeVisible();
+    await expect(page.getByText('No pending transactions found')).toHaveCount(0);
+    await expect(page.locator('tbody tr')).toHaveCount(0);
+    expect(adminQuotes404, 'GET admin/quotes answered 404').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
