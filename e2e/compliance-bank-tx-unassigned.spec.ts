@@ -1,5 +1,5 @@
 // Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 type UnassignedBankTxFixture = {
   id: number;
@@ -170,7 +170,6 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-01-list.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -193,7 +192,6 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-02-assign-form.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);
@@ -213,7 +211,6 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-read-only.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

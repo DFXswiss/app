@@ -8,20 +8,19 @@ import {
   StyledButton,
   StyledButtonWidth,
   StyledInput,
-  StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { StyledDropdown } from '../components/react19-dropdowns';
 import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
-import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
+import { UnknownRecipientHint } from 'src/components/payment/unknown-recipient-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { downloadFile, filenameDateFormat, url } from 'src/util/utils';
+import { downloadFile, filenameDateFormat } from 'src/util/utils';
 
 interface StickerConfig {
   id: string;
@@ -228,19 +227,7 @@ export default function StickersScreen(): JSX.Element {
             disabled={!isValid || !validatedRecipient || isGeneratingPdf}
             isLoading={isGeneratingPdf}
           />
-          {errorRecipient && (
-            <p className="text-dfxGray-800 text-sm">
-              <Trans
-                i18nKey="general/errors.invoice"
-                defaults="DFX does not recognize a recipient with the name <strong>{{recipient}}</strong>. This service can only be used for recipients who have an active account with DFX and are activated for the invoicing service. If you wish to register as a recipient with DFX, please contact support at <link>{{supportLink}}</link>."
-                values={{ recipient: errorRecipient, supportLink: '' }}
-                components={{
-                  strong: <strong />,
-                  link: <StyledLink label={`app.dfx.swiss/support`} url={url({ path: '/support' })} dark />,
-                }}
-              />
-            </p>
-          )}
+          {errorRecipient && <UnknownRecipientHint recipient={errorRecipient} />}
           {errorGeneratingPdf && <ErrorHint message={errorGeneratingPdf} />}
         </StyledVerticalStack>
       </Form>
