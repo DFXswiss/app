@@ -24,7 +24,7 @@ services:
       gateway:
         condition: service_healthy
       # wallet-api is healthy before the sync service starts (compose.yml), and the sync service is healthy only
-      # once its chain index caught up, so the passkey wallet specs start against a synced wallet-api.
+      # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
     environment:

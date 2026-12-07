@@ -198,7 +198,7 @@ services:
 
   # The sync service of wallet-api: the same image, start command `sync`, its own login. It is the only process
   # that reaches outside wallet-api's database: electrs of the regtest chain and the price mock, both inside
-  # this network. Healthy once its /health says `ok` (no job overdue, the chain index caught up with the node).
+  # this network. Healthy once its /health says `ok` (no job overdue, the chain index within 2 blocks of the node).
   wallet-sync:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
     command: ["sync"]

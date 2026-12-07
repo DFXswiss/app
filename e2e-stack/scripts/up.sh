@@ -280,7 +280,7 @@ if ! wait_for_healthy api 540; then
 fi
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
-# 620s. Healthy means /health `ok`: no job is overdue and electrs indexed the chain up to bitcoind's tip.
+# 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
 if ! wait_for_healthy wallet-sync 640; then
   log_error "The wallet-api sync service failed to become healthy. Recent logs:"
   compose logs --tail=200 wallet-sync electrs || true

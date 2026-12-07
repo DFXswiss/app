@@ -380,7 +380,6 @@ wallet-api at the pin and builds wallet-api and electrs (tagged per Compose proj
 so parallel runs on one host do not collide). That workflow needs a budget like this repository's job (60
 minutes) or passes prebuilt images in `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`.
 
-
 The API repository has its own workflow that checks out this repository (`DFXswiss/app`)
 to obtain `e2e-stack/`. Conversely, this harness builds the API image from a checked-out API
 repo (`E2E_API_REPO`, default `../api`) or uses a pre-built image (`E2E_API_IMAGE`). The two
