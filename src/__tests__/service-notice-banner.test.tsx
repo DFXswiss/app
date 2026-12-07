@@ -30,7 +30,7 @@ import { render, screen } from '@testing-library/react';
 import i18n from 'i18next';
 import { MemoryRouter } from 'react-router-dom';
 import { SECURITY_INCIDENT_URL, ServiceNoticeBanner } from 'src/components/service-notice-banner';
-import { FEATURE_CONFIG, FeatureFlags } from 'src/config/feature-flags';
+import { FEATURE_CONFIG, featureEnvironment, FeatureFlags } from 'src/config/feature-flags';
 import { setupLanguages } from 'src/translations';
 
 // Read before any test switches the flag.
@@ -76,7 +76,7 @@ describe('ServiceNoticeBanner', () => {
 
   // The value per environment is in src/config/features/; switching it on or off changes no unit test.
   it('takes the service notice switch from the feature configuration', () => {
-    expect(SHIPPED_FLAGS).toEqual(FEATURE_CONFIG.loc);
+    expect(SHIPPED_FLAGS).toEqual(FEATURE_CONFIG[featureEnvironment(process.env.REACT_APP_FEATURE_ENV)]);
     expect(typeof SHIPPED_FLAGS.serviceNotice).toBe('boolean');
   });
 

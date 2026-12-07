@@ -105,9 +105,11 @@ describe('FeatureFlags', () => {
     return loaded as typeof import('src/config/feature-flags');
   }
 
-  it('uses the local configuration in Jest', () => {
-    expect(FeatureFlags).toEqual(FEATURE_CONFIG.loc);
-    expect(FeatureFlags).not.toBe(FEATURE_CONFIG.loc);
+  it('uses the configuration of the environment Jest runs with (local unless the variable is set)', () => {
+    const config = FEATURE_CONFIG[featureEnvironment(original)];
+
+    expect(FeatureFlags).toEqual(config);
+    expect(FeatureFlags).not.toBe(config);
   });
 
   it.each(ENVIRONMENTS)('loads the configuration of %s chosen by the build', (environment) => {
