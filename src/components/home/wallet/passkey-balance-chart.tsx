@@ -59,7 +59,7 @@ export default function PasskeyBalanceChart({
         aria-label={summary}
         data-testid="passkey-chart"
         data-kind={chart.kind}
-        className={box}
+        className={`${box} overflow-visible`}
         viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
         preserveAspectRatio="none"
         focusable="false"
@@ -103,16 +103,16 @@ export default function PasskeyBalanceChart({
   }
 
   return (
-    <div className="pb-3">
-      <div className="mb-1 flex h-6 items-center justify-between gap-2 text-sm">{header}</div>
+    <div className="grid gap-3 pb-3">
+      <div className="flex h-6 items-center justify-between gap-3 text-sm leading-[1.43]">{header}</div>
       {body}
-      <div role="group" aria-label={t('Period')} className="mt-2 flex justify-between gap-1">
+      <div role="group" aria-label={t('Period')} className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1">
         {WALLET_PERIODS.map((value) => (
           <button
             key={value}
             aria-pressed={value === period}
-            className={`min-h-[44px] min-w-[44px] rounded-md px-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 ${
-              value === period ? 'bg-white text-dfxBlue-800' : 'text-white/90'
+            className={`min-h-11 min-w-0 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${
+              value === period ? 'bg-white text-dfxBlue-800' : 'text-white/80'
             }`}
             onClick={() => onPeriodChange(value)}
           >

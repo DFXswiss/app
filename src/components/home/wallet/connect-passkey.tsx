@@ -1,21 +1,20 @@
-import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
+import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
-import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
-import PasskeyFrameNote from './passkey-frame-note';
+import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyTxDetail from './passkey-tx-detail';
-import type { ReceiveFamily } from './passkey-transfer';
+import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
   defaultPasskeyWalletName,
   PASSKEY_WALLET_NAME_REJECTED,
   passkeyWalletNameRejected,
 } from './passkey-wallet-name';
-import PasskeyWelcome from './passkey-welcome';
+import PasskeyWelcome, { PasskeyCreating } from './passkey-welcome';
 import type { PasskeyHistory } from './passkey-wallet-history';
 import {
   passkeyDismissed,
@@ -77,6 +76,7 @@ declare global {
     __dfxHandbookPasskeyBalance?: { chf: number; eur: number };
     __dfxHandbookPasskeyAssets?: { name: string; amount: string; chf: number; eur: number; network?: string }[];
     __dfxHandbookPasskeyReceiveError?: ReceiveFamily;
+    __dfxHandbookPasskeySend?: SendPayment;
   }
 }
 
@@ -126,16 +126,16 @@ async function copyPageUrl(): Promise<boolean> {
   }
 }
 
+const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
+const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
+
 // Register and log in on the page host, then keep the account in this tab so the rest of the
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
 // stays behind ?feature=Passkey.
 export default function ConnectPasskey(props: ConnectProps): JSX.Element {
-  const { onCancel }: ConnectProps = props;
+  const { onCancel, scrollRef }: ConnectProps = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  // A third-party page can frame the app and reach this screen by in-app navigation, past the /wallet
-  // frame-ancestors header, or embed it as the widget. Embedded, neither the ceremony nor the desk runs.
-  const { isEmbedded: framed } = useAppHandlingContext();
   const { txid } = useParams();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const lockReason = useSyncExternalStore(subscribeWalletLockReason, getWalletLockReason, getWalletLockReason);
@@ -153,11 +153,13 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const busyRef = useRef(false);
   const unknownOfferedRef = useRef(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+  // True after the commit that removes this component. setView and setBusy are skipped only then.
+  const unmountedRef = useRef(false);
+  // The ceremony that is running was given up. Its result is wiped and its error is not shown.
   const abandonedRef = useRef(false);
   const tabLostRef = useRef(false);
 
   useEffect(() => {
-    if (framed) return;
     let cancelled = false;
     void checkPasskeyPlatform(walletEnvForHost(window.location.hostname)).then((next) => {
       if (!cancelled) setReport(next);
@@ -167,10 +169,23 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     };
   }, []);
 
+  // Clears the copied-link timer when this component leaves the page. It does not abandon a ceremony.
   useEffect(() => {
     return () => {
-      abandonedRef.current = true;
       if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
+  // Every removal marks the running ceremony abandoned during the commit that removes this component.
+  // The header back button unmounts the screen and does not call cancel(). A passive effect is too late:
+  // the wallet-api answer can settle before it.
+  useLayoutEffect(() => {
+    // A re-run setup, as in StrictMode, starts mounted and with no abandoned ceremony.
+    unmountedRef.current = false;
+    abandonedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      abandonedRef.current = true;
     };
   }, []);
 
@@ -252,6 +267,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     action: (initialSession: OpenPasskey | undefined) => Promise<void>,
   ): Promise<void> {
     if (busyRef.current) return;
+    // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
+    abandonedRef.current = false;
     const initialSession = getOpenPasskey();
     busyRef.current = true;
     setBusy(true);
@@ -268,17 +285,24 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       }
       claimedHere = true;
       await action(initialSession);
-      if (abandonedRef.current) return;
+      // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view.
+      if (unmountedRef.current) return;
       unknownOfferedRef.current = false;
       setView(tabLostRef.current ? 'elsewhere' : 'idle');
     } catch (caught) {
-      if (abandonedRef.current) return;
+      // An abandoned ceremony returns a mounted screen to idle without showing its error; unmount skips updates.
+      if (abandonedRef.current) {
+        if (unmountedRef.current) return;
+        unknownOfferedRef.current = false;
+        setView('idle');
+        return;
+      }
       applyCeremonyError(nextEntry, caught);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
       if (claimedHere) releaseWalletTab();
       busyRef.current = false;
-      if (!abandonedRef.current) setBusy(false);
+      if (!unmountedRef.current) setBusy(false);
     }
   }
 
@@ -332,29 +356,32 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }
   }
 
+  // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
+  // mounted after onCancel. The layout cleanup above covers every path that removes the component.
+  function cancel(): void {
+    abandonedRef.current = true;
+    onCancel();
+  }
+
   function closeButton(): JSX.Element {
-    return (
-      <StyledButton
-        width={StyledButtonWidth.FULL}
-        color={StyledButtonColor.RED}
-        label={translate('general/actions', 'Close')}
-        onClick={onCancel}
-      />
-    );
+    return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Close')} onClick={cancel} />;
   }
 
   function preparing(): JSX.Element {
     return (
-      <StyledVerticalStack gap={2} center>
-        <p role="status" className="text-center text-dfxGray-700">
-          {translate('screens/home', PASSKEY_PREPARING)}
-        </p>
-        {closeButton()}
-      </StyledVerticalStack>
+      <PasskeyFlowFrame variant="preparing" actions={closeButton()}>
+        <div className="grid w-full justify-items-center gap-4 text-center">
+          <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+            <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
+            <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
+          </picture>
+          <p role="status" className={FLOW_COPY}>
+            {translate('screens/home', PASSKEY_PREPARING)}
+          </p>
+        </div>
+      </PasskeyFlowFrame>
     );
   }
-
-  if (framed) return <PasskeyFrameNote />;
 
   // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
   if (open && txid) {
@@ -374,11 +401,18 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           assets={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyAssets}
           history={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyHistory}
           receiveError={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyReceiveError}
+          send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
+          scrollRef={scrollRef}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />
       </StyledVerticalStack>
     );
+  }
+
+  // A new wallet shows the create screen. Login, authenticate and the platform check stay on preparing().
+  if (busy && entry === 'register') {
+    return <PasskeyCreating name={registerNameRef.current} onCancel={cancel} />;
   }
 
   if (busy) return preparing();
@@ -391,51 +425,54 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   if (platform === 'in-app') {
     return (
-      <StyledVerticalStack gap={2} center>
-        <p className="text-center text-dfxBlue-800">{translate('screens/home', PASSKEY_IN_APP_HEADING)}</p>
-        <p className="text-center text-dfxGray-700">{translate('screens/home', PASSKEY_IN_APP_BODY)}</p>
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', PASSKEY_OPEN_BROWSER)}
+              onClick={() => openInSystemBrowser(pageUrl())}
+            />
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', copied ? PASSKEY_LINK_COPIED : PASSKEY_COPY_LINK)}
+              onClick={() => void onCopyLink()}
+            />
+          </>
+        }
+      >
+        <p className={FLOW_TITLE}>{translate('screens/home', PASSKEY_IN_APP_HEADING)}</p>
+        <p className={FLOW_COPY}>{translate('screens/home', PASSKEY_IN_APP_BODY)}</p>
         {passkeyShowIosHint(navigator.userAgent) ? (
-          <p className="text-center text-dfxGray-700">{translate('screens/home', PASSKEY_IN_APP_IOS)}</p>
+          <p className={FLOW_COPY}>{translate('screens/home', PASSKEY_IN_APP_IOS)}</p>
         ) : null}
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/home', PASSKEY_OPEN_BROWSER)}
-          onClick={() => openInSystemBrowser(pageUrl())}
-        />
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          color={StyledButtonColor.GRAY}
-          label={translate('screens/home', copied ? PASSKEY_LINK_COPIED : PASSKEY_COPY_LINK)}
-          onClick={() => void onCopyLink()}
-        />
-      </StyledVerticalStack>
+      </PasskeyFlowFrame>
     );
   }
 
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <StyledVerticalStack gap={2} center>
-        <p role="status" className="text-center text-dfxGray-700">
+      <PasskeyFlowFrame variant="start" actions={closeButton()}>
+        <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
             osHint.key,
             osHint.version === undefined ? undefined : { version: osHint.version },
           )}
         </p>
-        {closeButton()}
-      </StyledVerticalStack>
+      </PasskeyFlowFrame>
     );
   }
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <StyledVerticalStack gap={2} center>
-        <p className="text-center text-dfxGray-700">
+      <PasskeyFlowFrame variant="start" actions={closeButton()}>
+        <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
-        {closeButton()}
-      </StyledVerticalStack>
+      </PasskeyFlowFrame>
     );
   }
 
@@ -443,39 +480,54 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // ceremony that was asked for; Close leaves it to the other tab.
   if (view === 'elsewhere') {
     return (
-      <StyledVerticalStack gap={2} center>
-        <p role="status" className="text-center text-dfxBlue-800">
-          {translate('screens/home', WALLET_OPEN_ELSEWHERE)}
-        </p>
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/home', 'Use here')}
-          onClick={() => {
-            takeOverWalletTab();
-            retryError();
-          }}
-        />
-        {closeButton()}
-      </StyledVerticalStack>
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', 'Use here')}
+              onClick={() => {
+                takeOverWalletTab();
+                retryError();
+              }}
+            />
+            {closeButton()}
+          </>
+        }
+      >
+        <PasskeyFlowNotice body={translate('screens/home', WALLET_OPEN_ELSEWHERE)} />
+      </PasskeyFlowFrame>
     );
   }
 
   if (view === 'choice') {
     return (
-      <StyledVerticalStack gap={2} center>
-        <p className="text-center text-dfxBlue-800">{translate('screens/home', PASSKEY_CHOICE_HEADING)}</p>
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/home', PASSKEY_EXISTING)}
-          onClick={() => startAuthenticate()}
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', PASSKEY_EXISTING)}
+              onClick={() => startAuthenticate()}
+            />
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_CREATE)}
+              onClick={() => openWelcome('choice')}
+            />
+          </>
+        }
+      >
+        <PasskeyMiniCard
+          testId="passkey-choice-card"
+          idPrefix="dfxchoice"
+          walletLabel={translate('screens/home', 'Wallet')}
+          name=""
         />
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          color={StyledButtonColor.GRAY}
-          label={translate('screens/home', PASSKEY_CREATE)}
-          onClick={() => openWelcome('choice')}
-        />
-      </StyledVerticalStack>
+        <p className={FLOW_TITLE}>{translate('screens/home', PASSKEY_CHOICE_HEADING)}</p>
+      </PasskeyFlowFrame>
     );
   }
 
@@ -496,21 +548,28 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   if (view === 'unknown') {
     return (
-      <StyledVerticalStack gap={2} center>
-        <p className="text-center text-dfxBlue-800">{translate('screens/home', PASSKEY_UNKNOWN_HEADING)}</p>
-        <p className="text-center text-dfxGray-700">{translate('screens/home', PASSKEY_UNKNOWN_BODY)}</p>
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/home', PASSKEY_RETRY)}
-          onClick={() => startLogin()}
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          <>
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', PASSKEY_RETRY)}
+              onClick={() => startLogin()}
+            />
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_CREATE)}
+              onClick={() => openWelcome('unknown')}
+            />
+          </>
+        }
+      >
+        <PasskeyFlowNotice
+          title={translate('screens/home', PASSKEY_UNKNOWN_HEADING)}
+          body={translate('screens/home', PASSKEY_UNKNOWN_BODY)}
         />
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          color={StyledButtonColor.GRAY}
-          label={translate('screens/home', PASSKEY_CREATE)}
-          onClick={() => openWelcome('unknown')}
-        />
-      </StyledVerticalStack>
+      </PasskeyFlowFrame>
     );
   }
 
@@ -520,38 +579,47 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         ? sheetError
         : PASSKEY_GENERIC_ERROR;
     return (
-      <StyledVerticalStack gap={2} center>
-        <p role="alert" className="text-center text-dfxRed-150">
-          {translate('screens/home', message)}
-        </p>
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/home', PASSKEY_RETRY)}
-          onClick={() => retryError()}
-        />
-      </StyledVerticalStack>
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          <PasskeyFlowButton
+            tone="primary"
+            label={translate('screens/home', PASSKEY_RETRY)}
+            onClick={() => retryError()}
+          />
+        }
+      >
+        <PasskeyFlowNotice tone="danger" body={translate('screens/home', message)} />
+      </PasskeyFlowFrame>
     );
   }
 
   return (
-    <StyledVerticalStack gap={2} center>
-      {sheetError ? (
-        <p role="alert" className="text-center text-dfxRed-150">
-          {translate('screens/home', sheetError)}
-        </p>
-      ) : null}
-      {lockReason ? (
-        <p role="status" className="text-center text-dfxBlue-800">
-          {translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
-        </p>
-      ) : null}
-      <p className="text-center text-dfxBlue-800">{translate('screens/home', PASSKEY_LOGIN_HEADING)}</p>
-      {notice ? <p className="text-dfxGray-700">{translate('screens/home', notice)}</p> : null}
-      <StyledButton
-        width={StyledButtonWidth.FULL}
-        label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
-        onClick={() => startLogin()}
+    <PasskeyFlowFrame
+      variant="start"
+      actions={
+        <PasskeyFlowButton
+          tone="primary"
+          icon
+          label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
+          onClick={() => startLogin()}
+        />
+      }
+    >
+      <PasskeyMiniCard
+        testId="passkey-login-card"
+        idPrefix="dfxlogin"
+        walletLabel={translate('screens/home', 'Wallet')}
+        name=""
       />
-    </StyledVerticalStack>
+      {sheetError ? <PasskeyFlowNotice tone="danger" body={translate('screens/home', sheetError)} /> : null}
+      {lockReason ? (
+        <PasskeyFlowNotice
+          body={translate('screens/home', LOCK_NOTICE[lockReason], { minutes: WALLET_IDLE_MINUTES })}
+        />
+      ) : null}
+      <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
+      {notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
+    </PasskeyFlowFrame>
   );
 }

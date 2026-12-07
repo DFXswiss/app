@@ -41,6 +41,12 @@ export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
 export type BitcoinSendConfirm = NonNullable<Parameters<BitcoinSend['send']>[1]>;
 // What BitcoinSend hands to confirm(): the wallet-api prepare response plus the verified summary.
 export type PreparedBitcoinSend = Parameters<BitcoinSendConfirm>[0];
+// What a BitcoinSubmitError keeps after a failed submit: its code and the payment to submit() again.
+export interface BitcoinSubmitFailure {
+  code: 'submit-unknown' | 'submit-refused';
+  prepared: PreparedBitcoinSend;
+  signed: Parameters<BitcoinSend['submit']>[1];
+}
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
 // WalletApi keeps the wallet session token itself and sends nothing on the public routes.

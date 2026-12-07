@@ -33,7 +33,7 @@ const icons = {
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
   return (
     <span
-      className={`grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white ${danger ? 'text-[#B4233D]' : 'text-dfxBlue-800'}`}
+      className={`grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white ${danger ? 'text-dfxRedBlue-400' : 'text-dfxBlue-800'}`}
     >
       <svg
         viewBox="0 0 24 24"
@@ -56,7 +56,7 @@ function Chevron(): JSX.Element {
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="h-[18px] w-[18px] shrink-0 text-dfxGray-800"
+      className="h-[18px] w-[18px] shrink-0 text-dfxBlue-400"
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -71,35 +71,35 @@ function Chevron(): JSX.Element {
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const choices = 'flex flex-wrap gap-1 px-4 pb-3';
+  const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
-    `min-h-[44px] min-w-[52px] rounded-md border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 ${
-      selected ? 'border-dfxBlue-800 bg-dfxBlue-800 text-white' : 'border-dfxGray-500 bg-white'
+    `min-h-11 flex-1 rounded-[12px] border-0 px-2 text-sm font-semibold leading-[1.43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 ${
+      selected ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
     }`;
   const row =
-    'flex min-h-[60px] w-full items-center gap-3 border-b border-dfxGray-400 px-4 py-3 text-left last:border-b-0 focus-visible:outline focus-visible:outline-2';
+    'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+button]:border-t focus-visible:outline focus-visible:outline-2';
   const text = 'min-w-0 flex-1 text-base font-medium';
-  const sub = 'block text-sm font-normal leading-5 text-dfxGray-800';
-  const group = 'mt-6 px-1 pb-2 text-sm font-semibold text-dfxGray-800';
+  const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
+  const group = 'mb-2 mt-6 text-sm font-semibold leading-[1.43] text-dfxGray-800';
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
   const button =
-    'min-h-[44px] rounded-md border border-dfxGray-500 bg-white px-4 font-semibold focus-visible:outline focus-visible:outline-2';
+    'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
   const refreshResult = props.noteKind === 'refresh';
   const diagnosticsResult = props.noteKind === 'diagnostics';
   const statusResult = props.noteKind === 'status';
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
-      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-[#EEF2F8] px-4 py-3.5">
+      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-[#eef2f8] p-4">
         <Icon path={icons.key} />
         <div>
           <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
-          <span className="mt-1 inline-block rounded-[6px] bg-[#E9F6EE] px-2 py-0.5 text-xs font-semibold text-dfxGreen-300">
+          <span className="mt-1 inline-flex rounded-[6px] bg-[#e9f7ef] px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
             {t('Unlocked')}
           </span>
         </div>
       </div>
       {props.note && !refreshResult && !diagnosticsResult && !statusResult && (
-        <p role="alert" className="my-3 break-all text-dfxRed-150">
+        <p role="alert" className="my-3 break-all text-dfxRedBlue-400">
           {t(props.note)}
         </p>
       )}
@@ -132,7 +132,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
               className={choice(language?.id === item.id)}
               onClick={() => changeLanguage(item)}
             >
-              {item.foreignName}
+              {item.foreignName || item.name}
             </button>
           ))}
         </div>
@@ -152,7 +152,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>
             {t('Reload data')}
             {refreshResult && (
-              <small role="status" className="block text-sm font-semibold text-dfxGreen-300">
+              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
                 {props.note}
               </small>
             )}
@@ -169,7 +169,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>
             {t('Check passkey status')}
             {statusResult && (
-              <small role="status" className="block text-sm font-semibold text-dfxGreen-300">
+              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
                 {props.note}
               </small>
             )}
@@ -186,7 +186,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>
             {t('Record a diagnostic')}
             {diagnosticsResult && (
-              <small role="status" className="block text-sm font-semibold text-dfxGreen-300">
+              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
                 {t('Diagnostic recorded.')}
               </small>
             )}
@@ -217,7 +217,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       </div>
       <h3 className={group}>{t('Danger zone')}</h3>
       <div className={card}>
-        <button className={`${row} text-[#B4233D]`} disabled={props.busy} onClick={props.onRevoke}>
+        <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
           <Icon path={icons.revoke} danger />
           <span className={text}>{t('Block passkey')}</span>
           <Chevron />
