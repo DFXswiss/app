@@ -42,7 +42,10 @@ export interface PartnerCustomer {
   registered: string;
   onboardingFee: PartnerOnboardingFee;
   transactionCount: number;
-  commissionChf: number;
+  // Referral commission from the customer's buys and sells, credited to the partner's referral credit.
+  commissionEur: number;
+  // Bonus rewards from the customer's transactions.
+  bonusChf: number;
 }
 
 export interface PartnerCustomerList {
@@ -60,6 +63,7 @@ export interface PartnerCustomerTransaction {
   feeAsset?: string;
   feeAmountChf?: number;
   onboardingFeeCharged: boolean;
+  commissionEur?: number;
   outputDate?: string;
 }
 

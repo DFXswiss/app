@@ -61,6 +61,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   // Raised after every successful assignment or removal, so the customer overview reloads.
   const [overviewKey, setOverviewKey] = useState(0);
   const assignSectionRef = useRef<HTMLElement>(null);
+  const removeSectionRef = useRef<HTMLElement>(null);
 
   // Sync guard: isSaving only disables the button after re-render; a second click in the same tick
   // must not start another update. mountedRef keeps a late answer from touching a gone screen.
@@ -204,6 +205,12 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     assignSectionRef.current?.scrollIntoView?.({ behavior: 'smooth' });
   }
 
+  // "Remove fee" in the customer overview opens the confirmation of the remove form and brings it into view.
+  function removeFromOverview(address: string): void {
+    requestRemove({ address });
+    removeSectionRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+  }
+
   function cancelRemove(): void {
     setPendingRemove(undefined);
     setRemoveError(undefined);
@@ -305,7 +312,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         </Form>
       </section>
 
-      <section className="w-full flex flex-col gap-4">
+      <section ref={removeSectionRef} className="w-full flex flex-col gap-4">
         <h2 className="text-dfxBlue-800 font-semibold text-base">
           {translate('screens/partner', 'Remove onboarding fee')}
         </h2>
@@ -365,7 +372,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         reloadKey={overviewKey}
         isSaving={isSaving}
         onAssign={assignFromOverview}
-        onRemove={(address) => requestRemove({ address })}
+        onRemove={removeFromOverview}
       />
     </StyledVerticalStack>
   );

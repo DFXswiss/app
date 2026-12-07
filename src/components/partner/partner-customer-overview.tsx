@@ -65,7 +65,8 @@ export function PartnerCustomerOverview({
   const [commissionError, setCommissionError] = useState<string>();
   const [openAddress, setOpenAddress] = useState<string>();
   const [details, setDetails] = useState<Record<string, PartnerCustomerDetail>>({});
-  const [detailError, setDetailError] = useState<string>();
+  // Per address: an answer that arrives after the partner opened another customer stays with its own customer.
+  const [detailErrors, setDetailErrors] = useState<Record<string, string>>({});
 
   // Every (re)load raises the attempt; an answer of an earlier attempt or after unmount changes nothing.
   const attemptRef = useRef(0);
@@ -80,6 +81,7 @@ export function PartnerCustomerOverview({
     setListError(undefined);
     setCommissionError(undefined);
     setDetails({});
+    setDetailErrors({});
     setOpenAddress(undefined);
     setIsLoadingMore(false);
 
@@ -108,13 +110,15 @@ export function PartnerCustomerOverview({
     };
   }, [reloadKey]);
 
-  async function loadMore(): Promise<void> {
+  // Only offered below a loaded list, which it extends.
+  async function loadMore(loaded: PartnerCustomer[]): Promise<void> {
     const attempt = attemptRef.current;
+    setListError(undefined);
     setIsLoadingMore(true);
     try {
-      const list = await getCustomers(customers?.length ?? 0, PARTNER_CUSTOMER_PAGE_SIZE);
+      const list = await getCustomers(loaded.length, PARTNER_CUSTOMER_PAGE_SIZE);
       if (attempt !== attemptRef.current) return;
-      setCustomers((current) => [...(current ?? []), ...list.customers]);
+      setCustomers([...loaded, ...list.customers]);
       setTotal(list.total);
     } catch (e: unknown) {
       if (attempt === attemptRef.current)
@@ -125,7 +129,6 @@ export function PartnerCustomerOverview({
   }
 
   async function toggleDetails(address: string): Promise<void> {
-    setDetailError(undefined);
     if (openAddress === address) {
       setOpenAddress(undefined);
       return;
@@ -135,12 +138,15 @@ export function PartnerCustomerOverview({
     if (details[address]) return;
 
     const attempt = attemptRef.current;
+    setDetailErrors(({ [address]: _previous, ...others }) => others);
     try {
       const detail = await getCustomer(address);
       if (attempt === attemptRef.current) setDetails((current) => ({ ...current, [address]: detail }));
     } catch (e: unknown) {
-      if (attempt === attemptRef.current)
-        setDetailError(failureMessage(e, translate('screens/partner', 'Failed to load the customer details')));
+      if (attempt === attemptRef.current) {
+        const message = failureMessage(e, translate('screens/partner', 'Failed to load the customer details'));
+        setDetailErrors((current) => ({ ...current, [address]: message }));
+      }
     }
   }
 
@@ -153,6 +159,10 @@ export function PartnerCustomerOverview({
 
   function chfText(amount?: number): string {
     return amount != null ? `CHF ${formatCurrency(amount, 2, 2)}` : '-';
+  }
+
+  function eurText(amount?: number): string {
+    return amount != null ? `EUR ${formatCurrency(amount, 2, 2)}` : '-';
   }
 
   function feeText(customer: PartnerCustomer): string {
@@ -204,6 +214,9 @@ export function PartnerCustomerOverview({
                 <span>
                   {translate('screens/partner', 'Fee')}: {amountText(t.feeAmount, t.feeAsset)}
                 </span>
+                <span>
+                  {translate('screens/partner', 'Commission')}: {eurText(t.commissionEur)}
+                </span>
                 {t.onboardingFeeCharged && (
                   <span className="text-dfxRed-100">{translate('screens/partner', 'Onboarding fee charged')}</span>
                 )}
@@ -228,6 +241,8 @@ export function PartnerCustomerOverview({
         {commission && (
           <>
             <dl className="w-full grid grid-cols-2 gap-2 text-sm text-dfxBlue-800">
+              <dt>{translate('screens/partner', 'Total')}</dt>
+              <dd className="text-right">{chfText(commission.totalChf)}</dd>
               <dt>{translate('screens/partner', 'Paid out')}</dt>
               <dd className="text-right">{chfText(commission.completeChf)}</dd>
               <dt>{translate('screens/partner', 'Open')}</dt>
@@ -235,7 +250,7 @@ export function PartnerCustomerOverview({
               <dt>{translate('screens/partner', 'Failed')}</dt>
               <dd className="text-right">{chfText(commission.failedChf)}</dd>
               <dt>{translate('screens/partner', 'Credit not yet paid out')}</dt>
-              <dd className="text-right">EUR {formatCurrency(commission.openCreditEur, 2, 2)}</dd>
+              <dd className="text-right">{eurText(commission.openCreditEur)}</dd>
             </dl>
             {renderCommissions(commission.commissions)}
           </>
@@ -272,9 +287,10 @@ export function PartnerCustomerOverview({
                   </p>
                 )}
                 <p className="text-sm text-dfxBlue-800">
-                  {translate('screens/partner', '{{count}} buys, commission {{amount}}', {
+                  {translate('screens/partner', 'Buys: {{count}}, commission: {{commission}}, bonus: {{bonus}}', {
                     count: String(customer.transactionCount),
-                    amount: chfText(customer.commissionChf),
+                    commission: eurText(customer.commissionEur),
+                    bonus: chfText(customer.bonusChf),
                   })}
                 </p>
 
@@ -296,30 +312,31 @@ export function PartnerCustomerOverview({
                   >
                     {translate('screens/partner', 'Set fee')}
                   </button>
-                  {customer.onboardingFee.amount != null && (
-                    <button
-                      type="button"
-                      className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-                      onClick={() => onRemove(customer.address)}
-                      disabled={isSaving}
-                    >
-                      {translate('screens/partner', 'Remove fee')}
-                    </button>
-                  )}
+                  {/* Offered for every customer: the API decides whether there is a fee to remove. */}
+                  <button
+                    type="button"
+                    className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
+                    onClick={() => onRemove(customer.address)}
+                    disabled={isSaving}
+                  >
+                    {translate('screens/partner', 'Remove fee')}
+                  </button>
                 </div>
 
-                {openAddress === customer.address && detailError && <ErrorHint message={detailError} />}
+                {openAddress === customer.address && detailErrors[customer.address] && (
+                  <ErrorHint message={detailErrors[customer.address]} />
+                )}
                 {openAddress === customer.address && details[customer.address] && renderDetail(details[customer.address])}
               </li>
             ))}
           </ul>
         )}
 
-        {!!customers && customers.length < total && (
+        {customers && customers.length < total && (
           <button
             type="button"
             className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-            onClick={loadMore}
+            onClick={() => loadMore(customers)}
             disabled={isLoadingMore}
           >
             {translate('screens/partner', 'Show more')}

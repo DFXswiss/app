@@ -134,17 +134,23 @@ jest.mock('src/hooks/onboarding-fee.hook', () => ({
 
 // The overview has its own test (partner-customer-overview.test.tsx); here it only exposes what the screen
 // hands it, so the wiring between the list and the forms is tested.
+let mockOverviewProps: any;
+
 jest.mock('src/components/partner/partner-customer-overview', () => ({
-  PartnerCustomerOverview: ({ reloadKey, isSaving, onAssign, onRemove }: any) => (
-    <div data-testid="overview" data-reload-key={reloadKey} data-saving={String(isSaving)}>
-      <button type="button" onClick={() => onAssign('0xlisted')}>
-        overview set fee
-      </button>
-      <button type="button" onClick={() => onRemove('0xlisted')}>
-        overview remove fee
-      </button>
-    </div>
-  ),
+  PartnerCustomerOverview: (props: any) => {
+    mockOverviewProps = props;
+    const { reloadKey, isSaving, onAssign, onRemove } = props;
+    return (
+      <div data-testid="overview" data-reload-key={reloadKey} data-saving={String(isSaving)}>
+        <button type="button" onClick={() => onAssign('0xlisted')}>
+          overview set fee
+        </button>
+        <button type="button" onClick={() => onRemove('0xlisted')}>
+          overview remove fee
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('src/util/utils', () => ({
@@ -805,17 +811,42 @@ describe('PartnerOnboardingFeeScreen', () => {
       await waitFor(() => expect(assignAddress().value).toBe('0xlisted'));
     });
 
-    it('asks to confirm the removal of the listed customer and removes it', async () => {
+    it('asks to confirm the removal of the listed customer, brings the confirmation into view and removes it', async () => {
+      const scrollIntoView = jest.fn();
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
       mockRemovePartnerOnboardingFee.mockResolvedValue(undefined);
+
+      try {
+        await renderLoaded();
+
+        fireEvent.click(screen.getByRole('button', { name: 'overview remove fee' }));
+
+        expect(await screen.findByText('Remove the onboarding fee of 0xlisted?')).toBeInTheDocument();
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth' });
+        fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+        await waitFor(() => expect(mockRemovePartnerOnboardingFee).toHaveBeenCalledWith('0xlisted'));
+        expect(await screen.findByText('Onboarding fee of 0xlisted removed.')).toBeInTheDocument();
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
+    it('opens the confirmation also where the browser cannot scroll an element into view', async () => {
       await renderLoaded();
 
       fireEvent.click(screen.getByRole('button', { name: 'overview remove fee' }));
 
       expect(await screen.findByText('Remove the onboarding fee of 0xlisted?')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    });
 
-      await waitFor(() => expect(mockRemovePartnerOnboardingFee).toHaveBeenCalledWith('0xlisted'));
-      expect(await screen.findByText('Onboarding fee of 0xlisted removed.')).toBeInTheDocument();
+    it('scrolls nothing for an action that reaches the screen after it is gone', async () => {
+      const { unmount } = await renderLoaded();
+      const { onAssign, onRemove } = mockOverviewProps;
+      unmount();
+
+      expect(() => onAssign('0xlate')).not.toThrow();
+      expect(() => onRemove('0xlate')).not.toThrow();
     });
   });
 });

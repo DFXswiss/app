@@ -15,8 +15,9 @@ import { expect, Page, Route, test } from './visual/fixtures';
 
 const PARTNER_ACCOUNT = 9201;
 
+// More customers exist than the first page shows, so "Show more" is part of the picture.
 const CUSTOMERS = {
-  total: 3,
+  total: 25,
   customers: [
     {
       address: '0x1111111111111111111111111111111111111111',
@@ -28,21 +29,40 @@ const CUSTOMERS = {
         charges: [{ transactionId: 92101, date: '2026-11-25T10:00:00.000Z', amount: 400 }],
       },
       transactionCount: 2,
-      commissionChf: 103.12,
+      commissionEur: 4.75,
+      bonusChf: 103.12,
     },
     {
       address: 'bc1qexampleexampleexampleexampleexample0000',
       registered: '2026-11-28T09:00:00.000Z',
       onboardingFee: { state: 'Assigned', amount: 800, chargeCount: 0, charges: [] },
       transactionCount: 0,
-      commissionChf: 0,
+      commissionEur: 0,
+      bonusChf: 0,
     },
     {
       address: '0x2222222222222222222222222222222222222222',
       registered: '2026-11-29T09:00:00.000Z',
       onboardingFee: { state: 'NotAssigned', chargeCount: 0, charges: [] },
       transactionCount: 0,
-      commissionChf: 0,
+      commissionEur: 0,
+      bonusChf: 0,
+    },
+    {
+      address: '0x3333333333333333333333333333333333333333',
+      registered: '2026-11-15T09:00:00.000Z',
+      onboardingFee: {
+        state: 'Charged',
+        amount: 1200,
+        chargeCount: 2,
+        charges: [
+          { transactionId: 92111, date: '2026-11-16T10:00:00.000Z', amount: 1200 },
+          { transactionId: 92112, date: '2026-11-18T10:00:00.000Z', amount: 1200 },
+        ],
+      },
+      transactionCount: 2,
+      commissionEur: 12.4,
+      bonusChf: 0,
     },
   ],
 };
@@ -91,6 +111,7 @@ const DETAIL = {
       feeAsset: 'CHF',
       feeAmountChf: 412.5,
       onboardingFeeCharged: true,
+      commissionEur: 4.75,
       outputDate: '2026-11-25T14:00:00.000Z',
     },
   ],
@@ -111,10 +132,17 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
+interface Answer {
+  status: number;
+  body: unknown;
+}
+
+const ok = (body: unknown): Answer => ({ status: 200, body });
+
 async function installSyntheticApi(
   page: Page,
-  customers: unknown,
-  commission: unknown,
+  customers: Answer,
+  commission: Answer,
 ): Promise<{ unexpectedRequests: string[]; seenGets: string[] }> {
   const unexpectedRequests: string[] = [];
   const seenGets: string[] = [];
@@ -130,12 +158,12 @@ async function installSyntheticApi(
     }
 
     if (request.method() === 'GET' && path === '/v1/partner/customers') {
-      await fulfillJson(route, customers);
+      await fulfillJson(route, customers.body, customers.status);
       return;
     }
 
     if (request.method() === 'GET' && path === '/v1/partner/commission') {
-      await fulfillJson(route, commission);
+      await fulfillJson(route, commission.body, commission.status);
       return;
     }
 
@@ -198,24 +226,32 @@ async function installSyntheticApi(
   return { unexpectedRequests, seenGets };
 }
 
+// The suggested amounts load with their own request; the screenshot waits for them as the last part of the page.
 async function gotoScreen(page: Page): Promise<void> {
   await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
   await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('group', { name: 'Suggested amounts' })).toBeVisible({ timeout: 20000 });
+}
+
+function customerItem(page: Page, address: string) {
+  return page.getByTestId('partner-customer').filter({ hasText: address });
 }
 
 test.describe('Partner customer overview - Visual Regression Tests', () => {
   test('1. customers with their fee state, the commission and the details of a customer', async ({ page }) => {
-    const { unexpectedRequests, seenGets } = await installSyntheticApi(page, CUSTOMERS, COMMISSION);
+    const { unexpectedRequests, seenGets } = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
 
     await gotoScreen(page);
 
     await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
-    const charged = page.getByTestId('partner-customer').filter({ hasText: CUSTOMERS.customers[0].address });
+    const charged = customerItem(page, CUSTOMERS.customers[0].address);
     await expect(
       charged.getByText('Onboarding fee: Charged: CHF 400 on transaction 92101 (25.11.2026)', { exact: true }),
     ).toBeVisible();
     await expect(page.getByText('Onboarding fee: Not assigned', { exact: true })).toBeVisible();
+    await expect(page.getByText('The onboarding fee was charged 2 times.', { exact: true })).toBeVisible();
     await expect(page.getByText('EUR 21.00', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
 
     await expect(page).toHaveScreenshot('partner-customer-overview-01-list.png', { fullPage: true });
 
@@ -231,11 +267,39 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
-  test('2. a partner without customers and commission', async ({ page }) => {
+  test('2. set and remove the fee of a listed customer through the forms', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+    const assigned = CUSTOMERS.customers[1].address;
+
+    await gotoScreen(page);
+
+    const item = customerItem(page, assigned);
+    await item.getByRole('button', { name: 'Set fee', exact: true }).click();
+    const assignAddress = page
+      .getByRole('heading', { name: 'Assign onboarding fee', exact: true })
+      .locator('xpath=ancestor::section[1]')
+      .getByText('Customer address', { exact: true })
+      .first()
+      .locator('xpath=ancestor::*[.//input][1]')
+      .locator('input')
+      .first();
+    await expect(assignAddress).toHaveValue(assigned);
+
+    await expect(page).toHaveScreenshot('partner-customer-overview-03-set-fee.png', { fullPage: true });
+
+    await item.getByRole('button', { name: 'Remove fee', exact: true }).click();
+    await expect(page.getByText(`Remove the onboarding fee of ${assigned}?`, { exact: true })).toBeVisible();
+
+    await expect(page).toHaveScreenshot('partner-customer-overview-04-remove-confirmation.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('3. a partner without customers and commission', async ({ page }) => {
     const { unexpectedRequests } = await installSyntheticApi(
       page,
-      { total: 0, customers: [] },
-      { totalChf: 0, completeChf: 0, openChf: 0, failedChf: 0, openCreditEur: 0, commissions: [] },
+      ok({ total: 0, customers: [] }),
+      ok({ totalChf: 0, completeChf: 0, openChf: 0, failedChf: 0, openCreditEur: 0, commissions: [] }),
     );
 
     await gotoScreen(page);
@@ -243,8 +307,27 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('No commission yet.', { exact: true })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-03-empty.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('partner-customer-overview-05-empty.png', { fullPage: true });
 
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('4. the overview cannot be loaded', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(
+      page,
+      { status: 500, body: { statusCode: 500, message: 'Customers could not be read' } },
+      // The switched-off API answers a bare 404.
+      { status: 404, body: { statusCode: 404, message: 'Not Found' } },
+    );
+
+    await gotoScreen(page);
+
+    await expect(page.getByText('Customers could not be read', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('The onboarding fee API is switched off.', { exact: true })).toBeVisible();
+
+    await expect(page).toHaveScreenshot('partner-customer-overview-06-errors.png', { fullPage: true });
+
+    // A failed request is reported to the API; that report is the only other request.
     expect(unexpectedRequests).toEqual([]);
   });
 });

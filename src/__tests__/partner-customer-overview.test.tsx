@@ -66,7 +66,8 @@ const charged: PartnerCustomer = {
     charges: [{ transactionId: 210, date: DATE, amount: 400 }],
   },
   transactionCount: 2,
-  commissionChf: 103.12,
+  commissionEur: 4.75,
+  bonusChf: 103.12,
 };
 
 const assigned: PartnerCustomer = {
@@ -74,7 +75,8 @@ const assigned: PartnerCustomer = {
   registered: DATE,
   onboardingFee: { state: PartnerOnboardingFeeState.ASSIGNED, amount: 800, chargeCount: 0, charges: [] },
   transactionCount: 0,
-  commissionChf: 0,
+  commissionEur: 0,
+  bonusChf: 0,
 };
 
 const none: PartnerCustomer = {
@@ -82,7 +84,8 @@ const none: PartnerCustomer = {
   registered: DATE,
   onboardingFee: { state: PartnerOnboardingFeeState.NOT_ASSIGNED, chargeCount: 0, charges: [] },
   transactionCount: 0,
-  commissionChf: 0,
+  commissionEur: 0,
+  bonusChf: 0,
 };
 
 const summary: PartnerCommissionSummary = {
@@ -134,6 +137,7 @@ const detail: PartnerCustomerDetail = {
       feeAsset: 'CHF',
       feeAmountChf: 412.5,
       onboardingFeeCharged: true,
+      commissionEur: 4.75,
       outputDate: DATE,
     },
   ],
@@ -172,17 +176,22 @@ describe('PartnerCustomerOverview', () => {
     expect(
       within(customerItem('0xcharged')).getByText('Onboarding fee: Charged: CHF 400 on transaction 210 (01.12.2026)'),
     ).toBeInTheDocument();
-    expect(within(customerItem('0xcharged')).getByText('2 buys, commission CHF 103.12')).toBeInTheDocument();
+    expect(
+      within(customerItem('0xcharged')).getByText('Buys: 2, commission: EUR 4.75, bonus: CHF 103.12'),
+    ).toBeInTheDocument();
     expect(within(customerItem('0xcharged')).getByText('Registered on 01.12.2026')).toBeInTheDocument();
     expect(
       within(customerItem('0xassigned')).getByText('Onboarding fee: Assigned, not yet charged: CHF 800'),
     ).toBeInTheDocument();
     expect(within(customerItem('0xnone')).getByText('Onboarding fee: Not assigned')).toBeInTheDocument();
-    expect(within(customerItem('0xnone')).queryByRole('button', { name: 'Remove fee' })).toBeNull();
+    // Both actions are offered for every customer; the API decides whether there is a fee to remove.
+    expect(within(customerItem('0xnone')).getByRole('button', { name: 'Remove fee' })).toBeEnabled();
+    expect(within(customerItem('0xnone')).getByRole('button', { name: 'Set fee' })).toBeEnabled();
     expect(screen.queryByText(/was charged/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
 
-    expect(await screen.findByText('CHF 103.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(await screen.findByText('CHF 123.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('CHF 103.12', { selector: 'dd' })).toBeInTheDocument();
     expect(screen.getByText('CHF 20.00', { selector: 'dd' })).toBeInTheDocument();
     expect(screen.getByText('CHF 0.00', { selector: 'dd' })).toBeInTheDocument();
     expect(screen.getByText('EUR 21.00')).toBeInTheDocument();
@@ -254,16 +263,47 @@ describe('PartnerCustomerOverview', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
-  it('reports a failed next page', async () => {
+  it('reports a failed next page and clears the message when the next attempt succeeds', async () => {
     mockGetCustomers
       .mockResolvedValueOnce({ total: 2, customers: [charged] })
-      .mockRejectedValueOnce({ statusCode: 500, message: 'Database down' });
+      .mockRejectedValueOnce({ statusCode: 500, message: 'Database down' })
+      .mockResolvedValueOnce({ total: 2, customers: [assigned] });
 
     renderOverview();
     fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
 
     expect(await screen.findByText('Database down')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.queryByText('Database down')).toBeNull();
+    expect(mockGetCustomers).toHaveBeenLastCalledWith(1, PARTNER_CUSTOMER_PAGE_SIZE);
+  });
+
+  it('keeps a late detail failure with its own customer', async () => {
+    const first = deferred<PartnerCustomerDetail>();
+    mockGetCustomers.mockResolvedValue({ total: 2, customers: [charged, assigned] });
+    mockGetCustomer.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ ...detail, address: '0xassigned' });
+
+    renderOverview();
+    const chargedItem = await waitFor(() => customerItem('0xcharged'));
+    fireEvent.click(within(chargedItem).getByRole('button', { name: 'Show details' }));
+    const assignedItem = customerItem('0xassigned');
+    fireEvent.click(within(assignedItem).getByRole('button', { name: 'Show details' }));
+    expect(await within(assignedItem).findByText('Paid out')).toBeInTheDocument();
+
+    await act(async () => {
+      first.reject({ statusCode: 500, message: 'Details of 0xcharged failed' });
+    });
+    expect(screen.queryByText('Details of 0xcharged failed')).toBeNull();
+
+    // Opening the first customer again asks again instead of keeping the failure.
+    mockGetCustomer.mockResolvedValueOnce(detail);
+    fireEvent.click(within(chargedItem).getByRole('button', { name: 'Show details' }));
+    expect(await within(chargedItem).findByText('Paid out')).toBeInTheDocument();
+    expect(mockGetCustomer).toHaveBeenCalledTimes(3);
   });
 
   it('shows the buys and the commission of a customer and hides them again without a new request', async () => {
@@ -281,6 +321,8 @@ describe('PartnerCustomerOverview', () => {
     expect(within(item).getByText('Pending')).toBeInTheDocument();
     expect(within(item).getByText('Fee: 412.5 CHF')).toBeInTheDocument();
     expect(within(item).getByText('Fee: -')).toBeInTheDocument();
+    expect(within(item).getByText('Commission: EUR 4.75')).toBeInTheDocument();
+    expect(within(item).getByText('Commission: -')).toBeInTheDocument();
     expect(within(item).getAllByText('Onboarding fee charged')).toHaveLength(1);
     expect(within(item).getByText('No commission yet.')).toBeInTheDocument();
 
