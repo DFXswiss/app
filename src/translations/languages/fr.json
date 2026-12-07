@@ -912,7 +912,6 @@
     "This address belongs to another Bitcoin network.": "Cette adresse appartient à un autre réseau Bitcoin.",
     "This is an address of your own wallet.": "Ceci est une adresse de votre propre wallet.",
     "The wallet addresses are not valid for this network.": "Les adresses du wallet ne sont pas valides pour ce réseau.",
-    "An address of this wallet belongs to another wallet.": "Une adresse de ce wallet appartient à un autre wallet.",
     "Please choose a valid network fee.": "Veuillez choisir des frais de réseau valides.",
     "The history could not be loaded with these settings.": "L’historique n’a pas pu être chargé avec ces paramètres.",
     "This wallet has asked for too many addresses. Please try again in a few days.": "Ce wallet a demandé trop d’adresses. Veuillez réessayer dans quelques jours.",
