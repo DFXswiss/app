@@ -2353,7 +2353,7 @@ describe('PasskeyDesk', () => {
     open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
     await renderDesk();
     await click('Settings');
-    await click('Imported wallets');
+    await click(/^Imported wallets/);
     const sheet = screen.getByRole('dialog', { name: 'Imported wallets' });
     expect(await within(sheet).findByText('Old wallet')).toBeInTheDocument();
     fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
