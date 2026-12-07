@@ -2,10 +2,11 @@
 # a push to develop opens "Release: develop -> staging", a push to staging opens
 # "Release: staging -> main". An AI agent may merge "Release: develop -> staging"
 # once every condition of CONTRIBUTING.md (Branches and releases) holds on its
-# head; only a person merges "Release: staging -> main".
+# head; only a person merges "Release: staging -> main". Only this workflow
+# opens release pull requests; nobody opens one by hand.
 # A pull request opened with GITHUB_TOKEN starts no workflow, so its checks
 # (PR CI, Release source branch) only run after whoever merges it closes and
-# reopens it, or after a later push to its head branch.
+# reopens this same pull request, or after a later push to its head branch.
 
 name: Auto Release PR
 
@@ -100,7 +101,7 @@ jobs:
             "**Commits:** ${COMMIT_COUNT} new commit(s)" \
             "" \
             "GitHub starts no workflow for a pull request opened with the workflow token." \
-            "Close and reopen this pull request once to start its checks." \
+            "Close and reopen this same pull request once to start its checks; do not open a new one." \
             "" \
             "### Checklist" \
             "- [ ] Close and reopen this PR to start its checks" \

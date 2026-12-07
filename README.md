@@ -8,14 +8,15 @@ Reusable web widget to buy, sell and swap crypto assets
 
 Open every pull request against `develop`.
 
-| Branch    | Role                                                            | Deploys to                                                                                                    |
-| --------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `develop` | Integration branch; every feature and fix pull request          | DEV ([dev-app.dfx.swiss](https://dev-app.dfx.swiss)) and STG ([stg-app.dfx.swiss](https://stg-app.dfx.swiss)) |
-| `staging` | Release candidate; only the release pull request from `develop` | nothing                                                                                                       |
-| `main`    | Production; only the release pull request from `staging`        | PRD ([app.dfx.swiss](https://app.dfx.swiss))                                                                  |
+| Branch    | Role                                                            | Deploys to                                           |
+| --------- | --------------------------------------------------------------- | ---------------------------------------------------- |
+| `develop` | Integration branch; every feature and fix pull request          | DEV ([dev-app.dfx.swiss](https://dev-app.dfx.swiss)) |
+| `staging` | Release candidate; only the release pull request from `develop` | STG ([stg-app.dfx.swiss](https://stg-app.dfx.swiss)) |
+| `main`    | Production; only the release pull request from `staging`        | PRD ([app.dfx.swiss](https://app.dfx.swiss))         |
 
-A release goes `develop` → `staging` → `main`: a release pull request `develop` → `staging`, then a release pull
-request `staging` → `main`. An AI agent may merge into `develop` and the release pull request `develop` → `staging`
+Every deployment runs automatically after the merge. A release goes `develop` → `staging` → `main`: a release pull
+request `develop` → `staging`, then a release pull request `staging` → `main`. Only the release automation opens them,
+never a person or an agent by hand. An AI agent may merge into `develop` and the release pull request `develop` → `staging`
 once every condition holds on its current head; only a person merges into `main`. The binding rules are in
 [CONTRIBUTING.md](CONTRIBUTING.md#branches-and-releases).
 

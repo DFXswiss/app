@@ -86,21 +86,30 @@ next reviewer then finds the same points again and the work is done twice.
 Every pull request targets `develop`. The branches have these roles:
 
 - **`develop`** is the integration branch. Every feature and fix pull request
-  targets it, and it deploys the test environments DEV and STG.
+  targets it, and it deploys DEV only.
 - **`staging`** is the release candidate between `develop` and `main`. It
-  receives only the release pull request `develop` → `staging` and deploys
-  nothing.
+  receives only the release pull request `develop` → `staging` and deploys STG
+  only.
 - **`main`** is production. It receives only the release pull request
-  `staging` → `main`.
+  `staging` → `main` and deploys PRD.
 
-A release goes `develop` → `staging` → `main`. `.github/workflows/auto-release-pr.yaml`
-opens the release pull request `Release: develop -> staging` after a push to
-`develop` and `Release: staging -> main` after a push to `staging`, unless one is
-already open. An AI agent may merge `Release: develop -> staging` under the
-conditions below; only a person merges `Release: staging -> main`. The workflow opens them
-with `GITHUB_TOKEN`, and GitHub starts no workflow for a pull request opened that
-way: whoever merges a new release pull request closes and reopens it once to start its
-checks. Without that, `Release: develop -> staging` only gets checks at the next
+Every deployment is automatic: a push to a branch builds and deploys its
+environment (table below), with no manual step and no approval between the merge
+and the rollout.
+
+A release goes `develop` → `staging` → `main`. Only the release automation opens
+the release pull requests: `.github/workflows/auto-release-pr.yaml` opens
+`Release: develop -> staging` after a push to `develop` and
+`Release: staging -> main` after a push to `staging`, unless one is already open.
+Neither a person nor an agent opens a release pull request by hand (no
+`gh pr create`, no `github.create_pull_request` with base `staging` or `main`),
+and nobody pushes or merges into `staging` or `main` outside these pull requests.
+An AI agent may merge `Release: develop -> staging` under the conditions below;
+only a person merges `Release: staging -> main`. The workflow opens them with
+`GITHUB_TOKEN`, and GitHub starts no workflow for a pull request opened that way:
+whoever merges a new release pull request closes and reopens that same pull
+request once to start its checks. Reopening the automation's pull request is not
+opening a release pull request. Without that, `Release: develop -> staging` only gets checks at the next
 merge into `develop`, and `Release: staging -> main` not before the next release,
 because its head moves only then. Dispatching `pr.yml` by hand is not enough:
 `Release source branch` reads the pull request event. CI rejects a pull request
@@ -146,15 +155,12 @@ reviewed on their way into `develop`.
 | Branch    | Environment | URL                                            | Pages project | Workflow                    |
 | --------- | ----------- | ---------------------------------------------- | ------------- | --------------------------- |
 | `develop` | DEV         | [dev-app.dfx.swiss](https://dev-app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
-| `develop` | STG         | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
-| `staging` | none        | —                                              | —             | —                           |
+| `staging` | STG         | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
 | `main`    | PRD         | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
 
-DEV and STG build the same `develop` commit with their own API (`build:dev`
-against the DEV API, `build:stg` against the STG API). `stg.yml` still deploys
-with `--branch=staging`: that is the production branch of the Pages project
-`dfx-app-stg`, not the git branch, and a deploy under another branch name would
-only be a preview that `stg-app.dfx.swiss` does not serve.
+DEV builds `develop` with `build:dev` against the DEV API, STG builds `staging`
+with `build:stg` against the STG API. The Pages project `dfx-app-stg` and its
+custom domain must exist before the first `staging` deploy runs.
 
 DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
 host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production

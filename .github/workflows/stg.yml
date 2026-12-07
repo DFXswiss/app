@@ -1,11 +1,8 @@
-# STG deploys from develop, like DEV (dev.yml). The staging branch is the release
-# candidate between develop and main and deploys nothing.
-
 name: STG CI/CD
 
 on:
   push:
-    branches: [develop]
+    branches: [staging]
   workflow_dispatch:
 
 permissions:
@@ -80,9 +77,6 @@ jobs:
       - name: Write deploy marker
         run: printf '%s' '${{ github.run_id }}-${{ github.run_attempt }}' > build/deploy-id.txt
 
-      # --branch names the Pages production branch of dfx-app-stg, not the git branch this
-      # workflow runs on: a deploy under any other branch name would become a preview
-      # deployment that stg-app.dfx.swiss does not serve.
       - name: Deploy to Cloudflare Pages (STG)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -94,7 +88,7 @@ jobs:
           # functions/[[path]].js + public/_routes.json turn a missing /static/* asset into a
           # plain 404 instead of the SPA fallback (index.html, status 200) that used to be
           # eligible to stay cached under the asset's own URL for up to a year, until evicted or
-          # cleared (see public/_headers). This step is a smoke test, run after every STG deploy,
+          # cleared (see public/_headers). This step is a smoke test, run after every staging deploy,
           # for exactly that regression -- see below for what it actually proves and what it does
           # not.
           #
@@ -109,7 +103,7 @@ jobs:
           # (wrangler pages deploy, as used here) have no reliable deploy identity readable
           # from the function, so this step cannot prove that the marker poll and the 404
           # check were answered by the same edge state. What it does prove: a matching deploy
-          # marker was seen at least once, and STG answered the missing-asset check
+          # marker was seen at least once, and staging answered the missing-asset check
           # with a correct 404 at least once -- not that both came from the same edge. That
           # makes this a smoke test, not a per-node proof: it reliably catches a real
           # regression once the broken behaviour is widespread across the edge, since every

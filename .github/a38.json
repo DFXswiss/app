@@ -107,7 +107,7 @@
     {
       "workflow": ".github/workflows/stg.yml",
       "job": "build",
-      "reason": "Deploy of develop to STG (Cloudflare Pages). Production/credentials path; not local author CI."
+      "reason": "Deploy to STG (Cloudflare Pages). Production/credentials path; not local author CI."
     },
     {
       "workflow": ".github/workflows/prd.yml",
