@@ -63,7 +63,9 @@ const mockApp: {
   isWidget: boolean;
   params: { autoStart?: string; address?: string };
   setParams: jest.Mock;
-} = { isInitialized: true, isWidget: false, params: {}, setParams: jest.fn() };
+  redirectPath?: string;
+  setRedirectPath: jest.Mock;
+} = { isInitialized: true, isWidget: false, params: {}, setParams: jest.fn(), setRedirectPath: jest.fn() };
 const mockParams: { lang?: string } = { lang: 'EN' };
 const mockDevice = { isMobile: false };
 const mockNav = { navigate: mockNavigate, goBack: mockGoBack, clearParams: mockClearParams };
@@ -397,6 +399,7 @@ beforeEach(() => {
   mockApp.isInitialized = true;
   mockApp.isWidget = false;
   mockApp.params = {};
+  mockApp.redirectPath = undefined;
   mockParams.lang = 'EN';
   mockDevice.isMobile = false;
   mockSettings.language = { symbol: 'EN' };
@@ -770,7 +773,10 @@ describe('KycScreen links with the code of another account', () => {
     });
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'OTHER', message: 'switch' });
     renderPath('/kyc');
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ search: '?code=OTHER' }), { timeout: 10000 });
+    await waitFor(
+      () => expect(mockNavigate).toHaveBeenCalledWith({ search: '?code=OTHER' }, { clearParams: ['kyc-redirect'] }),
+      { timeout: 10000 },
+    );
     expect(mockLogout).toHaveBeenCalled();
     await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledWith('OTHER'), { timeout: 10000 });
     expect(screen.queryByText(CODE_PROMPT)).not.toBeInTheDocument();
@@ -1186,8 +1192,62 @@ describe('KycScreen API error routing', () => {
   it('switches codes and logs out on a code handoff', async () => {
     mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'OTHER', message: 'switch' });
     renderPath('/kyc?code=CODE');
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ search: '?code=OTHER' }), { timeout: 10000 });
+    await waitFor(
+      () => expect(mockNavigate).toHaveBeenCalledWith({ search: '?code=OTHER' }, { clearParams: ['kyc-redirect'] }),
+      { timeout: 10000 },
+    );
     expect(mockLogout).toHaveBeenCalled();
+  });
+
+  it('does not carry the return parameter or the stored return target into the switched account', async () => {
+    const target = '/kyc?code=CODE&kyc-redirect=https%3A%2F%2Fshares.realunit.ch%2Fdone';
+    const order: string[] = [];
+    mockNavigate.mockImplementation(() => order.push('navigate'));
+    mockLogout.mockImplementation(() => order.push('logout'));
+    sessionStorage.setItem('dfx.kyc.redirect', target);
+    mockApp.redirectPath = target;
+    mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'OTHER', message: 'switch' });
+    renderPath(target);
+    await waitFor(() => expect(mockLogout).toHaveBeenCalled(), { timeout: 10000 });
+    expect(mockNavigate).toHaveBeenCalledWith({ search: '?code=OTHER' }, { clearParams: ['kyc-redirect'] });
+    expect(order).toEqual(['navigate', 'logout']);
+    expect(sessionStorage.getItem('dfx.kyc.redirect')).toBeNull();
+    expect(mockApp.setRedirectPath).toHaveBeenCalledWith(undefined);
+  });
+
+  it('keeps a return target outside the KYC screen on a code handoff', async () => {
+    mockApp.redirectPath = '/sell';
+    mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'OTHER', message: 'switch' });
+    renderPath('/profile?code=CODE');
+    await waitFor(() => expect(mockLogout).toHaveBeenCalled(), { timeout: 10000 });
+    expect(mockApp.setRedirectPath).not.toHaveBeenCalled();
+  });
+
+  it('switches codes when removing the stored return target throws', async () => {
+    const original = window.sessionStorage;
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => original.getItem(key),
+        setItem: (key: string, value: string) => original.setItem(key, value),
+        removeItem: () => {
+          throw new Error('blocked');
+        },
+        clear: () => original.clear(),
+        key: (index: number) => original.key(index),
+        get length() {
+          return original.length;
+        },
+      },
+    });
+    try {
+      mockGetKycInfo.mockRejectedValueOnce({ statusCode: 401, switchToCode: 'OTHER', message: 'switch' });
+      renderPath('/kyc?code=CODE');
+      await waitFor(() => expect(mockLogout).toHaveBeenCalled(), { timeout: 10000 });
+      expect(mockNavigate).toHaveBeenCalledWith({ search: '?code=OTHER' }, { clearParams: ['kyc-redirect'] });
+    } finally {
+      Object.defineProperty(window, 'sessionStorage', { configurable: true, value: original });
+    }
   });
 
   it('does not switch for an unauthorized response without a switch code', async () => {

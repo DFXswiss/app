@@ -381,7 +381,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { pathname, search } = useLocation();
   const { navigate, goBack } = useNavigation();
   const { logout } = useSessionContext();
-  const { params, setParams } = useAppHandlingContext();
+  const { params, setParams, redirectPath, setRedirectPath } = useAppHandlingContext();
   const { lang } = useAppParams();
 
   const [info, setInfo] = useState<KycInfo | KycSession>();
@@ -574,7 +574,14 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 
       if (e.statusCode === 401 && 'switchToCode' in e) {
         setIsLoading(true);
-        navigate({ search: `?code=${e.switchToCode}` });
+        // the return target of this account does not follow the user into the account switched to
+        if (redirectPath?.startsWith('/kyc?')) setRedirectPath(undefined);
+        try {
+          sessionStorage.removeItem('dfx.kyc.redirect');
+        } catch {
+          // ignore unavailable sessionStorage
+        }
+        navigate({ search: `?code=${e.switchToCode}` }, { clearParams: ['kyc-redirect'] });
         logout();
       } else if (e.code === 'TFA_REQUIRED') {
         setParams({ autoStart: 'true' });

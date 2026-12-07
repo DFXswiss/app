@@ -553,7 +553,7 @@ async function setupSwapFullUiFlow(
   return { user, paymentInfos };
 }
 
-const WALLET_REDIRECT_URI = 'https://wallet.e2e.test/return/';
+const WALLET_REDIRECT_URI = 'https://app.coinsnap.io/return/';
 const WALLET_REDIRECT_QUERY = `&redirect-uri=${encodeURIComponent(WALLET_REDIRECT_URI)}`;
 const REDIRECT_URI_KEY = 'dfx.srv.redirectUri';
 
@@ -718,7 +718,7 @@ async function redirectUriInLocalStorage(page: Page): Promise<{ key: string | nu
  */
 async function recordWalletRedirects(page: Page): Promise<URL[]> {
   const redirects: URL[] = [];
-  await page.route('https://wallet.e2e.test/**', async (route) => {
+  await page.route('https://app.coinsnap.io/**', async (route) => {
     redirects.push(new URL(route.request().url()));
     await route.fulfill({ status: 204 });
   });
