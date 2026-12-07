@@ -195,6 +195,7 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
         id={view.id}
         t={t}
         onFail={fail}
+        onClearError={() => setError(undefined)}
         onBusy={setDetailBusy}
         onBack={() => go({ kind: 'list' })}
         onRemoved={() => {
@@ -529,6 +530,7 @@ function ImportDetail(props: {
   id: string;
   t: Translate;
   onFail: (error: unknown) => void;
+  onClearError: () => void;
   onBusy: (busy: boolean) => void;
   onBack: () => void;
   onRemoved: () => void;
@@ -564,7 +566,10 @@ function ImportDetail(props: {
     const payments = paymentsOf(imports);
     if (next && !(next.kind === 'sent' && !closed.current)) payments.set(props.id, next);
     else payments.delete(props.id);
-    if (!closed.current) setPayment(next);
+    if (closed.current) return;
+    setPayment(next);
+    // A payment closes an open remove confirmation: after it, removing is asked again.
+    setConfirmRemove(false);
   };
 
   // A payment another screen started: a sent one is shown once; one being sent is followed until it ends.
@@ -636,7 +641,9 @@ function ImportDetail(props: {
     };
   }, [opened]);
 
+  // Each action starts without the message of an earlier one.
   const act = async (action: () => Promise<void>) => {
+    props.onClearError();
     busyRef.current = true;
     setBusy(true);
     try {

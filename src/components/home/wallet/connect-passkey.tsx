@@ -168,11 +168,14 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped.
   function remember(result: OpenPasskey, initialSession: OpenPasskey | undefined): void {
+    // A dropped result takes its key ring and the slot key of its imported wallets with it.
     if (abandonedRef.current || getOpenPasskey() !== initialSession) {
       result.keys?.wipe();
+      result.imports?.wipe();
       return;
     }
     if (!result.keys) {
+      result.imports?.wipe();
       setSheetError(PASSKEY_DID_NOT_UNLOCK);
       return;
     }

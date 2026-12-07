@@ -388,6 +388,30 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('Review payment')).toBeTruthy();
   });
 
+  it('drops the message of a cancelled review when the next payment is sent', async () => {
+    mockSend.mockImplementationOnce(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('Cancel')[0]);
+    });
+    expect(await screen.findByText('The payment was not sent.')).toBeTruthy();
+    mockSend.mockImplementationOnce(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return { txid: 'd'.repeat(64) };
+    });
+    await reviewPayment();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(await screen.findByText(`Sent. Transaction: ${'d'.repeat(64)}`)).toBeTruthy();
+    expect(screen.queryByText('The payment was not sent.')).toBeNull();
+  });
+
   it('keeps a payment whose outcome is unknown and submits that same payment again, never a new one', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
@@ -630,6 +654,16 @@ describe('imported wallets sheet (M-03 part B)', () => {
     const remove = screen.getAllByText('Remove wallet');
     expect(remove).toHaveLength(1);
     expect((remove[0] as HTMLButtonElement).disabled).toBe(true);
+    // Once the kept payment is sent, the confirmation does not come back by itself.
+    mockSubmit.mockResolvedValueOnce({ txid: 'e'.repeat(64) });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(await screen.findByText(`Sent. Transaction: ${'e'.repeat(64)}`)).toBeTruthy();
+    expect(screen.queryByText(question)).toBeNull();
+    const enabled = screen.getAllByText('Remove wallet');
+    expect(enabled).toHaveLength(1);
+    expect((enabled[0] as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('names the refusals of a payment before anything was signed', async () => {

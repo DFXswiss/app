@@ -1,18 +1,33 @@
+import * as bitcoin from 'bitcoinjs-lib';
 import { expect, test, type Page, type Route } from './visual/fixtures';
-import { DESK_RECEIVED, DESK_SESSION, fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import {
+  DESK_RECEIVED,
+  DESK_SESSION,
+  SEND_DESTINATION,
+  fulfillJson,
+  openDesk,
+  registerThroughGuidance,
+} from './helpers/passkey-wallet';
 
-// Baselines of the imported wallets (M-03 part B): the empty list, the add form with its first address and with a
-// word that is no recovery word, the list with one import, the opened import (balance per address type with the
-// read-only note, history, receive address), its recovery words and the remove confirmation. Every state is listed
-// in e2e/visual/passkey-catalog.json. The SDK encrypts the words on the page with the in-page authenticator's second
-// PRF output; the wallet-api answers below store and return that ciphertext as wallet-api does, and answer the
-// account of the import from fixtures. They prove no wallet-api answer, no encryption a server could check and no
-// payment.
+// Baselines of the imported wallets (M-03 part B) in passkey-imports-sheet.tsx and of the import warning in
+// passkey-revoke-sheet.tsx: the list (empty, one import, an import this passkey cannot open with its remove
+// confirmation, a passkey without slot key, a refused import), the add form (first address, a word that is no recovery
+// word, suggestions, the Electrum note, the BIP39 passphrase, an invalid name), the opened import (opening, balance per
+// address type with the read-only note, history, receive address, recovery words, remove confirmation), a payment
+// (review, sending, sent, kept with an unknown outcome or refused) and the block sheet while it checks the imports,
+// when the check failed and when it names the imports only this passkey opens. Every state is listed in
+// e2e/visual/passkey-catalog.json. The SDK encrypts the words on the page with the in-page authenticator's second PRF
+// output; the wallet-api answers below store and return that ciphertext as wallet-api does, and answer the account,
+// prepare and submit of the import from fixtures. They prove no wallet-api answer, no encryption a server could check
+// and no payment.
 
 const MOBILE = { width: 390, height: 844 };
 const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+// Valid BIP39 words that are an Electrum seed as well (found by search with the SDK's own check).
+const ELECTRUM_LIKE = 'loop average shiver sniff book force away vital asthma thrive actual auction';
 const NOW = '2026-12-07T08:00:00.000Z';
 const ACCOUNT_ID = '00000000-0000-4000-8000-00000000d001';
+const SAVINGS_BALANCE = 150000;
 
 // The BIP-84 regtest addresses of WORDS (m/84h/1h/0h/<chain>/<index>), as the SDK derives them.
 const RECEIVE = [
@@ -31,7 +46,41 @@ const CHANGE = [
 ];
 // Sats per address type of the import: BIP-84 holds coins on its first receive address; Taproot holds coins this app
 // shows but does not send (the read-only note).
-const BALANCES: Record<string, number> = { wpkh: 30000, tr: 12000, 'sh-wpkh': 0, pkh: 0 };
+const BALANCES: Record<string, number> = { wpkh: SAVINGS_BALANCE, tr: 12000, 'sh-wpkh': 0, pkh: 0 };
+
+// An import another passkey of the account stored: this passkey has no slot of it, so the list shows it as unreadable.
+const FOREIGN_IMPORT = {
+  id: '00000000-0000-4000-8000-00000000f001',
+  createdAt: NOW,
+  updatedAt: NOW,
+  payload: { v: 1, alg: 'A256GCM', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'A'.repeat(64) },
+  slots: [
+    {
+      v: 1,
+      id: '00000000-0000-4000-8000-00000000f002',
+      kind: 'passkey-prf',
+      credentialId: 'b3RoZXItcGFzc2tleQ',
+      kdf: null,
+      nonce: 'AAAAAAAAAAAAAAAA',
+      wrappedKey: 'A'.repeat(64),
+      createdAt: NOW,
+    },
+  ],
+};
+
+interface ImportRouteOptions {
+  // The session answer names no wallet account: no slot key, so imports are not available.
+  withoutAccount?: boolean;
+  // Imports the account holds before the test adds any.
+  seeds?: Record<string, unknown>[];
+}
+
+// What a test changes while it runs: how the next answers of a route look.
+interface ImportRouteState {
+  list: 'ok' | 'hold' | 'fail';
+  descriptor: 'ok' | 'hold' | 'elsewhere';
+  submit: 'ok' | 'hold' | 'unknown' | 'refused';
+}
 
 function body(raw: string | null): Record<string, unknown> {
   try {
@@ -64,10 +113,61 @@ function importAccount(scriptType: unknown): Record<string, unknown> {
   };
 }
 
-// wallet-api's imported-seed routes and the import's descriptors and account, in front of the desk's routes: the
-// ciphertext the SDK posts is stored and listed again, as wallet-api does.
-async function installImportRoutes(page: Page): Promise<void> {
-  const seeds: Record<string, unknown>[] = [];
+const REGTEST = bitcoin.networks.regtest;
+const SEND_FEE = 282; // 2 sat/vB (the `normal` rate) × 141 vB: one P2WPKH input, two P2WPKH outputs.
+
+// A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the import's BIP-84
+// coins, with its previous transaction (`nonWitnessUtxo`, so the device checks the amount), the destination and the
+// change to the requested change address.
+function importPrepared(raw: string | null): Record<string, unknown> {
+  const request = body(raw);
+  const from = (request.addresses as string[])[0];
+  const changeAddress = String(request.changeAddress);
+  const destination = String(request.destination);
+  const amount = Number(request.amount);
+  const change = SAVINGS_BALANCE - amount - SEND_FEE;
+  const previous = new bitcoin.Transaction();
+  previous.version = 2;
+  previous.addInput(new Uint8Array(32).fill(7), 0);
+  previous.addOutput(bitcoin.address.toOutputScript(from, REGTEST), BigInt(SAVINGS_BALANCE));
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: previous.getId(),
+    index: 0,
+    nonWitnessUtxo: previous.toBuffer(),
+    witnessUtxo: { script: bitcoin.address.toOutputScript(from, REGTEST), value: BigInt(SAVINGS_BALANCE) },
+  });
+  psbt.addOutput({ address: destination, value: BigInt(amount) });
+  psbt.addOutput({ address: changeAddress, value: BigInt(change) });
+  const txid = bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId();
+  return {
+    blockchain: 'BitcoinRegtest',
+    prepareId: '33333333-3333-4333-8333-333333333333',
+    psbt: psbt.toBase64(),
+    txid,
+    destination,
+    amount: String(amount),
+    inputs: [{ txid: previous.getId(), vout: 0, value: String(SAVINGS_BALANCE), address: from }],
+    outputs: [
+      { address: destination, value: String(amount), kind: 'destination' },
+      { address: changeAddress, value: String(change), kind: 'change' },
+    ],
+    totalInput: String(SAVINGS_BALANCE),
+    fee: String(SEND_FEE),
+    change: String(change),
+    feeRate: 2,
+    vsize: 141,
+    changeAddedToFee: 0,
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  };
+}
+
+// wallet-api's imported-seed routes and the import's descriptors, account, prepare and submit, in front of the desk's
+// routes: the ciphertext the SDK posts is stored and listed again, as wallet-api does.
+async function installImportRoutes(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
+  const state: ImportRouteState = { list: 'ok', descriptor: 'ok', submit: 'ok' };
+  const seeds: Record<string, unknown>[] = [...(options.seeds ?? [])];
+  let preparedTxid = '';
   await page.route('**/v1/wallet/**', async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -75,9 +175,15 @@ async function installImportRoutes(page: Page): Promise<void> {
     const posted = body(request.postData());
     // wallet-api names the wallet account in the session answer; the slot key of the imports is bound to it.
     if (method === 'POST' && (path.endsWith('/register/finish') || path.endsWith('/authenticate/finish'))) {
-      return fulfillJson(route, { ...DESK_SESSION, accountId: ACCOUNT_ID });
+      return fulfillJson(route, options.withoutAccount ? DESK_SESSION : { ...DESK_SESSION, accountId: ACCOUNT_ID });
     }
-    if (method === 'GET' && path.endsWith('/imported-seeds')) return fulfillJson(route, { items: seeds });
+    if (method === 'GET' && path.endsWith('/imported-seeds')) {
+      if (state.list === 'hold') return;
+      if (state.list === 'fail') {
+        return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Failed' }, 500);
+      }
+      return fulfillJson(route, { items: seeds });
+    }
     if (method === 'POST' && path.endsWith('/imported-seeds')) {
       const slots = Array.isArray(posted.slots) ? posted.slots : [];
       const seed = {
@@ -95,6 +201,11 @@ async function installImportRoutes(page: Page): Promise<void> {
       return route.fulfill({ status: 204 });
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/descriptor') && posted.importId) {
+      if (state.descriptor === 'hold') return;
+      if (state.descriptor === 'elsewhere') {
+        const refusal = { statusCode: 409, code: 'DescriptorRegisteredElsewhere', message: 'Registered elsewhere' };
+        return fulfillJson(route, refusal, 409);
+      }
       return fulfillJson(route, {
         descriptorId: `d-${String(posted.descriptor).slice(0, 4)}`,
         descriptor: posted.descriptor,
@@ -104,22 +215,51 @@ async function installImportRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account') && posted.importId) {
       return fulfillJson(route, importAccount(posted.scriptType));
     }
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare')) {
+      const prepared = importPrepared(request.postData());
+      preparedTxid = String(prepared.txid);
+      return fulfillJson(route, prepared);
+    }
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit')) {
+      if (state.submit === 'hold') return;
+      // An answer with another txid leaves the outcome unknown at once (a network error is retried first).
+      if (state.submit === 'unknown') return fulfillJson(route, { txid: 'f'.repeat(64) });
+      if (state.submit === 'refused') {
+        const refusal = {
+          statusCode: 400,
+          code: 'TransactionRejected',
+          message: 'Rejected',
+          userMessage: 'The network refused this payment.',
+          retryable: false,
+        };
+        return fulfillJson(route, refusal, 400);
+      }
+      return fulfillJson(route, { txid: preparedTxid });
+    }
     return route.fallback();
   });
+  return state;
 }
 
 async function shot(page: Page, name: string): Promise<void> {
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
-async function openImports(page: Page): Promise<void> {
+async function openWallet(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
   await page.setViewportSize(MOBILE);
   await openDesk(page, 'unlocked', true);
-  await installImportRoutes(page);
+  const state = await installImportRoutes(page, options);
   await registerThroughGuidance(page);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  return state;
+}
+
+async function openImports(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
+  const state = await openWallet(page, options);
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Imported wallets' }).click();
-  await expect(page.getByRole('button', { name: 'Add existing wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Imported wallets' })).toBeVisible();
+  return state;
 }
 
 async function fillWords(page: Page, words: string): Promise<void> {
@@ -140,11 +280,41 @@ async function openSavings(page: Page): Promise<void> {
   await expect(page.getByText(RECEIVE[1], { exact: true })).toBeVisible();
 }
 
+async function reviewPayment(page: Page): Promise<void> {
+  await page.getByLabel('Recipient address').fill(SEND_DESTINATION);
+  await page.getByLabel('Amount in BTC').fill('0.0005');
+  await page.getByRole('button', { name: 'Review payment' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm and send' })).toBeVisible();
+}
+
+async function openBlockSheet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Close' }).last().click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Block passkey' }).click();
+}
+
 test.describe('imported wallets (M-03 part B)', () => {
   test('lists no import yet', async ({ page }) => {
     await openImports(page);
     await expect(page.getByText(/Add an existing Bitcoin wallet with its recovery words/)).toBeVisible();
     await shot(page, 'passkey-imports-empty.png');
+  });
+
+  test('says so when the passkey gave no key for imported wallets', async ({ page }) => {
+    await openImports(page, { withoutAccount: true });
+    await expect(page.getByRole('alert')).toHaveText('This passkey cannot open imported wallets.');
+    await shot(page, 'passkey-imports-unavailable.png');
+  });
+
+  test('lists an import this passkey cannot open, and asks before it is removed', async ({ page }) => {
+    await openImports(page, { seeds: [FOREIGN_IMPORT] });
+    await expect(page.getByText('This passkey cannot open this wallet.')).toBeVisible();
+    await shot(page, 'passkey-imports-unreadable.png');
+    await page.getByRole('button', { name: 'Remove wallet' }).click();
+    await expect(
+      page.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
+    ).toBeVisible();
+    await shot(page, 'passkey-imports-unreadable-remove.png');
   });
 
   test('shows the first address of valid words before adding them', async ({ page }) => {
@@ -162,10 +332,64 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shot(page, 'passkey-imports-add-invalid-word.png');
   });
 
+  test('suggests recovery words for the word being typed', async ({ page }) => {
+    await openImports(page);
+    await fillWords(page, 'abandon abandon ab');
+    await expect(page.getByRole('group', { name: 'Suggestions' })).toBeVisible();
+    await shot(page, 'passkey-imports-add-suggestions.png');
+  });
+
+  test('notes words that could also come from Electrum', async ({ page }) => {
+    await openImports(page);
+    await fillWords(page, ELECTRUM_LIKE);
+    await expect(page.getByRole('note')).toContainText('These words could also come from Electrum.');
+    await shot(page, 'passkey-imports-add-electrum.png');
+  });
+
+  test('takes a BIP39 passphrase and shows the first address of the words with it', async ({ page }) => {
+    await openImports(page);
+    await fillWords(page, WORDS);
+    await page.getByLabel('This wallet uses a BIP39 passphrase (advanced)').check();
+    await page.getByRole('textbox', { name: /^BIP39 passphrase/ }).fill('extra words');
+    await expect(page.getByText('First address')).toBeVisible();
+    await expect(page.getByText(RECEIVE[0], { exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-imports-add-passphrase.png');
+  });
+
+  test('refuses a name the wallet cannot take', async ({ page }) => {
+    await openImports(page);
+    await fillWords(page, WORDS);
+    await page.getByLabel('Name').fill('a'.repeat(65));
+    await expect(page.getByText('Give the wallet a name of 1 to 64 characters.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await shot(page, 'passkey-imports-add-invalid-name.png');
+  });
+
+  test('says why an import was refused', async ({ page }) => {
+    const state = await openImports(page);
+    state.descriptor = 'elsewhere';
+    await fillWords(page, WORDS);
+    await page.getByLabel('Name').fill('Savings');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'This wallet belongs to another DFX wallet. It cannot be added here.',
+    );
+    await shot(page, 'passkey-imports-add-refused.png');
+  });
+
   test('lists an added import', async ({ page }) => {
     await openImports(page);
     await addSavings(page);
     await shot(page, 'passkey-imports-list.png');
+  });
+
+  test('shows the import while it opens', async ({ page }) => {
+    const state = await openImports(page);
+    await addSavings(page);
+    state.descriptor = 'hold';
+    await page.getByRole('button', { name: 'Savings' }).click();
+    await expect(page.getByText('Opening the wallet…')).toBeVisible();
+    await shot(page, 'passkey-imports-opening.png');
   });
 
   test('opens an import: balance per address type, read-only note, history, receive address', async ({ page }) => {
@@ -173,6 +397,40 @@ test.describe('imported wallets (M-03 part B)', () => {
     await openSavings(page);
     await expect(page.getByRole('note')).toBeVisible();
     await shot(page, 'passkey-imports-wallet.png');
+  });
+
+  test('shows the payment as the device checked it, and while it is sent', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    await shot(page, 'passkey-imports-review.png');
+    state.submit = 'hold';
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByRole('status')).toHaveText('Sending…');
+    await shot(page, 'passkey-imports-sending.png');
+  });
+
+  test('shows a sent payment', async ({ page }) => {
+    await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText(/^Sent\. Transaction: /)).toBeVisible();
+    await shot(page, 'passkey-imports-sent.png');
+  });
+
+  test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.submit = 'unknown';
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('The payment may have been sent.')).toBeVisible();
+    await shot(page, 'passkey-imports-kept-unknown.png');
+    state.submit = 'refused';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('The payment was refused.')).toBeVisible();
+    await shot(page, 'passkey-imports-kept-refused.png');
   });
 
   test('shows the recovery words of an import after the warning is acknowledged', async ({ page }) => {
@@ -192,5 +450,29 @@ test.describe('imported wallets (M-03 part B)', () => {
       page.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
     ).toBeVisible();
     await shot(page, 'passkey-imports-remove.png');
+  });
+
+  test('names the imports only this passkey opens before it is blocked', async ({ page }) => {
+    await openImports(page);
+    await addSavings(page);
+    await openBlockSheet(page);
+    await expect(page.getByText(/After this, DFX can no longer open these imported wallets: Savings\./)).toBeVisible();
+    await shot(page, 'passkey-imports-revoke-names.png');
+  });
+
+  test('checks the imports before a block, and warns when the check failed', async ({ page }) => {
+    const state = await openImports(page);
+    state.list = 'hold';
+    await openBlockSheet(page);
+    await expect(page.getByRole('status')).toHaveText('Checking imported wallets…');
+    await shot(page, 'passkey-imports-revoke-checking.png');
+  });
+
+  test('warns before a block when the imports could not be checked', async ({ page }) => {
+    const state = await openImports(page);
+    state.list = 'fail';
+    await openBlockSheet(page);
+    await expect(page.getByText(/DFX could not check your imported wallets\./)).toBeVisible();
+    await shot(page, 'passkey-imports-revoke-unknown.png');
   });
 });
