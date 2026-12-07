@@ -1,4 +1,4 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, Page, test } from './visual/fixtures';
 import { fulfillJson, kycInfoFixture } from './helpers/merged-redirect-fixtures';
 
 const SLAVE_KYC_CODE = 'SLAVE_KYC_HASH_XYZ';
@@ -93,7 +93,6 @@ test.describe('2FA screen merged-account redirect - Visual Regression Tests', ()
     // to which flow triggered the redirect.
     await expect(page).toHaveScreenshot('tfa-merged-redirect-01-kyc-destination.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
 
     expect(unexpectedRequests).toEqual([]);

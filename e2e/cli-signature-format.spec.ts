@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: the command-line wallet login form shows a field error under the
@@ -136,7 +136,6 @@ test.describe('Command-line login signature format', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('cli-signature-format-01-field-error.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

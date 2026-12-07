@@ -559,6 +559,9 @@
   "screens/error": {
     "Oh, sorry, something went wrong": "Entschuldigung, irgendwas hat nicht funktioniert",
     "Invalid link": "Ungültiger Link",
+    "Login link expired": "Der Login-Link ist abgelaufen",
+    "User data is merged": "Die Benutzerdaten wurden zusammengeführt",
+    "The country of IP address is not allowed": "Das Land der IP-Adresse ist nicht zugelassen",
     "This address has already been added": "Diese Adresse wurde bereits hinzugefügt",
     "Please return to the previous page. If this problem persists, please contact our support.": "Bitte kehre zur vorherigen Seite zurück. Wenn dieses Problem weiterhin besteht, wende Dich bitte an unseren Support.",
     "Please reload this page. If this problem persists, please contact our support.": "Bitte lade diese Seite neu. Wenn dieses Problem weiterhin besteht, wende Dich bitte an unseren Support."

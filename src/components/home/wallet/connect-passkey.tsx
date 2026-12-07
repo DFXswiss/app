@@ -271,6 +271,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
+  // No forced backup, on purpose: creating the wallet neither asks for nor chases a backup of the recovery
+  // words, and the wallet is usable at once. Whether to transact without a backup is the user's decision.
+  // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
   function openWelcome(origin: WelcomeOrigin): void {
     welcomeOriginRef.current = origin;
     setWalletName(defaultPasskeyWalletName(new Date()));
