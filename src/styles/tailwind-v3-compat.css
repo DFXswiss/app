@@ -21,6 +21,16 @@
   --drop-shadow-sm: 0 1px 1px rgb(0 0 0 / 0.05);
 }
 
+/* v4 defines the breakpoints in rem (sm: 40rem), v3 in px (sm: 640px). A media query in rem follows the browser's
+   default font size, so a user who changed it would get other breakpoints than with v3. These are the v3 px values. */
+@theme {
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+}
+
 /* v4 applies hover: only on devices that can hover (@media (hover: hover)); v3 applied it on every device. */
 @custom-variant hover (&:hover);
 

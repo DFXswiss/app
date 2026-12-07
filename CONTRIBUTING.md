@@ -735,8 +735,10 @@ The app builds with Tailwind CSS 4 (`@tailwindcss/postcss`, swapped in by
 ignores `postcss.config.js`) and keeps the rendering it was designed with in
 Tailwind 3. `src/index.css` imports Tailwind 4's theme and utilities, the
 Tailwind 3 Preflight (`src/styles/tailwind-v3-preflight.css`) and
-`src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, plain
-`hover:` (v4 applies it only on devices that can hover), the v3 `space-*`,
+`src/styles/tailwind-v3-compat.css`, which restores the v3 shadow scale, the
+v3 breakpoints in px (v4's are in rem and follow the browser's default font
+size), plain `hover:` (v4 applies it only on devices that can hover), the v3
+`space-*`,
 `divide-*`, `outline`, `outline-2`, `outline-none`, `transition`,
 `transition-colors`, fraction (`w-1/3`, `basis-*/12`), `drop-shadow-none` and
 `bg-gradient-to-r` rules and the `*-opacity-*` combinations that
@@ -755,6 +757,12 @@ Tailwind 3 Preflight (`src/styles/tailwind-v3-preflight.css`) and
   file; otherwise it renders with the v4 meaning (margin and border on the other
   side, an outline width that also draws the outline, a sub-pixel width, a
   transition that also fades the outline colour).
+- Three v4 meanings that no element uses today and that differ from Tailwind
+  3: bare `ring` is 1px wide (v3: 3px), the `transform` class no longer sets
+  an identity transform (so it creates no stacking context), and a plain CSS
+  or inline `transform` adds to a `translate-*`, `rotate-*` or `scale-*` class
+  instead of replacing it (v4 uses the `translate`, `rotate` and `scale`
+  properties). Check the rendering when you use one of them.
 - Plain CSS of the app (`src/index.css`, `src/wallet-design.css`,
   `src/components/home/wallet-transfer.css`) stays in `@layer utilities`:
   unlayered CSS beats every Tailwind 4 utility, whatever its specificity. The
