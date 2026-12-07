@@ -33,12 +33,6 @@ describe('feature configuration files', () => {
     expect(checkedFeatureFlags(environment, config)).toEqual(config);
     expect(FEATURE_CONFIG[environment]).toEqual(config);
   });
-
-  // The values every environment had when the switches moved into these files. Changing one is an
-  // activation or deactivation: its own config-only pull request, and this table changes with it.
-  it.each(ENVIRONMENTS)('keeps the service notice switched on in %s', (environment) => {
-    expect(readConfigFile(environment)).toEqual({ serviceNotice: true });
-  });
 });
 
 describe('featureEnvironment', () => {

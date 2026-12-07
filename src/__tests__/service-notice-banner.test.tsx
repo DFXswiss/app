@@ -30,7 +30,7 @@ import { render, screen } from '@testing-library/react';
 import i18n from 'i18next';
 import { MemoryRouter } from 'react-router-dom';
 import { SECURITY_INCIDENT_URL, ServiceNoticeBanner } from 'src/components/service-notice-banner';
-import { FeatureFlags } from 'src/config/feature-flags';
+import { FEATURE_CONFIG, FeatureFlags } from 'src/config/feature-flags';
 import { setupLanguages } from 'src/translations';
 
 const TEXT = {
@@ -71,8 +71,10 @@ describe('ServiceNoticeBanner', () => {
     FeatureFlags.serviceNotice = true;
   });
 
-  it('ships with the service notice switched on', () => {
-    expect(FeatureFlags).toEqual({ serviceNotice: true });
+  // The value per environment is in src/config/features/; switching it on or off changes only those files.
+  it('takes the service notice switch from the feature configuration', () => {
+    expect(FeatureFlags).toEqual(FEATURE_CONFIG.loc);
+    expect(typeof FeatureFlags.serviceNotice).toBe('boolean');
   });
 
   it.each(['/', '/buy', '/account', '/sell', '/sell/', '/swap', '/swap/', '/sell/info', '/support/tickets'])(

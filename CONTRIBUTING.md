@@ -93,27 +93,34 @@ autonomous work of AI agents. Its binding core:
 
 The other sections of this file stay in force. Where they differ from this rule, in particular
 [Releases into main](#releases-into-main) and [Staging](#staging) (the direction of the branch flow and when to merge
-into `staging`), the existing wording applies until the owner decides; for a merge that wording leaves to a person or
-does not foresee, the agent stops and reports, and a person merges.
+into `staging`), the existing wording applies until the owner decides: until then an agent merges neither into
+`staging` nor into `main` itself; it stops and reports, and a person merges.
 
 ### Feature configuration
 
 The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
-`stg.json` (Staging), `prd.json` (Production) and `loc.json` (local builds). `src/config/feature-flags.ts` names the
+`stg.json` (Staging), `prd.json` (Production) and `loc.json` (local builds and Jest). A new feature is on in
+`loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the
 switches and reads the file of the environment the build chose. `scripts/build.sh` and `scripts/build-widget.sh`
 choose it with the environment they build for (`dev`, `stg`, `loc`, and `prd` for `prod` or no argument) and pass it
 as `REACT_APP_FEATURE_ENV`; a build without that variable (`npm start`, Jest, the images of the full-stack harness)
 uses `loc.json`. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
 than `true` or `false` fails the type check of the build. A missing switch, an unknown switch or another value fails
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. A build whose environment has no file
-stops. That test also pins the value of every switch in every environment, so an activation or deactivation changes
-the files and the test, and nothing else.
+stops. No test pins the value of a switch, so an activation or deactivation changes only these files.
 
-Two older gates are not in these files yet and keep their behaviour until the owner decides. The passkey entry points
-follow the URL flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`): the passkey login tile, the home Wallet
-tile and the menu entry Wallet show only with it, on every host; the DFX Wallet tile of the wallet selection shows on
-the Develop, Staging and local hosts always and on Production only with it (`src/util/test-network.ts`). The simulated
-bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
+Older gates that decide by URL or page host are not in these files yet and keep their behaviour until the owner
+decides:
+
+- The passkey entry points follow the URL flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`). The passkey
+  login tile, the home Wallet tile and the menu entry Wallet show only with it, on every host, and never when the app
+  is embedded or framed. The DFX Wallet tile of the wallet selection shows always on the Develop, Staging and local
+  hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in `src/util/test-network.ts`) and on
+  every other host, Production included, only with the flag.
+- The simulated bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
+- The passkey wallet chooses its environment (relying party and wallet-api environment) by page host
+  (`walletEnvForHost` in `src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature
+  switch.
 
 ### Branches and environments today
 
@@ -124,8 +131,9 @@ bank payment and payout show only on the Develop, Staging and local hosts (`src/
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
 A push to each branch builds and deploys its environment. The flow differs from the rule today: a release goes from
-`develop` to `main` directly (`Release: develop -> main`, check `Main only from develop`), and `staging` is a separate
-branch that is not part of it (see [Staging](#staging)).
+`develop` to `main` directly, through the automatic release pull request `Release: develop -> main`
+(`.github/workflows/auto-release-pr.yaml`, check `Main only from develop`), which asks a person to approve and merge
+it, and `staging` is a separate branch that is not part of it (see [Staging](#staging)).
 
 ## Pull requests
 
