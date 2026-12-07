@@ -721,7 +721,7 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
     await activeAppPage.screenshot({ path: 'e2e/screenshots/debug/full-test-06-initial.png', fullPage: true });
 
     let appPageContent = await activeAppPage.textContent('body');
-    let isAuthenticated = !appPageContent?.includes('Login to DFX');
+    let isAuthenticated = !appPageContent?.includes('Log in to DFX');
     console.log(`Initial auth check: ${isAuthenticated ? 'SUCCESS' : 'FAILED'}`);
 
     // If not authenticated, reconnect MetaMask (session was lost)
@@ -771,7 +771,7 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
     // Final auth check
     await activeAppPage.screenshot({ path: 'e2e/screenshots/debug/full-test-06-after-auth.png', fullPage: true });
     appPageContent = await activeAppPage.textContent('body');
-    isAuthenticated = !appPageContent?.includes('Login to DFX');
+    isAuthenticated = !appPageContent?.includes('Log in to DFX');
     console.log(`Final auth result: ${isAuthenticated ? 'SUCCESS' : 'FAILED'}`);
 
     if (isAuthenticated) {
