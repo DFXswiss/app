@@ -192,7 +192,8 @@ compose build gateway price-mock wallet-db proxy
 # download, which on a fresh regtest chain means once a block exists.
 log_info "Starting the regtest chain (bitcoind)..."
 compose up -d bitcoind
-if ! wait_for_healthy bitcoind 150; then
+# bitcoind healthcheck budget (compose.yml): start_period 5s + retries 40 * (interval 3s + timeout 5s) = 325s.
+if ! wait_for_healthy bitcoind 340; then
   log_error "bitcoind failed to become healthy. Recent logs:"
   compose logs --tail=100 bitcoind || true
   exit 1

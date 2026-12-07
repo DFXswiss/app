@@ -54,6 +54,7 @@ import {
   whilePriceSource,
   whileWalletApiUnreachable,
   waitForSyncJobError,
+  waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
 
 test.describe('Passkey wallet with wallet-api', () => {
@@ -103,7 +104,8 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
-    test.setTimeout(300_000);
+    // Three price-source failures, each waiting up to two runs of the 30-second price job.
+    test.setTimeout(540_000);
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
@@ -129,12 +131,16 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
 
-    // The price source fails (CoinGecko's rate limit): wallet-api keeps answering the last price it stored, so a
-    // reload still values the wallet.
-    await whilePriceSource('rate-limited', async () => {
-      await waitForSyncJobError('price-quotes');
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
-    });
+    // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit): wallet-api
+    // keeps answering the last price it stored, so a reload still values the wallet. A failure stays in the job's
+    // state until the next success, so each mode starts after a successful run.
+    for (const mode of ['error', 'malformed', 'rate-limited'] as const) {
+      await waitForSyncJobSuccess('price-quotes');
+      await whilePriceSource(mode, async () => {
+        await waitForSyncJobError('price-quotes');
+        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+      });
+    }
 
     // The transaction page of the payment, opened from the history.
     await received.click();
