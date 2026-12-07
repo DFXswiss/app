@@ -943,7 +943,11 @@
     "Remove wallet": "Rimuovere wallet",
     "Checking imported wallets…": "Verifica dei wallet importati…",
     "DFX could not check your imported wallets. Imported wallets that only this passkey opens can no longer be opened after this. Do you have their recovery words?": "DFX non ha potuto verificare i wallet importati. I wallet importati che solo questa passkey apre non potranno più essere aperti. Le loro parole di recupero sono disponibili?",
-    "You can add up to {{count}} wallets.": "Si possono aggiungere fino a {{count}} wallet."
+    "You can add up to {{count}} wallets.": "Si possono aggiungere fino a {{count}} wallet.",
+    "The amount and the network fee are more than the balance of this wallet.": "L’importo e la commissione di rete superano il saldo di questo wallet.",
+    "This is not a Bitcoin address of this network.": "Questo non è un indirizzo Bitcoin di questa rete.",
+    "Enter an amount in BTC.": "Inserire un importo in BTC.",
+    "The balance is being updated. Please try again in a moment.": "Il saldo è in aggiornamento. Riprovare tra un momento."
   },
   "screens/buy": {
     "You spend": "Si spende",
