@@ -1,4 +1,6 @@
-# Publishes the prebuilt frontend and widget images the E2E workflows use as an accelerator.
+# Publishes the prebuilt frontend and widget images the E2E workflows use as an accelerator, and warms the
+# GitHub Actions cache of the wallet-api and electrs images for the commit develop pins in
+# e2e-stack/wallet-api.ref (see the last steps).
 #
 # The companion workflow in the API repository pulls these images SHA-tagged for exactly the
 # services revision it checks out, exports E2E_FRONTEND_IMAGE / E2E_WIDGET_IMAGE, and the

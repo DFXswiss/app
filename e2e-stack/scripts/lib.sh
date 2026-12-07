@@ -80,6 +80,15 @@ wait_for_healthy() {
         compose logs --tail=50 "$service" || true
         return 1
       fi
+      # A container that stopped keeps its last health status ("starting"), so the check above never fires
+      # for it; wallet-api, for one, exits when its migrations fail and is never restarted.
+      case "$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || true)" in
+        exited|dead)
+          log_error "Service '${service}' stopped after ${elapsed}s; not waiting out the full timeout. Recent logs:"
+          compose logs --tail=50 "$service" || true
+          return 1
+          ;;
+      esac
     fi
     sleep 2
     elapsed=$((elapsed + 2))
