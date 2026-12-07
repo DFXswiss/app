@@ -34,8 +34,6 @@ export type VirtualPasskeyDevice = {
   addPasskey(passkey: Omit<StoredPasskey, 'signCount'> & { signCount?: number }): Promise<void>;
   /** Removes every passkey of the device. */
   clear(): Promise<void>;
-  /** Whether the device confirms the user (fingerprint, face, PIN); off, every ceremony is refused. */
-  setUserVerified(verified: boolean): Promise<void>;
 };
 
 function base64UrlOfBase64(value: string): string {
@@ -83,9 +81,6 @@ export async function installPrfAuthenticator(page: Page): Promise<VirtualPasske
     },
     async clear() {
       await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
-    },
-    async setUserVerified(verified) {
-      await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
     },
   };
 }

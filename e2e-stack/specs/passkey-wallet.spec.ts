@@ -225,7 +225,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expectDesk(page);
   });
 
-  test('settings: passkey status, a diagnostic and the currency come from wallet-api', async ({ page }) => {
+  test('settings: the passkey status and a diagnostic come from wallet-api', async ({ page }) => {
     test.setTimeout(180_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);

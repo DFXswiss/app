@@ -68,7 +68,8 @@ wait_for_healthy() {
   log_info "Waiting for service '${service}' to become healthy (timeout ${timeout_seconds}s)..."
 
   while (( elapsed <= timeout_seconds )); do
-    cid="$(compose ps -q "$service" 2>/dev/null || true)"
+    # -a: a container that stopped is listed too, so the checks below can end the wait for it.
+    cid="$(compose ps -aq "$service" 2>/dev/null || true)"
     if [[ -n "$cid" ]]; then
       status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
       if [[ "$status" == "healthy" ]]; then
@@ -80,8 +81,8 @@ wait_for_healthy() {
         compose logs --tail=50 "$service" || true
         return 1
       fi
-      # A container that stopped keeps its last health status ("starting"), so the check above never fires
-      # for it; wallet-api, for one, exits when its migrations fail and is never restarted.
+      # A container without a healthcheck, or one that stopped before Docker marked it unhealthy, is caught
+      # here; wallet-api, for one, exits when its migrations fail and is never restarted.
       case "$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || true)" in
         exited|dead)
           log_error "Service '${service}' stopped after ${elapsed}s; not waiting out the full timeout. Recent logs:"
