@@ -1,6 +1,7 @@
 // Partner customer overview: the commission summary, the customer list with the fee states the API reports,
 // paging, the details of a customer, the actions handed to the screen, every failure the component turns into
-// a message, and answers that arrive after a reload or after the component is gone.
+// a message, a reload that fails without leaving the earlier list or sums on screen, and answers that arrive
+// after a reload or after the component is gone.
 
 const mockGetCustomers = jest.fn();
 const mockGetCustomer = jest.fn();
@@ -488,7 +489,61 @@ describe('PartnerCustomerOverview', () => {
       detailFailure.reject({ statusCode: 500, message: 'Old detail failure' });
     });
     expect(screen.queryByTestId('error-hint')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Show more' })).toBeEnabled();
+  });
+
+  it('drops the earlier list when the reload of the customers fails, and pages again from the start', async () => {
+    const reload = deferred<{ total: number; customers: PartnerCustomer[] }>();
+    mockGetCustomers
+      .mockResolvedValueOnce({ total: 2, customers: [charged] })
+      .mockReturnValueOnce(reload.promise)
+      .mockResolvedValueOnce({ total: 2, customers: [assigned] });
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    expect(await screen.findByText('0xcharged', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument();
+
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    await waitFor(() => expect(mockGetCustomers).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reload.reject({ statusCode: 500, message: 'Reload failed' });
+    });
+
+    expect(await screen.findByText('Reload failed')).toBeInTheDocument();
+    expect(screen.queryByText('0xcharged', { selector: 'p' })).toBeNull();
+    expect(screen.queryByTestId('partner-customer')).toBeNull();
+    expect(screen.queryByText('You have no customers yet.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    // The next reload asks for the first page again, not for the page after the dropped list.
+    rerender(<PartnerCustomerOverview reloadKey={2} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+    expect(mockGetCustomers).toHaveBeenLastCalledWith(0, PARTNER_CUSTOMER_PAGE_SIZE);
+    expect(screen.queryByText('Reload failed')).toBeNull();
+  });
+
+  it('drops the earlier commission sums when the reload of the commission fails', async () => {
+    const reload = deferred<PartnerCommissionSummary>();
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [none] });
+    mockGetCommission.mockResolvedValueOnce(summary).mockReturnValueOnce(reload.promise);
+
+    const { rerender, onAssign, onRemove } = renderOverview();
+    expect(await screen.findByText('CHF 123.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('Referral credit payout')).toBeInTheDocument();
+
+    rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+    await waitFor(() => expect(mockGetCommission).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      reload.reject({ statusCode: 500, message: 'Commission reload failed' });
+    });
+
+    expect(await screen.findByText('Commission reload failed')).toBeInTheDocument();
+    expect(screen.queryByText('CHF 123.12', { selector: 'dd' })).toBeNull();
+    expect(screen.queryByText('EUR 21.00')).toBeNull();
+    expect(screen.queryByText('Referral credit payout')).toBeNull();
+    expect(screen.queryByText('Total')).toBeNull();
+    // The customer list of the same reload is still shown.
+    expect(await screen.findByText('0xnone', { selector: 'p' })).toBeInTheDocument();
   });
 
   it('changes nothing when the answers arrive after the overview is gone', async () => {

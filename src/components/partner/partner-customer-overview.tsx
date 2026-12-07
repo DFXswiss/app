@@ -79,6 +79,11 @@ export function PartnerCustomerOverview({
 
   useEffect(() => {
     const attempt = ++attemptRef.current;
+    // The earlier list and sums are not current any more (a fee was just assigned or removed): drop them, so a
+    // failed reload never shows them next to its error and "Show more" starts again from the first page.
+    setCustomers(undefined);
+    setTotal(0);
+    setCommission(undefined);
     setListError(undefined);
     setCommissionError(undefined);
     setDetails({});

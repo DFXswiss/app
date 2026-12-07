@@ -7,9 +7,26 @@
  * partner's ref as part of the assignment; the DB assertions below prove that attribution, the fee
  * on the account and its removal. A plain User must be redirected away from the route.
  *
- * Preconditions written here: the partner account gets a `ref` by SQL (the API only assigns one on
- * its own KYC path). The 409 case starts from a customer that another key-account manager already
- * owns, so a partner cannot take over the attribution.
+ * The customer overview on the same screen is covered by two cases: one lists only the partner's own
+ * customers and sets, changes and removes a fee from the list; the other shows a charged fee, the
+ * paid-out buy, the partner's commission and its sums, and the second page of customers.
+ *
+ * Preconditions written here by SQL (starting state only; every outcome runs through the screen and
+ * the API):
+ * - every case: the partner account gets a `ref` (the API only assigns one on its own KYC path),
+ *   restored in afterAll; the assign cases set the new customer's `user` and `user_data` status to `NA`.
+ * - the 409 case: a second key-account manager gets a `ref`, and the customer's `user` and `user_data`
+ *   are set `Active` with its `usedRef` pointing at that ref, so a partner cannot take over the
+ *   attribution.
+ * - the overview list case: a second key-account manager gets a `ref`, and a foreign customer's
+ *   `usedRef` points at it, so the overview must not list that customer.
+ * - the overview charged-fee case: 20 customers' `usedRef` set to the partner's ref (one page holds
+ *   20, so "Show more" loads the 21st customer); after the fee was assigned through the screen, a
+ *   completed buy of the customer (`createTransaction`, state `completed_buy`) with its referral
+ *   columns on `buy_crypto` (`usedRef` = the partner's ref, `refFactor`, `refProvision`, `amountInEur`),
+ *   a `fee_claim` with status `Used` for the onboarding fee on that buy, and a `Complete` `ref_reward`
+ *   of the partner for that transaction. The buy processing, the fee booking and the reward jobs do
+ *   not run in the stack.
  */
 
 import type { Locator, Page } from '@playwright/test';
