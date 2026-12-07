@@ -439,7 +439,82 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect((screen.getByText('Back') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
     await expect(answer).resolves.toBe(false);
-    await waitFor(() => expect(imports.opened.wipe).toHaveBeenCalled());
+    // A ring that was busy when the screen closed is left to the lock or sign-out: the next screen may hold it.
+    expect(imports.opened.wipe).not.toHaveBeenCalled();
+  });
+
+  it('shows a payment still being sent on the next screen, and its result, never a second payment', async () => {
+    const gate = later<{ txid: string }>();
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return gate.promise;
+    });
+    const imports = fakeImports();
+    const first = await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    // Answered: no button of the review is left while it is sent.
+    expect(screen.queryByText('Confirm and send')).toBeNull();
+    expect(screen.queryByText('Cancel')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Sending…');
+    // A page change closes the sheet while the payment is sent.
+    first.unmount();
+    expect(imports.opened.wipe).not.toHaveBeenCalled();
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('Sending…')).toBeTruthy();
+    expect(screen.queryByText('Review payment')).toBeNull();
+    expect((screen.getByText('Remove wallet') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => gate.resolve({ txid: 'f'.repeat(64) }));
+    expect(screen.getByText(`Sent. Transaction: ${'f'.repeat(64)}`)).toBeTruthy();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a payment sent after its screen closed once on the next screen', async () => {
+    const gate = later<{ txid: string }>();
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return gate.promise;
+    });
+    const imports = fakeImports();
+    const first = await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    first.unmount();
+    await act(async () => gate.resolve({ txid: 'a'.repeat(64) }));
+    const second = render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText(`Sent. Transaction: ${'a'.repeat(64)}`)).toBeTruthy();
+    second.unmount();
+    // Shown once: the next opening offers a new payment.
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('Review payment')).toBeTruthy();
+  });
+
+  it('follows a payment that fails after its screen closed into the kept payment on the next screen', async () => {
+    const gate = later<{ txid: string }>();
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return gate.promise;
+    });
+    const imports = fakeImports();
+    const first = await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    first.unmount();
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('Sending…')).toBeTruthy();
+    await act(async () => gate.reject(submitFailure('submit-unknown')));
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.getByText('Try again')).toBeTruthy();
   });
 
   it('keeps a payment with an unknown outcome when the screen closes and shows it again, never a new send', async () => {

@@ -501,18 +501,25 @@ interface KeptPayment {
   review: Review;
 }
 
-// The kept payments of a session's imports, by import id, outside the screen: leaving the screen or the sheet, or a
-// page change that closes it, never drops one, so no second payment can start for that wallet. They end with the
-// session (its ImportedWallets object), on success, or when a refused one is dropped.
-const keptPayments = new WeakMap<object, Map<string, KeptPayment>>();
+// The payment of an import from the moment the user confirms it: being sent, kept after a failed submit, or sent (shown
+// once by the next screen when the screen that sent it was closed meanwhile).
+type StoredPayment =
+  | { kind: 'sending'; review: Review; settled: Promise<void> }
+  | { kind: 'kept'; payment: KeptPayment }
+  | { kind: 'sent'; txid: string };
 
-function keptOf(imports: object): Map<string, KeptPayment> {
-  let kept = keptPayments.get(imports);
-  if (!kept) {
-    kept = new Map();
-    keptPayments.set(imports, kept);
+// The payments of a session's imports, by import id, outside the screen: leaving the screen or the sheet, or a page
+// change that closes it, never drops one, so no second payment can start for that wallet while one is being sent or
+// kept. They end with the session (its ImportedWallets object), on success, or when a refused one is dropped.
+const storedPayments = new WeakMap<object, Map<string, StoredPayment>>();
+
+function paymentsOf(imports: object): Map<string, StoredPayment> {
+  let payments = storedPayments.get(imports);
+  if (!payments) {
+    payments = new Map();
+    storedPayments.set(imports, payments);
   }
-  return kept;
+  return payments;
 }
 
 function ImportDetail(props: {
@@ -538,13 +545,7 @@ function ImportDetail(props: {
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
   const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void }>();
-  const [kept, setKeptState] = useState<KeptPayment | undefined>(() => keptOf(imports).get(props.id));
-  const setKept = (payment: KeptPayment | undefined) => {
-    if (payment) keptOf(imports).set(props.id, payment);
-    else keptOf(imports).delete(props.id);
-    setKeptState(payment);
-  };
-  const [sent, setSent] = useState<string>();
+  const [payment, setPayment] = useState<StoredPayment | undefined>(() => paymentsOf(imports).get(props.id));
   const [busy, setBusy] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
   const openedRef = useRef<OpenedImportedWallet>();
@@ -556,8 +557,31 @@ function ImportDetail(props: {
     props.onBusy(busy);
   }, [busy]);
 
-  // Leaving the screen answers an open payment review with "no" and wipes the opened key ring; a payment that is
-  // still being signed or submitted wipes it when it ends.
+  // Records the payment for this wallet outside the screen; this screen shows it while it is open. A sent payment is
+  // kept for the next screen only when this one was closed before it was sent.
+  const record = (next: StoredPayment | undefined) => {
+    const payments = paymentsOf(imports);
+    if (next && !(next.kind === 'sent' && !closed.current)) payments.set(props.id, next);
+    else payments.delete(props.id);
+    if (!closed.current) setPayment(next);
+  };
+
+  // A payment another screen started: a sent one is shown once; one being sent is followed until it ends.
+  useEffect(() => {
+    const payments = paymentsOf(imports);
+    const found = payments.get(props.id);
+    if (found?.kind === 'sent') payments.delete(props.id);
+    if (found?.kind === 'sending') {
+      void found.settled.then(() => {
+        const now = paymentsOf(imports).get(props.id);
+        if (now?.kind === 'sent') paymentsOf(imports).delete(props.id);
+        if (!closed.current) setPayment(now);
+      });
+    }
+  }, []);
+
+  // Leaving the screen answers an open payment review with "no" and wipes the opened key ring, unless a payment of it
+  // is still being signed or submitted (the next screen may hold the same ring; the lock or sign-out wipes it).
   useEffect(
     () => () => {
       closed.current = true;
@@ -621,13 +645,29 @@ function ImportDetail(props: {
     } finally {
       busyRef.current = false;
       setBusy(false);
-      if (closed.current) openedRef.current?.wipe();
     }
   };
 
-  const keep = (caught: unknown, sender: ImportSender, shown: Review): void => {
-    if (!submitFailureCode(caught)) throw caught;
-    setKept({ sender, failure: caught as BitcoinSubmitFailure, review: shown });
+  // Marks the payment as being sent for every screen of this wallet; the returned function ends that mark.
+  const sending = (shown: Review): (() => void) => {
+    let settle: () => void = () => undefined;
+    const settled = new Promise<void>((resolve) => (settle = resolve));
+    record({ kind: 'sending', review: shown, settled });
+    return settle;
+  };
+
+  // The end of a payment after the user confirmed it: sent, kept for submit() after a failed submit, or, for any other
+  // failure, nothing recorded (the error is shown).
+  const finish = (outcome: { txid: string } | { error: unknown }, sender: ImportSender, shown: Review): void => {
+    if ('txid' in outcome) return record({ kind: 'sent', txid: outcome.txid });
+    if (submitFailureCode(outcome.error)) {
+      return record({
+        kind: 'kept',
+        payment: { sender, failure: outcome.error as BitcoinSubmitFailure, review: shown },
+      });
+    }
+    record(undefined);
+    throw outcome.error;
   };
 
   const send = () =>
@@ -635,6 +675,8 @@ function ImportDetail(props: {
       const wallet = opened as OpenedImportedWallet;
       const sender = createWalletClient().importSend(session, wallet);
       let shown: Review | undefined;
+      // Set once the user confirmed: from then on the payment is being sent.
+      const confirmed: { settle?: () => void } = {};
       try {
         const result = await sender.send(
           {
@@ -647,29 +689,41 @@ function ImportDetail(props: {
           (prepared) =>
             new Promise<boolean>((resolve) => {
               shown = reviewOf(prepared);
-              reviewRef.current = resolve;
-              setReview({ ...shown, resolve });
+              const answer = (ok: boolean) => {
+                reviewRef.current = undefined;
+                setReview(undefined);
+                // From the confirmation on, the payment is being sent: no button of the review is left.
+                if (ok) confirmed.settle = sending(shown as Review);
+                resolve(ok);
+              };
+              reviewRef.current = answer;
+              setReview({ ...shown, resolve: answer });
             }),
         );
-        setSent(result.txid);
+        finish({ txid: result.txid }, sender, shown as Review);
       } catch (caught) {
-        keep(caught, sender, shown as Review);
+        if (!confirmed.settle) throw caught;
+        finish({ error: caught }, sender, shown as Review);
       } finally {
-        reviewRef.current = undefined;
-        setReview(undefined);
+        confirmed.settle?.();
       }
     });
 
   // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
-  const resubmit = (payment: KeptPayment) =>
+  const resubmit = (kept: KeptPayment) =>
     act(async () => {
+      const settle = sending(kept.review);
       try {
-        const { prepared, signed, code } = payment.failure;
-        const result = await payment.sender.submit(prepared, signed, { outcomeUnknown: code === 'submit-unknown' });
-        setKept(undefined);
-        setSent(result.txid);
+        const { prepared, signed, code } = kept.failure;
+        const result = await kept.sender.submit(prepared, signed, { outcomeUnknown: code === 'submit-unknown' });
+        finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
-        keep(caught, payment.sender, payment.review);
+        if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);
+        // Any other failure leaves the signed payment kept as it was.
+        record({ kind: 'kept', payment: kept });
+        throw caught;
+      } finally {
+        settle();
       }
     });
 
@@ -692,7 +746,13 @@ function ImportDetail(props: {
       </div>
     );
 
-  const shownReview = review ?? kept?.review;
+  const kept = payment?.kind === 'kept' ? payment.payment : undefined;
+  const inFlight = payment?.kind === 'sending' ? payment.review : undefined;
+  const sent = payment?.kind === 'sent' ? payment.txid : undefined;
+  const shownReview = review ?? inFlight ?? kept?.review;
+  // While a payment is being sent or kept, this wallet offers no new payment (the review takes the form's place) and
+  // cannot be removed.
+  const locked = inFlight !== undefined || kept !== undefined;
 
   return (
     <div>
@@ -787,11 +847,15 @@ function ImportDetail(props: {
                 {t('Confirm and send')}
               </button>
             </div>
+          ) : inFlight ? (
+            <p role="status" className="mt-3 font-semibold">
+              {t('Sending…')}
+            </p>
           ) : (
             <div className="mt-3 grid grid-cols-2 gap-2">
               {/* A refused payment was not broadcast and may be dropped; one with an unknown outcome may not. */}
               {kept?.failure.code === 'submit-refused' && (
-                <button className={button} disabled={busy} onClick={() => setKept(undefined)}>
+                <button className={button} disabled={busy} onClick={() => record(undefined)}>
                   {t('Cancel')}
                 </button>
               )}
@@ -800,7 +864,7 @@ function ImportDetail(props: {
                 disabled={busy}
                 onClick={() => void resubmit(kept as KeptPayment)}
               >
-                {t(busy ? 'Sending…' : 'Try again')}
+                {t('Try again')}
               </button>
             </div>
           )}
@@ -873,7 +937,7 @@ function ImportDetail(props: {
 
       <h4 className="mt-5 text-sm font-semibold">{t('Remove')}</h4>
       {/* A kept payment keeps the wallet: removing it would drop the payment and allow a second one. */}
-      {confirmRemove && !kept ? (
+      {confirmRemove && !locked ? (
         <div className="mt-2 text-sm">
           <p>{t('To add this wallet again later, you need its recovery words. Remove it now?')}</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -897,7 +961,7 @@ function ImportDetail(props: {
       ) : (
         <button
           className={`${button} mt-2 text-dfxRedBlue-400`}
-          disabled={busy || kept !== undefined}
+          disabled={busy || locked}
           onClick={() => setConfirmRemove(true)}
         >
           {t('Remove wallet')}
