@@ -224,7 +224,7 @@ export default function PasskeyDesk({
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   // Names of the imported wallets only this passkey can open; the revoke sheet warns about them (M-03 part B).
-  const [revokeImports, setRevokeImports] = useState<string[]>([]);
+  const [revokeImports, setRevokeImports] = useState<string[] | 'checking' | 'unknown'>([]);
   const [busy, setBusy] = useState(false);
   const [dfxPending, setDfxPending] = useState(false);
   const [note, setNoteValue] = useState<string>();
@@ -988,9 +988,13 @@ export default function PasskeyDesk({
           onRevoke={() => {
             // The confirmation itself can revoke the session. Do not open it over an outstanding send.
             if (busyRef.current || getDeskSend()?.operation) return;
-            setRevokeImports([]);
+            setRevokeImports('checking');
             openSheet('revoke');
-            void importsOnlyThisPasskeyOpens(getOpenPasskey()).then(setRevokeImports);
+            // An answer for a sheet that was closed or replaced in the meantime is dropped.
+            const generation = sheetGeneration.current;
+            void importsOnlyThisPasskeyOpens(getOpenPasskey()).then((names) => {
+              if (generation === sheetGeneration.current) setRevokeImports(names ?? 'unknown');
+            });
           }}
           // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
           onCancel={requestCloseSheet}

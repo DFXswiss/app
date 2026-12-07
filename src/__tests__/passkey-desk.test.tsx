@@ -2367,6 +2367,32 @@ describe('PasskeyDesk', () => {
     expect(imports.onlySlotOf).toHaveBeenCalledWith('slot-cred');
   });
 
+  it('waits for the check of the imports before blocking, warns when it fails, and drops a late answer', async () => {
+    let answer: (ids: string[]) => void = () => undefined;
+    const imports = {
+      available: true,
+      list: jest.fn(async () => []),
+      onlySlotOf: jest.fn(() => new Promise<string[]>((resolve) => (answer = resolve))),
+      wipe: jest.fn(),
+    };
+    open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+    await renderDesk();
+    await click('Settings');
+    await click('Block passkey');
+    expect(screen.getByText('Checking imported wallets…')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    expect(screen.getByRole('button', { name: 'Block' })).toBeDisabled();
+    // The sheet closes before the answer: the answer belongs to no sheet any more.
+    await click('Cancel');
+    await act(async () => answer(['one']));
+    expect(screen.queryByText('Checking imported wallets…')).not.toBeInTheDocument();
+
+    imports.onlySlotOf.mockImplementation(() => Promise.reject(new Error('offline')));
+    await click('Settings');
+    await click('Block passkey');
+    expect(await screen.findByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
+  });
+
   it('wipes the opened imports when the session ends', async () => {
     const imports = { available: false, wipe: jest.fn() };
     open(ring(), { imports: imports as unknown as OpenPasskey['imports'] });

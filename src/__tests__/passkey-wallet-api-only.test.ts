@@ -125,9 +125,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
-    // Imported seeds (M-03 part B): pure local checks of recovery words and the list of script types; no connection.
+    // Imported seeds (M-03 part B): pure local checks of recovery words and names (the SDK's rules, not copies), the
+    // list of script types and the import limit; no connection.
     'IMPORT_SCRIPT_TYPES',
+    'MAX_IMPORTED_WALLETS',
     'normalizeImportMnemonic',
+    'normalizeImportName',
     'suggestBip39Words',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ImportedWalletEntry } from '@dfx.swiss/wallet';
 
 const mockSend = jest.fn();
+const mockSubmit = jest.fn();
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_ns: string, key: string, params?: Record<string, string | number>) =>
@@ -9,12 +10,22 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
-  createWalletClient: () => ({ importSend: () => ({ send: mockSend }) }),
+  createWalletClient: () => ({ importSend: () => ({ send: mockSend, submit: mockSubmit }) }),
 }));
-// The package's checks of recovery words are tested in DFXswiss/packages; here a stand-in with the same codes.
+// The package's checks of recovery words and names are tested in DFXswiss/packages; here stand-ins with the same codes.
 jest.mock('@dfx.swiss/wallet', () => ({
   IMPORT_SCRIPT_TYPES: ['wpkh', 'tr', 'sh-wpkh', 'pkh'],
-  suggestBip39Words: (prefix: string) => ['ability', 'able', 'about', 'above'].filter((word) => word.startsWith(prefix)),
+  MAX_IMPORTED_WALLETS: 20,
+  suggestBip39Words: (prefix: string) =>
+    ['ability', 'able', 'about', 'above'].filter((word) => word.startsWith(prefix)),
+  normalizeImportName: (name: string) => {
+    const trimmed = name.trim();
+    // eslint-disable-next-line no-control-regex
+    if (!trimmed || [...trimmed].length > 64 || /[\u0000-\u001f]/.test(trimmed)) {
+      throw Object.assign(new Error('name'), { code: 'invalid-import-name' });
+    }
+    return trimmed;
+  },
   normalizeImportMnemonic: (input: string) => {
     const words = input.trim().split(/\s+/);
     const fail = (code: string, wordIndex?: number) => {
@@ -28,7 +39,12 @@ jest.mock('@dfx.swiss/wallet', () => ({
     if (words[0] === 'noindex') fail('mnemonic-unknown-word');
     if (words[0] === 'strange') fail('mnemonic-strange');
     if (words[0] === 'nocode') throw new Error('plain');
-    return { mnemonic: words.join(' '), language: 'english', wordCount: words.length, electrumLike: words[1] === 'zoo' };
+    return {
+      mnemonic: words.join(' '),
+      language: 'english',
+      wordCount: words.length,
+      electrumLike: words[1] === 'zoo',
+    };
   },
 }));
 
@@ -40,6 +56,37 @@ import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const ABANDON = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
+// What BitcoinSend hands to confirm(): the device-checked summary next to wallet-api's own figures, which differ here
+// so a test sees which ones the screen shows.
+const PREPARED = {
+  prepare: { amount: 9999, fee: 9999, destination: 'server-says' },
+  summary: {
+    outputs: [
+      { address: 'bc1qdest', amount: BigInt(1500), change: false },
+      { address: 'wpkh-1-address', amount: BigInt(700), change: true },
+    ],
+    fee: BigInt(200),
+  },
+};
+
+function later<T>() {
+  let settle: { resolve: (value: T) => void; reject: (error: unknown) => void } = {
+    resolve: () => undefined,
+    reject: () => undefined,
+  };
+  const promise = new Promise<T>((resolve, reject) => (settle = { resolve, reject }));
+  return { promise, ...settle };
+}
+
+function submitFailure(code: 'submit-unknown' | 'submit-refused') {
+  return Object.assign(new Error(code), {
+    code,
+    prepared: PREPARED,
+    signed: { hex: 'signed' },
+    cause: new Error('Rejected by the node'),
+  });
+}
+
 function fakeImports(overrides: Record<string, unknown> = {}) {
   const entries: ImportedWalletEntry[] = [
     { id: 'one', createdAt: 'c', readable: true, name: 'Savings', wordCount: 12, hasPassphrase: false },
@@ -47,6 +94,7 @@ function fakeImports(overrides: Record<string, unknown> = {}) {
   ];
   const opened = { id: 'one', name: 'Savings', keys: {}, accounts: [], wipe: jest.fn() };
   return {
+    opened,
     available: true,
     list: jest.fn(async () => entries),
     add: jest.fn(async () => entries[0]),
@@ -73,8 +121,26 @@ function session(imports: unknown): OpenPasskey {
   return { token: 't', bitcoinNetwork: 'mainnet', imports: imports as never, slotCredentialId: 'cred' };
 }
 
+async function openSavings(imports: ReturnType<typeof fakeImports>, onClose = jest.fn()) {
+  const view = render(<PasskeyImportsSheet session={session(imports)} onClose={onClose} />);
+  fireEvent.click(await screen.findByText('Savings'));
+  await screen.findByText('wpkh-0-address');
+  return view;
+}
+
+async function reviewPayment() {
+  fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'bc1qdest' } });
+  fireEvent.change(screen.getByLabelText('Amount in BTC'), { target: { value: '0.000015' } });
+  await act(async () => {
+    fireEvent.click(screen.getByText('Review payment'));
+  });
+}
+
 describe('imported wallets sheet (M-03 part B)', () => {
-  beforeEach(() => mockSend.mockReset());
+  beforeEach(() => {
+    mockSend.mockReset();
+    mockSubmit.mockReset();
+  });
 
   it('lists the imports, marks the ones this passkey cannot open, and closes', async () => {
     const onClose = jest.fn();
@@ -83,6 +149,43 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('This passkey cannot open this wallet.')).toBeTruthy();
     fireEvent.click(screen.getAllByText('Close').at(-1) as HTMLElement);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('removes an import this passkey cannot open, after a confirmation', async () => {
+    const imports = fakeImports();
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Remove wallet'));
+    expect(screen.getByText('To add this wallet again later, you need its recovery words. Remove it now?')).toBeTruthy();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Remove wallet'));
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
+    });
+    expect(imports.remove).toHaveBeenCalledWith('two');
+    expect(imports.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the list when removing an unreadable import fails, and drops a late answer', async () => {
+    const failing = fakeImports({ remove: jest.fn(async () => Promise.reject(new Error('offline'))) });
+    render(<PasskeyImportsSheet session={session(failing)} onClose={jest.fn()} />);
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Remove wallet'));
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
+    });
+    expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+
+    const removal = later<undefined>();
+    const slow = fakeImports({ remove: jest.fn(() => removal.promise) });
+    const view = render(<PasskeyImportsSheet session={session(slow)} onClose={jest.fn()} />);
+    await screen.findAllByText('Savings');
+    const buttons = screen.getAllByText('Remove wallet');
+    fireEvent.click(buttons.at(-1) as HTMLElement);
+    fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
+    view.unmount();
+    await act(async () => removal.resolve(undefined));
+    expect(slow.list).toHaveBeenCalledTimes(1);
   });
 
   it('says so when the passkey gave no slot key', () => {
@@ -99,6 +202,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     const words = screen.getByLabelText('Recovery words') as HTMLTextAreaElement;
     fireEvent.change(words, { target: { value: 'abandon ab' } });
     expect(screen.getByText('Recovery words are 12, 15, 18, 21 or 24 words.')).toBeTruthy();
+    expect(words.getAttribute('aria-invalid')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'ability' }));
     expect(words.value).toBe('abandon ability ');
     fireEvent.change(words, { target: { value: `${'abandon '.repeat(11)}bitcoin` } });
@@ -110,11 +214,17 @@ describe('imported wallets sheet (M-03 part B)', () => {
     fireEvent.change(words, { target: { value: `abandon zoo ${'abandon '.repeat(10)}` } });
     expect(screen.getByText(/could also come from Electrum/)).toBeTruthy();
     fireEvent.change(words, { target: { value: ABANDON } });
+    expect(words.getAttribute('aria-invalid')).toBeNull();
     expect(screen.getByText('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')).toBeTruthy();
-    expect(screen.getByText('Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.')).toBeTruthy();
+    expect(
+      screen.getByText('Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.'),
+    ).toBeTruthy();
     expect((screen.getByText('Add') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByLabelText('This wallet uses a BIP39 passphrase (advanced)'));
     fireEvent.change(screen.getByLabelText(/^BIP39 passphrase/), { target: { value: 'extra' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bad\u0007name' } });
+    expect(screen.getByText('Give the wallet a name of 1 to 64 characters.')).toBeTruthy();
+    expect((screen.getByText('Add') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Savings' } });
     await act(async () => {
       fireEvent.click(screen.getByText('Add'));
@@ -123,31 +233,49 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(await screen.findByText('Add existing wallet')).toBeTruthy();
   });
 
-  it('shows the plain reason of a refused import', async () => {
-    const imports = fakeImports({ add: jest.fn(async () => Promise.reject(Object.assign(new Error('x'), { code: 'import-duplicate' }))) });
+  it('derives the first address only when words or passphrase change', async () => {
+    const imports = fakeImports();
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
-    // The list has loaded (the sheet is no longer busy) before Add is pressed.
     await screen.findByText('Savings');
     fireEvent.click(screen.getByText('Add existing wallet'));
     fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mine' } });
-    await act(async () => {
-      fireEvent.click(screen.getByText('Add'));
-    });
-    expect(screen.getByRole('alert').textContent).toBe('This wallet is already in your account.');
-    fireEvent.click(screen.getByText('Cancel'));
-    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+    const derived = imports.preview.mock.calls.length;
+    for (const name of ['S', 'Sa', 'Sav']) fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
+    expect(imports.preview).toHaveBeenCalledTimes(derived);
+  });
+
+  it('shows the plain reason of a refused import', async () => {
+    for (const [code, text] of [
+      ['import-duplicate', 'This wallet is already in your account.'],
+      ['import-limit-reached', 'You can add up to 20 wallets.'],
+    ]) {
+      const imports = fakeImports({
+        add: jest.fn(async () => Promise.reject(Object.assign(new Error('x'), { code }))),
+      });
+      const view = render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+      await screen.findByText('Savings');
+      fireEvent.click(screen.getByText('Add existing wallet'));
+      fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mine' } });
+      await act(async () => {
+        fireEvent.click(screen.getByText('Add'));
+      });
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      // Leaving the form drops its message.
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('opens an import: balances per type, history, receive, read-only note, words, remove', async () => {
     const imports = fakeImports();
-    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Savings'));
+    await openSavings(imports);
     expect(await screen.findByText('0.00005000 BTC')).toBeTruthy();
     expect(screen.getByText(/cannot be sent from this app yet. To move them/)).toBeTruthy();
     expect(screen.getByText('+0.00006000 BTC')).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
-    expect(await screen.findByText('wpkh-0-address')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Address type'), { target: { value: 'tr' } });
     expect(await screen.findByText('tr-0-address')).toBeTruthy();
     expect(screen.getByText('Coins sent to this address type cannot be sent from this app yet.')).toBeTruthy();
@@ -170,9 +298,24 @@ describe('imported wallets sheet (M-03 part B)', () => {
       fireEvent.click(screen.getAllByText('Remove wallet').at(-1) as HTMLElement);
     });
     expect(imports.remove).toHaveBeenCalledWith('one');
+    expect(imports.opened.wipe).toHaveBeenCalled();
   });
 
-  it('sends from the BIP-84 coins of an import after the review', async () => {
+  it('never shows the address of the previous type under the new label', async () => {
+    const taproot = later<string>();
+    const imports = fakeImports({
+      nextAddress: jest.fn((_opened: unknown, chain: number, type = 'wpkh') =>
+        type === 'tr' ? taproot.promise : Promise.resolve(`${type}-${chain}-address`),
+      ),
+    });
+    await openSavings(imports);
+    fireEvent.change(screen.getByLabelText('Address type'), { target: { value: 'tr' } });
+    expect(screen.queryByText('wpkh-0-address')).toBeNull();
+    await act(async () => taproot.resolve('tr-0-address'));
+    expect(screen.getByText('tr-0-address')).toBeTruthy();
+  });
+
+  it('sends from the BIP-84 coins of an import after a review of the device-checked payment', async () => {
     const imports = fakeImports();
     mockSend.mockImplementation(async (params, confirm) => {
       expect(params).toEqual({
@@ -182,58 +325,138 @@ describe('imported wallets sheet (M-03 part B)', () => {
         amount: 1500,
         feeRate: 'normal',
       });
-      const ok = await confirm({ prepare: { amount: 1500, fee: 200, destination: 'bc1qdest' } });
+      const ok = await confirm(PREPARED);
       if (!ok) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
       return { txid: 'c'.repeat(64) };
     });
-    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Savings'));
-    await screen.findByText('wpkh-0-address');
-    fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'bc1qdest' } });
-    fireEvent.change(screen.getByLabelText('Amount in BTC'), { target: { value: '0.000015' } });
-    await act(async () => {
-      fireEvent.click(screen.getByText('Review payment'));
-    });
-    expect(await screen.findByText('0.00000200 BTC')).toBeTruthy();
+    await openSavings(imports);
+    await reviewPayment();
+    // The device-decoded outputs and fee, not wallet-api's figures.
+    expect(screen.getByText('0.00001500 BTC')).toBeTruthy();
+    expect(screen.getByText('0.00000200 BTC')).toBeTruthy();
+    expect(screen.queryByText('server-says')).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(await screen.findByText(`Sent. Transaction: ${'c'.repeat(64)}`)).toBeTruthy();
   });
 
-  it('cancels at the review without sending', async () => {
+  it('cancels at the review without sending, and closes the review after a failure', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
-      const ok = await confirm({ prepare: { amount: 1, fee: 1, destination: 'd' } });
+      const ok = await confirm(PREPARED);
+      if (!ok) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+      throw new Error('signing failed');
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('Cancel')[0]);
+    });
+    expect(await screen.findByText('The payment was not sent.')).toBeTruthy();
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.queryByText('Confirm and send')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.');
+    expect(screen.getByText('Review payment')).toBeTruthy();
+  });
+
+  it('keeps a payment whose outcome is unknown and submits that same payment again, never a new one', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown');
+    });
+    const second = later<{ txid: string }>();
+    mockSubmit.mockRejectedValueOnce(submitFailure('submit-unknown')).mockReturnValueOnce(second.promise);
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.getByText('Try again submits this same payment again.')).toBeTruthy();
+    // No new payment and no way to drop this one while its outcome is unknown.
+    expect(screen.queryByText('Review payment')).toBeNull();
+    expect(screen.queryByText('Cancel')).toBeNull();
+    expect((screen.getByText('Remove wallet') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(mockSubmit).toHaveBeenLastCalledWith(PREPARED, { hex: 'signed' }, { outcomeUnknown: true });
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Try again'));
+    expect(await screen.findByText('Sending…')).toBeTruthy();
+    await act(async () => second.resolve({ txid: 'd'.repeat(64) }));
+    expect(screen.getByText(`Sent. Transaction: ${'d'.repeat(64)}`)).toBeTruthy();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why a payment was refused, submits it again on request, or drops it', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-refused');
+    });
+    mockSubmit.mockRejectedValueOnce(new Error('offline'));
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment was refused.')).toBeTruthy();
+    expect(screen.getByText('Rejected by the node')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(mockSubmit).toHaveBeenLastCalledWith(PREPARED, { hex: 'signed' }, { outcomeUnknown: false });
+    expect(screen.getAllByRole('alert')[0].textContent).toBe('Something went wrong. Please try again.');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.getByText('Review payment')).toBeTruthy();
+  });
+
+  it('keeps the sheet open during a payment and answers an open review with no when the screen closes', async () => {
+    const imports = fakeImports();
+    const onClose = jest.fn();
+    let answer: Promise<boolean> | undefined;
+    mockSend.mockImplementation(async (_params, confirm) => {
+      answer = confirm(PREPARED);
+      const ok = await answer;
       if (!ok) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
       return { txid: 'x' };
     });
-    render(<PasskeyImportsSheet session={session(fakeImports())} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Savings'));
-    await screen.findByText('wpkh-0-address');
-    fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: 'd' } });
-    fireEvent.change(screen.getByLabelText('Amount in BTC'), { target: { value: '1' } });
-    await act(async () => {
-      fireEvent.click(screen.getByText('Review payment'));
-    });
-    await act(async () => {
-      fireEvent.click((await screen.findAllByText('Cancel'))[0]);
-    });
-    expect(await screen.findByText('The payment was not sent.')).toBeTruthy();
+    const view = await openSavings(imports, onClose);
+    await reviewPayment();
+    // Close and Escape do nothing while the payment is running; Back waits as well.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByText('Back') as HTMLButtonElement).disabled).toBe(true);
+    view.unmount();
+    await expect(answer).resolves.toBe(false);
+    await waitFor(() => expect(imports.opened.wipe).toHaveBeenCalled());
   });
 
-  it('shows a general error for an unknown failure and goes back to the list', async () => {
+  it('wipes the opened key ring when the screen closes, also when it opens only afterwards', async () => {
+    const imports = fakeImports();
+    await openSavings(imports);
+    fireEvent.click(screen.getByText('Back'));
+    expect(imports.opened.wipe).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+
+    const opening = later<typeof imports.opened>();
+    const late = fakeImports({ open: jest.fn(() => opening.promise) });
+    const view = render(<PasskeyImportsSheet session={session(late)} onClose={jest.fn()} />);
+    fireEvent.click((await screen.findAllByText('Savings')).at(-1) as HTMLElement);
+    view.unmount();
+    await act(async () => opening.resolve(late.opened));
+    expect(late.opened.wipe).toHaveBeenCalled();
+    expect(late.account).not.toHaveBeenCalled();
+  });
+
+  it('shows a general error for an unknown failure', async () => {
     const imports = fakeImports({ open: jest.fn(async () => Promise.reject(new Error('boom'))) });
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
     fireEvent.click(await screen.findByText('Savings'));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.'));
-  });
-
-  it('goes back from an opened import to the list', async () => {
-    render(<PasskeyImportsSheet session={session(fakeImports())} onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByText('Savings'));
-    await screen.findByText('wpkh-0-address');
-    fireEvent.click(screen.getByText('Back'));
-    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
   });
 
   it('shows the general error when no receive address can be derived', async () => {
@@ -289,27 +512,21 @@ describe('imported wallets sheet (M-03 part B)', () => {
   });
 
   it('drops late answers after the sheet closed', async () => {
-    const late = <T,>() => {
-      let settle: { resolve: (value: T) => void; reject: (error: unknown) => void } = {
-        resolve: () => undefined,
-        reject: () => undefined,
-      };
-      const promise = new Promise<T>((resolve, reject) => (settle = { resolve, reject }));
-      return { promise, ...settle };
-    };
-
     // The list answers after the sheet closed, once with a list and once with a failure.
     for (const outcome of ['resolve', 'reject'] as const) {
-      const list = late<ImportedWalletEntry[]>();
+      const list = later<ImportedWalletEntry[]>();
       const view = render(
-        <PasskeyImportsSheet session={session(fakeImports({ list: jest.fn(() => list.promise) }))} onClose={jest.fn()} />,
+        <PasskeyImportsSheet
+          session={session(fakeImports({ list: jest.fn(() => list.promise) }))}
+          onClose={jest.fn()}
+        />,
       );
       view.unmount();
       await act(async () => (outcome === 'resolve' ? list.resolve([]) : list.reject(new Error('late'))));
     }
 
     // Adding answers after the sheet closed.
-    const added = late<unknown>();
+    const added = later<unknown>();
     const adding = fakeImports({ add: jest.fn(() => added.promise) });
     const addView = render(<PasskeyImportsSheet session={session(adding)} onClose={jest.fn()} />);
     await screen.findByText('Savings');
@@ -321,25 +538,21 @@ describe('imported wallets sheet (M-03 part B)', () => {
     await act(async () => added.resolve(undefined));
     expect(adding.list).toHaveBeenCalledTimes(1);
 
-    // Opening answers after the screen closed: with the wallet, with a failure, and with the balances.
-    for (const stage of ['open', 'open-fails', 'account'] as const) {
-      const opening = late<unknown>();
-      const balance = late<unknown>();
+    // Opening answers after the screen closed: with a failure, and with the balances.
+    for (const stage of ['open-fails', 'account'] as const) {
+      const opening = later<unknown>();
+      const balance = later<unknown>();
       const imports = fakeImports(
-        stage === 'account'
-          ? { account: jest.fn(() => balance.promise) }
-          : { open: jest.fn(() => opening.promise) },
+        stage === 'account' ? { account: jest.fn(() => balance.promise) } : { open: jest.fn(() => opening.promise) },
       );
       const view = render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
       fireEvent.click(await screen.findByText('Savings'));
       if (stage === 'account') await screen.findByText('Back');
       view.unmount();
       await act(async () => {
-        if (stage === 'open') opening.resolve({ id: 'one', name: 'Savings', keys: {}, accounts: [], wipe: jest.fn() });
-        else if (stage === 'open-fails') opening.reject(new Error('late'));
+        if (stage === 'open-fails') opening.reject(new Error('late'));
         else balance.resolve({ balance: { total: 1 }, history: [] });
       });
-      if (stage === 'open') expect(imports.account).not.toHaveBeenCalled();
     }
   });
 
@@ -368,13 +581,15 @@ describe('helpers', () => {
     expect(btcToSats('abc')).toBeUndefined();
   });
 
-  it('names the imports only the session passkey can open', async () => {
+  it('names the imports only the session passkey can open, and undefined when they cannot be checked', async () => {
     expect(await importsOnlyThisPasskeyOpens(session(fakeImports()))).toEqual(['Savings']);
     expect(await importsOnlyThisPasskeyOpens(undefined)).toEqual([]);
     expect(await importsOnlyThisPasskeyOpens({ ...session(fakeImports()), slotCredentialId: undefined })).toEqual([]);
     expect(await importsOnlyThisPasskeyOpens(session(fakeImports({ available: false })))).toEqual([]);
     expect(
-      await importsOnlyThisPasskeyOpens(session(fakeImports({ onlySlotOf: jest.fn(async () => Promise.reject(new Error('x'))) }))),
-    ).toEqual([]);
+      await importsOnlyThisPasskeyOpens(
+        session(fakeImports({ onlySlotOf: jest.fn(async () => Promise.reject(new Error('x'))) })),
+      ),
+    ).toBeUndefined();
   });
 });

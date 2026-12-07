@@ -1,21 +1,36 @@
 import {
   IMPORT_SCRIPT_TYPES,
+  MAX_IMPORTED_WALLETS,
   normalizeImportMnemonic,
+  normalizeImportName,
   suggestBip39Words,
   type ImportScriptType,
   type ImportedWalletEntry,
   type OpenedImportedWallet,
 } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeySheet from './passkey-sheet';
 import type { OpenPasskey } from './passkey-session';
-import { createWalletClient } from './wallet-client';
+import {
+  PAYMENT_MAY_HAVE_BEEN_SENT,
+  PAYMENT_REFUSED,
+  PAYMENT_RESUBMIT_HINT,
+  refusalDetail,
+  submitFailureCode,
+} from './passkey-submit';
+import {
+  createWalletClient,
+  type BitcoinSubmitFailure,
+  type PreparedBitcoinSend,
+  type WalletClient,
+} from './wallet-client';
 
 // Imported wallets (M-03 part B): existing BIP-39 recovery words as further wallets of this passkey wallet. Words,
 // passphrase and name are encrypted in @dfx.swiss/wallet before wallet-api stores them; this screen keeps them only in
-// component state, never in storage, the URL or a log, and clears them when it closes. Balances, history, the
-// unsigned payment and the send checks come from wallet-api and the SDK; the screen only shows them.
+// component state, never in storage, the URL or a log, and an opened key ring is wiped when its screen closes.
+// Balances, history, the unsigned payment and the send checks come from wallet-api and the SDK; the screen only shows
+// them.
 
 const TYPE_LABELS: Record<ImportScriptType, string> = {
   wpkh: 'Native SegWit (BIP84)',
@@ -33,7 +48,7 @@ const MESSAGES: Record<string, string> = {
   'invalid-import-name': 'Give the wallet a name of 1 to 64 characters.',
   'import-duplicate': 'This wallet is already in your account.',
   'import-registered-elsewhere': 'This wallet belongs to another DFX wallet. It cannot be added here.',
-  'import-limit-reached': 'You can add up to 20 wallets.',
+  'import-limit-reached': 'You can add up to {{count}} wallets.',
   'import-unavailable-no-prf': 'This passkey cannot open imported wallets.',
   'import-not-found': 'This wallet is no longer there.',
   'send-cancelled': 'The payment was not sent.',
@@ -45,7 +60,8 @@ function codeOf(error: unknown): string | undefined {
 }
 
 // The imported wallets only the passkey of this session can open: revoking that passkey makes them unreadable.
-export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefined): Promise<string[]> {
+// Undefined when they could not be checked, so the revoke sheet warns in general terms instead of saying nothing.
+export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefined): Promise<string[] | undefined> {
   const imports = session?.imports;
   if (!imports?.available || !session?.slotCredentialId) return [];
   try {
@@ -54,7 +70,7 @@ export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefin
       .filter((entry) => only.has(entry.id) && entry.readable)
       .map((entry) => (entry as Extract<ImportedWalletEntry, { readable: true }>).name);
   } catch {
-    return [];
+    return undefined;
   }
 }
 
@@ -72,6 +88,9 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   const [view, setView] = useState<View>({ kind: 'list' });
   const [entries, setEntries] = useState<ImportedWalletEntry[]>();
   const [busy, setBusy] = useState(false);
+  // A payment or another action of the opened wallet is running: the sheet stays open until it ends.
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [removing, setRemoving] = useState<string>();
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
 
@@ -85,7 +104,14 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   const fail = (caught: unknown) => {
     if (!mounted.current) return;
     const code = codeOf(caught);
-    setError(t(MESSAGES[code ?? ''] ?? 'Something went wrong. Please try again.'));
+    setError(t(MESSAGES[code ?? ''] ?? 'Something went wrong. Please try again.', { count: MAX_IMPORTED_WALLETS }));
+  };
+
+  // Every change of view starts without the message of the previous one.
+  const go = (next: View) => {
+    setError(undefined);
+    setRemoving(undefined);
+    setView(next);
   };
 
   const run = async (action: () => Promise<void>) => {
@@ -111,13 +137,19 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     void reload();
   }, [imports]);
 
+  const blocked = busy || detailBusy;
+  const close = () => {
+    if (!blocked) onClose();
+  };
+
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
   const row =
-    'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+button]:border-t focus-visible:outline focus-visible:outline-2';
+    'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+*]:border-t focus-visible:outline focus-visible:outline-2';
   const primary =
     'min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const secondary =
     'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  const small = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
 
   let content: JSX.Element;
   if (!imports?.available) {
@@ -132,12 +164,12 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
         session={session}
         busy={busy}
         t={t}
-        onCancel={() => setView({ kind: 'list' })}
+        onCancel={() => go({ kind: 'list' })}
         onAdd={(input) =>
           run(async () => {
             await imports.add(input);
             if (!mounted.current) return;
-            setView({ kind: 'list' });
+            go({ kind: 'list' });
             setEntries(await imports.list());
           })
         }
@@ -150,9 +182,10 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
         id={view.id}
         t={t}
         onFail={fail}
-        onBack={() => setView({ kind: 'list' })}
+        onBusy={setDetailBusy}
+        onBack={() => go({ kind: 'list' })}
         onRemoved={() => {
-          setView({ kind: 'list' });
+          go({ kind: 'list' });
           void reload();
         }}
       />
@@ -171,21 +204,54 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
                   key={entry.id}
                   className={row}
                   disabled={busy}
-                  onClick={() => setView({ kind: 'open', id: entry.id })}
+                  onClick={() => go({ kind: 'open', id: entry.id })}
                 >
                   <span className="min-w-0 flex-1 text-base font-medium">{entry.name}</span>
                 </button>
               ) : (
-                <div key={entry.id} className={row}>
+                // An import this passkey cannot open can still be removed; removing it needs no key.
+                <div key={entry.id} className={`${row} flex-wrap`}>
                   <span className="min-w-0 flex-1 text-sm text-dfxBlue-400">
                     {t('This passkey cannot open this wallet.')}
                   </span>
+                  {removing === entry.id ? (
+                    <div className="w-full text-sm">
+                      <p>{t('To add this wallet again later, you need its recovery words. Remove it now?')}</p>
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button className={small} disabled={busy} onClick={() => setRemoving(undefined)}>
+                          {t('Cancel')}
+                        </button>
+                        <button
+                          className={`${small} bg-dfxRedBlue-400 text-white`}
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await imports.remove(entry.id);
+                              if (!mounted.current) return;
+                              setRemoving(undefined);
+                              setEntries(await imports.list());
+                            })
+                          }
+                        >
+                          {t('Remove wallet')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      className={`${small} text-dfxRedBlue-400`}
+                      disabled={busy}
+                      onClick={() => setRemoving(entry.id)}
+                    >
+                      {t('Remove wallet')}
+                    </button>
+                  )}
                 </div>
               ),
             )}
           </div>
         )}
-        <button className={primary} disabled={busy} onClick={() => setView({ kind: 'add' })}>
+        <button className={primary} disabled={busy} onClick={() => go({ kind: 'add' })}>
           {t('Add existing wallet')}
         </button>
       </>
@@ -193,14 +259,14 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   }
 
   return (
-    <PasskeySheet title={t('Imported wallets')} onClose={onClose} busy={busy}>
+    <PasskeySheet title={t('Imported wallets')} onClose={close} busy={blocked}>
       {error && (
         <p role="alert" className="mb-3 text-sm leading-[1.43] text-dfxRedBlue-400">
           {error}
         </p>
       )}
       {content}
-      <button className={`${secondary} mt-5`} disabled={busy} onClick={onClose}>
+      <button className={`${secondary} mt-5`} disabled={blocked} onClick={close}>
         {t('Close')}
       </button>
     </PasskeySheet>
@@ -208,6 +274,26 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
 }
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+type WordCheck = { ok: true; electrumLike: boolean } | { ok: false; code?: string; index?: number };
+
+function checkWords(words: string): WordCheck {
+  if (!words.trim()) return { ok: false };
+  try {
+    return { ok: true, electrumLike: normalizeImportMnemonic(words).electrumLike };
+  } catch (caught) {
+    return { ok: false, code: codeOf(caught), index: (caught as { wordIndex?: number }).wordIndex };
+  }
+}
+
+function nameValid(name: string): boolean {
+  try {
+    normalizeImportName(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function AddImport(props: {
   session: OpenPasskey;
@@ -221,43 +307,30 @@ function AddImport(props: {
   const [passphrase, setPassphrase] = useState('');
   const [withPassphrase, setWithPassphrase] = useState(false);
   const [name, setName] = useState('');
+  const usedPassphrase = withPassphrase ? passphrase : '';
 
-  // Nothing typed here outlives the screen.
-  useEffect(
-    () => () => {
-      setWords('');
-      setPassphrase('');
-    },
-    [],
-  );
+  // The words are checked and the first address derived (PBKDF2 and BIP-32) only when words or passphrase change,
+  // not on every keystroke in another field.
+  const check = useMemo(() => checkWords(words), [words]);
+  const preview = useMemo(() => {
+    if (!check.ok) return undefined;
+    try {
+      return props.session.imports?.preview({ mnemonic: words, passphrase: usedPassphrase }).firstAddress;
+    } catch {
+      return undefined;
+    }
+  }, [check.ok, words, usedPassphrase]);
 
-  let check: { ok: true; electrumLike: boolean } | { ok: false; message?: string } = { ok: false };
-  try {
-    if (words.trim()) check = { ok: true, electrumLike: normalizeImportMnemonic(words).electrumLike };
-  } catch (caught) {
-    const code = codeOf(caught);
-    const index = (caught as { wordIndex?: number }).wordIndex;
-    check = {
-      ok: false,
-      message:
-        code === 'mnemonic-unknown-word' && index !== undefined
-          ? t('Word {{number}} is not a recovery word.', { number: index + 1 })
-          : t(MESSAGES[code ?? ''] ?? 'Check the recovery words.'),
-    };
+  let message: string | undefined;
+  if (!check.ok && check.code === 'mnemonic-unknown-word' && check.index !== undefined) {
+    message = t('Word {{number}} is not a recovery word.', { number: check.index + 1 });
+  } else if (!check.ok && words.trim()) {
+    message = t(MESSAGES[check.code ?? ''] ?? 'Check the recovery words.');
   }
   const typed = words.trim().split(/\s+/);
   const lastWord = words.endsWith(' ') ? '' : typed[typed.length - 1];
   const suggestions = !check.ok && lastWord.length >= 2 ? suggestBip39Words(lastWord, undefined, 4) : [];
-  let preview: string | undefined;
-  if (check.ok) {
-    try {
-      preview = props.session.imports?.preview({ mnemonic: words, passphrase: withPassphrase ? passphrase : '' })
-        .firstAddress;
-    } catch {
-      preview = undefined;
-    }
-  }
-  const nameOk = name.trim().length > 0 && [...name.trim()].length <= 64;
+  const nameOk = nameValid(name);
   const field =
     'mt-1 w-full rounded-[12px] border border-dfxGray-500 bg-white px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
@@ -273,11 +346,13 @@ function AddImport(props: {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
+          aria-invalid={message ? true : undefined}
+          aria-describedby="passkey-import-words-check"
           onChange={(event) => setWords(event.target.value)}
         />
       </label>
       {suggestions.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-2" aria-label={t('Suggestions')}>
+        <div role="group" className="mt-2 flex flex-wrap gap-2" aria-label={t('Suggestions')}>
           {suggestions.map((word) => (
             <button
               key={word}
@@ -290,14 +365,16 @@ function AddImport(props: {
           ))}
         </div>
       )}
-      {!check.ok && check.message && <p className="mt-2 text-sm text-dfxRedBlue-400">{check.message}</p>}
-      {check.ok && check.electrumLike && (
-        <p role="note" className="mt-2 text-sm text-dfxGray-800">
-          {t(
-            'These words could also come from Electrum. If they do, this wallet will show other addresses than Electrum.',
-          )}
-        </p>
-      )}
+      <div id="passkey-import-words-check" aria-live="polite">
+        {message && <p className="mt-2 text-sm text-dfxRedBlue-400">{message}</p>}
+        {check.ok && check.electrumLike && (
+          <p role="note" className="mt-2 text-sm text-dfxGray-800">
+            {t(
+              'These words could also come from Electrum. If they do, this wallet will show other addresses than Electrum.',
+            )}
+          </p>
+        )}
+      </div>
       <label className="mt-4 flex items-center gap-3 text-sm">
         <input
           type="checkbox"
@@ -330,8 +407,9 @@ function AddImport(props: {
       )}
       <label className="mt-4 block text-sm font-semibold">
         {t('Name')}
-        <input className={field} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
+        <input className={field} value={name} onChange={(event) => setName(event.target.value)} />
       </label>
+      {name && !nameOk && <p className="mt-2 text-sm text-dfxRedBlue-400">{t(MESSAGES['invalid-import-name'])}</p>}
       <div className="mt-4 rounded-[16px] bg-[#eef2f8] p-4 text-sm leading-[1.43] text-dfxGray-800">
         <p>{t('Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.')}</p>
         <p className="mt-2">
@@ -354,7 +432,7 @@ function AddImport(props: {
           type="button"
           className="min-h-[52px] rounded-[12px] bg-dfxBlue-800 px-4 font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
           disabled={props.busy || !check.ok || !nameOk}
-          onClick={() => void props.onAdd({ mnemonic: words, passphrase: withPassphrase ? passphrase : '', name })}
+          onClick={() => void props.onAdd({ mnemonic: words, passphrase: usedPassphrase, name })}
         >
           {t('Add')}
         </button>
@@ -386,16 +464,44 @@ interface HistoryRow {
   confirmed: boolean;
 }
 
+interface Review {
+  destination: string;
+  amount: number;
+  fee: number;
+}
+
+// What the confirmation shows: the payment as the SDK decoded and checked it from the PSBT on this device (the
+// outputs that are not own change, and the fee), never wallet-api's own figures.
+function reviewOf(prepared: PreparedBitcoinSend): Review {
+  const paid = prepared.summary.outputs.filter((output) => !output.change);
+  return {
+    destination: paid.map((output) => String(output.address)).join(', '),
+    amount: paid.reduce((sum, output) => sum + Number(output.amount), 0),
+    fee: Number(prepared.summary.fee),
+  };
+}
+
+type ImportSender = ReturnType<WalletClient['importSend']>;
+
+// A payment that failed after signing: BitcoinSend keeps it; only submit() of the same payment may follow.
+interface KeptPayment {
+  sender: ImportSender;
+  failure: BitcoinSubmitFailure;
+  review: Review;
+}
+
 function ImportDetail(props: {
   session: OpenPasskey;
   id: string;
   t: Translate;
   onFail: (error: unknown) => void;
+  onBusy: (busy: boolean) => void;
   onBack: () => void;
   onRemoved: () => void;
 }): JSX.Element {
   const { t, session } = props;
-  const imports = session.imports;
+  // This screen exists only while the session has imports (the sheet shows it only then).
+  const imports = session.imports as NonNullable<OpenPasskey['imports']>;
   const [opened, setOpened] = useState<OpenedImportedWallet>();
   const [balances, setBalances] = useState<Balances>();
   const [history, setHistory] = useState<HistoryRow[]>();
@@ -406,22 +512,47 @@ function ImportDetail(props: {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
-  const [review, setReview] = useState<{ amount: number; fee: number; destination: string; resolve: (ok: boolean) => void }>();
+  const [review, setReview] = useState<Review & { resolve: (ok: boolean) => void }>();
+  const [kept, setKept] = useState<KeptPayment>();
   const [sent, setSent] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const openedRef = useRef<OpenedImportedWallet>();
+  const reviewRef = useRef<(ok: boolean) => void>();
+  const busyRef = useRef(false);
+  const closed = useRef(false);
+
+  useEffect(() => {
+    props.onBusy(busy);
+  }, [busy]);
+
+  // Leaving the screen answers an open payment review with "no" and wipes the opened key ring; a payment that is
+  // still being signed or submitted wipes it when it ends.
+  useEffect(
+    () => () => {
+      closed.current = true;
+      reviewRef.current?.(false);
+      if (!busyRef.current) openedRef.current?.wipe();
+      props.onBusy(false);
+    },
+    [],
+  );
 
   useEffect(() => {
     let current = true;
     void (async () => {
       try {
-        const wallet = await (imports as NonNullable<typeof imports>).open(props.id);
-        if (!current) return;
+        const wallet = await imports.open(props.id);
+        if (!current) {
+          wallet.wipe();
+          return;
+        }
+        openedRef.current = wallet;
         setOpened(wallet);
         const next: Balances = {};
         for (const type of IMPORT_SCRIPT_TYPES) {
-          next[type] = (await (imports as NonNullable<typeof imports>).account(props.id, type)).balance.total;
+          next[type] = (await imports.account(props.id, type)).balance.total;
         }
-        const all = await (imports as NonNullable<typeof imports>).account(props.id, undefined, 20);
+        const all = await imports.account(props.id, undefined, 20);
         if (!current) return;
         setBalances(next);
         setHistory(all.history.map(({ txid, netAmount, confirmed }) => ({ txid, netAmount, confirmed })));
@@ -431,14 +562,14 @@ function ImportDetail(props: {
     })();
     return () => {
       current = false;
-      // The words shown stay only while this screen is open.
-      setWords(undefined);
     };
   }, [props.id]);
 
   useEffect(() => {
-    if (!opened || !imports) return;
+    if (!opened) return;
     let current = true;
+    // The address of the previous type never stands under the label of the new one.
+    setReceive(undefined);
     imports
       .nextAddress(opened, 0, receiveType)
       .then((address) => current && setReceive(address))
@@ -449,42 +580,65 @@ function ImportDetail(props: {
   }, [opened, receiveType]);
 
   const act = async (action: () => Promise<void>) => {
+    busyRef.current = true;
     setBusy(true);
     try {
       await action();
     } catch (caught) {
       props.onFail(caught);
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      if (closed.current) openedRef.current?.wipe();
     }
+  };
+
+  const keep = (caught: unknown, sender: ImportSender, shown: Review): void => {
+    if (!submitFailureCode(caught)) throw caught;
+    setKept({ sender, failure: caught as BitcoinSubmitFailure, review: shown });
   };
 
   const send = () =>
     act(async () => {
-      // The send button exists only once the wallet is open, and this screen only with imports.
       const wallet = opened as OpenedImportedWallet;
-      const source = imports as NonNullable<typeof imports>;
       const sender = createWalletClient().importSend(session, wallet);
-      const result = await sender.send(
-        {
-          addresses: await source.spendableAddresses(wallet),
-          changeAddress: await source.nextAddress(wallet, 1),
-          destination: destination.trim(),
-          amount: btcToSats(amount) as number,
-          feeRate: 'normal',
-        },
-        (prepared) =>
-          new Promise<boolean>((resolve) =>
-            setReview({
-              amount: prepared.prepare.amount,
-              fee: prepared.prepare.fee,
-              destination: prepared.prepare.destination,
-              resolve,
+      let shown: Review | undefined;
+      try {
+        const result = await sender.send(
+          {
+            addresses: await imports.spendableAddresses(wallet),
+            changeAddress: await imports.nextAddress(wallet, 1),
+            destination: destination.trim(),
+            amount: btcToSats(amount) as number,
+            feeRate: 'normal',
+          },
+          (prepared) =>
+            new Promise<boolean>((resolve) => {
+              shown = reviewOf(prepared);
+              reviewRef.current = resolve;
+              setReview({ ...shown, resolve });
             }),
-          ),
-      );
-      setReview(undefined);
-      setSent(result.txid);
+        );
+        setSent(result.txid);
+      } catch (caught) {
+        keep(caught, sender, shown as Review);
+      } finally {
+        reviewRef.current = undefined;
+        setReview(undefined);
+      }
+    });
+
+  // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
+  const resubmit = (payment: KeptPayment) =>
+    act(async () => {
+      try {
+        const { prepared, signed, code } = payment.failure;
+        const result = await payment.sender.submit(prepared, signed, { outcomeUnknown: code === 'submit-unknown' });
+        setKept(undefined);
+        setSent(result.txid);
+      } catch (caught) {
+        keep(caught, payment.sender, payment.review);
+      }
     });
 
   const button = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
@@ -493,9 +647,11 @@ function ImportDetail(props: {
 
   if (!opened) return <p className="text-sm text-dfxBlue-400">{t('Opening the wallet…')}</p>;
 
+  const shownReview = review ?? kept?.review;
+
   return (
     <div>
-      <button className={`${button} mb-3`} onClick={props.onBack}>
+      <button className={`${button} mb-3`} disabled={busy} onClick={props.onBack}>
         {t('Back')}
       </button>
       <h3 className="text-lg font-semibold">{opened.name}</h3>
@@ -507,7 +663,7 @@ function ImportDetail(props: {
           </li>
         ))}
       </ul>
-      {balances && IMPORT_SCRIPT_TYPES.some((type) => !imports?.canSpend(type) && balances[type] > 0) && (
+      {balances && IMPORT_SCRIPT_TYPES.some((type) => !imports.canSpend(type) && balances[type] > 0) && (
         <p role="note" className="mt-2 text-sm text-dfxGray-800">
           {t(
             'Coins on Taproot, Nested SegWit and Legacy addresses are shown but cannot be sent from this app yet. To move them, use the recovery words in another wallet.',
@@ -556,31 +712,55 @@ function ImportDetail(props: {
         <p role="status" className="mt-2 break-all text-sm text-dfxGreen-300">
           {t('Sent. Transaction: {{txid}}', { txid: sent })}
         </p>
-      ) : review ? (
+      ) : shownReview ? (
         <div className="mt-2 rounded-[16px] bg-dfxGray-300 p-4 text-sm">
+          {kept && (
+            <div role="alert" className="mb-3 text-dfxRedBlue-400">
+              <p className="font-semibold">
+                {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
+              </p>
+              {kept.failure.code === 'submit-unknown' ? (
+                <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
+              ) : (
+                <p>{refusalDetail(kept.failure)}</p>
+              )}
+            </div>
+          )}
           <p className="break-all">
-            {t('To')}: <b>{review.destination}</b>
+            {t('To')}: <b>{shownReview.destination}</b>
           </p>
           <p>
-            {t('Amount')}: <b>{sats(review.amount)}</b>
+            {t('Amount')}: <b>{sats(shownReview.amount)}</b>
           </p>
           <p>
-            {t('Network fee')}: <b>{sats(review.fee)}</b>
+            {t('Network fee')}: <b>{sats(shownReview.fee)}</b>
           </p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button
-              className={button}
-              onClick={() => {
-                review.resolve(false);
-                setReview(undefined);
-              }}
-            >
-              {t('Cancel')}
-            </button>
-            <button className={`${button} bg-dfxBlue-800 text-white`} onClick={() => review.resolve(true)}>
-              {t('Confirm and send')}
-            </button>
-          </div>
+          {review ? (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button className={button} onClick={() => review.resolve(false)}>
+                {t('Cancel')}
+              </button>
+              <button className={`${button} bg-dfxBlue-800 text-white`} onClick={() => review.resolve(true)}>
+                {t('Confirm and send')}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {/* A refused payment was not broadcast and may be dropped; one with an unknown outcome may not. */}
+              {kept?.failure.code === 'submit-refused' && (
+                <button className={button} disabled={busy} onClick={() => setKept(undefined)}>
+                  {t('Cancel')}
+                </button>
+              )}
+              <button
+                className={`${button} col-start-2 bg-dfxBlue-800 text-white`}
+                disabled={busy}
+                onClick={() => void resubmit(kept as KeptPayment)}
+              >
+                {t(busy ? 'Sending…' : 'Try again')}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div>
@@ -641,9 +821,7 @@ function ImportDetail(props: {
           <button
             className={`${button} mt-2`}
             disabled={!wordsAcknowledged || busy}
-            onClick={() =>
-              void act(async () => setWords(await (imports as NonNullable<typeof imports>).revealWords(props.id)))
-            }
+            onClick={() => void act(async () => setWords(await imports.revealWords(props.id)))}
           >
             {t('Show recovery words')}
           </button>
@@ -663,7 +841,7 @@ function ImportDetail(props: {
               disabled={busy}
               onClick={() =>
                 void act(async () => {
-                  await (imports as NonNullable<typeof imports>).remove(props.id);
+                  await imports.remove(props.id);
                   props.onRemoved();
                 })
               }
@@ -673,7 +851,11 @@ function ImportDetail(props: {
           </div>
         </div>
       ) : (
-        <button className={`${button} mt-2 text-dfxRedBlue-400`} onClick={() => setConfirmRemove(true)}>
+        <button
+          className={`${button} mt-2 text-dfxRedBlue-400`}
+          disabled={busy || kept !== undefined}
+          onClick={() => setConfirmRemove(true)}
+        >
           {t('Remove wallet')}
         </button>
       )}
