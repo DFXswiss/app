@@ -57,6 +57,14 @@ describe('Passkey wallet dialogs', () => {
     }
   });
 
+  it('warns about imported wallets only this passkey opens, and stays quiet without them', () => {
+    const props = { acknowledged: false, busy: false, onAcknowledged: jest.fn(), onRevoke: jest.fn(), onClose: jest.fn() };
+    const view = render(<PasskeyRevokeSheet {...props} importNames={[]} />);
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    view.rerender(<PasskeyRevokeSheet {...props} importNames={['Old wallet']} />);
+    expect(screen.getByRole('note')).toHaveTextContent('After this, DFX can no longer open these imported wallets');
+  });
+
   describe('recovery phrase sheet', () => {
     const warningLabels = [
       'I understand: whoever has these words controls my funds.',

@@ -225,6 +225,35 @@ describe('imported wallets sheet (M-03 part B)', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.'));
   });
 
+  it('goes back from an opened import to the list', async () => {
+    render(<PasskeyImportsSheet session={session(fakeImports())} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    await screen.findByText('wpkh-0-address');
+    fireEvent.click(screen.getByText('Back'));
+    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+  });
+
+  it('shows the general error when no receive address can be derived', async () => {
+    const imports = fakeImports({ nextAddress: jest.fn(async () => Promise.reject(new Error('derive'))) });
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.'));
+  });
+
+  it('shows no first address when the preview fails, and still checks the words', async () => {
+    const imports = fakeImports({
+      preview: jest.fn(() => {
+        throw new Error('preview');
+      }),
+    });
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Add existing wallet'));
+    fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
+    expect(imports.preview).toHaveBeenCalled();
+    expect(screen.queryByText('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')).toBeNull();
+  });
+
   it('never writes words, passphrase or name to web storage', async () => {
     const imports = fakeImports();
     const setItem = jest.spyOn(Storage.prototype, 'setItem');
