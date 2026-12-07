@@ -92,6 +92,23 @@ const AuthTileLabelOverrides: Record<string, string> = {
   trezor: 'Trezor',
 };
 
+const WalletChoiceLogos: Record<string, readonly string[]> = {
+  metamask: ['/images/wallets/metamask.svg', '/images/wallets/rabby.svg'],
+  'phantom-sol': ['/images/wallets/phantom.svg'],
+  'trust-sol': ['/images/wallets/trust-wallet.svg'],
+  'trust-trx': ['/images/wallets/trust-wallet.svg'],
+  'tronlink-trx': ['/images/wallets/tronlink.png'],
+  walletconnect: ['/images/wallets/walletconnect.svg'],
+  ledger: ['/images/wallets/ledger.svg'],
+  trezor: ['/images/wallets/trezor.svg'],
+  bitbox: ['/images/wallets/bitbox.svg'],
+  cake: ['/images/wallets/cake.svg'],
+  'monero-wallet': ['/images/wallets/monero.png'],
+  'dfx-wallet': ['/images/wallets/dfx.svg'],
+  'dfx-passkey-wallet': ['/images/wallets/dfx.svg'],
+  'login-with-passkey': ['/images/wallets/dfx.svg'],
+};
+
 function authTileLabel(tile: Tile): string {
   return (
     AuthTileLabelOverrides[tile.id] ??
@@ -291,7 +308,7 @@ function HomeScreenContent(): JSX.Element {
     closeServices({ type: CloseType.CANCEL, isComplete: true }, true);
   }
 
-  const title = translate('screens/home', currentPage?.header ?? (currentPage?.dfxStyle ? 'DFX services' : ' '));
+  const title = translate('screens/home', currentPage?.header ?? (currentPage?.dfxStyle ? 'DFX' : ' '));
   const image =
     currentPage?.bottomImage ?? (currentPage?.dfxStyle ? 'https://dfx.swiss/images/app/berge.jpg' : undefined);
 
@@ -332,7 +349,7 @@ function HomeScreenContent(): JSX.Element {
       currentPage?.id === 'login' ||
       specialMode === SpecialMode.LOGIN ||
       specialMode === SpecialMode.LOGIN_MAIL
-      ? 'Log in to DFX'
+      ? 'Login to DFX'
       : 'Connect your wallet',
   );
   const authDescription = translate(
@@ -394,7 +411,7 @@ function HomeScreenContent(): JSX.Element {
                       <div className="bg-dfxRed-100 w-[11px] mr-[12px]"></div>
                       <div className="text-xl text-dfxBlue-800 font-extrabold text-left">
                         <Trans i18nKey={'screens/home.title'}>
-                          Access all <span className="text-dfxRed-100 uppercase">DFX Services</span>
+                          Access <span className="text-dfxRed-100 uppercase">DFX</span>
                           <br />
                           with this easy <span className="text-dfxRed-100 uppercase">toolbox</span>
                         </Trans>
@@ -471,10 +488,33 @@ function AuthChoices({ tiles, onSelect }: { tiles: Tile[]; onSelect: (tile: Tile
 
 function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
   const [imageFailed, setImageFailed] = useState(false);
+  const logos = WalletChoiceLogos[tile.id];
 
   if (tile.id === 'login-with-mail') return <span className="dfx-wallet-auth-choice-fallback">@</span>;
-  if (!isWallet(tile) || imageFailed) return <DfxIcon icon={IconVariant.WALLET} />;
-  return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
+  if (tile.id === 'cli') return <span className="dfx-wallet-auth-choice-terminal">&gt;_</span>;
+  if (logos != null && !imageFailed) {
+    if (logos.length > 1) {
+      return (
+        <span className="dfx-wallet-auth-choice-combined-logo">
+          {logos.map((logo, index) => (
+            <img
+              key={logo}
+              className={index === 0 ? 'is-primary' : 'is-secondary'}
+              src={logo}
+              alt=""
+              onError={() => setImageFailed(true)}
+            />
+          ))}
+        </span>
+      );
+    }
+    return <img src={logos[0]} alt="" onError={() => setImageFailed(true)} />;
+  }
+  return (
+    <span className="dfx-wallet-auth-choice-fallback-icon">
+      <DfxIcon icon={IconVariant.WALLET} />
+    </span>
+  );
 }
 
 function TileComponent({ tile, onClick }: { tile: Tile; onClick: (t: Tile) => void }): JSX.Element {

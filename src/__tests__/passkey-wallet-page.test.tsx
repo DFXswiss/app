@@ -39,7 +39,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 describe('PasskeyWalletPage', () => {
   beforeEach(() => {
-    document.title = 'DFX Services';
+    document.title = 'DFX';
   });
 
   it('names the page in the heading and the document title, focuses the heading and goes back', () => {
@@ -66,7 +66,7 @@ describe('PasskeyWalletPage', () => {
     expect(document.title).toBe('Buy · DFX t:Wallet');
 
     view.unmount();
-    expect(document.title).toBe('DFX Services');
+    expect(document.title).toBe('DFX');
   });
 
   it('disables Back while a run is busy', () => {

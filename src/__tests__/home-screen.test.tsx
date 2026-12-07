@@ -95,7 +95,12 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
-  DfxIcon: ({ icon }: { icon: string }) => <span data-testid={`icon-${icon}`}>{icon}</span>,
+  DfxIcon: ({ icon, color }: { icon: string; color?: string }) => (
+    <span data-testid={`icon-${icon}`} data-color={color}>
+      {icon}
+    </span>
+  ),
+  IconColor: { BLUE: 'blue' },
   IconVariant: { WALLET: 'wallet' },
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div>loading</div>,
@@ -429,7 +434,7 @@ describe('HomeScreen', () => {
     expect(imageClass(container, 'wallet.jpg')).toBe('cursor-pointer');
     expect(imageClass(container, 'soon.jpg')).toBe('opacity-60');
     expect(() => clickImage(container, 'no-such.jpg')).toThrow('missing image no-such.jpg');
-    expect(screen.queryByText(/Access all/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Access\s+with this easy/)).not.toBeInTheDocument();
     expect(readLayout().title).toBeUndefined();
     expect(readLayout().backButton).toBe(false);
     expect(readLayout().onBack).toEqual(expect.any(Function));
@@ -440,10 +445,10 @@ describe('HomeScreen', () => {
     mockState.isEmbedded = true;
     const { container } = setup('/');
 
-    expect(screen.getByText(/Access all/)).toBeInTheDocument();
-    expect(screen.getByText(/DFX Services/)).toBeInTheDocument();
+    expect(screen.getByText(/Access\s+with this easy/)).toBeInTheDocument();
+    expect(screen.getByText('DFX')).toBeInTheDocument();
     expect(image(container, 'https://dfx.swiss/images/app/berge.jpg')).not.toBeNull();
-    expect(readLayout().title).toBe('DFX services');
+    expect(readLayout().title).toBe('DFX');
   });
 
   it('shows neither a description nor a hero when the page has neither', () => {
@@ -451,7 +456,7 @@ describe('HomeScreen', () => {
     const { container } = setup('/');
 
     expect(screen.queryByText('Home description')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Access all/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Access\s+with this easy/)).not.toBeInTheDocument();
     expect(container.querySelector('img[src^="https://"]')).toBeNull();
   });
 
@@ -593,7 +598,7 @@ describe('HomeScreen', () => {
     ];
 
     const styled = setup('/login', true);
-    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
@@ -603,13 +608,13 @@ describe('HomeScreen', () => {
     expect(image(styled.container, 'mail.jpg')).toBeNull();
     expect(
       screen.getByRole('button', { name: 'Crypto wallet' }).querySelector('[data-testid="icon-wallet"]'),
-    ).not.toBeNull();
+    ).not.toHaveAttribute('data-color');
     expect(
       screen.getByRole('button', { name: 'Email' }).querySelector('.dfx-wallet-auth-choice-fallback'),
     ).toHaveTextContent('@');
 
     fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
-    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
     styled.unmount();
 
@@ -628,7 +633,7 @@ describe('HomeScreen', () => {
 
     setup('/', true);
 
-    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
@@ -651,16 +656,67 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('button', { name: 'Hardware wallet' })).toBeInTheDocument();
 
     const metaMaskChoice = screen.getByRole('button', { name: 'MetaMask or Rabby' });
-    const failedProviderImage = image(root.container, 'metamaskrabby') as HTMLImageElement;
+    expect(image(root.container, '/images/wallets/metamask.svg')).not.toBeNull();
+    expect(image(root.container, '/images/wallets/rabby.svg')).not.toBeNull();
+    const failedProviderImage = image(root.container, '/images/wallets/metamask.svg') as HTMLImageElement;
     fireEvent.error(failedProviderImage);
-    expect(image(root.container, 'metamaskrabby')).toBeNull();
-    expect(metaMaskChoice.querySelector('[data-testid="icon-wallet"]')).not.toBeNull();
+    expect(image(root.container, '/images/wallets/metamask.svg')).toBeNull();
+    expect(image(root.container, '/images/wallets/rabby.svg')).toBeNull();
+    expect(metaMaskChoice.querySelector('[data-testid="icon-wallet"]')).not.toHaveAttribute('data-color');
 
     fireEvent.click(metaMaskChoice);
     expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
     expect(root.container.querySelector('.dfx-wallet-auth-content')).toContainElement(
       screen.getByText('wallet:MetaMask'),
     );
+  });
+
+  it('maps every wallet choice to its local brand mark and gives the CLI its terminal glyph', () => {
+    mockState.pages.wallets = page('wallets', {
+      tiles: [
+        { id: 'phantom-sol', img: 'old.jpg', wallet: { type: 'PhantomSol' } },
+        { id: 'trust-sol', img: 'old.jpg', wallet: { type: 'TrustSol' } },
+        { id: 'trust-trx', img: 'old.jpg', wallet: { type: 'TrustTrx' } },
+        { id: 'tronlink-trx', img: 'old.jpg', wallet: { type: 'TronLink' } },
+        { id: 'walletconnect', img: 'old.jpg', wallet: { type: 'WalletConnect' } },
+        { id: 'ledger', img: 'old.jpg', wallet: { type: 'Ledger' } },
+        { id: 'trezor', img: 'old.jpg', wallet: { type: 'Trezor' } },
+        { id: 'bitbox', img: 'old.jpg', wallet: { type: 'BitBox' } },
+        { id: 'cake', img: 'old.jpg', wallet: { type: 'Cake' } },
+        { id: 'monero-wallet', img: 'old.jpg', wallet: { type: 'Monero' } },
+        { id: 'dfx-wallet', img: 'old.jpg', wallet: { type: 'Passkey' } },
+        { id: 'dfx-passkey-wallet', img: 'old.jpg', wallet: { type: 'Passkey' } },
+        { id: 'login-with-passkey', img: 'old.jpg', wallet: { type: 'Passkey' } },
+        { id: 'cli', img: 'old.jpg', wallet: { type: 'Cli' } },
+      ],
+    });
+    mockState.appParams = { mode: 'wallets' };
+
+    const root = setup('/', true);
+
+    for (const src of [
+      '/images/wallets/phantom.svg',
+      '/images/wallets/trust-wallet.svg',
+      '/images/wallets/tronlink.png',
+      '/images/wallets/walletconnect.svg',
+      '/images/wallets/ledger.svg',
+      '/images/wallets/trezor.svg',
+      '/images/wallets/bitbox.svg',
+      '/images/wallets/cake.svg',
+      '/images/wallets/monero.png',
+      '/images/wallets/dfx.svg',
+    ]) {
+      expect(image(root.container, src)).not.toBeNull();
+    }
+    expect(root.container.querySelectorAll('img[src="/images/wallets/trust-wallet.svg"]')).toHaveLength(2);
+    expect(root.container.querySelectorAll('img[src="/images/wallets/dfx.svg"]')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');
+    expect(image(root.container, 'old.jpg')).toBeNull();
+
+    const phantomChoice = screen.getByRole('button', { name: 'Phantom' });
+    fireEvent.error(image(root.container, '/images/wallets/phantom.svg') as HTMLImageElement);
+    expect(image(root.container, '/images/wallets/phantom.svg')).toBeNull();
+    expect(phantomChoice.querySelector('[data-testid="icon-wallet"]')).not.toHaveAttribute('data-color');
   });
 
   it('keeps the legacy grid when a wallet page contains a non-wallet tile', () => {
@@ -681,7 +737,7 @@ describe('HomeScreen', () => {
 
   it('keeps mail and wallet provider states inside the shared auth surface', () => {
     const mail = setup('/login/mail', true);
-    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
     expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
     expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
     mail.unmount();
