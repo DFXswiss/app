@@ -5,9 +5,9 @@
  * All other RealUnit routes use useRealunitGuard (Admin | RealUnit | Compliance only).
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev, stg and
- * prd): DFXswiss/backend mounts only the RealUnit account view, bank buy, sell and receipt
- * controllers, so every RealUnit staff route (admin quotes, stats, holders, compliance, support,
- * referral admin) answers 404. The cases below assert what the screens show for that answer; see
+ * prd): DFXswiss/backend mounts only the RealUnit account view, bank buy (with legal and client
+ * policy) and receipt controllers (loc also keeps `realUnitSell` off), so every RealUnit staff
+ * route (admin quotes, stats, holders, compliance, support, referral admin) answers 404. The cases below assert what the screens show for that answer; see
  * the RealUnit entries of docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (holders / tokenInfo / account history) remain unreachable here;
@@ -186,17 +186,16 @@ test.describe('RealUnit area', () => {
     },
   );
 
-  // The E2E API has no RealUnit graph URL, so GET /v1/realunit/admin/stats/holders returns 503
-  // "RealUnit graph URL is not configured". The screen shows the hint. The browser line names
-  // no URL, so only one such line is dropped per counted holder-stats 503. pageerror stays strict.
+  // With `realUnit` off the stats controller is not mounted, so GET /v1/realunit/admin/stats/holders answers 404 and
+  // Insights shows its holder-count hint. assertNoErrors already drops the browser's 4xx lines; pageerror stays strict.
   test('RealUnit opens treasury and insights from the section nav', async ({ page }) => {
     const { jwt } = await loginAs('RealUnit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
-    let holderStats503 = 0;
+    let holderStats404 = 0;
     page.on('response', (response) => {
-      if (response.status() === 503 && response.url().includes('/v1/realunit/admin/stats/holders')) {
-        holderStats503 += 1;
+      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/stats/holders') {
+        holderStats404 += 1;
       }
     });
 
@@ -234,20 +233,9 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('heading', { name: 'Price History' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Insights' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('Failed to load holder count.')).toBeVisible();
+    expect(holderStats404, 'GET admin/stats/holders answered 404').toBeGreaterThan(0);
 
-    const holderStats503Line =
-      'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
-    let remainingHolderStats503 = holderStats503;
-    assertNoErrors(
-      pageErrors,
-      consoleErrors.filter((msg) => {
-        if (msg === holderStats503Line && remainingHolderStats503 > 0) {
-          remainingHolderStats503 -= 1;
-          return false;
-        }
-        return true;
-      }),
-    );
+    assertNoErrors(pageErrors, consoleErrors);
   });
 
   // The API runs with realUnit off, so GET /v1/realunit/referral/admin/payouts is not mounted and answers 404.
@@ -281,19 +269,18 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // GET /v1/realunit/admin/holders returns 503 when the graph URL is not configured. The screen
-  // shows the failure sentence. The browser line names no URL, so only one such line is dropped
-  // per counted admin-holders 503. pageerror stays strict.
+  // With `realUnit` off RealUnitController is not mounted, so GET /v1/realunit/admin/holders answers 404 and the
+  // screen shows the failure sentence. assertNoErrors already drops the browser's 4xx lines; pageerror stays strict.
   test(
     '/realunit/holders empty state — uncaught ApiException from fetchHolders() (no .catch; reading document)',
     async ({ page }) => {
       const { jwt } = await loginAs('RealUnit');
       const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
-      let adminHolders503 = 0;
+      let adminHolders404 = 0;
       page.on('response', (response) => {
-        if (response.status() === 503 && response.url().includes('/v1/realunit/admin/holders')) {
-          adminHolders503 += 1;
+        if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/holders') {
+          adminHolders404 += 1;
         }
       });
 
@@ -308,20 +295,9 @@ test.describe('RealUnit area', () => {
       await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
       await expect(page.locator('tbody tr')).toHaveCount(0);
       await expect(page.getByText('Failed to load holders.')).toBeVisible();
+      expect(adminHolders404, 'GET admin/holders answered 404').toBeGreaterThan(0);
 
-      const adminHolders503Line =
-        'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
-      let remainingAdminHolders503 = adminHolders503;
-      assertNoErrors(
-        pageErrors,
-        consoleErrors.filter((msg) => {
-          if (msg === adminHolders503Line && remainingAdminHolders503 > 0) {
-            remainingAdminHolders503 -= 1;
-            return false;
-          }
-          return true;
-        }),
-      );
+      assertNoErrors(pageErrors, consoleErrors);
     },
   );
 
@@ -366,8 +342,9 @@ test.describe('RealUnit area', () => {
   });
 
   /**
-   * SQL seed of transaction_request: proves admin quotes list/detail/deactivate UI against the
-   * real API. Not a customer-created quote through /buy (see e2e-stack/docs/test-data.md).
+   * SQL seed of transaction_request: the starting state of the quote detail cases. With `realUnit` off they prove
+   * only the unavailable answer (see expectQuoteDetailUnavailable), not list, detail or deactivate. Not a
+   * customer-created quote through /buy (see e2e-stack/docs/test-data.md).
    */
   async function seedWaitingForPaymentBuyQuote(): Promise<number> {
     const customer = await createUser({ tag: 'ru-quote' });
