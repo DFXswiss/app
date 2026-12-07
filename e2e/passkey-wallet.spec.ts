@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './visual/fixtures';
 import {
   BCRT1_ADDRESS,
   type HistoryWindow,
@@ -43,6 +43,10 @@ import {
   shootReceive,
   walletPage,
 } from './helpers/passkey-spec';
+
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
 

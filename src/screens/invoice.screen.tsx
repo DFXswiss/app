@@ -9,18 +9,17 @@ import {
   StyledButtonColor,
   StyledButtonWidth,
   StyledInput,
-  StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
 import { addYears } from 'date-fns';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Trans } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { Api } from 'src/config/api';
 import { ErrorHint } from 'src/components/error-hint';
 import { QrBasic } from 'src/components/payment/qr-code';
+import { UnknownRecipientHint } from 'src/components/payment/unknown-recipient-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -198,19 +197,7 @@ export default function InvoiceScreen(): JSX.Element {
             disabled={!isValid || !callback}
             isLoading={isLoadingPayment}
           />
-          {errorRecipient && (
-            <p className="text-dfxGray-800 text-sm">
-              <Trans
-                i18nKey="general/errors.invoice"
-                defaults="DFX does not recognize a recipient with the name <strong>{{recipient}}</strong>. This service can only be used for recipients who have an active account with DFX and are activated for the invoicing service. If you wish to register as a recipient with DFX, please contact support at <link>{{supportLink}}</link>."
-                values={{ recipient: errorRecipient, supportLink: '' }}
-                components={{
-                  strong: <strong />,
-                  link: <StyledLink label={`app.dfx.swiss/support`} url={url({ path: '/support' })} dark />,
-                }}
-              />
-            </p>
-          )}
+          {errorRecipient && <UnknownRecipientHint recipient={errorRecipient} />}
           {errorPayment && <ErrorHint message={errorPayment} />}
         </StyledVerticalStack>
       </Form>

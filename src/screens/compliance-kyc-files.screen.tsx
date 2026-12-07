@@ -1,5 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { todayAsString } from 'src/util/compliance-helpers';
+import { COMMA_QUOTED_CSV, downloadCsv, toCsv } from 'src/util/semicolon-csv';
 import {
   DfxIcon,
   IconColor,
@@ -33,15 +34,7 @@ export default function ComplianceKycFilesScreen(): JSX.Element {
     const headers = ['KycFileId', 'AccountId', 'Type', 'Name'];
     const rows = data.map((entry) => [entry.kycFileId, entry.id, entry.amlAccountType ?? '', entry.verifiedName ?? '']);
 
-    const csvContent = [headers, ...rows].map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `kyc-files-${todayAsString()}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`kyc-files-${todayAsString()}.csv`, toCsv(headers, rows, COMMA_QUOTED_CSV), { bom: false });
   }
 
   useEffect(() => {

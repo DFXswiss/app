@@ -91,7 +91,15 @@ export async function installDeskAuthenticator(
 
       const create = () => Promise.resolve(credential('create', true));
       let firstGet = dismissGet;
+      // A spec sets window.__deskGetMode to keep the next prompts open ('hold') or to dismiss them ('fail').
       const get = () => {
+        const mode = (window as unknown as { __deskGetMode?: 'hold' | 'fail' }).__deskGetMode;
+        if (mode === 'hold') return new Promise<never>(() => undefined);
+        if (mode === 'fail') {
+          return Promise.reject(
+            new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'),
+          );
+        }
         if (firstGet) {
           firstGet = false;
           return Promise.reject(

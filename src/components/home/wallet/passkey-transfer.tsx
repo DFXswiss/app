@@ -73,11 +73,18 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 // Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-// The text of a payment error: the two documented submit codes by their code, any other error by its message.
+// wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
+const INSUFFICIENT_FUNDS = 'InsufficientFunds';
+
+// The text of a payment error: the two documented submit codes and wallet-api's InsufficientFunds by their code
+// (BitcoinSubmitError.code, ApiException.code), any other error by its message.
 export function paymentErrorText(error: unknown): string {
   const code = submitFailureCode(error);
   if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
   if (code === 'submit-refused') return PAYMENT_REFUSED;
+  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === INSUFFICIENT_FUNDS) {
+    return INSUFFICIENT_FUNDS;
+  }
   return passkeyMessage(error);
 }
 
@@ -714,8 +721,9 @@ function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payme
   return { heading: 'Send', inset: true };
 }
 
+// The text paymentErrorText gives a refusal for missing funds; 'Insufficient funds' is an error without a code.
 function insufficientFunds(message: string): boolean {
-  return message === 'InsufficientFunds' || message === 'Insufficient funds';
+  return message === INSUFFICIENT_FUNDS || message === 'Insufficient funds';
 }
 
 function DangerNotice({
