@@ -930,7 +930,6 @@
     "Opening the wallet…": "Apertura del wallet…",
     "Coins on Taproot, Nested SegWit and Legacy addresses are shown but cannot be sent from this app yet. To move them, use the recovery words in another wallet.": "I fondi su indirizzi Taproot, Nested SegWit e Legacy sono mostrati ma non possono ancora essere inviati da questa app. Per spostarli, usare le parole di recupero in un altro wallet.",
     "Pending": "In sospeso",
-    "Coins sent to this address type cannot be sent from this app yet.": "I fondi ricevuti su questo tipo di indirizzo non possono ancora essere inviati da questa app.",
     "Sent. Transaction: {{txid}}": "Inviato. Transazione: {{txid}}",
     "Recipient address": "Indirizzo del destinatario",
     "Amount in BTC": "Importo in BTC",

@@ -537,7 +537,6 @@ function ImportDetail(props: {
   const [opened, setOpened] = useState<OpenedImportedWallet>();
   const [balances, setBalances] = useState<Balances>();
   const [history, setHistory] = useState<HistoryRow[]>();
-  const [receiveType, setReceiveType] = useState<ImportScriptType>('wpkh');
   const [receive, setReceive] = useState<string>();
   const [words, setWords] = useState<{ words: string[]; passphrase: string }>();
   const [wordsAcknowledged, setWordsAcknowledged] = useState(false);
@@ -624,16 +623,14 @@ function ImportDetail(props: {
   useEffect(() => {
     if (!opened) return;
     let current = true;
-    // The address of the previous type never stands under the label of the new one.
-    setReceive(undefined);
     imports
-      .nextAddress(opened, 0, receiveType)
+      .nextAddress(opened, 0, 'wpkh')
       .then((address) => current && setReceive(address))
       .catch((caught) => current && props.onFail(caught));
     return () => {
       current = false;
     };
-  }, [opened, receiveType]);
+  }, [opened]);
 
   const act = async (action: () => Promise<void>) => {
     busyRef.current = true;
@@ -790,25 +787,9 @@ function ImportDetail(props: {
         </ul>
       )}
 
+      {/* Receiving is offered only on the address type this app can also send from (E-28: the others are read-only). */}
       <h4 className="mt-5 text-sm font-semibold">{t('Receive')}</h4>
-      <select
-        className={field}
-        value={receiveType}
-        aria-label={t('Address type')}
-        onChange={(event) => setReceiveType(event.target.value as ImportScriptType)}
-      >
-        {IMPORT_SCRIPT_TYPES.map((type) => (
-          <option key={type} value={type}>
-            {t(TYPE_LABELS[type])}
-          </option>
-        ))}
-      </select>
       {receive && <p className="mt-2 break-all text-sm font-semibold">{receive}</p>}
-      {!imports.canSpend(receiveType) && (
-        <p className="mt-1 text-sm text-dfxGray-800">
-          {t('Coins sent to this address type cannot be sent from this app yet.')}
-        </p>
-      )}
 
       <h4 className="mt-5 text-sm font-semibold">{t('Send')}</h4>
       {sent ? (

@@ -283,9 +283,11 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText(/cannot be sent from this app yet. To move them/)).toBeTruthy();
     expect(screen.getByText('+0.00006000 BTC')).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Address type'), { target: { value: 'tr' } });
-    expect(await screen.findByText('tr-0-address')).toBeTruthy();
-    expect(screen.getByText('Coins sent to this address type cannot be sent from this app yet.')).toBeTruthy();
+    // Receiving only on BIP-84, the type this app can send from; the read-only types offer no address.
+    expect(await screen.findByText('wpkh-0-address')).toBeTruthy();
+    expect(screen.queryByLabelText('Address type')).toBeNull();
+    expect(imports.nextAddress).toHaveBeenCalledWith(imports.opened, 0, 'wpkh');
+    expect(imports.nextAddress).not.toHaveBeenCalledWith(expect.anything(), 0, 'tr');
 
     const show = screen.getByText('Show recovery words') as HTMLButtonElement;
     expect(show.disabled).toBe(true);
@@ -308,18 +310,16 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(imports.opened.wipe).toHaveBeenCalled();
   });
 
-  it('never shows the address of the previous type under the new label', async () => {
-    const taproot = later<string>();
-    const imports = fakeImports({
-      nextAddress: jest.fn((_opened: unknown, chain: number, type = 'wpkh') =>
-        type === 'tr' ? taproot.promise : Promise.resolve(`${type}-${chain}-address`),
-      ),
-    });
-    await openSavings(imports);
-    fireEvent.change(screen.getByLabelText('Address type'), { target: { value: 'tr' } });
-    expect(screen.queryByText('wpkh-0-address')).toBeNull();
-    await act(async () => taproot.resolve('tr-0-address'));
-    expect(screen.getByText('tr-0-address')).toBeTruthy();
+  it('drops a receive address that arrives after the wallet screen was left', async () => {
+    const address = later<string>();
+    const imports = fakeImports({ nextAddress: jest.fn(() => address.promise) });
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    await waitFor(() => expect(imports.nextAddress).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('Back'));
+    expect(await screen.findByText('Add existing wallet')).toBeTruthy();
+    await act(async () => address.resolve('wpkh-0-late'));
+    expect(screen.queryByText('wpkh-0-late')).toBeNull();
   });
 
   it('sends from the BIP-84 coins of an import after a review of the device-checked payment', async () => {
