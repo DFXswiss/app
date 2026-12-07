@@ -7,8 +7,9 @@
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev, stg and
  * prd): DFXswiss/backend mounts only the RealUnit account view, bank buy (with legal and client
  * policy) and receipt controllers (loc also keeps `realUnitSell` off), so every RealUnit staff
- * route (admin quotes, stats, holders, compliance, support, referral admin) answers 404. The cases below assert what the screens show for that answer; see
- * the RealUnit entries of docs/test-architecture.md for what a green run does not prove.
+ * route (admin quotes, stats, holders, compliance, support, referral admin) answers 404. The
+ * cases below assert what the screens show for that answer; see the RealUnit entries of
+ * docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (holders / tokenInfo / account history) remain unreachable here;
  * Aktionariat price is mocked. Admin transactions may be empty or error without a seed.
@@ -271,35 +272,32 @@ test.describe('RealUnit area', () => {
 
   // With `realUnit` off RealUnitController is not mounted, so GET /v1/realunit/admin/holders answers 404 and the
   // screen shows the failure sentence. assertNoErrors already drops the browser's 4xx lines; pageerror stays strict.
-  test(
-    '/realunit/holders empty state — uncaught ApiException from fetchHolders() (no .catch; reading document)',
-    async ({ page }) => {
-      const { jwt } = await loginAs('RealUnit');
-      const { pageErrors, consoleErrors } = attachErrorListeners(page);
+  test('/realunit/holders shows the failure sentence while admin/holders is not mounted', async ({ page }) => {
+    const { jwt } = await loginAs('RealUnit');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
-      let adminHolders404 = 0;
-      page.on('response', (response) => {
-        if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/holders') {
-          adminHolders404 += 1;
-        }
-      });
+    let adminHolders404 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/holders') {
+        adminHolders404 += 1;
+      }
+    });
 
-      await openScreen(page, '/realunit/holders', jwt);
+    await openScreen(page, '/realunit/holders', jwt);
 
-      await expect(page.getByRole('heading', { name: /All Holders/ })).toBeVisible();
-      await expect(tableHeader(page, 'Address')).toBeVisible();
-      await expect(tableHeader(page, 'Balance')).toBeVisible();
-      await expect(tableHeader(page, 'Percentage')).toBeVisible();
-      await expect(tableHeader(page, 'E-mail')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
-      await expect(page.locator('tbody tr')).toHaveCount(0);
-      await expect(page.getByText('Failed to load holders.')).toBeVisible();
-      expect(adminHolders404, 'GET admin/holders answered 404').toBeGreaterThan(0);
+    await expect(page.getByRole('heading', { name: /All Holders/ })).toBeVisible();
+    await expect(tableHeader(page, 'Address')).toBeVisible();
+    await expect(tableHeader(page, 'Balance')).toBeVisible();
+    await expect(tableHeader(page, 'Percentage')).toBeVisible();
+    await expect(tableHeader(page, 'E-mail')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await expect(page.locator('tbody tr')).toHaveCount(0);
+    await expect(page.getByText('Failed to load holders.')).toBeVisible();
+    expect(adminHolders404, 'GET admin/holders answered 404').toBeGreaterThan(0);
 
-      assertNoErrors(pageErrors, consoleErrors);
-    },
-  );
+    assertNoErrors(pageErrors, consoleErrors);
+  });
 
   test('/realunit/quotes list renders empty or ErrorHint without crash', async ({ page }) => {
     const { jwt } = await loginAs('RealUnit');

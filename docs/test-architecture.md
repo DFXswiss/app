@@ -321,6 +321,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `404` of `GET /v1/realunit/compliance/name-check` and keeps `Screen all` disabled. A green run proves only those
   unavailable states, not that deactivating or confirming a quote works, not that the server's `RoleGuard` rejects a
   plain User, and not that the compliance search, list or screening works.
+- **The RealUnit holders list and holder count have no full-stack case.** For the same reason
+  `GET /v1/realunit/admin/holders` (RealUnitController) and `GET /v1/realunit/admin/stats/holders`
+  (RealUnitStatsController) are not mounted and answer `404`. `e2e-stack/specs/realunit.spec.ts` accepts that
+  unavailable answer: `/realunit/holders shows the failure sentence while admin/holders is not mounted` expects the
+  `404`, `Failed to load holders.`, the empty table and disabled paging; the Insights part of
+  `RealUnit opens treasury and insights from the section nav` expects the `404` and `Failed to load holder count.`.
+  A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
+  other RealUnit staff screens of that spec (quotes list, transactions, support, promo codes, referrals) accept an
+  empty state or an error hint and prove no more than that the screen does not crash.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
