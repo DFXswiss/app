@@ -13,7 +13,9 @@
  * Write/decision routes live in compliance-cases.spec.ts.
  */
 
+import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
 import {
   apiGet,
@@ -27,6 +29,7 @@ import {
   queryOne,
   queryRows,
   resolveAppSourcePath,
+  required,
   ROLE_WALLET_INDEX,
   test,
   testWallet,
@@ -44,8 +47,88 @@ import {
   createUser,
   trackRow,
 } from './fixtures/factories';
+import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
 
 test.describe.configure({ mode: 'serial' });
+
+// 1x1 transparent PNG, the same file kyc.spec.ts uploads through the real KYC upload path
+const E2E_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const SVG_WITH_SCRIPT_BASE64 = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__sec073 = document.domain</script></svg>',
+).toString('base64');
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * SEC-073: uploads a real PNG and SVG bytes through the customer's own upload endpoint
+ * (PUT /v2/kyc/data/<path>/:stepId with the KYC code). The API only takes PNG/JPEG/JPG/PDF as the
+ * declared type, so the SVG bytes are stored under image/png. The open step the endpoint requires is
+ * SQL-inserted (reality declaration in docs/test-architecture.md).
+ */
+async function uploadPngAndSvg(
+  userDataId: number,
+  stepName: string,
+  path: string,
+  tag: string,
+): Promise<{ name: string }[]> {
+  const kycHash = (await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [userDataId]))
+    ?.kycHash;
+  expect(kycHash, 'customer must have a KYC code').toBeTruthy();
+
+  for (const [fileTag, base64] of [
+    [`${tag}-png`, E2E_PNG_BASE64],
+    [`${tag}-svg`, SVG_WITH_SCRIPT_BASE64],
+  ]) {
+    const step = await createKycStep(userDataId, { name: stepName });
+    const res = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v2/kyc/data/${path}/${step.kycStepId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-kyc-code': kycHash as string },
+      body: JSON.stringify({ file: `data:image/png;base64,${base64}`, fileName: `${fileTag}.png` }),
+    });
+    expect(res.ok, `upload ${fileTag}: ${res.status} ${await res.text()}`).toBe(true);
+  }
+  const files = await queryRows<{ name: string }>(`SELECT name FROM kyc_file WHERE "userDataId" = $1 ORDER BY id`, [
+    userDataId,
+  ]);
+  expect(files).toHaveLength(2);
+  return files;
+}
+
+/** Records every blob the page turns into a URL: an app-origin blob URL of the SVG bytes is the hole. */
+async function recordCreatedBlobs(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const created: Blob[] = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    (window as unknown as { __sec073Blobs: Blob[] }).__sec073Blobs = created;
+    URL.createObjectURL = (object: Blob | MediaSource) => {
+      if (object instanceof Blob) created.push(object);
+      return createObjectURL(object);
+    };
+  });
+}
+
+async function expectSniffedPngPreview(page: Page, name: string): Promise<void> {
+  const image = page.getByRole('img', { name });
+  await expect(image).toBeVisible({ timeout: 15000 });
+  const src = (await image.getAttribute('src')) as string;
+  expect(src).toMatch(/^blob:/);
+  expect(await page.evaluate(async (url) => (await (await fetch(url)).blob()).type, src)).toBe('image/png');
+}
+
+async function expectSvgDownloadOnly(page: Page, name: string): Promise<void> {
+  await expect(page.getByText('No preview for this format, download it instead.')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('img[src^="blob:"], embed[src^="blob:"], iframe, object')).toHaveCount(0);
+  const blobHeads = await page.evaluate(() =>
+    Promise.all((window as unknown as { __sec073Blobs: Blob[] }).__sec073Blobs.map((blob) => blob.slice(0, 4).text())),
+  );
+  expect(blobHeads, 'the SVG bytes must never get an app-origin blob URL for the preview').not.toContain('<svg');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe(name);
+  expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -354,6 +437,100 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText(issue.uid, { exact: true })).toBeVisible();
     await expect(page.getByText('E2E compliance support issue', { exact: true })).toBeVisible();
     await expect(page.getByText('GenericIssue', { exact: true }).first()).toBeVisible();
+  });
+
+  test('/compliance/user/:id previews a real PNG and offers uploaded SVG bytes only for download (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({ tag: 'cmp-file', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const [png, svg] = await uploadPngAndSvg(customer.userDataId, 'AdditionalDocuments', 'additional', 'cmp-file');
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await page.getByRole('cell', { name: png.name, exact: true }).click();
+    await expectSniffedPngPreview(page, png.name);
+
+    await page.getByRole('cell', { name: svg.name, exact: true }).click();
+    await expectSvgDownloadOnly(page, svg.name);
+  });
+
+  test('/compliance/user/:id/kyc previews a real PNG and offers uploaded SVG bytes only for download (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({
+      tag: 'cmp-review-file',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    // The residence-permit upload stores the file as ResidencePermit, which the review screen lists on that tab
+    const [png, svg] = await uploadPngAndSvg(customer.userDataId, 'ResidencePermit', 'residence', 'cmp-review-file');
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /^Aufenthaltsbewilligung/ }).click();
+
+    await page.getByRole('button', { name: new RegExp(`^${escapeRegExp(png.name)}`) }).click();
+    await expectSniffedPngPreview(page, png.name);
+
+    await page.getByRole('button', { name: new RegExp(`^${escapeRegExp(svg.name)}`) }).click();
+    await expectSvgDownloadOnly(page, svg.name);
+  });
+
+  test('/compliance/user/:id/kyc saves the Freigabe and shows the generated onboarding PDF through the byte check (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({
+      tag: 'cmp-freigabe',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const step = await createKycStep(customer.userDataId, { name: 'DfxApproval', status: 'InternalReview' });
+    // Completing the step gives the customer's user the next numeric ref, which the API derives from
+    // the highest existing one; a fresh stack has none, so seed one on a separate user if needed.
+    const refHolder = await createUser({ tag: 'cmp-freigabe-ref', kycLevel: 0, language: 'EN' });
+    await queryRows(
+      `UPDATE "user" SET ref = '000-000' WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM "user" WHERE ref ~ '^[0-9]{3}-[0-9]{3}$')`,
+      [refHolder.userId],
+    );
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /^Freigabe/ }).click();
+    await expect(page.getByText('GwG Kunden Onboarding')).toBeVisible({ timeout: 15000 });
+
+    await page.locator('tr', { hasText: 'Finaler Entscheid:' }).locator('select').selectOption('Akzeptiert');
+    const pdfResponse = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' &&
+        new URL(res.url()).pathname.endsWith(`/support/${customer.userDataId}/onboarding-pdf`),
+    );
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+    const { fileName } = (await (await pdfResponse).json()) as { fileName: string };
+
+    // The generated PDF opens in the preview through createFilePreview: an <embed> of a blob the
+    // bytes identified as a PDF, never one typed by a declared content type.
+    await expect(page.getByRole('heading', { name: fileName })).toBeVisible({ timeout: 15000 });
+    const embed = page.locator('embed[type="application/pdf"]');
+    await expect(embed).toHaveCount(1);
+    const src = ((await embed.getAttribute('src')) as string).split('#')[0];
+    expect(src).toMatch(/^blob:/);
+    const blob = await page.evaluate(async (url) => {
+      const pdf = await (await fetch(url)).blob();
+      return { type: pdf.type, head: await pdf.slice(0, 5).text() };
+    }, src);
+    expect(blob).toEqual({ type: 'application/pdf', head: '%PDF-' });
+
+    await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [step.kycStepId], 15000);
   });
 
   test('/compliance/user/:id lets Support grant and revoke provisional approval and VIP access', async ({ page }) => {
@@ -950,6 +1127,74 @@ test.describe('Compliance area (overview)', () => {
     expect(pageErrors, `uncaught pageerror on kyc-files: ${pageErrors.join('; ')}`).toEqual([]);
   });
 
+  // A customer's name reaches the compliance CSV exports. A spreadsheet must read it as text: a leading
+  // = becomes '=, embedded quotes are doubled, and a missing value stays a plain dash.
+  test('compliance CSV exports write a formula-like customer name as text', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const name = `=HYPERLINK("http://example.com","e2e-csv-${randomUUID().slice(0, 8)}")`;
+    const escaped = `"'${name.replace(/"/g, '""')}"`;
+    const customer = await createUser({ tag: 'cmp-csv', kycLevel: 30, completePersonalData: true });
+    const kycFileId = await withDb(async (client) => {
+      const { rows } = await client.query<{ id: number }>(
+        `UPDATE user_data
+         SET "kycFileId" = (SELECT COALESCE(MAX("kycFileId"), 0) + 1 FROM user_data),
+             "verifiedName" = $1, "amlListAddedDate" = NOW(), "amlListExpiredDate" = NULL
+         WHERE id = $2 RETURNING "kycFileId" AS id`,
+        [name, customer.userDataId],
+      );
+      return rows[0].id;
+    });
+    const tx = await createTransaction({
+      state: 'completed_buy',
+      tag: 'cmp-csv',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 100,
+      inputAsset: 'CHF',
+    });
+    await queryRows(`UPDATE transaction SET "eventDate" = $1 WHERE id = $2`, [
+      new Date().toISOString(),
+      tx.transactionId,
+    ]);
+
+    async function exportedCsv(path: string, rowText: string): Promise<string> {
+      await openScreen(page, path, jwt);
+      await expect(page.locator('tbody tr', { hasText: rowText }).first()).toBeVisible({ timeout: 20000 });
+      const download = page.waitForEvent('download', { timeout: 30000 });
+      await page.getByTitle('Export CSV').click();
+      return readFileSync(required(await (await download).path(), 'CSV download must be saved'), 'utf8');
+    }
+
+    const list = await exportedCsv('/compliance/kyc-files', name);
+    const listRow = required(
+      list.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file list export must hold the seeded file',
+    );
+    // Columns: KycFileId, AccountId, Type, Name — the name is the last cell.
+    expect(listRow.endsWith(`,${escaped}`)).toBe(true);
+
+    const details = await exportedCsv('/compliance/kyc-files/details', name);
+    const detailsRow = required(
+      details.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file details export must hold the seeded file',
+    );
+    expect(detailsRow).toContain(`,${escaped},"open",`);
+    // The closing date is missing: a plain dash, not a neutralized '-.
+    expect(detailsRow).toContain(',"-",');
+    expect(detailsRow).not.toContain(`"'-"`);
+
+    const transactions = await exportedCsv('/compliance/transactions', String(tx.transactionId));
+    const txRow = required(
+      transactions.split('\n').find((line) => line.startsWith(`"${tx.transactionId}",`)),
+      'the transaction list export must hold the seeded transaction',
+    );
+    expect(txRow).toContain(`,"${customer.userDataId}","${kycFileId}",${escaped},`);
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/kyc-stats
   // -------------------------------------------------------------------------
@@ -1122,8 +1367,13 @@ test.describe('Compliance area (overview)', () => {
 
     // Provision the compliance wallet's role and staff KYC clearance. The browser logs in itself
     // below with the same wallet; the JWT returned here is deliberately not handed to the page.
-    const { userId } = await loginAs('Compliance');
+    const { userId, jwt: provisionedJwt } = await loginAs('Compliance');
     await ensureStaffKycComplete(userId);
+    // While the API requires the hardware-key proof, the browser's own login gives a pending token and the gate of
+    // /compliance asks for the YubiKey: the stand-in helper answers with the account's key, which loginAs planted.
+    const account = tokenClaims(provisionedJwt).account;
+    if (account == null) throw new Error('the compliance token has no account');
+    await serveFakeHelper(page, deterministicHardwareKey(`account-${account}`));
 
     const master = await createUser({ tag: 'cmp-pending-merge-master', kycLevel: 30, completePersonalData: true });
     const slave = await createUser({ tag: 'cmp-pending-merge-slave', kycLevel: 30, completePersonalData: true });
@@ -1146,8 +1396,8 @@ test.describe('Compliance area (overview)', () => {
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -1174,7 +1424,11 @@ test.describe('Compliance area (overview)', () => {
     // Visitor path: compliance dashboard → quick link → pending merges.
     await page.goto('/compliance');
     await page.waitForLoadState('networkidle');
-    await expect(page.getByText('Quick links', { exact: true })).toBeVisible({ timeout: 20000 });
+    const quickLinks = page.getByText('Quick links', { exact: true });
+    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
+    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
+    if (await confirm.isVisible()) await confirm.click();
+    await expect(quickLinks).toBeVisible({ timeout: 20000 });
     await page.getByText('Pending Merges', { exact: true }).click();
 
     await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);

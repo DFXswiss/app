@@ -606,13 +606,7 @@ test.describe('Sepolia USDT Sell E2E Flow', () => {
     // =========================================================================
     console.log('STEP 2: Looking for login options...');
 
-    // Try multiple selectors for wallet option
-    const walletSelectors = [
-      appPage.getByText('WALLET'),
-      appPage.getByText('Wallet'),
-      appPage.locator('img[src*="wallet"]').first(),
-      appPage.locator('[class*="wallet"]').first(),
-    ];
+    const walletSelectors = [appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first()];
 
     let walletClicked = false;
     for (const selector of walletSelectors) {
@@ -636,7 +630,7 @@ test.describe('Sepolia USDT Sell E2E Flow', () => {
     // =========================================================================
     console.log('STEP 3: Selecting MetaMask...');
 
-    const metamaskTile = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+    const metamaskTile = appPage.locator('[data-dfx-tile="metamask"]').first();
     await expect(metamaskTile).toBeVisible({ timeout: 5000 });
     await metamaskTile.click();
     await appPage.waitForTimeout(3000);
@@ -695,11 +689,11 @@ test.describe('Sepolia USDT Sell E2E Flow', () => {
     if (!isAuthenticated) {
       console.log('Authentication may have failed, retrying connection...');
       // Retry once
-      const walletTileRetry = appPage.locator('img[src*="wallet"]').first();
+      const walletTileRetry = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
       if (await walletTileRetry.isVisible({ timeout: 3000 }).catch(() => false)) {
         await walletTileRetry.click();
         await appPage.waitForTimeout(1000);
-        const mmTileRetry = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+        const mmTileRetry = appPage.locator('[data-dfx-tile="metamask"]').first();
         if (await mmTileRetry.isVisible({ timeout: 3000 }).catch(() => false)) {
           await mmTileRetry.click();
           await appPage.waitForTimeout(3000);
@@ -950,12 +944,7 @@ test.describe('MetaMask Login Verification', () => {
     await appPage.waitForLoadState('networkidle');
     await appPage.waitForTimeout(5000);
 
-    // Click CRYPTO WALLET - try multiple selectors
-    const walletSelectors = [
-      appPage.getByText('WALLET'),
-      appPage.getByText('Wallet'),
-      appPage.locator('img[src*="wallet"]').first(),
-    ];
+    const walletSelectors = [appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first()];
 
     for (const selector of walletSelectors) {
       if (await selector.isVisible({ timeout: 3000 }).catch(() => false)) {
@@ -966,7 +955,7 @@ test.describe('MetaMask Login Verification', () => {
     }
 
     // Click MetaMask
-    const metamaskTile = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+    const metamaskTile = appPage.locator('[data-dfx-tile="metamask"]').first();
     if (await metamaskTile.isVisible({ timeout: 5000 })) {
       await metamaskTile.click();
       await appPage.waitForTimeout(3000);

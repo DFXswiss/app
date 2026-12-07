@@ -55,12 +55,13 @@ describe('FilePreviewPanel', () => {
     );
 
     const button = screen.getByRole('button', { name: 'Download' });
-    fireEvent.click(button);
-    // React may disable the button after the first click; the busy ref must still drop a
-    // second click if the control is re-enabled before the request finishes.
-    button.removeAttribute('disabled');
-    fireEvent.click(button);
+    // Both clicks land before React re-renders the button as disabled: only the busy ref drops the second.
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
     expect(onDownload).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
     await act(async () => {
       resolveDownload();
     });
@@ -196,6 +197,110 @@ describe('FilePreviewPanel', () => {
     expect(container.querySelector('embed')).toHaveAttribute('src', 'blob:pdf-mixed#navpanes=0');
     expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
     expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  // SEC-073: an <img> does not run an SVG's script, but its blob: URL is in the app origin and staff can
+  // open it in a new tab, where the SVG runs as the app. A scriptable type must never reach the DOM.
+  it.each(['image/svg+xml', 'IMAGE/SVG+XML; charset=utf-8', 'text/html', 'application/xhtml+xml', 'text/xml', ''])(
+    'never puts a blob URL of type "%s" into the page',
+    (contentType) => {
+      const onDownload = jest.fn();
+      const { container } = render(
+        <FilePreviewPanel
+          preview={{ url: 'blob:svg', contentType, name: 'ausweis.svg' }}
+          label="Dateien"
+          onClose={jest.fn()}
+          onDownload={onDownload}
+        />,
+      );
+
+      expect(container.innerHTML).not.toContain('blob:svg');
+      expect(container.querySelector('img, embed, iframe, object, a')).not.toBeInTheDocument();
+      expect(screen.getByText('No preview for this format, download it instead.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      expect(onDownload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['image/png\n', 'image/jpeg\t', 'application/pdf\r', '\u00a0image/png'])(
+    'never puts a blob URL of the untyped-blob type %j into the page',
+    (contentType) => {
+      const { container } = render(
+        <FilePreviewPanel
+          preview={{ url: 'blob:untyped', contentType, name: 'anhang.png' }}
+          label="Dateien"
+          onClose={jest.fn()}
+          onDownload={jest.fn()}
+        />,
+      );
+
+      expect(container.innerHTML).not.toContain('blob:untyped');
+      expect(screen.getByText('No preview for this format, download it instead.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    },
+  );
+
+  it('enables Download for the next download-only file while the previous download is still running', async () => {
+    let resolveFirst: () => void = () => undefined;
+    const onDownload = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValue(undefined);
+    const { rerender } = render(
+      <FilePreviewPanel
+        preview={{ contentType: 'application/octet-stream', name: 'a.svg' }}
+        label="Dateien"
+        onClose={jest.fn()}
+        onDownload={onDownload}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(screen.getByRole('button', { name: 'Downloading...' })).toBeDisabled();
+
+    rerender(
+      <FilePreviewPanel
+        preview={{ contentType: 'application/octet-stream', name: 'b.svg' }}
+        label="Dateien"
+        onClose={jest.fn()}
+        onDownload={onDownload}
+      />,
+    );
+
+    const download = screen.getByRole('button', { name: 'Download' });
+    expect(download).toBeEnabled();
+    fireEvent.click(download);
+    expect(onDownload).toHaveBeenCalledTimes(2);
+    await act(async () => resolveFirst());
+  });
+
+  it('shows the hint and Download for a file that has no preview URL', () => {
+    const onDownload = jest.fn();
+    const { container } = render(
+      <FilePreviewPanel
+        preview={{ contentType: 'application/octet-stream', name: 'ausweis.svg' }}
+        label="Dateien"
+        onClose={jest.fn()}
+        onDownload={onDownload}
+      />,
+    );
+
+    expect(container.querySelector('img, embed')).not.toBeInTheDocument();
+    expect(screen.getByText('No preview for this format, download it instead.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('never shows an inline type without a preview URL', () => {
+    const { container } = render(
+      <FilePreviewPanel
+        preview={{ contentType: 'application/pdf', name: 'vertrag.pdf' }}
+        label="Dateien"
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(container.querySelector('img, embed')).not.toBeInTheDocument();
+    expect(screen.getByText('No preview for this format, download it instead.')).toBeInTheDocument();
   });
 
   it('ignores a stale image error whose src no longer matches preview.url', () => {

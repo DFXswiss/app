@@ -152,7 +152,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
 
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
     expect(mockUseAdminGuard).toHaveBeenCalled();
-    expect(mockUseLayoutOptions).toHaveBeenCalledWith({ title: 'Kundengelder', noMaxWidth: true });
+    expect(mockUseLayoutOptions).toHaveBeenCalledWith({ title: 'Kundengelder', noMaxWidth: true, hasPageHeading: true });
     expect(mockGetKundengelderExtract).not.toHaveBeenCalled();
     expect(mockGetDfxBanks).not.toHaveBeenCalled();
   });
