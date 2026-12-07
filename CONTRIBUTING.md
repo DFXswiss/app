@@ -73,7 +73,8 @@ run.
 
 This repository follows the work rule "DFX – Verbindlicher Entwicklungs- und Freigabeworkflow" of the DFX team rule
 set (skill `entwicklungs-und-freigabeworkflow` of the team plugin `dfx`). It applies to every new feature and to the
-autonomous work of AI agents. Its binding core:
+autonomous work of AI agents. Its binding core, as written here, is what binds in this repository; a change of the
+rule comes into this section through a pull request of its own:
 
 - Development, deployment and switching a feature on are separate steps.
 - A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
@@ -121,9 +122,8 @@ decides:
   local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in `src/util/test-network.ts`) and
   on every other host, Production included, only with the flag.
 - The simulated bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
-- The passkey wallet chooses its environment (relying party and wallet-api environment) by page host
-  (`walletEnvForHost` in `src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature
-  switch.
+- The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
+  (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch.
 
 ### Branches and environments today
 
