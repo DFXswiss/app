@@ -4,19 +4,6 @@
 # Multi-stage: Node discovers baselines + docs and generates index.html;
 # nginx serves the result behind Basic Auth (credentials from env at start).
 
-FROM ubuntu:24.04 AS screenshot-audit
-WORKDIR /work
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    nodejs tesseract-ocr zbar-tools && rm -rf /var/lib/apt/lists/*
-
-COPY scripts/handbook/verify-partner-screenshots.cjs ./scripts/handbook/
-COPY e2e/partner-dashboard-handbook.spec.ts ./e2e/
-COPY e2e/partner-dashboard-visual/preview-server.mjs ./e2e/partner-dashboard-visual/
-COPY e2e/partner-dashboard-visual/preview-server.node-test.mjs ./e2e/partner-dashboard-visual/
-COPY e2e/screenshots/ ./e2e/screenshots/
-RUN node --test e2e/partner-dashboard-visual/preview-server.node-test.mjs && \
-    node scripts/handbook/verify-partner-screenshots.cjs && touch /approved
-
 FROM node:24-alpine AS builder
 WORKDIR /work
 
@@ -32,18 +19,46 @@ RUN npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund \
 # Only paths needed for discovery/build (keep context small).
 COPY scripts/handbook/ ./scripts/handbook/
 COPY e2e/screenshots/ ./e2e/screenshots/
+COPY e2e/partner-dashboard-visual/preview-server.mjs ./e2e/partner-dashboard-visual/
+COPY e2e/partner-dashboard-visual/preview-server.node-test.mjs ./e2e/partner-dashboard-visual/
 COPY tailwind.config.js ./
 COPY src/static/assets/ ./src/static/assets/
 COPY public/logo.png ./public/logo.png
 COPY docs/ ./docs/
 COPY README.md CONTRIBUTING.md ./
 
-COPY --from=screenshot-audit /approved /tmp/partner-handbook-approved
 RUN NODE_PATH=./_handbook-deps/node_modules node --test \
+    e2e/partner-dashboard-visual/preview-server.node-test.mjs \
     scripts/handbook/build.node-test.cjs scripts/handbook/deep-link.node-test.cjs \
-    scripts/handbook/markdown-security.node-test.cjs \
-    scripts/handbook/verify-partner-screenshots.node-test.cjs
+    scripts/handbook/markdown-security.node-test.cjs
+RUN node --test --experimental-test-coverage \
+    --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \
+    --test-coverage-include='scripts/handbook/verify-handbook-images.cjs' \
+    scripts/handbook/verify-handbook-images.node-test.cjs
 RUN NODE_PATH=./_handbook-deps/node_modules node scripts/handbook/build.js /out
+
+FROM ubuntu:24.04 AS image-audit
+WORKDIR /work
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    imagemagick librsvg2-bin nodejs tesseract-ocr zbar-tools && \
+    sed -i \
+      -e 's#^[[:space:]]*<policy domain="resource" name="width" value="[^"]*"[[:space:]]*/>#  <policy domain="resource" name="width" value="256KP"/>#' \
+      -e 's#^[[:space:]]*<policy domain="resource" name="height" value="[^"]*"[[:space:]]*/>#  <policy domain="resource" name="height" value="256KP"/>#' \
+      -e 's#^[[:space:]]*<policy domain="resource" name="area" value="[^"]*"[[:space:]]*/>#  <policy domain="resource" name="area" value="2GP"/>#' \
+      -e 's#^[[:space:]]*<policy domain="resource" name="memory" value="[^"]*"[[:space:]]*/>#  <policy domain="resource" name="memory" value="2GiB"/>#' \
+      -e 's#^[[:space:]]*<policy domain="resource" name="disk" value="[^"]*"[[:space:]]*/>#  <policy domain="resource" name="disk" value="8GiB"/>#' \
+      /etc/ImageMagick-6/policy.xml && \
+    grep -q '<policy domain="resource" name="width" value="256KP"/>' /etc/ImageMagick-6/policy.xml && \
+    grep -q '<policy domain="resource" name="height" value="256KP"/>' /etc/ImageMagick-6/policy.xml && \
+    grep -q '<policy domain="resource" name="area" value="2GP"/>' /etc/ImageMagick-6/policy.xml && \
+    grep -q '<policy domain="resource" name="memory" value="2GiB"/>' /etc/ImageMagick-6/policy.xml && \
+    grep -q '<policy domain="resource" name="disk" value="8GiB"/>' /etc/ImageMagick-6/policy.xml && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /out/ /out/
+COPY scripts/handbook/verify-handbook-images.cjs ./scripts/handbook/
+COPY scripts/handbook/handbook-image-allowlist.json ./scripts/handbook/
+RUN node scripts/handbook/verify-handbook-images.cjs /out
 
 FROM nginx:1.30.7-alpine
 
@@ -54,7 +69,7 @@ COPY handbook.nginx.conf /etc/nginx/conf.d/default.conf
 COPY scripts/handbook/docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 
-COPY --from=builder /out/ /usr/share/nginx/html/
+COPY --from=image-audit /out/ /usr/share/nginx/html/
 
 # Do not bake htpasswd into the image — entrypoint creates it from env.
 ENTRYPOINT ["/docker-entrypoint.sh"]

@@ -37,7 +37,7 @@ export function testEmail(tag: string): string {
 }
 
 /** Public test IBAN (Swiss sample) for payment-related specs. */
-export const TEST_IBAN = 'CH9300762011623852957';
+export const TEST_IBAN = 'CH8400000482913057716';
 
 /**
  * Best-effort defaults from the standard API seed. A consuming test should confirm

@@ -11,7 +11,7 @@ const mockChf = { name: 'CHF' };
 const mockAssets = [mockEth, { name: 'BTC', blockchain: 'Bitcoin' }];
 const mockCurrencies = [mockChf, { name: 'EUR' }];
 const mockAllowedCountries: unknown[] = [];
-const mockBankAccount = { id: 1, iban: 'CH9300762011623852957' };
+const mockBankAccount = { id: 1, iban: 'CH8400000482913057716' };
 let mockBankAccounts: { id: number; iban: string }[] | undefined;
 let mockAppParams: Record<string, unknown>;
 let mockActiveWallet: string | undefined;

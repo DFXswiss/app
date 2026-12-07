@@ -663,7 +663,7 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
         bankDatas: [
           {
             id: 4,
-            iban: 'CH9300762011623852957',
+            iban: 'CH8400000482913057716',
             name: 'Bank',
             type: 'Personal',
             status: 'Active',
@@ -743,7 +743,7 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
       expect(screen.getAllByText('Yes').length).toBeGreaterThan(0);
       expect(screen.getAllByText('No').length).toBeGreaterThan(0);
       expect(screen.getByText('id.pdf')).toBeInTheDocument();
-      expect(screen.getByText('CH9300762011623852957')).toBeInTheDocument();
+      expect(screen.getByText('CH8400000482913057716')).toBeInTheDocument();
       expect(screen.getByText('0xsell')).toBeInTheDocument();
       expect(screen.getByText('0xswap')).toBeInTheDocument();
       expect(screen.getByText('CH02')).toBeInTheDocument();

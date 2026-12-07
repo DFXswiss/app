@@ -132,7 +132,7 @@ describe('generateTransactionPdf', () => {
     const [body, extra] = generate({
       bankTx,
       cryptoInput,
-      dfxIban: 'CH9300762011623852957',
+      dfxIban: 'CH8400000482913057716',
       bankName: 'Bank',
       refCode: '123-456',
       wallet: 'DFX',
@@ -156,7 +156,7 @@ describe('generateTransactionPdf', () => {
     expect(content(body, 'Transaction ID')).toBe('crypto-in-tx');
     expect(mockDoc.text).toHaveBeenCalledWith('Additional Info on the SEPA Bank Transfer:', 10, 126);
     expect(content(extra, 'Remittance Info')).toBe('remittance');
-    expect(content(extra, 'DFX-IBAN (Bank)')).toBe('CH9300762011623852957 (Bank)');
+    expect(content(extra, 'DFX-IBAN (Bank)')).toBe('CH8400000482913057716 (Bank)');
     expect(mockDoc.save).toHaveBeenCalledWith('DFX_OnRamp_T351784_EN.pdf');
   });
 

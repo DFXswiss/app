@@ -71,7 +71,7 @@ async function selectUsdt(page: Page): Promise<void> {
  */
 async function selectOrAddTestIban(page: Page): Promise<void> {
   const testIban = getTestIban();
-  const formattedIban = testIban.replace(/(.{4})/g, '$1 ').trim(); // CH93 0076 2011 ...
+  const formattedIban = testIban.replace(/(.{4})/g, '$1 ').trim(); // CH84 0000 0482 ...
 
   // Check if IBAN is already selected (button shows the IBAN)
   const ibanAlreadySelected = await page

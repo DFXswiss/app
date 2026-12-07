@@ -55,7 +55,7 @@ describe('useTransactionGuest', () => {
   });
 
   it('submits a refund target without a session token', async () => {
-    const target = { refundTarget: 'CH93' };
+    const target = { refundTarget: 'CH84' };
     const { result } = renderHook(() => useTransactionGuest());
 
     await result.current.setRefund(uid, secret, target);

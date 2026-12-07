@@ -5,7 +5,7 @@ const mockOnModalToggle = jest.fn();
 const mockValidateIban = jest.fn(() => true as boolean | string);
 const mockFormatIban = jest.fn(() => undefined as string | undefined);
 
-const existing = { id: 1, iban: 'CH9300762011623852957', label: 'Main', default: true };
+const existing = { id: 1, iban: 'CH8400000482913057716', label: 'Main', default: true };
 let mockBankAccounts: typeof existing[] | undefined = [existing];
 let mockBankAccountParam: string | undefined;
 
@@ -358,7 +358,7 @@ describe('BankAccountSelector', () => {
   });
 
   it('shows the formatted IBAN when formatIban returns a value', () => {
-    mockFormatIban.mockReturnValue('CH93 0076 2011 6238 5295 7');
+    mockFormatIban.mockReturnValue('CH84 0000 0482 9130 5771 6');
     render(
       <BankAccountSelector
         value={existing}
@@ -368,7 +368,7 @@ describe('BankAccountSelector', () => {
         onModalToggle={mockOnModalToggle}
       />,
     );
-    expect(screen.getByTestId('open-selector')).toHaveTextContent('CH93 0076 2011 6238 5295 7');
+    expect(screen.getByTestId('open-selector')).toHaveTextContent('CH84 0000 0482 9130 5771 6');
   });
 
   it('opens the modal from the selector button', () => {

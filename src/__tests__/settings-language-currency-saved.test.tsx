@@ -504,7 +504,7 @@ describe('Settings screen remaining coverage', () => {
 
   it('supports bank account default, copy, edit, delete, and add actions', async () => {
     const mainIban = 'DE111111111';
-    const secondaryIban = 'CH9300762011623852957';
+    const secondaryIban = 'CH8400000482913057716';
     mockIsLoadingBankAccounts = false;
     mockBankAccounts = [
       { id: 1, label: 'Main', iban: mainIban, default: true },

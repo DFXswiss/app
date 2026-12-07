@@ -377,7 +377,7 @@ const FRICK_FALLBACK_HINT =
 
 const activeChfYapealRow = {
   id: 7,
-  iban: 'CH9300762011623852957',
+  iban: 'CH8400000482913057716',
   currency: 'CHF',
   bank: 'Yapeal',
   active: true,
@@ -471,7 +471,7 @@ function ordinaryEurOffer() {
     isPersonalIban: false,
     bank: undefined,
     name: 'DFX AG',
-    iban: 'CH9300762011623852957',
+    iban: 'CH8400000482913057716',
     remittanceInfo: 'DFX-BUY-ORD',
   });
 }
@@ -941,7 +941,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     expect(mockReceiveFor.mock.calls.some(([request]) => request.personalIbanProvider === undefined)).toBe(
       true,
     );
-    expect(screen.getByTestId('payment-info')).toHaveTextContent('CH9300762011623852957');
+    expect(screen.getByTestId('payment-info')).toHaveTextContent('CH8400000482913057716');
     expect(screen.getByTestId('payment-info')).toHaveTextContent('DFX AG');
     expect(screen.getByTestId('payment-info')).not.toHaveTextContent('LI-REJECTED-PERSONAL');
     expect(screen.getByTestId('payment-info')).not.toHaveTextContent('Customer B');

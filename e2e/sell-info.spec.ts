@@ -1,6 +1,6 @@
 import { expect, Page, Route, test } from '@playwright/test';
 
-const IBAN = 'CH9300762011623852957';
+const IBAN = 'CH8400000482913057716';
 const ADDRESS = '0x1111111111111111111111111111111111111111';
 
 function jwt(): string {

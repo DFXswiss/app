@@ -26,7 +26,7 @@ const UNASSIGNED_ROW_CREDIT_WITH_CANDIDATE: UnassignedBankTxFixture = {
   currency: 'EUR',
   creditDebitIndicator: 'CRDT',
   name: 'Anna Gutschrift',
-  iban: 'CH9300762011623852957',
+  iban: 'CH8400000482913057716',
   remittanceInfo: 'Invoice 2026-0501',
   type: 'Unknown',
   buyCandidateId: 777,

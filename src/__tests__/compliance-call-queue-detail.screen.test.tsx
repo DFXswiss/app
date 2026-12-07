@@ -179,7 +179,7 @@ function transaction(overrides: Partial<any> = {}): any {
 function bankData(overrides: Partial<any> = {}): any {
   return {
     id: 1,
-    iban: 'CH9300762011623852957',
+    iban: 'CH8400000482913057716',
     name: 'Fixture User',
     approved: false,
     active: false,

@@ -645,7 +645,7 @@ describe('isVerifiedYapealPersonalIbanResponse', () => {
 describe('getYapealAlternative', () => {
   const activeChfYapealRow = {
     id: 7,
-    iban: 'CH9300762011623852957',
+    iban: 'CH8400000482913057716',
     currency: 'CHF',
     bank: YAPEAL_BANK_NAME,
     active: true,

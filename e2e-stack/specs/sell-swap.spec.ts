@@ -316,7 +316,7 @@ async function setupSellFullUiFlow(
   expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
 
   await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText(/CH93|CH 93/i).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/CH84|CH 84/i).first()).toBeVisible({ timeout: 15000 });
 
   return { user, paymentInfos };
 }
@@ -829,7 +829,7 @@ async function openSellWithInjectedWalletAs(
   const paymentInfos = trackPaymentInfosResponses(page, 'sell/paymentInfos');
   await page.goto(`/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1${query}`);
   await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText(/CH93|CH 93/i).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/CH84|CH 84/i).first()).toBeVisible({ timeout: 15000 });
   const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
   const apiDetail = paymentInfos.last
     ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`

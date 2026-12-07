@@ -138,22 +138,79 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
    manuellen Screenshots). Für den Build ist das optional; für einen Screen, den ein
    PR ändert, verlangt `CONTRIBUTING.md` den Eintrag.
 
-Für Partner Wallets prüft der Image-Build alle 60 Bilder dieses Screens — 29 Handbook-Fälle × 2 Viewports = 58
-generierte Baselines plus zwei unveränderte historische Design-PNGs — auf lesbare PNGs, QR-Codes, Hashes und
-freigegebenen OCR-Text. Die übrigen, bereits veröffentlichten Legacy-Bilder des Handbooks liegen ausserhalb dieser
-Partner-Wallets-Aufnahme. Nach der Aufnahme gibt
-`node scripts/handbook/verify-partner-screenshots.cjs --bootstrap` die Prüfdaten zur
-Sichtkontrolle aus. Nach der manuellen Prüfung gehören die Hashes und OCR-Tokens in
-`e2e/screenshots/baseline/partner-dashboard-handbook.handbook-redaction.json`.
-Die Prüfung verwendet `tesseract-ocr` und `zbar-tools` aus Ubuntu 24.04, wie die
-Prüfstufe des Handbook-Images. Bilder und Freigabeliste laufen gemeinsam durch den Build.
+Der Image-Build prüft jedes PNG und SVG im fertig gebauten Handbook-Output. Damit ist die
+Prüfmenge per Konstruktion dieselbe Menge, die nginx später ausliefert. PNGs werden über
+Magic-Bytes und SHA-256 gebunden; SVGs über ihren SHA-256 und eine einmalig mit 144 dpi auf
+weissem Hintergrund erzeugte PNG-Rasterung, die danach genau wie ein PNG geprüft wird. Andere
+Rasterformate brechen den Build ab. Für jedes Bild werden die QR-/Barcode-Payloads in
+Ausgabereihenfolge und die OCR-Tokens aus drei Pässen exakt freigegeben: Original, Graustufen
+bei 300 % Grösse sowie Graustufen bei 300 % mit 88-%-Schwellwert. Fehlen `tesseract`, `zbarimg`
+oder ImageMagicks `convert`, schlägt die Prüfung laut fehl.
+Bilddateien über 4000 px Höhe werden vollständig in 3000-px-Kacheln mit 500 px Überlappung
+geprüft; die Audit-Stufe hebt dafür die ImageMagick-Ressourcenlimits an.
+
+Eine neue Prüfliste wird ausschliesslich als Sichtungsgrundlage ausgegeben:
+
+```bash
+node scripts/handbook/build.js <dir>
+node scripts/handbook/verify-handbook-images.cjs <dir> --bootstrap
+```
+
+Der zweite Befehl schreibt keine Datei. Jede Bildzeile mit Hash, QR-Payloads und den Tokens
+aller drei OCR-Pässe wird von einem Menschen geprüft, bevor der vollständige JSON-Output als
+`scripts/handbook/handbook-image-allowlist.json` aufgenommen wird. Der normale Build prüft
+anschliessend exakten Header, exakte Dateimenge und alle aufgezeichneten Werte gegen diese
+Freigabeliste. Die Prüfstufe verwendet `tesseract-ocr`, `zbar-tools` und `imagemagick` aus
+Ubuntu 24.04; erst ihr geprüfter `/out` wird in das finale nginx-Image kopiert.
+Die Prüfstufe installiert `librsvg2-bin` für die SVG-Rasterisierung.
+
+### Bekannte Lücke: 33 entfernte Screenshots
+
+33 Screenshots zeigten Bankverbindungen realer Personen aus den Testkonto-Daten der
+dev-Umgebung und wurden entfernt. Sie lassen sich gegen den lokalen Full-Stack nicht neu
+aufnehmen, und gegen dev kämen dieselben Bankverbindungen zurück, bis die Testkonto-Daten dort
+ersetzt sind. Betroffen:
+
+| Spec                         | Bilder                | Ursache                                                         |
+| ---------------------------- | --------------------- | --------------------------------------------------------------- |
+| `refund-flow`                | 5 (02–06)             | braucht eine fehlgeschlagene Transaktion aus dev (`TEST_TX_ID`) |
+| `buy-crypto-fail-refund`     | 5 (02–06)             | braucht eine fehlgeschlagene Transaktion aus dev                |
+| `compliance`                 | 2 (user-06, user-08)  | braucht Nutzer und Bankdaten aus dev                            |
+| `sell-lightning-linked`      | 6 (alle)              | lightning.space ist abgeschaltet (HTTP 503); Spec entfernt      |
+| `sell-process`               | 4 (sepolia-eth/usdt)  | braucht Sepolia-Assets und Kurse aus dev                        |
+| `sepolia-dual-wallet`        | 4 (wallet2-usdt-sell) | braucht gasloses Sepolia-USDT aus dev                           |
+| `trading-flows`              | 1 (sell-flow-page)    | braucht Kurse aus dev                                           |
+| `sell-complete` (Synpress)   | 5                     | braucht MetaMask gegen dev                                      |
+| `subpage-sell.png` (manuell) | 1                     | manuelle Aufnahme gegen dev                                     |
+
+Für die sieben noch vorhandenen Specs legt die nächste Aufnahme die Bilder neu an;
+`subpage-sell.png` wird von Hand neu aufgenommen, und `sell-lightning-linked` braucht eine neue
+Spec gegen einen erreichbaren Lightning-Dienst. In jedem Fall muss vorher die Bankverbindung im
+dev-Testkonto durch eine erfundene ersetzt sein, und der Bild-Gate prüft das neue Bild.
 
 ## Deployment
 
 Bei Push auf `develop` (relevante Pfade) baut `.github/workflows/handbook-deploy.yaml`
-das Image `dfxswiss/dfx-app-handbook:latest` (linux/arm64), pusht es und löst den
-serverseitigen Deploy-Hook aus. Anschliessend Smoke gegen
+das Image für linux/arm64 und pusht dieselben Bytes als
+`dfxswiss/dfx-app-handbook:latest` und
+`dfxswiss/dfx-app-handbook:<commit-sha>`. Der unveränderliche SHA-Tag ist das
+Rollback-Ziel. Danach läuft der Deploy-Schritt und anschliessend der Smoke gegen
 `https://handbook-app.dfx.swiss/healthz`.
+
+Für ein Rollback den gewünschten SHA-Tag als `latest` neu markieren und pushen:
+
+```bash
+docker pull dfxswiss/dfx-app-handbook:<commit-sha>
+docker tag dfxswiss/dfx-app-handbook:<commit-sha> dfxswiss/dfx-app-handbook:latest
+docker push dfxswiss/dfx-app-handbook:latest
+```
+
+Danach nur das Deploy-Kommando des Servers erneut auslösen (dasselbe, das der Deploy-Schritt
+per SSH aufruft); es zieht `latest`. Den Workflow-Lauf **nicht** erneut ausführen: Er baut das
+Image neu und überschreibt dabei `latest` und den SHA-Tag dieses Commits. Docker-Hub-Tags sind
+überschreibbar; unveränderlich ist der SHA-Tag nur, solange jeder Commit genau einmal gebaut
+wird. Wer exakt dieselben Bytes braucht, nimmt den Digest (`docker pull
+dfxswiss/dfx-app-handbook@sha256:<digest>`), den der Build-Schritt im Log ausgibt.
 
 Basic-Auth-Zugangsdaten werden **ausschliesslich** in der Deployment-Umgebung als
 `HANDBOOK_USER` / `HANDBOOK_PASSWORD` gesetzt. Weder Klartext noch Hash gehören in

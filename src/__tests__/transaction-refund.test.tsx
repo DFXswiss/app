@@ -426,7 +426,7 @@ const COUNTRY_CH = { symbol: 'CH', name: 'Switzerland' };
 const COUNTRY_DE = { symbol: 'DE', name: 'Germany' };
 
 const BANK_IBAN_DE = 'DE89370400440532013000';
-const BANK_IBAN_CH = 'CH9300762011623852957';
+const BANK_IBAN_CH = 'CH8400000482913057716';
 
 function makeTx(overrides: Record<string, unknown> = {}) {
   return {
@@ -1372,7 +1372,7 @@ describe('TransactionRefund guest uid path', () => {
     mockGetTransactionByUid.mockResolvedValue(
       makeTx({ uid: 'T123', type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }),
     );
-    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: 'CH9300762011623852957' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: 'CH8400000482913057716' }));
     mockSetGuestRefund.mockResolvedValue(undefined);
 
     renderRefund(GUEST_REFUND_PATH);
@@ -1436,7 +1436,7 @@ describe('TransactionRefund guest uid path', () => {
     mockGetTransactionByUid.mockResolvedValue(
       makeTx({ uid: 'T123', type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }),
     );
-    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: 'CH9300762011623852957' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: 'CH8400000482913057716' }));
     mockSetGuestRefund.mockResolvedValue(undefined);
 
     renderRefund(GUEST_REFUND_PATH);

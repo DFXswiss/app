@@ -1,5 +1,5 @@
 # Build, push and deploy the DFX Services handbook on develop.
-# Image: dfxswiss/dfx-app-handbook:latest → handbook-app.dfx.swiss
+# Image: dfxswiss/dfx-app-handbook:latest and :<commit SHA> → handbook-app.dfx.swiss
 #
 # Credentials for Basic Auth are NOT in this repo; the container receives
 # HANDBOOK_USER / HANDBOOK_PASSWORD from the deployment environment only.
@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DOCKER_TAGS: dfxswiss/dfx-app-handbook:latest
+  DOCKER_IMAGE: dfxswiss/dfx-app-handbook
   DEPLOY_SERVICE: dfx-app-handbook
   SMOKE_URL: https://handbook-app.dfx.swiss/healthz
 
@@ -63,7 +63,9 @@ jobs:
           context: .
           file: ./Dockerfile.handbook
           push: true
-          tags: ${{ env.DOCKER_TAGS }}
+          tags: |
+            ${{ env.DOCKER_IMAGE }}:latest
+            ${{ env.DOCKER_IMAGE }}:${{ github.sha }}
           platforms: linux/arm64
           build-args: |
             GIT_SHA=${{ github.sha }}
@@ -83,18 +85,24 @@ jobs:
       # so OpenSSH does not probe default/agent keys first and exhaust
       # MaxAuthTries on the server.
       - name: Deploy via SSH
+        env:
+          DEPLOY_PRD_SSH_KEY: ${{ secrets.DEPLOY_PRD_SSH_KEY }}
+          DEPLOY_PRD_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_PRD_SSH_KNOWN_HOSTS }}
+          DEPLOY_PRD_HOST: ${{ secrets.DEPLOY_PRD_HOST }}
+          DEPLOY_PRD_USER: ${{ secrets.DEPLOY_PRD_USER }}
+          DEPLOY_SERVICE: ${{ env.DEPLOY_SERVICE }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_PRD_SSH_KEY }}" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          echo "${{ secrets.DEPLOY_PRD_SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key \
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_PRD_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$DEPLOY_PRD_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          ssh -i "$HOME/.ssh/deploy_key" \
             -o IdentitiesOnly=yes \
             -o IdentityAgent=none \
-            -o ProxyCommand="cloudflared access ssh --hostname ${{ secrets.DEPLOY_PRD_HOST }}" \
-            ${{ secrets.DEPLOY_PRD_USER }}@${{ secrets.DEPLOY_PRD_HOST }} \
-            "${{ env.DEPLOY_SERVICE }}"
+            -o "ProxyCommand=cloudflared access ssh --hostname $DEPLOY_PRD_HOST" \
+            "$DEPLOY_PRD_USER@$DEPLOY_PRD_HOST" \
+            "$DEPLOY_SERVICE"
 
       # Poll public /healthz so a green job cannot lie when the container is up
       # but nginx is not answering.

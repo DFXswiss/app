@@ -190,7 +190,7 @@ test.describe('Compliance area (cases)', () => {
 
     await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Checks', { exact: true })).toBeVisible();
-    await expect(page.getByText(/CH93\s*0076\s*2011\s*6238\s*5295\s*7|CH9300762011623852957/).first()).toBeVisible();
+    await expect(page.getByText(/CH84\s*0000\s*0482\s*9130\s*5771\s*6|CH8400000482913057716/).first()).toBeVisible();
 
     await page
       .getByText('Die Bank-Daten werden:', { exact: true })

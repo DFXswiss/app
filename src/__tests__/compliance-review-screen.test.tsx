@@ -359,7 +359,7 @@ function mockTransaction(overrides: Partial<TransactionInfo> = {}): TransactionI
 function mockBank(status?: string): BankDataInfo {
   return {
     id: 1,
-    iban: 'CH9300762011623852957',
+    iban: 'CH8400000482913057716',
     name: 'Test',
     status,
     approved: false,

@@ -342,14 +342,14 @@ const HINTS = {
 const UNAVAILABLE_HINT = 'We could not check this IBAN at the moment. You can submit your request anyway.';
 
 /** 21 alphanumerics — above the 15-char check threshold in support-issue.screen.tsx. */
-const VALID_NORMALIZED = 'CH9300762011623852957';
-const VALID_FORMATTED = 'CH93 0076 2011 6238 5295 7';
+const VALID_NORMALIZED = 'CH8400000482913057716';
+const VALID_FORMATTED = 'CH84 0000 0482 9130 5771 6';
 /** 13 alphanumerics — below the threshold. */
-const BELOW_THRESHOLD = 'CH93007620116';
+const BELOW_THRESHOLD = 'CH84000004829';
 /** Exactly 14 alphanumerics — one character below ReceiverIbanCheckMinLength (15). */
-const EXACTLY_BELOW_THRESHOLD = 'CH930076201162';
+const EXACTLY_BELOW_THRESHOLD = 'CH840000048291';
 /** Exactly 15 alphanumerics — exactly ReceiverIbanCheckMinLength. */
-const EXACTLY_AT_THRESHOLD = 'CH9300762011623';
+const EXACTLY_AT_THRESHOLD = 'CH8400000482913';
 /**
  * 16 characters including dashes, but only 13 alphanumerics after the same normalization the screen
  * applies (iban?.replace(/[^A-Za-z0-9]/g, '')). Must not cross the threshold via separators.
@@ -523,11 +523,11 @@ describe('SupportIssueScreen receiver IBAN check', () => {
     renderScreen();
     const input = getReceiverIbanInput();
 
-    fireEvent.change(input, { target: { value: 'CH930076201162385295' } });
+    fireEvent.change(input, { target: { value: 'CH840000048291305771' } });
     await act(async () => {
       jest.advanceTimersByTime(200);
     });
-    fireEvent.change(input, { target: { value: 'CH9300762011623852956' } });
+    fireEvent.change(input, { target: { value: 'CH8400000482913057717' } });
     await act(async () => {
       jest.advanceTimersByTime(200);
     });
@@ -555,7 +555,7 @@ describe('SupportIssueScreen receiver IBAN check', () => {
 
     // Same alphanumerics, different separators (dashes instead of spaces) - normalizeIban strips
     // both, so this must not read as a changed value: no new check, and the hint must not flicker.
-    const reformatted = 'CH93-0076-2011-6238-5295-7';
+    const reformatted = 'CH84-0000-0482-9130-5771-6';
     fireEvent.change(input, { target: { value: reformatted } });
     expect(screen.getByText(HINTS[ReceiveIbanStatus.NOT_MATCHED])).toBeInTheDocument();
 
@@ -613,7 +613,7 @@ describe('SupportIssueScreen receiver IBAN check', () => {
 
     renderScreen();
     const input = getReceiverIbanInput();
-    const first = 'CH9300762011623852957';
+    const first = 'CH8400000482913057716';
     const second = 'DE89370400440532013000';
 
     fireEvent.change(input, { target: { value: first } });
@@ -652,7 +652,7 @@ describe('SupportIssueScreen receiver IBAN check', () => {
 
     renderScreen();
     const input = getReceiverIbanInput();
-    const first = 'CH9300762011623852957';
+    const first = 'CH8400000482913057716';
     const second = 'DE89370400440532013000';
 
     fireEvent.change(input, { target: { value: first } });
@@ -686,7 +686,7 @@ describe('SupportIssueScreen receiver IBAN check', () => {
     mockCheckReceiveIban.mockResolvedValue({ status: ReceiveIbanStatus.DFX_IBAN });
     renderScreen();
     const input = getReceiverIbanInput();
-    const first = 'CH9300762011623852957';
+    const first = 'CH8400000482913057716';
     const second = 'DE89370400440532013000';
 
     fireEvent.change(input, { target: { value: first } });

@@ -15,6 +15,7 @@
  *
  * Prerequisites:
  * - TEST_SEED in .env (with Sepolia ETH + USDT for gas and sell)
+ * - TEST_IBAN in .env or the environment (fresh invented Swiss IBAN for this run)
  * - npm run synpress:setup (Chrome 126 + MetaMask installed)
  * - Services running on localhost:3001 (or webServer starts it)
  */
@@ -44,6 +45,10 @@ const METAMASK_PATH = path.join(process.cwd(), '.cache-synpress/metamask-chrome-
 // Credentials from environment
 const WALLET_PASSWORD = 'Tester@1234';
 const TEST_SEED_PHRASE = process.env.TEST_SEED!;
+const TEST_IBAN = process.env.TEST_IBAN;
+if (!TEST_IBAN) {
+  throw new Error('TEST_IBAN environment variable is required. Set it in .env or as environment variable.');
+}
 
 // Sepolia Etherscan API for transaction verification
 const SEPOLIA_ETHERSCAN_API = 'https://api-sepolia.etherscan.io/api';
@@ -781,7 +786,7 @@ test.describe('Sepolia USDT Sell E2E Flow', () => {
     if (!ibanSelected) {
       const ibanInput = appPage.locator('input[placeholder*="IBAN"], input[name*="iban"]').first();
       if (await ibanInput.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await ibanInput.fill('CH9300762011623852957'); // Test IBAN
+        await ibanInput.fill(TEST_IBAN);
         console.log('Entered test IBAN');
         ibanSelected = true;
       }

@@ -57,7 +57,7 @@ function baseInfo() {
     id: 1,
     amount: 100,
     currency: { name: 'CHF' },
-    iban: 'CH9300762011623852957',
+    iban: 'CH8400000482913057716',
     bic: 'YAPECHZ2',
     name: 'Test User',
     street: 'Main',

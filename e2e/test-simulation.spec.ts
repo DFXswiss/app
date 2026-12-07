@@ -42,7 +42,7 @@ test.describe('STG/DEV simulations', () => {
 
     // The sell form shows this confirmation for a wallet the app cannot send from (a session-only login).
     await page.goto(
-      `/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=CH9300762011623852957&lang=en`,
+      `/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=CH8400000482913057716&lang=en`,
     );
     await page.getByRole('button', { name: 'Click here once you have issued the transaction' }).click();
     const simulate = page.getByRole('button', { name: 'Simulate payout' });

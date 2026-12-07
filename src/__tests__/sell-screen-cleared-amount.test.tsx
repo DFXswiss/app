@@ -39,7 +39,7 @@ const usdtPrivate = {
   blockchain: 'Ethereum',
   description: 'Tether',
 };
-const bankAccount = { id: 1, iban: 'CH9300762011623852957', preferredCurrency: { name: 'CHF', sellable: true } };
+const bankAccount = { id: 1, iban: 'CH8400000482913057716', preferredCurrency: { name: 'CHF', sellable: true } };
 const bankAccountAlt = { id: 2, iban: 'DE89370400440532013000', preferredCurrency: { name: 'CHF', sellable: true } };
 let mockAssets = [eth];
 let mockSession: { address: string } | undefined;

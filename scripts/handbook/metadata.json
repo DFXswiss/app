@@ -63,10 +63,6 @@
     "title": "Lightning verkaufen",
     "description": "Sell-Flow für Lightning Network."
   },
-  "sell-lightning-linked": {
-    "title": "Lightning verkaufen (verknüpft)",
-    "description": "Sell-Flow für Lightning mit verknüpftem Wallet-Konto."
-  },
   "sell-ethereum-linked": {
     "title": "Ethereum verkaufen (verknüpft)",
     "description": "Sell-Flow für Ethereum mit verknüpftem Wallet-Konto."

@@ -13,7 +13,7 @@ function baseData(overrides: Partial<Camt053Data> = {}): Camt053Data {
     amount: '100.00',
     currency: 'CHF',
     direction: 'CRDT',
-    accountIban: 'CH9300762011623852957',
+    accountIban: 'CH8400000482913057716',
     accountOwner: 'Account Owner AG',
     accountBank: 'Example Bank',
     name: 'Counterparty Name',
@@ -71,7 +71,7 @@ describe('buildCamt053Xml', () => {
     expect(xml).toContain(
       `<Acct>
                 <Id>
-                    <IBAN>CH9300762011623852957</IBAN>`,
+                    <IBAN>CH8400000482913057716</IBAN>`,
     );
     expect(xml).toContain('<BookgDt>\n                    <Dt>2026-03-10</Dt>\n                </BookgDt>');
     expect(xml).toContain('<ValDt>\n                    <Dt>2026-03-11</Dt>\n                </ValDt>');
@@ -83,7 +83,7 @@ describe('buildCamt053Xml', () => {
     );
     expect(xml).toContain('<Cdtr><Nm>Creditor Owner</Nm></Cdtr>');
     expect(xml).toContain('<DbtrAcct><Id><IBAN>DE89370400440532013000</IBAN></Id></DbtrAcct>');
-    expect(xml).toContain('<CdtrAcct><Id><IBAN>CH9300762011623852957</IBAN></Id></CdtrAcct>');
+    expect(xml).toContain('<CdtrAcct><Id><IBAN>CH8400000482913057716</IBAN></Id></CdtrAcct>');
     expect(xml).toContain(`<AcctSvcrRef>${FROZEN_UUID}</AcctSvcrRef>`);
   });
 
@@ -108,12 +108,12 @@ describe('buildCamt053Xml', () => {
     expect(xml).toContain(
       `<Acct>
                 <Id>
-                    <IBAN>CH9300762011623852957</IBAN>`,
+                    <IBAN>CH8400000482913057716</IBAN>`,
     );
     expect(xml).not.toContain('<PstlAdr>');
     expect(xml).toContain('<Dbtr><Nm>Debtor Owner</Nm></Dbtr>');
     expect(xml).toContain('<Cdtr><Nm>Creditor Corp</Nm></Cdtr>');
-    expect(xml).toContain('<DbtrAcct><Id><IBAN>CH9300762011623852957</IBAN></Id></DbtrAcct>');
+    expect(xml).toContain('<DbtrAcct><Id><IBAN>CH8400000482913057716</IBAN></Id></DbtrAcct>');
     expect(xml).toContain('<CdtrAcct><Id><IBAN>DE89370400440532013000</IBAN></Id></CdtrAcct>');
   });
 
@@ -227,14 +227,14 @@ describe('buildCamt053Xml', () => {
   it('strips whitespace from account and counterparty IBANs', () => {
     const xml = buildCamt053Xml(
       baseData({
-        accountIban: 'CH93 0076 2011 6238 5295 7',
+        accountIban: 'CH84 0000 0482 9130 5771 6',
         iban: 'DE89 3704 0044 0532 0130 00',
       }),
     );
 
-    expect(xml).toContain('<IBAN>CH9300762011623852957</IBAN>');
+    expect(xml).toContain('<IBAN>CH8400000482913057716</IBAN>');
     expect(xml).toContain('<IBAN>DE89370400440532013000</IBAN>');
-    expect(xml).not.toContain('CH93 0076');
+    expect(xml).not.toContain('CH84 0000');
     expect(xml).not.toContain('DE89 3704');
   });
 

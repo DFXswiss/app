@@ -1594,7 +1594,7 @@ test.describe('Full MetaMask Sepolia USDT Sell', () => {
       // Assert 1: Verify we reached the Sell page with Payment Information
       const hasPaymentInfo = finalContent?.includes('Payment Information');
       const hasDepositAddress = finalContent?.includes('0x9858EfFD232B4033E47d90003D41EC34EcaEda94') || finalContent?.includes('Address');
-      const hasIBAN = finalContent?.includes('CH93 0076 2011 6238 5295 7');
+      const hasIBAN = finalContent?.includes('CH84 0000 0482 9130 5771 6');
       const hasExchangeRate = finalContent?.includes('EUR/USDT');
       const hasSepoliaTestnet = finalContent?.includes('Sepolia Testnet');
 

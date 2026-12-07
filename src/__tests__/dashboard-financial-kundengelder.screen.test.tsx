@@ -110,9 +110,9 @@ const EXTRACT: KundengelderExtract = {
   eurRate: 1,
   accounts: [
     {
-      key: 'CH9300762011623852957',
+      key: 'CH8400000482913057716',
       name: 'Test CHF Account',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       currency: 'CHF',
       lines: [
         {
@@ -133,7 +133,7 @@ const EXTRACT: KundengelderExtract = {
       lines: [{ key: 'Checkout', label: 'Checkout', currency: 'EUR', amount: 50, amountChf: 50, count: 2 }],
     },
   ],
-  diffs: [{ key: 'CH9300762011623852957|BuyCrypto after Fee', live: 100, booked: 90, delta: 10 }],
+  diffs: [{ key: 'CH8400000482913057716|BuyCrypto after Fee', live: 100, booked: 90, delta: 10 }],
 };
 
 describe('DashboardFinancialKundengelderScreen', () => {
@@ -344,7 +344,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
   it('renders the booked comparison when a diff has a zero delta', async () => {
     mockGetKundengelderExtract.mockResolvedValue({
       ...EXTRACT,
-      diffs: [{ key: 'CH9300762011623852957|BuyCrypto after Fee', live: 50, booked: 50, delta: 0 }],
+      diffs: [{ key: 'CH8400000482913057716|BuyCrypto after Fee', live: 50, booked: 50, delta: 0 }],
     });
 
     render(<DashboardFinancialKundengelderScreen />);
@@ -354,7 +354,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     if (!diffRow) throw new Error('expected diff row');
     expect(within(diffRow).getByText('Test CHF Account')).toBeInTheDocument();
     expect(within(diffRow).getByText('BuyCrypto after Fee')).toBeInTheDocument();
-    expect(screen.queryByText('CH9300762011623852957|BuyCrypto after Fee')).not.toBeInTheDocument();
+    expect(screen.queryByText('CH8400000482913057716|BuyCrypto after Fee')).not.toBeInTheDocument();
   });
 
   it('year select options include 2022 and the current UTC year', async () => {
@@ -451,9 +451,9 @@ describe('DashboardFinancialKundengelderScreen', () => {
       openingCheck: 'unchecked',
     };
     const buy: KundengelderSheet = {
-      key: 'CH9300762011623852957|CHF',
+      key: 'CH8400000482913057716|CHF',
       name: 'Sample Bank CHF',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       currency: 'CHF',
       soll: [
         { label: 'BuyCrypto Fee', amount: 11, lineKey: 'BuyCrypto Fee' },
@@ -491,7 +491,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
     expect(screen.getByRole('heading', { name: 'Abweichung zur Buchhaltung' })).toBeInTheDocument();
 
     clickLine('Sample Bank CHF', 'BuyCrypto after Fee');
-    expect(currentLocation()).toContain('account=CH9300762011623852957');
+    expect(currentLocation()).toContain('account=CH8400000482913057716');
     expect(currentLocation()).toContain('line=BuyCrypto after Fee');
     expect(screen.queryByText('Keine Buchungen')).not.toBeInTheDocument();
     expect(mockGetKundengelderLines).not.toHaveBeenCalled();
@@ -720,9 +720,9 @@ describe('DashboardFinancialKundengelderScreen', () => {
       control: 0,
     };
     const sampleSheet: KundengelderSheet = {
-      key: 'CH9300762011623852957|CHF',
+      key: 'CH8400000482913057716|CHF',
       name: 'Sample Bank CHF',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       currency: 'CHF',
       soll: [],
       haben: [],
@@ -765,9 +765,9 @@ describe('DashboardFinancialKundengelderScreen', () => {
 
   it('shows a bank without a sheet as a card and a Konto option', async () => {
     const existing: KundengelderSheet = {
-      key: 'CH9300762011623852957|CHF',
+      key: 'CH8400000482913057716|CHF',
       name: 'Sample Bank CHF',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       currency: 'CHF',
       soll: [],
       haben: [],
@@ -950,9 +950,9 @@ describe('DashboardFinancialKundengelderScreen', () => {
 
   it('requests a sheet row line from sollLineKey and from habenLineKey', async () => {
     const sheet: KundengelderSheet = {
-      key: 'CH9300762011623852957|CHF',
+      key: 'CH8400000482913057716|CHF',
       name: 'Sample Bank CHF',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       currency: 'CHF',
       soll: [{ label: 'BuyCrypto after Fee', amount: 90, lineKey: 'BuyCrypto after Fee', date: '2024-12-31' }],
       haben: [{ label: 'Charge', amount: 1, lineKey: 'Charge', date: '2024-12-31' }],
@@ -970,7 +970,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sample Bank CHF' })).toBeInTheDocument();
     clickLine('Sample Bank CHF', 'BuyCrypto after Fee');
-    expect(currentLocation()).toContain('account=CH9300762011623852957');
+    expect(currentLocation()).toContain('account=CH8400000482913057716');
     expect(currentLocation()).toContain('line=BuyCrypto after Fee');
 
     clickLine('Sample Bank CHF', 'Charge');
@@ -1012,7 +1012,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
   });
 
   it('draws an omitted current bank as the same T-account', async () => {
-    const iban = 'CH9300762011623852957';
+    const iban = 'CH8400000482913057716';
     const present: KundengelderSheet = {
       key: `${iban}|CHF`,
       name: 'Sample Bank CHF',
@@ -1422,9 +1422,9 @@ describe('DashboardFinancialKundengelderScreen', () => {
       control: 0,
     };
     const buy: KundengelderSheet = {
-      key: 'CH9300762011623852957|CHF',
+      key: 'CH8400000482913057716|CHF',
       name: 'Sample Bank CHF',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       currency: 'CHF',
       soll: [],
       haben: [],
@@ -1446,7 +1446,7 @@ describe('DashboardFinancialKundengelderScreen', () => {
 });
 
 describe('DashboardFinancialKundengelderLinesScreen', () => {
-  const account = 'CH9300762011623852957';
+  const account = 'CH8400000482913057716';
   const line = 'BuyCrypto after Fee';
 
   beforeEach(() => {

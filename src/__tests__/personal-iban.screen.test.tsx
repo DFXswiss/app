@@ -68,7 +68,7 @@ const MISSING_CURRENCY =
 
 const MOCK_IBAN = {
   id: 1,
-  iban: 'CH9300762011623852957',
+  iban: 'CH8400000482913057716',
   currency: 'CHF',
   active: true,
 };

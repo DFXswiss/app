@@ -248,7 +248,7 @@ function baseEntry(overrides: Partial<UnassignedBankTxFixture> = {}): Unassigned
     creditDebitIndicator: 'CRDT',
     type: 'Pending',
     name: 'Alice Example',
-    iban: 'CH9300762011623852957',
+    iban: 'CH8400000482913057716',
     remittanceInfo: 'Invoice 1',
     bookingDate: '2026-06-12T12:00:00.000Z',
     buyCandidateId: 7,
@@ -353,7 +353,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(screen.getByText(/100\.5\s+EUR/)).toBeInTheDocument();
     expect(screen.getByText('Alice Example')).toBeInTheDocument();
-    expect(screen.getByText('CH9300762011623852957')).toBeInTheDocument();
+    expect(screen.getByText('CH8400000482913057716')).toBeInTheDocument();
     expect(screen.getByText('Pending')).toBeInTheDocument();
     expect(screen.getByRole('table')).toBeInTheDocument();
   });

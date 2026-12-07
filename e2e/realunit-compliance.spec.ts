@@ -233,7 +233,7 @@ const DOSSIER = {
   bankDatas: [
     {
       id: 7401,
-      iban: 'CH93 0076 2011 6238 5295 7',
+      iban: 'CH84 0000 0482 9130 5771 6',
       name: 'ACME Example AG',
       type: 'BankAccount',
       status: 'Active',
@@ -254,7 +254,7 @@ const DOSSIER = {
   buyRoutes: [
     {
       id: 7501,
-      iban: 'CH93 0076 2011 6238 5295 7',
+      iban: 'CH84 0000 0482 9130 5771 6',
       bankUsage: 'ABCD-EFGH-IJKL',
       assetName: 'REALU',
       blockchain: 'Ethereum',
@@ -267,7 +267,7 @@ const DOSSIER = {
   sellRoutes: [
     {
       id: 7601,
-      iban: 'CH93 0076 2011 6238 5295 7',
+      iban: 'CH84 0000 0482 9130 5771 6',
       fiatName: 'CHF',
       depositAddress: '0xdef0000000000000000000000000000000000002',
       depositBlockchains: ['Ethereum'],

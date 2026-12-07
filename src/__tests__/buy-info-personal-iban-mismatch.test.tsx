@@ -208,7 +208,7 @@ const FRICK_FALLBACK_HINT =
 
 const activeChfYapealRow = {
   id: 7,
-  iban: 'CH9300762011623852957',
+  iban: 'CH8400000482913057716',
   currency: 'CHF',
   bank: 'Yapeal',
   active: true,
@@ -587,7 +587,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
       isPersonalIban: false,
       bank: undefined,
       name: 'DFX AG',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
     });
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) =>
       Promise.resolve(request.personalIbanProvider ? rejected : standard),
@@ -607,7 +607,7 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
     expect(mockReceiveFor).toHaveBeenCalledTimes(2);
     expect(mockReceiveFor.mock.calls[1][0]).not.toHaveProperty('personalIbanProvider');
-    expect(screen.getByTestId('payment-info')).toHaveTextContent('CH9300762011623852957');
+    expect(screen.getByTestId('payment-info')).toHaveTextContent('CH8400000482913057716');
     expect(screen.getByTestId('payment-info')).toHaveTextContent('DFX AG');
     expect(screen.getByTestId('payment-info')).not.toHaveTextContent('LI-REJECTED-PERSONAL');
     expect(screen.getByTestId('payment-info')).not.toHaveTextContent('Customer B');

@@ -263,8 +263,8 @@ describe('useCompliance API wrappers', () => {
     await a.search('max müller');
     expect(lastCall()).toEqual({ url: 'support?key=max%20m%C3%BCller', method: 'GET' });
 
-    await a.search('CH93 0076 2011 6238 5295 7');
-    expect(lastCall()).toEqual({ url: 'support?key=CH9300762011623852957', method: 'GET' });
+    await a.search('CH84 0000 0482 9130 5771 6');
+    expect(lastCall()).toEqual({ url: 'support?key=CH8400000482913057716', method: 'GET' });
   });
 
   it('getTaggedUsers encodes the tag in the URL', async () => {

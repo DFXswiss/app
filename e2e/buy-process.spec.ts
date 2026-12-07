@@ -632,7 +632,7 @@ test.describe('Buy Process - UI Flow', () => {
           currency: { id: 3, name: 'GBP' },
           asset: { id: 111, name: 'ETH', uniqueName: 'Ethereum/ETH', blockchain: 'Ethereum', category: 'Public' },
           bic: 'UBSWCHZH80A',
-          iban: 'CH9300762011623852957',
+          iban: 'CH8400000482913057716',
           name: 'DFX AG',
           street: 'Bahnhofstrasse',
           number: '7',
@@ -747,7 +747,7 @@ test.describe('Buy Process - UI Flow', () => {
           currency: { id: 4, name: 'GBP' },
           asset: { id: 111, name: 'ETH', uniqueName: 'Ethereum/ETH', blockchain: 'Ethereum', category: 'Public' },
           bic: 'UBSWCHZH80A',
-          iban: 'CH9300762011623852957',
+          iban: 'CH8400000482913057716',
           name: 'DFX AG',
           street: 'Bahnhofstrasse',
           number: '7',
@@ -925,7 +925,7 @@ test.describe('Buy Process - UI Flow', () => {
           currency: { id: 3, name: 'GBP' },
           asset: { id: 111, name: 'ETH', uniqueName: 'Ethereum/ETH', blockchain: 'Ethereum', category: 'Public' },
           bic: 'UBSWCHZH80A',
-          iban: 'CH9300762011623852957',
+          iban: 'CH8400000482913057716',
           name: 'DFX AG',
           street: 'Bahnhofstrasse',
           number: '7',
@@ -991,7 +991,7 @@ test.describe('Buy Process - UI Flow', () => {
         json: [
           {
             id: 7,
-            iban: 'CH9300762011623852957',
+            iban: 'CH8400000482913057716',
             currency: 'CHF',
             bank: 'Yapeal',
             active: true,
@@ -1047,7 +1047,7 @@ test.describe('Buy Process - UI Flow', () => {
       id: 21,
       bank: 'Yapeal',
       bic: 'YAPECHZ2',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       name: 'Max Muster',
       remittanceInfo: 'DFX-BUY-7',
     };
@@ -1096,7 +1096,7 @@ test.describe('Buy Process - UI Flow', () => {
     const toFrickToggle = paymentDetails.getByRole('button', { name: 'Show Bank Frick IBAN' });
     await expect(toFrickToggle).toBeVisible({ timeout: 15000 });
     await expect.poll(() => receivedProvider).toBe('Yapeal');
-    await expect(paymentDetails.getByText('CH93 0076 2011 6238 5295 7')).toBeVisible();
+    await expect(paymentDetails.getByText('CH84 0000 0482 9130 5771 6')).toBeVisible();
     await expect(paymentDetails.getByText('LI91 0881 0000 2324 013A B')).not.toBeVisible();
     await expect(page).toHaveScreenshot('buy-chf-provider-toggle-yapeal-page.png', {
       fullPage: true,
@@ -1147,7 +1147,7 @@ test.describe('Buy Process - UI Flow', () => {
         json: [
           {
             id: 7,
-            iban: 'CH9300762011623852957',
+            iban: 'CH8400000482913057716',
             currency: 'CHF',
             bank: 'Yapeal',
             active: true,
@@ -1224,7 +1224,7 @@ test.describe('Buy Process - UI Flow', () => {
       currency: { id: 1, name: 'CHF' },
       asset: { id: 111, name: 'ETH', uniqueName: 'Ethereum/ETH', blockchain: 'Ethereum', category: 'Public' },
       bic: 'POFICHBEXXX',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       name: 'DFX AG',
       street: 'Bahnhofstrasse',
       number: '7',
@@ -1305,7 +1305,7 @@ test.describe('Buy Process - UI Flow', () => {
         'The requested personal IBAN is not available for your account. Please switch back or contact support.',
       ),
     ).not.toBeVisible();
-    await expect(page.getByText('CH93 0076 2011 6238 5295 7')).toBeVisible();
+    await expect(page.getByText('CH84 0000 0482 9130 5771 6')).toBeVisible();
   });
 
   test('falls back to the legacy Yapeal IBAN when the automatic Frick request requires KYC', async ({
@@ -1335,7 +1335,7 @@ test.describe('Buy Process - UI Flow', () => {
         json: [
           {
             id: 7,
-            iban: 'CH9300762011623852957',
+            iban: 'CH8400000482913057716',
             currency: 'CHF',
             bank: 'Yapeal',
             active: true,
@@ -1374,7 +1374,7 @@ test.describe('Buy Process - UI Flow', () => {
       asset: { id: 111, name: 'ETH', uniqueName: 'Ethereum/ETH', blockchain: 'Ethereum', category: 'Public' },
       bank: 'Yapeal',
       bic: 'YAPECHZ2',
-      iban: 'CH9300762011623852957',
+      iban: 'CH8400000482913057716',
       name: 'Max Muster',
       street: 'Bahnhofstrasse',
       number: '7',
@@ -1408,7 +1408,7 @@ test.describe('Buy Process - UI Flow', () => {
     await expect(
       page.getByText('Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.'),
     ).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('CH93 0076 2011 6238 5295 7')).toBeVisible();
+    await expect(page.getByText('CH84 0000 0482 9130 5771 6')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete KYC' })).not.toBeVisible();
     await expect(page).toHaveURL(/\/buy(?:\?|$)/);
     await expect(page).toHaveScreenshot('buy-chf-kyc-fallback-page.png', {
