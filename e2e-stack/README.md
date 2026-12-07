@@ -112,16 +112,16 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 Relevant environment variables:
 
-| Variable               | Role                                                                                                                    |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `E2E_API_IMAGE`        | If set, use this pre-built API image instead of building one                                                            |
-| `E2E_API_REPO`         | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                                  |
-| `E2E_WALLET_API_IMAGE` | If set, use this pre-built wallet-api image instead of building one                                                     |
-| `E2E_WALLET_API_REPO`  | Path to a checked-out DFXswiss/wallet-api; default: the commit in `wallet-api.ref`, fetched into `.cache/`              |
-| `E2E_ELECTRS_IMAGE`    | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`)         |
-| `E2E_PORT_API`         | Host port for the API (default `3000`, `/v1/wallet/*` goes to wallet-api) — debugging only                              |
-| `E2E_PORT_FRONTEND`    | Host port for the frontend (default `3001`) — debugging only                                                            |
-| `E2E_WIDGET_URL`       | Internal URL of the widget host (default `http://frontend-widget`)                                                      |
+| Variable               | Role                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `E2E_API_IMAGE`        | If set, use this pre-built API image instead of building one                                                    |
+| `E2E_API_REPO`         | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
+| `E2E_WALLET_API_IMAGE` | If set, use this pre-built wallet-api image instead of building one                                             |
+| `E2E_WALLET_API_REPO`  | Path to a checked-out DFXswiss/wallet-api; default: the commit in `wallet-api.ref`, fetched into `.cache/`      |
+| `E2E_ELECTRS_IMAGE`    | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
+| `E2E_PORT_API`         | Host port for the API (default `3000`, `/v1/wallet/*` goes to wallet-api) — debugging only                      |
+| `E2E_PORT_FRONTEND`    | Host port for the frontend (default `3001`) — debugging only                                                    |
+| `E2E_WIDGET_URL`       | Internal URL of the widget host (default `http://frontend-widget`)                                              |
 
 ## wallet-api
 
