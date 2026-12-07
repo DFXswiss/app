@@ -523,6 +523,17 @@ describe('imported wallets sheet (M-03 part B)', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Something went wrong. Please try again.'));
   });
 
+  it('says so while the addresses of a new import are still being read', async () => {
+    const imports = fakeImports({
+      nextAddress: jest.fn(async () => Promise.reject(Object.assign(new Error('syncing'), { code: 'import-syncing' }))),
+    });
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('This wallet is still being read. Please try again in a moment.'),
+    );
+  });
+
   it('shows the general error when no receive address can be derived', async () => {
     const imports = fakeImports({ nextAddress: jest.fn(async () => Promise.reject(new Error('derive'))) });
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);

@@ -52,6 +52,7 @@ const MESSAGES: Record<string, string> = {
   'import-limit-reached': 'You can add up to {{count}} wallets.',
   'import-unavailable-no-prf': 'This passkey cannot open imported wallets.',
   'import-not-found': 'This wallet is no longer there.',
+  'import-syncing': 'This wallet is still being read. Please try again in a moment.',
   'send-cancelled': 'The payment was not sent.',
   // A payment from an import: wallet-api's and the SDK's refusals before anything was signed.
   InsufficientFunds: 'The amount and the network fee are more than the balance of this wallet.',
