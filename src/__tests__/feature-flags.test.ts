@@ -169,7 +169,8 @@ describe.each(['build.sh', 'build-widget.sh'])('scripts/%s', (script) => {
     return execFileSync('bash', [join(project, 'scripts', script), ...args], {
       cwd: project,
       encoding: 'utf8',
-      env: { PATH: `${join(project, 'bin')}:${process.env.PATH ?? ''}`, HOME: project },
+      // Only these two variables, so no REACT_APP_FEATURE_ENV of the shell reaches the script.
+      env: { PATH: `${join(project, 'bin')}:${process.env.PATH ?? ''}`, HOME: project } as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   }

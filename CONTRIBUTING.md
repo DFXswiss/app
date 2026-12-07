@@ -104,8 +104,9 @@ The feature switches of this app are in `src/config/features/`, one file per env
 `loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the
 switches and reads the file of the environment the build chose. `scripts/build.sh` and `scripts/build-widget.sh`
 choose it with the environment they build for (`dev`, `stg`, `loc`, and `prd` for `prod` or no argument) and pass it
-as `REACT_APP_FEATURE_ENV`; a build without that variable (`npm start`, Jest, the images of the full-stack harness)
-uses `loc.json`. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
+as `REACT_APP_FEATURE_ENV`; a build without that variable (`npm start`, also `npm run start:dev` and
+`npm run start:stg` against a hosted API, Jest, the images of the full-stack harness) uses `loc.json`. Only the
+deployed Develop, Staging and Production builds use `dev.json`, `stg.json` and `prd.json`. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
 than `true` or `false` fails the type check of the build. A missing switch, an unknown switch or another value fails
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. A build whose environment has no file
 stops. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and test a
@@ -134,9 +135,10 @@ decides:
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
 A push to each branch builds and deploys its environment. The flow differs from the rule today: a release goes from
-`develop` to `main` directly, through the automatic release pull request `Release: develop -> main`
-(`.github/workflows/auto-release-pr.yaml`, check `Main only from develop`), which asks a person to approve and merge
-it, and `staging` is a separate branch that is not part of it (see [Staging](#staging)).
+`develop` to `main` directly, through the automatic release pull request `Release: develop -> main` (opened by
+`.github/workflows/auto-release-pr.yaml`; check `Main only from develop` in `.github/workflows/main-from-develop.yml`),
+which asks a person to approve and merge it, and `staging` is a separate branch that is not part of it (see
+[Staging](#staging)).
 
 ## Pull requests
 
