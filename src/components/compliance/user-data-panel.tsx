@@ -8,6 +8,7 @@ import { LimitRequestModal } from 'src/components/compliance/limit-request-modal
 import { OnboardingFeeEditor } from 'src/components/compliance/onboarding-fee-editor';
 import { ReactivateAccount } from 'src/components/compliance/reactivate-account';
 import { RiskStatusEditor } from 'src/components/compliance/risk-status-editor';
+import { OrganizationEditForm } from 'src/components/compliance/organization-edit-form';
 import { UserDataEditForm } from 'src/components/compliance/user-data-edit-form';
 import type { UserDataStatusInfo } from 'src/hooks/account-reactivation.hook';
 import { useClipboard } from 'src/hooks/clipboard.hook';
@@ -18,6 +19,7 @@ import { canMergeAccounts } from 'src/util/account-merge.util';
 import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
 import { canManageOnboardingFee } from 'src/util/onboarding-fee.util';
+import { canEditOrganization } from 'src/util/organization-edit.util';
 import { canManageRiskStatus } from 'src/util/risk-status.util';
 import { editableTextFields } from 'src/util/user-data-edit.util';
 
@@ -258,15 +260,17 @@ export function UserDataPanel({
 }: Readonly<UserDataPanelProps>): JSX.Element {
   const [showLimitRequestModal, setShowLimitRequestModal] = useState(false);
   const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
+  const [organizationFormUserDataId, setOrganizationFormUserDataId] = useState<number>();
   const { session } = useAuthContext();
   const inRouter = useInRouterContext();
   const editFields = editableTextFields(session?.role);
   const mayEditUserData = editFields !== undefined;
 
-  // The form belongs to one account: it must not carry over to another one, or returning to the first
+  // The forms belong to one account: they must not carry over to another one, or returning to the first
   // account would reopen its form.
   useEffect(() => {
     setEditFormUserDataId(undefined);
+    setOrganizationFormUserDataId(undefined);
   }, [userDataId]);
 
   // A reactivation answers with the account's new status row; the box shows it until the screen reloads
@@ -283,6 +287,19 @@ export function UserDataPanel({
       ? { userDataId, reload: onAccountAccessChanged, fields: editFields }
       : undefined;
   const editTarget = editEntryPoint && editEntryPoint.userDataId === editFormUserDataId ? editEntryPoint : undefined;
+  // The organization form follows the same rules, for a linked organization and a role that may edit it.
+  const organizationEditEntryPoint =
+    userDataId !== undefined &&
+    rowIsThisAccount &&
+    onAccountAccessChanged &&
+    userData.organization &&
+    canEditOrganization(session?.role)
+      ? { userDataId, reload: onAccountAccessChanged }
+      : undefined;
+  const organizationEditTarget =
+    organizationEditEntryPoint && organizationEditEntryPoint.userDataId === organizationFormUserDataId
+      ? organizationEditEntryPoint
+      : undefined;
   const current: UserDataDetail =
     rowIsThisAccount && reactivated && reactivated.id === userDataId
       ? { ...userData, status: reactivated.status, deactivationDate: reactivated.deactivationDate }
@@ -329,6 +346,40 @@ export function UserDataPanel({
   ) : (
     display(userData.id)
   );
+
+  let organizationNode: ReactNode;
+  if (!userData.organization) {
+    organizationNode = <div className="px-3 py-2 text-sm text-dfxGray-700">No organization linked.</div>;
+  } else if (organizationEditTarget) {
+    organizationNode = (
+      <OrganizationEditForm
+        userDataId={organizationEditTarget.userDataId}
+        organization={userData.organization}
+        onSaved={() => {
+          setOrganizationFormUserDataId(undefined);
+          organizationEditTarget.reload();
+        }}
+        onCancel={() => setOrganizationFormUserDataId(undefined)}
+      />
+    );
+  } else {
+    organizationNode = (
+      <>
+        <SectionTable rows={organizationRows(userData.organization)} />
+        {organizationEditEntryPoint && (
+          <div className="px-3 py-2">
+            <button
+              type="button"
+              className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors whitespace-nowrap"
+              onClick={() => setOrganizationFormUserDataId(organizationEditEntryPoint.userDataId)}
+            >
+              Edit organization data
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -405,11 +456,7 @@ export function UserDataPanel({
           </CollapsibleSection>
 
           <CollapsibleSection title="Organization Data" initiallyOpen={!!userData.organization}>
-            {userData.organization ? (
-              <SectionTable rows={organizationRows(userData.organization)} />
-            ) : (
-              <div className="px-3 py-2 text-sm text-dfxGray-700">No organization linked.</div>
-            )}
+            {organizationNode}
           </CollapsibleSection>
 
           <CollapsibleSection title="KYC / AML">

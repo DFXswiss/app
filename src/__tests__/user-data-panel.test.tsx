@@ -27,6 +27,12 @@ const mockEditFormProps: {
   onSaved?: () => void;
   onCancel?: () => void;
 } = {};
+const mockOrganizationFormProps: {
+  userDataId?: number;
+  organization?: OrganizationDetail;
+  onSaved?: () => void;
+  onCancel?: () => void;
+} = {};
 const mockRiskStatusProps: {
   userDataId?: number;
   currentRiskStatus?: string;
@@ -140,6 +146,22 @@ jest.mock('src/components/compliance/user-data-edit-form', () => ({
   },
 }));
 
+jest.mock('src/components/compliance/organization-edit-form', () => ({
+  OrganizationEditForm: (props: typeof mockOrganizationFormProps) => {
+    Object.assign(mockOrganizationFormProps, props);
+    return (
+      <div data-testid="organization-edit-form">
+        <button type="button" onClick={() => props.onSaved?.()}>
+          saved organization
+        </button>
+        <button type="button" onClick={() => props.onCancel?.()}>
+          cancel organization
+        </button>
+      </div>
+    );
+  },
+}));
+
 jest.mock('src/components/compliance/risk-status-editor', () => ({
   RiskStatusEditor: (props: typeof mockRiskStatusProps) => {
     Object.assign(mockRiskStatusProps, props);
@@ -170,7 +192,7 @@ jest.mock('src/util/compliance-helpers', () => ({
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { UserDataPanel } from 'src/components/compliance/user-data-panel';
-import type { UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
+import type { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 
 function detail(overrides: Partial<UserDataDetail> = {}): UserDataDetail {
   return {
@@ -216,6 +238,9 @@ describe('UserDataPanel', () => {
       (key) => delete mockOnboardingFeeProps[key as keyof typeof mockOnboardingFeeProps],
     );
     Object.keys(mockEditFormProps).forEach((key) => delete mockEditFormProps[key as keyof typeof mockEditFormProps]);
+    Object.keys(mockOrganizationFormProps).forEach(
+      (key) => delete mockOrganizationFormProps[key as keyof typeof mockOrganizationFormProps],
+    );
     Object.keys(mockRiskStatusProps).forEach(
       (key) => delete mockRiskStatusProps[key as keyof typeof mockRiskStatusProps],
     );
@@ -783,6 +808,142 @@ describe('UserDataPanel', () => {
         <UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={onAccountAccessChanged} />,
       );
       expect(screen.queryByTestId('user-data-edit-form')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('organization data edit', () => {
+    const organization: OrganizationDetail = {
+      id: 5,
+      name: 'DFX AG',
+      street: 'Bahnhofstrasse',
+      country: { symbol: 'CH' },
+    };
+    const withOrganization = (overrides: Partial<UserDataDetail> = {}): UserDataDetail =>
+      detail({ organization, ...overrides });
+    const editButton = () => screen.queryByRole('button', { name: 'Edit organization data' });
+
+    it('offers the edit entry point to Admin', () => {
+      mockSession = { role: 'Admin' };
+      render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+      expect(editButton()).toBeInTheDocument();
+    });
+
+    it.each(['Compliance', 'Support', 'User'])(
+      'hides the entry point from %s, whose request the API refuses',
+      (role) => {
+        mockSession = { role };
+        render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+
+        expect(editButton()).not.toBeInTheDocument();
+      },
+    );
+
+    it('hides the entry point without an organization, a reload handler, a session, the current row or an account id', () => {
+      mockSession = { role: 'Admin' };
+      const { rerender } = render(
+        <UserDataPanel userData={detail()} userDataId={88001} onAccountAccessChanged={jest.fn()} />,
+      );
+      expect(screen.getByText('No organization linked.')).toBeInTheDocument();
+      expect(editButton()).not.toBeInTheDocument();
+
+      rerender(<UserDataPanel userData={withOrganization()} userDataId={88001} />);
+      expect(editButton()).not.toBeInTheDocument();
+
+      mockSession = undefined;
+      rerender(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+      expect(editButton()).not.toBeInTheDocument();
+
+      mockSession = { role: 'Admin' };
+      rerender(
+        <UserDataPanel
+          userData={withOrganization({ id: 88002 })}
+          userDataId={88001}
+          onAccountAccessChanged={jest.fn()}
+        />,
+      );
+      expect(editButton()).not.toBeInTheDocument();
+
+      rerender(<UserDataPanel userData={withOrganization()} onAccountAccessChanged={jest.fn()} />);
+      expect(editButton()).not.toBeInTheDocument();
+    });
+
+    it('opens the form for the current account and its organization and closes it on cancel', () => {
+      const onAccountAccessChanged = jest.fn();
+      mockSession = { role: 'Admin' };
+      render(
+        <UserDataPanel
+          userData={withOrganization()}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit organization data' }));
+
+      expect(screen.getByTestId('organization-edit-form')).toBeInTheDocument();
+      expect(screen.queryByText('Bahnhofstrasse', { exact: false })).not.toBeInTheDocument();
+      expect(editButton()).not.toBeInTheDocument();
+      expect(mockOrganizationFormProps).toMatchObject({ userDataId: 88001, organization });
+      // The personal data section stays as it is.
+      expect(screen.getByRole('button', { name: 'Edit personal data' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'cancel organization' }));
+
+      expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
+      expect(editButton()).toBeInTheDocument();
+      expect(onAccountAccessChanged).not.toHaveBeenCalled();
+    });
+
+    it('closes the form and reloads the account after a clean save', () => {
+      const onAccountAccessChanged = jest.fn();
+      mockSession = { role: 'Admin' };
+      render(
+        <UserDataPanel
+          userData={withOrganization()}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Edit organization data' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'saved organization' }));
+
+      expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
+      expect(editButton()).toBeInTheDocument();
+      expect(onAccountAccessChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reopen the form when returning to an account', () => {
+      mockSession = { role: 'Admin' };
+      const onAccountAccessChanged = jest.fn();
+      const { rerender } = render(
+        <UserDataPanel
+          userData={withOrganization()}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Edit organization data' }));
+      expect(screen.getByTestId('organization-edit-form')).toBeInTheDocument();
+
+      rerender(
+        <UserDataPanel
+          userData={withOrganization({ id: 88002 })}
+          userDataId={88002}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
+
+      rerender(
+        <UserDataPanel
+          userData={withOrganization()}
+          userDataId={88001}
+          onAccountAccessChanged={onAccountAccessChanged}
+        />,
+      );
+      expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
     });
   });
 });

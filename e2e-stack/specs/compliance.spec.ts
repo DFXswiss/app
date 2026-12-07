@@ -746,6 +746,101 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   });
 
+  // Starting state: an organization account with its linked organization row. Customers create both
+  // through the KYC contact-data step; that step is not what these tests are about, so the rows are seeded.
+  async function createOrganizationCustomer(tag: string): Promise<{ userDataId: number; organizationId: number }> {
+    const customer = await createUser({ tag, kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const organizationId = await withDb(async (client) => {
+      const { rows } = await client.query<{ id: number; countryId: number }>(
+        `INSERT INTO organization (name, street, "houseNumber", zip, location, "countryId")
+         SELECT 'E2E Org AG', 'Org Street', '1', '3000', 'Bern', id FROM country WHERE symbol = 'CH'
+         RETURNING id`,
+      );
+      await client.query(`UPDATE user_data SET "accountType" = 'Organization', "organizationId" = $2 WHERE id = $1`, [
+        customer.userDataId,
+        rows[0].id,
+      ]);
+      return rows[0].id;
+    });
+    trackRow('organization', organizationId);
+    return { userDataId: customer.userDataId, organizationId };
+  }
+
+  test('/compliance/user/:id lets Admin edit the organization data and logs the change', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Admin');
+    await ensureStaffKycComplete(userId);
+
+    const customer = await createOrganizationCustomer('cmp-organization-edit');
+    const newName = `E2E Renamed Org ${Date.now()} AG`;
+    const reason = `e2e organization edit ${Date.now()}`;
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+
+    const form = page.getByTestId('organization-edit-form');
+    await expect(form.getByLabel('name', { exact: true })).toHaveValue('E2E Org AG');
+    await form.getByLabel('name', { exact: true }).fill(newName);
+    await form.getByLabel('zip', { exact: true }).fill('3011');
+    await form.getByLabel('Reason', { exact: true }).fill(reason);
+
+    const mutationResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/userData/${customer.userDataId}/operatorMutation`,
+    );
+
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+    expect((await mutationResponsePromise).status()).toBe(200);
+
+    await expect(page.getByRole('button', { name: 'Edit organization data', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(newName, { exact: true })).toBeVisible();
+    await expect(page.getByText('3011 Bern', { exact: true })).toBeVisible();
+
+    // The linked organization row changed in the requested columns only, and the account kept its type.
+    await waitForRow(
+      `SELECT o.id FROM organization o JOIN user_data u ON u."organizationId" = o.id
+         WHERE u.id = $1 AND o.id = $2 AND o.name = $3 AND o.zip = '3011'
+           AND o.street = 'Org Street' AND o.location = 'Bern' AND u."accountType" = 'Organization'`,
+      [customer.userDataId, customer.organizationId, newName],
+      15000,
+    );
+    await waitForRow(
+      `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'ManualLog'
+         AND comment LIKE $2 AND comment LIKE $3 AND comment LIKE $4 AND comment LIKE $5`,
+      [
+        customer.userDataId,
+        '%API UserData operator mutation%',
+        '%Editor: %',
+        `%comment: ${reason}%`,
+        `%"organizationName":"${newName}"%`,
+      ],
+      15000,
+    );
+    await waitForRow(
+      `SELECT id FROM support_log WHERE "userDataId" = $1 AND message LIKE $2 AND message LIKE $3`,
+      [customer.userDataId, 'operatorMutation requested previous=%"organizationName":"E2E Org AG"%', `%${newName}%`],
+      15000,
+    );
+  });
+
+  test('/compliance/user/:id shows Compliance the organization data without an edit entry point', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const customer = await createOrganizationCustomer('cmp-organization-edit-compliance');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Edit personal data', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit organization data', exact: true })).toHaveCount(0);
+  });
+
   test('/compliance/user/:id lets Compliance merge two accounts with a reason and logs it on both', async ({
     page,
   }) => {
