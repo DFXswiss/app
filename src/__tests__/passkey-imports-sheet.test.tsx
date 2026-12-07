@@ -25,6 +25,9 @@ jest.mock('@dfx.swiss/wallet', () => ({
     if (unknown >= 0) fail('mnemonic-unknown-word', unknown);
     if (words.every((word) => word === 'abandon')) fail('mnemonic-checksum');
     if (words[0] === 'electrum') fail('mnemonic-electrum');
+    if (words[0] === 'noindex') fail('mnemonic-unknown-word');
+    if (words[0] === 'strange') fail('mnemonic-strange');
+    if (words[0] === 'nocode') throw new Error('plain');
     return { mnemonic: words.join(' '), language: 'english', wordCount: words.length, electrumLike: words[1] === 'zoo' };
   },
 }));
@@ -252,6 +255,92 @@ describe('imported wallets sheet (M-03 part B)', () => {
     fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
     expect(imports.preview).toHaveBeenCalled();
     expect(screen.queryByText('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')).toBeNull();
+  });
+
+  it('falls back to a general hint for a word check without a known code or word number', async () => {
+    render(<PasskeyImportsSheet session={session(fakeImports())} onClose={jest.fn()} />);
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Add existing wallet'));
+    const words = screen.getByLabelText('Recovery words');
+    for (const first of ['noindex', 'strange', 'nocode']) {
+      fireEvent.change(words, { target: { value: `${first} ${'abandon '.repeat(11)}` } });
+      expect(screen.getByText('Check the recovery words.')).toBeTruthy();
+    }
+  });
+
+  it('shows dots until the balances arrive, and says when there is no history', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const imports = fakeImports({
+      account: jest.fn(
+        (_id: string, type?: string) =>
+          new Promise((resolve) => {
+            if (type === 'pkh') finish = resolve;
+            else resolve({ balance: { total: 0 }, history: [] });
+          }),
+      ),
+    });
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    await screen.findByText('Back');
+    expect(screen.getAllByText('…')).toHaveLength(4);
+    await act(async () => finish({ balance: { total: 0 }, history: [] }));
+    expect(await screen.findByText('No transactions yet.')).toBeTruthy();
+    expect(screen.queryByText(/cannot be sent from this app yet. To move them/)).toBeNull();
+  });
+
+  it('drops late answers after the sheet closed', async () => {
+    const late = <T,>() => {
+      let settle: { resolve: (value: T) => void; reject: (error: unknown) => void } = {
+        resolve: () => undefined,
+        reject: () => undefined,
+      };
+      const promise = new Promise<T>((resolve, reject) => (settle = { resolve, reject }));
+      return { promise, ...settle };
+    };
+
+    // The list answers after the sheet closed, once with a list and once with a failure.
+    for (const outcome of ['resolve', 'reject'] as const) {
+      const list = late<ImportedWalletEntry[]>();
+      const view = render(
+        <PasskeyImportsSheet session={session(fakeImports({ list: jest.fn(() => list.promise) }))} onClose={jest.fn()} />,
+      );
+      view.unmount();
+      await act(async () => (outcome === 'resolve' ? list.resolve([]) : list.reject(new Error('late'))));
+    }
+
+    // Adding answers after the sheet closed.
+    const added = late<unknown>();
+    const adding = fakeImports({ add: jest.fn(() => added.promise) });
+    const addView = render(<PasskeyImportsSheet session={session(adding)} onClose={jest.fn()} />);
+    await screen.findByText('Savings');
+    fireEvent.click(screen.getByText('Add existing wallet'));
+    fireEvent.change(screen.getByLabelText('Recovery words'), { target: { value: ABANDON } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Late' } });
+    fireEvent.click(screen.getByText('Add'));
+    addView.unmount();
+    await act(async () => added.resolve(undefined));
+    expect(adding.list).toHaveBeenCalledTimes(1);
+
+    // Opening answers after the screen closed: with the wallet, with a failure, and with the balances.
+    for (const stage of ['open', 'open-fails', 'account'] as const) {
+      const opening = late<unknown>();
+      const balance = late<unknown>();
+      const imports = fakeImports(
+        stage === 'account'
+          ? { account: jest.fn(() => balance.promise) }
+          : { open: jest.fn(() => opening.promise) },
+      );
+      const view = render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+      fireEvent.click(await screen.findByText('Savings'));
+      if (stage === 'account') await screen.findByText('Back');
+      view.unmount();
+      await act(async () => {
+        if (stage === 'open') opening.resolve({ id: 'one', name: 'Savings', keys: {}, accounts: [], wipe: jest.fn() });
+        else if (stage === 'open-fails') opening.reject(new Error('late'));
+        else balance.resolve({ balance: { total: 1 }, history: [] });
+      });
+      if (stage === 'open') expect(imports.account).not.toHaveBeenCalled();
+    }
   });
 
   it('never writes words, passphrase or name to web storage', async () => {

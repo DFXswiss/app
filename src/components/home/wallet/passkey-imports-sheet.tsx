@@ -245,7 +245,8 @@ function AddImport(props: {
           : t(MESSAGES[code ?? ''] ?? 'Check the recovery words.'),
     };
   }
-  const lastWord = words.endsWith(' ') ? '' : (words.trim().split(/\s+/).pop() ?? '');
+  const typed = words.trim().split(/\s+/);
+  const lastWord = words.endsWith(' ') ? '' : typed[typed.length - 1];
   const suggestions = !check.ok && lastWord.length >= 2 ? suggestBip39Words(lastWord, undefined, 4) : [];
   let preview: string | undefined;
   if (check.ok) {
@@ -460,12 +461,14 @@ function ImportDetail(props: {
 
   const send = () =>
     act(async () => {
-      if (!opened || !imports) return;
-      const sender = createWalletClient().importSend(session, opened);
+      // The send button exists only once the wallet is open, and this screen only with imports.
+      const wallet = opened as OpenedImportedWallet;
+      const source = imports as NonNullable<typeof imports>;
+      const sender = createWalletClient().importSend(session, wallet);
       const result = await sender.send(
         {
-          addresses: await imports.spendableAddresses(opened),
-          changeAddress: await imports.nextAddress(opened, 1),
+          addresses: await source.spendableAddresses(wallet),
+          changeAddress: await source.nextAddress(wallet, 1),
           destination: destination.trim(),
           amount: btcToSats(amount) as number,
           feeRate: 'normal',
