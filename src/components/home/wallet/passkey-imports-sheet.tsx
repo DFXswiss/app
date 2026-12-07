@@ -647,7 +647,8 @@ function ImportDetail(props: {
 
   // Marks the payment as being sent for every screen of this wallet; the returned function ends that mark.
   const sending = (shown: Review): (() => void) => {
-    let settle: () => void = () => undefined;
+    // The executor runs at once, so settle is set before it is returned.
+    let settle!: () => void;
     const settled = new Promise<void>((resolve) => (settle = resolve));
     record({ kind: 'sending', review: shown, settled });
     return settle;

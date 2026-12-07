@@ -517,6 +517,28 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('Try again')).toBeTruthy();
   });
 
+  it('offers a new payment on the next screen when a followed payment fails before it was submitted', async () => {
+    const gate = later<{ txid: string }>();
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      return gate.promise;
+    });
+    const imports = fakeImports();
+    const first = await openSavings(imports);
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    first.unmount();
+    render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('Savings'));
+    expect(await screen.findByText('Sending…')).toBeTruthy();
+    // A failure that is no submit failure records nothing: nothing was sent, a new payment is possible.
+    await act(async () => gate.reject(new Error('sign')));
+    expect(screen.queryByText('Sending…')).toBeNull();
+    expect(screen.getByText('Review payment')).toBeTruthy();
+  });
+
   it('keeps a payment with an unknown outcome when the screen closes and shows it again, never a new send', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
@@ -553,12 +575,14 @@ describe('imported wallets sheet (M-03 part B)', () => {
     });
     await openSavings(fakeImports());
     fireEvent.click(screen.getByText('Remove wallet'));
-    expect(screen.getAllByText('Remove wallet')).toHaveLength(2);
+    const question = 'To add this wallet again later, you need its recovery words. Remove it now?';
+    expect(screen.getByText(question)).toBeTruthy();
     await reviewPayment();
     await act(async () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.queryByText(question)).toBeNull();
     const remove = screen.getAllByText('Remove wallet');
     expect(remove).toHaveLength(1);
     expect((remove[0] as HTMLButtonElement).disabled).toBe(true);
