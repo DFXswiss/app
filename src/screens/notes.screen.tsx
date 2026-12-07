@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { NoteComposer } from 'src/components/compliance/note-composer';
 import { NoteList } from 'src/components/compliance/note-list';

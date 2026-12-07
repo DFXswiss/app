@@ -1,6 +1,5 @@
 import { ErrorHint } from 'src/components/error-hint';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
-import type { JSX } from 'react';
 
 export const STAFF_NAME_MISSING = 'Staff identification requires a verified name on this account.';
 

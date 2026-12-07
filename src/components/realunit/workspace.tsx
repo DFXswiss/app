@@ -1,6 +1,5 @@
 import { Outlet } from 'react-router-dom';
 import { RealunitSectionNav } from './section-nav';
-import type { JSX } from 'react';
 
 export function RealunitWorkspace(): JSX.Element {
   return (

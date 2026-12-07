@@ -6,7 +6,7 @@ import {
   StyledButtonWidth,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { useSettingsContext } from 'src/contexts/settings.context';

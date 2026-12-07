@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, type JSX } from 'react';
+import { useEffect } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { useRealunitContext } from 'src/contexts/realunit.context';

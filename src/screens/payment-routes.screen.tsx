@@ -34,13 +34,15 @@ import {
   StyledDataTableExpandableRow,
   StyledDataTableRow,
   StyledDateAndTimePicker,
+  StyledDropdown,
+  StyledDropdownMultiChoice,
   StyledHorizontalStack,
   StyledIconButton,
   StyledInput,
   StyledLoadingSpinner,
+  StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown, StyledDropdownMultiChoice, StyledSearchDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
@@ -252,21 +254,21 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const title = updateGlobalConfig
     ? 'Default configuration'
     : showPaymentLinkForm
-    ? `Payment Link: ${translate('screens/payment', PaymentLinkFormStepToTitle[showPaymentLinkForm.step])}`
-    : deleteRoute
-    ? 'Delete payment route?'
-    : 'Payment routes';
+      ? `Payment Link: ${translate('screens/payment', PaymentLinkFormStepToTitle[showPaymentLinkForm.step])}`
+      : deleteRoute
+        ? 'Delete payment route?'
+        : 'Payment routes';
 
   const onBack = updateGlobalConfig
     ? () => setUpdateGlobalConfig(false)
     : showPaymentLinkForm
-    ? () =>
-        setShowPaymentLinkForm((prev) =>
-          prev && prev.step > 0 && !prev.paymentLinkId ? { ...prev, step: prev.step - 1 } : undefined,
-        )
-    : deleteRoute
-    ? () => setDeleteRoute(undefined)
-    : undefined;
+      ? () =>
+          setShowPaymentLinkForm((prev) =>
+            prev && prev.step > 0 && !prev.paymentLinkId ? { ...prev, step: prev.step - 1 } : undefined,
+          )
+      : deleteRoute
+        ? () => setDeleteRoute(undefined)
+        : undefined;
 
   useLayoutOptions({ title: translate('screens/payment', title), onBack, textStart: true });
 
@@ -1124,20 +1126,20 @@ function PaymentLinkForm({
   const naString = translate('screens/payment', 'N/A');
   const hasRecipientData = Boolean(
     data.recipientName ||
-      data.recipientStreet ||
-      data.recipientHouseNumber ||
-      data.recipientZip ||
-      data.recipientCity ||
-      data.recipientCountry ||
-      data.recipientPhone ||
-      data.recipientEmail ||
-      data.recipientWebsite,
+    data.recipientStreet ||
+    data.recipientHouseNumber ||
+    data.recipientZip ||
+    data.recipientCity ||
+    data.recipientCountry ||
+    data.recipientPhone ||
+    data.recipientEmail ||
+    data.recipientWebsite,
   );
   const hasPaymentData = Boolean(
     data.paymentMode &&
-      data.paymentAmount !== undefined &&
-      data.paymentExternalId !== undefined &&
-      data.paymentExpiryDate,
+    data.paymentAmount !== undefined &&
+    data.paymentExternalId !== undefined &&
+    data.paymentExpiryDate,
   );
 
   const skipRecipientData = Boolean(!hasRecipientData && step === PaymentLinkFormStep.RECIPIENT);

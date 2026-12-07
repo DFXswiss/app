@@ -11,7 +11,7 @@ import {
   StyledHorizontalStack,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { useWindowContext } from 'src/contexts/window.context';
 import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useSettingsContext } from '../../contexts/settings.context';

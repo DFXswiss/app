@@ -2,7 +2,6 @@ import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { appOrigin } from '../../util/app-origin';
 import { WALLET_ROOT } from './wallet/passkey-wallet-routes';
-import type { JSX } from 'react';
 
 export const PASSKEY_FRAMED_BODY =
   'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.';

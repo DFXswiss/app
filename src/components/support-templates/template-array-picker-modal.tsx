@@ -1,7 +1,6 @@
 import { TransactionInfo } from 'src/hooks/compliance.hook';
 import { Modal } from 'src/components/modal';
 import { formatDateTime } from 'src/util/compliance-helpers';
-import type { JSX } from 'react';
 
 interface Props {
   isOpen: boolean;

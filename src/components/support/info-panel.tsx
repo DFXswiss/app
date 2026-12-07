@@ -1,4 +1,4 @@
-import { useRef, type JSX } from 'react';
+import { useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CustomerAuthor } from 'src/hooks/support-dashboard.hook';
 import { formatDateTime } from 'src/util/compliance-helpers';

@@ -9,7 +9,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import BigNumber from 'bignumber.js';
-import { ReactNode, type JSX } from 'react';
+import { ReactNode } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { ReactComponent as PathArrow } from '../static/assets/path-arrow.svg';

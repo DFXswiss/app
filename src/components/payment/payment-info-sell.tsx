@@ -13,7 +13,7 @@ import {
   StyledTabContainer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useBlockchain } from 'src/hooks/blockchain.hook';

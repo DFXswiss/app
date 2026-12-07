@@ -18,7 +18,7 @@ import {
   StyledSpacer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import React, { useState, type JSX } from 'react';
+import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../../contexts/settings.context';

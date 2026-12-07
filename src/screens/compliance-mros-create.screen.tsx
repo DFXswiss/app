@@ -4,11 +4,11 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
+  StyledDropdown,
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../components/react19-dropdowns';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';

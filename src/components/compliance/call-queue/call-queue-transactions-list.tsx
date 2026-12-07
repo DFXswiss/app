@@ -1,4 +1,4 @@
-import { useMemo, useState, type JSX } from 'react';
+import { useMemo, useState } from 'react';
 import { TransactionInfo } from 'src/hooks/compliance.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
 

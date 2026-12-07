@@ -1,7 +1,7 @@
 import type { SimulateBankPayment } from '@dfx.swiss/core';
 import { Buy, Sell, useBuy, useSell } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonColor, StyledButtonWidth } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { isTestNetwork } from '../../util/test-network';
 

@@ -1,5 +1,5 @@
 import type { ApiError } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import type { UserDataDetail } from 'src/hooks/compliance.hook';
 import { useCompliance } from 'src/hooks/compliance.hook';

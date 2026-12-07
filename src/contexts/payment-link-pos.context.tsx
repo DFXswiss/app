@@ -1,5 +1,5 @@
 import { ApiError, PaymentLink, PaymentLinkPaymentStatus, useApi } from '@dfx.swiss/react';
-import { createContext, useCallback, useContext, useEffect, useState, type JSX } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ExtendedPaymentLinkStatus,

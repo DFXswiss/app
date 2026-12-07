@@ -18,7 +18,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import React, { useEffect, useMemo, useState, type JSX } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Urls } from 'src/config/urls';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useOrderUIContext } from 'src/contexts/order-ui.context';

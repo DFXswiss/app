@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
 import { formatDateTime, formatDateTimeShort, statusBadge } from 'src/util/compliance-helpers';

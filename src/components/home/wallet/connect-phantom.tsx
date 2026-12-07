@@ -12,7 +12,6 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletType } from '../../../contexts/wallet.context';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
-import type { JSX } from 'react';
 
 export default function ConnectPhantom(props: Readonly<ConnectProps>): JSX.Element {
   const { isInstalled, connect, signMessage } = usePhantom();

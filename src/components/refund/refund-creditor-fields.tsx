@@ -1,6 +1,5 @@
-import { StyledHorizontalStack, StyledInput } from '@dfx.swiss/react-components';
-import { StyledSearchDropdown } from '../react19-dropdowns';
-import { MutableRefObject, type JSX } from 'react';
+import { StyledHorizontalStack, StyledInput, StyledSearchDropdown } from '@dfx.swiss/react-components';
+import { MutableRefObject } from 'react';
 import { Control, FieldError } from 'react-hook-form';
 import { useSettingsContext } from 'src/contexts/settings.context';
 

@@ -1,5 +1,5 @@
 import { useAuthContext } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { type AccountAccessInfo, useAccountAccess } from 'src/hooks/account-access.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';

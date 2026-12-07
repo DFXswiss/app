@@ -18,12 +18,13 @@ import {
   SpinnerSize,
   StyledButton,
   StyledButtonWidth,
+  StyledDropdown,
+  StyledDropdownMultiChoice,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown, StyledDropdownMultiChoice } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import ActionableList from 'src/components/actionable-list';
@@ -72,7 +73,7 @@ const OverlayHeader: { [key in OverlayType]: string } = {
 
 function useSavedFlash(): [boolean, () => void] {
   const [visible, setVisible] = useState(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>();
 
   useEffect(() => {
     return () => {

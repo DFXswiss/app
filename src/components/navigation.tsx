@@ -10,15 +10,7 @@ import {
   StyledButtonWidth,
   StyledLink,
 } from '@dfx.swiss/react-components';
-import {
-  forwardRef,
-  MouseEventHandler,
-  PropsWithChildren,
-  SetStateAction,
-  useLayoutEffect,
-  useRef,
-  type JSX,
-} from 'react';
+import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
 import { Urls } from '../config/urls';

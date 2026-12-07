@@ -1,4 +1,3 @@
-import type { JSX } from 'react';
 // The white DFX mark of the passkey wallet card. The gradient and clip ids carry a prefix so two logos on
 // one page do not share the same ids.
 export default function PasskeyDfxLogo({ className, idPrefix }: { className: string; idPrefix: string }): JSX.Element {

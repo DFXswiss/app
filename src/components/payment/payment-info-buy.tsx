@@ -11,7 +11,7 @@ import {
   StyledTabContainer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { getOfferableCollectionIban, toCollectionIbanGiroCode } from '../../util/personal-iban';

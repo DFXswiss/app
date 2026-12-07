@@ -5,12 +5,12 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
+  StyledDropdown,
   StyledInput,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../components/react19-dropdowns';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';

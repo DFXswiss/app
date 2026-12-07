@@ -8,7 +8,7 @@ import {
   StyledButtonWidth,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import { useSettingsContext } from '../../contexts/settings.context';
 

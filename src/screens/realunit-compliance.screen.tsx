@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
@@ -36,10 +36,10 @@ export default function RealunitComplianceScreen(): JSX.Element {
   const [batch, setBatch] = useState<RealUnitNameCheckBatchDto>();
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>();
   const [isConfirming, setIsConfirming] = useState(false);
-  const lastSearchKeyRef = useRef<string | undefined>(undefined);
+  const lastSearchKeyRef = useRef<string | undefined>();
   const listRequestedRef = useRef(false);
   const listLoadGenerationRef = useRef(0);
-  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const pollRef = useRef<ReturnType<typeof setInterval>>();
   const pollInFlightRef = useRef(false);
   const pollGenerationRef = useRef(0);
 

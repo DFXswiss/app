@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { KycFileYearlyStats, useCompliance } from 'src/hooks/compliance.hook';

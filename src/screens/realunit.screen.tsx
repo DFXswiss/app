@@ -1,5 +1,5 @@
 import { CopyButton, IconColor, SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef } from 'react';
 import { CopyableAddress } from 'src/components/realunit/copyable-address';
 import { PayoutsPanel } from 'src/components/realunit/payouts-panel';
 import { useRealunitContext } from 'src/contexts/realunit.context';

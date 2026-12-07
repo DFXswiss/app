@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState } from 'react';
 import { TEMPLATE_NAME_MAX_LENGTH, TemplateContents, useTemplates } from 'src/hooks/support-templates.hook';
 import { BilingualContentEditor, BilingualContentEditorHandle } from './bilingual-content-editor';
 import { CharRemainingHint } from './char-remaining-hint';

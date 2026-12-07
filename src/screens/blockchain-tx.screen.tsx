@@ -8,14 +8,14 @@ import {
   StyledButtonWidth,
   StyledDataTable,
   StyledDataTableRow,
+  StyledDropdown,
   StyledFileUpload,
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { JsonRpcProvider, TransactionResponse } from 'ethers';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';

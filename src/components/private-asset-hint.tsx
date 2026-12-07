@@ -1,6 +1,6 @@
 import { Asset } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonWidth, StyledLink, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { Trans } from 'react-i18next';
 import { useSettingsContext } from '../contexts/settings.context';
 

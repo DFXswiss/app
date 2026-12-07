@@ -59,15 +59,17 @@ import {
   StyledButtonWidth,
   StyledCheckboxRow,
   StyledCollapsible,
+  StyledDropdown,
+  StyledDropdownMultiChoice,
   StyledFileUpload,
   StyledHorizontalStack,
   StyledIconButton,
   StyledInput,
   StyledLink,
   StyledLoadingSpinner,
+  StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown, StyledDropdownMultiChoice, StyledSearchDropdown } from '../components/react19-dropdowns';
 import SumsubWebSdk from '@sumsub/websdk-react';
 import { ReactNode, RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import { isMobile } from 'react-device-detect';

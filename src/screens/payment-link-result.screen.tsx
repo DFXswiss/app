@@ -1,6 +1,6 @@
 import { PaymentLinkPaymentStatus } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PaymentStatusTile from 'src/components/pl/payment-status-tile';
 import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.context';

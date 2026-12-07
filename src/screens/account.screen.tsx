@@ -27,14 +27,14 @@ import {
   StyledDataTable,
   StyledDataTableExpandableRow,
   StyledDataTableRow,
+  StyledDropdown,
   StyledIconButton,
   StyledInput,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RecommendationsSection } from 'src/components/account/recommendations-section';
 import { KycStatus } from 'src/components/kyc-status';

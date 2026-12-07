@@ -29,6 +29,7 @@ import {
   StyledDataTable,
   StyledDataTableExpandableRow,
   StyledDataTableRow,
+  StyledDropdown,
   StyledHorizontalStack,
   StyledIconButton,
   StyledInfoText,
@@ -38,9 +39,8 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../components/react19-dropdowns';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { LazyLoadImage } from 'react-lazy-load-image-component';
 import 'react-lazy-load-image-component/src/effects/opacity.css';

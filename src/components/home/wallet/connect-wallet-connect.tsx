@@ -8,7 +8,7 @@ import {
   StyledSearchInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { WalletType } from 'src/contexts/wallet.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useResizeObserver } from '../../../hooks/resize-observer.hook';

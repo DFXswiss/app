@@ -1,15 +1,6 @@
 import { Blockchain, useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { DfxIcon, IconVariant, SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import {
-  Fragment,
-  PropsWithChildren,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type JSX,
-} from 'react';
+import { Fragment, PropsWithChildren, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
@@ -132,9 +123,9 @@ function HomeScreenContent(): JSX.Element {
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   const [pages, setPages] = useState(new Stack<Page>());
-  const connectToRef = useRef<Wallet | undefined>(undefined);
+  const connectToRef = useRef<Wallet>();
   const previousLogin = useRef(isLoggedIn);
-  const closedPasskey = useRef<typeof openPasskey | undefined>(undefined);
+  const closedPasskey = useRef<typeof openPasskey>();
   // A DFX sign-in completed while this wallet page was shown (for example the mail login switched to from
   // the form). It closes the form; a DFX session that already existed when the page opened does not.
   const signedInHere = useRef(false);

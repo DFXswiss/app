@@ -8,7 +8,7 @@ import {
   StyledDataTableRow,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 
 interface Item {

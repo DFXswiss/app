@@ -4,11 +4,11 @@ import {
   SpinnerSize,
   StyledButton,
   StyledButtonWidth,
+  StyledDropdown,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../../react19-dropdowns';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConnectProps } from 'src/components/home/connect-shared';
@@ -49,7 +49,7 @@ export default function ConnectAddress({ onLogin, onCancel }: ConnectProps): JSX
   const [error, setError] = useState<string>();
   const [switchError, setSwitchError] = useState<{ message: string; isRejection: boolean }>();
   useReportDisplayedError(switchError?.isRejection ? switchError.message : undefined, KnownRejectionType);
-  const attemptedAddress = useRef<string | undefined>(undefined);
+  const attemptedAddress = useRef<string>();
 
   const isCustodySignup = !hasAddress && CustodyAssets.includes(assetOut ?? '');
 

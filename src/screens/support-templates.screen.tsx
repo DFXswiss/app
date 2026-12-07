@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { MdClose } from 'react-icons/md';
 import { TemplateComposer } from 'src/components/support-templates/template-composer';
 import { TemplateList } from 'src/components/support-templates/template-list';

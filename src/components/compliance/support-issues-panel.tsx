@@ -1,7 +1,6 @@
 import { NavigateFunction } from 'react-router-dom';
 import { SupportIssueInfo } from 'src/hooks/compliance.hook';
 import { formatDate, statusBadge } from 'src/util/compliance-helpers';
-import type { JSX } from 'react';
 
 interface SupportIssuesPanelProps {
   supportIssues: SupportIssueInfo[];

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import type { UserInfo } from 'src/hooks/compliance.hook';
 import { useOnboardingFee } from 'src/hooks/onboarding-fee.hook';

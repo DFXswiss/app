@@ -7,7 +7,7 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectError } from '../connect-shared';

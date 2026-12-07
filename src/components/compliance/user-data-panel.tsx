@@ -1,5 +1,5 @@
 import { useAuthContext } from '@dfx.swiss/react';
-import { ReactNode, useEffect, useState, type JSX } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { useInRouterContext } from 'react-router-dom';
 import { AccountAccessToggles } from 'src/components/compliance/account-access-toggles';
 import { AccountMergeEditor } from 'src/components/compliance/account-merge-editor';

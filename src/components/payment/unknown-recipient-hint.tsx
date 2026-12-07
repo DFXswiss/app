@@ -1,4 +1,3 @@
-import type { JSX } from 'react';
 import { StyledLink } from '@dfx.swiss/react-components';
 import { Trans } from 'react-i18next';
 import { url } from 'src/util/utils';

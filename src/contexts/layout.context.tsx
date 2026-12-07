@@ -1,4 +1,4 @@
-import { createContext, MutableRefObject, PropsWithChildren, useContext, type JSX } from 'react';
+import { createContext, MutableRefObject, PropsWithChildren, useContext } from 'react';
 
 interface LayoutContextInterface {
   modalRootRef: MutableRefObject<HTMLDivElement | null>;

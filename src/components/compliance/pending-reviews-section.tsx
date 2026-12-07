@@ -1,5 +1,5 @@
 import { PendingReviewItem, PendingReviewStatus, PendingReviewSummaryEntry, PendingReviewType } from '@dfx.swiss/react';
-import { Fragment, useState, type JSX } from 'react';
+import { Fragment, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';

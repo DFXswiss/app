@@ -1,5 +1,4 @@
 import { IpLogInfo } from 'src/hooks/compliance.hook';
-import type { JSX } from 'react';
 
 interface Props {
   ipLogs: IpLogInfo[];

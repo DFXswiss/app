@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, type JSX } from 'react';
+import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useIframe } from '../hooks/iframe.hook';
 import { useNavigation } from '../hooks/navigation.hook';

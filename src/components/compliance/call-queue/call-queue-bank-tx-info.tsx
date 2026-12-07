@@ -1,4 +1,4 @@
-import { useMemo, type JSX } from 'react';
+import { useMemo } from 'react';
 import { BankTxInfo } from 'src/hooks/compliance.hook';
 
 interface Props {

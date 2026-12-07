@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { QrCopy } from 'src/components/payment/qr-code';
 import { RealunitBuyLimitPanel } from 'src/components/realunit/buy-limit-panel';

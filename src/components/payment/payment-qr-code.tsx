@@ -6,7 +6,7 @@ import {
   StyledInfoText,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { RiExternalLinkFill } from 'react-icons/ri';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';

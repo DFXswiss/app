@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { NoteComposer } from 'src/components/compliance/note-composer';
 
 export interface TicketNoteDraft {

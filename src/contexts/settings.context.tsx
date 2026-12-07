@@ -15,7 +15,7 @@ import {
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useStore } from '../hooks/store.hook';
@@ -119,7 +119,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [store, setStore] = useState<Record<string, any>>({});
   const [processingKycData, setProcessingKycData] = useState(true);
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
-  const submittedMail = useRef<string | undefined>(undefined);
+  const submittedMail = useRef<string>();
 
   const availableLanguages = useMemo(
     () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],

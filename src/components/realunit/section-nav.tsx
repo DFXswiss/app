@@ -1,7 +1,6 @@
 import { useAuthContext, UserRole } from '@dfx.swiss/react';
 import { NavLink } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import type { JSX } from 'react';
 
 const WIDE_ROLES = [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE];
 // Same set as REALUNIT_QUOTES_ROLES. Not imported from the guard hook: that hook

@@ -1,7 +1,6 @@
 import { FundOrigin, InvestmentDate, Limit } from '@dfx.swiss/react';
-import { StyledFileUpload, StyledInput } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../react19-dropdowns';
-import { MutableRefObject, type JSX } from 'react';
+import { StyledDropdown, StyledFileUpload, StyledInput } from '@dfx.swiss/react-components';
+import { MutableRefObject } from 'react';
 import { Control, FieldError } from 'react-hook-form';
 import { DateLabels, LimitLabels, OriginFutureLabels, OriginNowLabels } from 'src/config/labels';
 import { useSettingsContext } from 'src/contexts/settings.context';

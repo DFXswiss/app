@@ -1,4 +1,4 @@
-import { lazy, type JSX } from 'react';
+import { lazy } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';

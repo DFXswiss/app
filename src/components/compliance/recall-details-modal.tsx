@@ -3,7 +3,6 @@ import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RecallInfo } from 'src/hooks/compliance.hook';
 import { RecallDetails } from './recall-details';
-import type { JSX } from 'react';
 
 interface RecallDetailsModalProps {
   readonly isOpen: boolean;

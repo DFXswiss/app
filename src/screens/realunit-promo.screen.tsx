@@ -4,7 +4,6 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCodeKind } from 'src/dto/realunit-referral.dto';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import type { JSX } from 'react';
 
 export default function RealunitPromoScreen(): JSX.Element {
   useRealunitGuard();

@@ -4,7 +4,6 @@ import { KycStepInfo } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { hasScorechainHighRisk, scorechainHighlightValue } from 'src/util/scorechain.util';
 import { formatSwissDate, formatSwissDateTimeWithSeconds } from 'src/util/utils';
-import type { JSX } from 'react';
 
 export function DetailRow({
   label,

@@ -1,6 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { CustodyOrderListEntry } from 'src/dto/order.dto';
 import { CustodyOrderStatus, CustodyOrderType } from 'src/dto/order.dto';

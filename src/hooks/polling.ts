@@ -3,9 +3,9 @@ import { fetchJson } from 'src/util/utils';
 
 export function usePolling({ timeInterval = 3 * 1000 }: { timeInterval?: number } = {}) {
   const [isPolling, setIsPolling] = useState(false);
-  const url = useRef<string | URL | undefined>(undefined);
-  const internalId = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const fetchPromise = useRef<Promise<void> | undefined>(undefined);
+  const url = useRef<string | URL>();
+  const internalId = useRef<ReturnType<typeof setInterval>>();
+  const fetchPromise = useRef<Promise<void>>();
 
   const init = (
     newUrl: string | URL,

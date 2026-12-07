@@ -1,5 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   bitcoinBlockchain,

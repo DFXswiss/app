@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { IpLogInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { boolBadge, formatDateTimeShort } from 'src/util/compliance-helpers';
 

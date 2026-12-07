@@ -1,6 +1,6 @@
 import { SupportIssueReason, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
@@ -33,7 +33,7 @@ export default function SupportDashboardCreateScreen(): JSX.Element {
   const [showResults, setShowResults] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserSearchResult>();
   const searchRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
   // Form fields
   const [type, setType] = useState<string>(ISSUE_TYPES[0]);

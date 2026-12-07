@@ -10,7 +10,7 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -76,7 +76,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   const [idLoading, setIdLoading] = useState(false);
   const [idError, setIdError] = useState<string>();
   const [idSuccess, setIdSuccess] = useState<string>();
-  const idSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const idSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
   const mountedRef = useRef(false);
 
   const idRules = Utils.createRules({
@@ -140,7 +140,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
   const [rangeLoading, setRangeLoading] = useState(false);
   const [rangeError, setRangeError] = useState<string>();
   const [rangeSuccess, setRangeSuccess] = useState<string>();
-  const rangeSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const rangeSuccessTimeout = useRef<ReturnType<typeof setTimeout> | undefined>();
 
   useEffect(() => {
     mountedRef.current = true;

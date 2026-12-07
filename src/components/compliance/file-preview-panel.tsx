@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isInlinePreviewType, normalizeContentType, PDF_TYPE } from 'src/util/safe-file-preview';
 
 interface FilePreviewPanelProps {

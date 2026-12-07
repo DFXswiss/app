@@ -1,4 +1,4 @@
-import { PropsWithChildren, createContext, useContext, useMemo, useState, type JSX } from 'react';
+import { PropsWithChildren, createContext, useContext, useMemo, useState } from 'react';
 import { useResizeObserver } from 'src/hooks/resize-observer.hook';
 
 interface WindowContextInterface {

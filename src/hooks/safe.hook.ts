@@ -98,7 +98,7 @@ export function useSafe(): UseSafeResult {
   const { user, isUserLoading, reloadUser, custodyAddresses } = useUserContext();
   const { isLoggedIn, tokenStore } = useSessionContext();
 
-  const currentOrderId = useRef<number | undefined>(undefined);
+  const currentOrderId = useRef<number>();
 
   const [error, setError] = useState<string>();
   const [isInitialized, setIsInitialized] = useState(false);

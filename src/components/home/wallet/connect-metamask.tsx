@@ -12,7 +12,6 @@ import { WalletType } from '../../../contexts/wallet.context';
 import { useMetaMask } from '../../../hooks/wallets/metamask.hook';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
-import type { JSX } from 'react';
 
 export default function ConnectMetaMask(props: ConnectProps): JSX.Element {
   const { isInstalled, requestAccount, requestBlockchain, requestChangeToBlockchain, sign } = useMetaMask();

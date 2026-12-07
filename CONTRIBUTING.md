@@ -918,6 +918,24 @@ size), plain `hover:` (v4 applies it only on devices that can hover), the v3
   gate renders, as `color-mix(in oklab, …, transparent)`), which the browser
   paints one colour step off on some pixels. Do not remove it.
 
+## React 19 type bridges
+
+The app runs on React 19. Two temporary declaration files keep code that was
+written for the React 18 types compiling. Neither changes anything at run
+time.
+
+- `typings/react19-global-jsx.d.ts` restores the global `JSX` namespace
+  (`): JSX.Element`) as an alias of React's own. New files import the type
+  instead: `import type { JSX } from 'react'`.
+- `typings/react19-use-ref.d.ts` restores `useRef<T>()` without an argument.
+  New code passes the initial value: `useRef<T | undefined>(undefined)`.
+
+A pull request that touches a file which still relies on one of the two
+declaration files migrates that file and covers it fully (see
+[Coverage](#coverage)). Remove a declaration file once no file under `src/`
+needs it: delete it and run `npm run build:dev`; the type check names every
+file that still does.
+
 ## API access goes through the SDK
 
 Every API call that `@dfx.swiss/react` already encapsulates must go through the

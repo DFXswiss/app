@@ -7,11 +7,12 @@ import {
   StyledButtonColor,
   StyledDataTable,
   StyledDataTableRow,
+  StyledDropdown,
+  StyledDropdownMultiChoice,
   StyledIconButton,
   StyledSpacer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown, StyledDropdownMultiChoice } from './react19-dropdowns';
 import copy from 'copy-to-clipboard';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';

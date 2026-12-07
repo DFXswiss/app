@@ -13,7 +13,7 @@ export const CopyableAddress = ({ address, displayLength = 12 }: CopyableAddress
   const { copy } = useClipboard();
   const { translate } = useSettingsContext();
   const [copied, setCopied] = useState(false);
-  const resetTimer = useRef<number | undefined>(undefined);
+  const resetTimer = useRef<number>();
 
   useEffect(() => () => window.clearTimeout(resetTimer.current), []);
 

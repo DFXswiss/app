@@ -5,7 +5,7 @@ import {
   StyledButtonWidth,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { PropsWithChildren, ReactNode, useEffect, useRef, type JSX } from 'react';
+import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';

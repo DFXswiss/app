@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { BuyVolumeChart } from 'src/components/realunit/buy-volume-chart';
 import { HolderCountChart } from 'src/components/realunit/holder-count-chart';

@@ -1,7 +1,7 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Router } from '@remix-run/router';
-import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
+import { ComponentType, Suspense, lazy, useRef } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
@@ -770,7 +770,7 @@ interface AppProps {
 }
 
 function App({ routerFactory, params }: AppProps) {
-  const routerRef = useRef<Router | undefined>(undefined);
+  const routerRef = useRef<Router>();
   if (!routerRef.current) {
     routerRef.current = routerFactory(Routes);
   }

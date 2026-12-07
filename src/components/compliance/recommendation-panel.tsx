@@ -1,5 +1,5 @@
 import { useAuthContext } from '@dfx.swiss/react';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { NavigateFunction } from 'react-router-dom';
 import { KycStepInfo, useCompliance, UserInfo } from 'src/hooks/compliance.hook';
 import { formatDate, statusBadge } from 'src/util/compliance-helpers';

@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState } from 'react';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import {

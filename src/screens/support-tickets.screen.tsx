@@ -9,7 +9,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { MdKeyboardArrowRight } from 'react-icons/md';
 import { ErrorHint } from 'src/components/error-hint';
 import { IssueReasonLabels, IssueTypeLabels } from 'src/config/labels';

@@ -1,4 +1,3 @@
-import type { JSX } from 'react';
 interface Props {
   questions: string[];
   title: string;

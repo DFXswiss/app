@@ -15,7 +15,6 @@ import { OrderPaymentData } from 'src/dto/order.dto';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { PaymentQrCode } from '../payment/payment-qr-code';
-import type { JSX } from 'react';
 
 interface PaymentInfoContentProps {
   info: OrderPaymentData;

@@ -9,7 +9,6 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
-import type { JSX } from 'react';
 
 interface PasskeyBalanceChartProps {
   // The wallet-api answer for `currency` and `period`; undefined while it loads or after it failed.

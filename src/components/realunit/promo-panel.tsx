@@ -1,5 +1,5 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { FormEvent, useEffect, useRef, useState, type JSX } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { PromoQrDialog } from 'src/components/realunit/promo-qr-dialog';
 import { RealUnitPromoCode } from 'src/dto/realunit-referral.dto';

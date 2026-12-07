@@ -1,4 +1,3 @@
-import type { JSX } from 'react';
 // A plain drawing of a USB security key (own artwork, no product picture or logo). Decorative: every screen
 // that shows it says in words what is needed.
 export function HardwareKeyIllustration({ plugged = false }: { plugged?: boolean }): JSX.Element {

@@ -6,7 +6,7 @@ import {
   StyledHorizontalStack,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { ErrorHint } from '../error-hint';
 
 interface ConfirmationOverlayProps {

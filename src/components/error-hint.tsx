@@ -2,7 +2,6 @@ import { StyledButton, StyledButtonColor } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
 import { findKnownRejection, KnownRejectionType } from '../util/known-rejections';
-import type { JSX } from 'react';
 
 export function ErrorHint({ message, onBack }: { message: string; onBack?: () => void }): JSX.Element {
   const knownRejection = findKnownRejection(message);

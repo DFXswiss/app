@@ -4,13 +4,13 @@ import {
   Form,
   StyledButton,
   StyledButtonWidth,
+  StyledDropdown,
   StyledHorizontalStack,
   StyledInput,
   StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../../react19-dropdowns';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, useWalletContext } from '../../../contexts/wallet.context';

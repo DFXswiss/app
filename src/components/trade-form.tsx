@@ -1,5 +1,5 @@
 import { Form } from '@dfx.swiss/react-components';
-import type { ComponentProps, FormEvent, JSX } from 'react';
+import type { ComponentProps, FormEvent } from 'react';
 import { useFormState } from 'react-hook-form';
 
 type TradeFormProps = Omit<ComponentProps<typeof Form>, 'errors' | 'hasFormElement' | 'onSubmit'> & {

@@ -4,12 +4,12 @@ import {
   SpinnerSize,
   StyledButton,
   StyledButtonWidth,
+  StyledDropdown,
   StyledInput,
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../components/react19-dropdowns';
-import { Fragment, useCallback, useEffect, useState, type JSX } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';

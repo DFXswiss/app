@@ -7,7 +7,6 @@ import {
     ExtendedPaymentLinkStatus,
     NoPaymentLinkPaymentStatus
 } from 'src/dto/payment-link.dto';
-import type { JSX } from 'react';
   
   interface PaymentStatusTileProps {
     status?: ExtendedPaymentLinkStatus;

@@ -1,4 +1,4 @@
-import { PropsWithChildren, useEffect, useRef, useState, type JSX } from 'react';
+import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutConfigContext } from 'src/contexts/layout-config.context';

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MdWarning } from 'react-icons/md';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';

@@ -2,7 +2,6 @@ import { useUserContext } from '@dfx.swiss/react';
 import { StyledLink } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useNavigation } from '../hooks/navigation.hook';
-import type { JSX } from 'react';
 
 export function AlreadyVerifiedLink({
   kycLevel,

@@ -1,6 +1,6 @@
 import { CallQueue, CallQueueSourceType, CheckStatus, useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { CallQueueAddressInfo } from 'src/components/compliance/call-queue/call-queue-address-info';
 import { CallQueueBankTxInfo } from 'src/components/compliance/call-queue/call-queue-bank-tx-info';

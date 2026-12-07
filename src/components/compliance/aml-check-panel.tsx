@@ -1,5 +1,5 @@
 import { AmlReason, CallQueue, CheckStatus, useAuthContext } from '@dfx.swiss/react';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import type { ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';

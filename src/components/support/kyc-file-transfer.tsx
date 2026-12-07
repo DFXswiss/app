@@ -1,5 +1,5 @@
 import { useAuthContext, UserRole } from '@dfx.swiss/react';
-import { useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboard } from 'src/hooks/support-dashboard.hook';

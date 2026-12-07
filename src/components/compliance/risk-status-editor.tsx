@@ -1,5 +1,5 @@
 import type { ApiError } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { OPERATOR_RISK_STATUSES, OperatorRiskStatus, useRiskStatus } from 'src/hooks/risk-status.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';

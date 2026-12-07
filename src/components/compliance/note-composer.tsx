@@ -1,5 +1,5 @@
 import { Department, useAuthContext, UserRole } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { adminDeptOptions } from './note-utils';
 

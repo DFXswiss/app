@@ -1,4 +1,4 @@
-import { Component, PropsWithChildren, ReactNode, type JSX } from 'react';
+import { Component, PropsWithChildren, ReactNode } from 'react';
 import { reportClientError } from '../util/client-error';
 import { isStorageBlocked, isStorageHardBlocked, resetDfxStorageAndReload } from '../util/safe-storage';
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { ScorechainClearTarget, useScorechainClear } from 'src/hooks/scorechain-clear.hook';
 import { ScorechainHold } from 'src/util/scorechain.util';

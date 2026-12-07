@@ -4,10 +4,10 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
+  StyledDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { StyledDropdown } from '../../react19-dropdowns';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { BitcoinAddressType } from '../../../config/key-path';
 import { useSettingsContext } from '../../../contexts/settings.context';

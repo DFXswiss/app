@@ -1,6 +1,5 @@
 import { BankDataInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 import { formatDateTime } from 'src/util/compliance-helpers';
-import type { JSX } from 'react';
 
 interface Props {
   transaction: TransactionInfo;

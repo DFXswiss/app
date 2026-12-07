@@ -1,5 +1,5 @@
 import { StyledButton, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { useState, type JSX } from 'react';
+import { useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletType } from '../../../contexts/wallet.context';
 import { ConnectProps } from '../connect-shared';

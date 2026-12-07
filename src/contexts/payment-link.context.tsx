@@ -19,7 +19,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type JSX,
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Api } from 'src/config/api';
@@ -130,7 +129,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
 
   const sessionApiUrl = useRef<string>(paymentLinkApiUrlStore.get() ?? '');
 
-  const callbackUrl = useRef<string | undefined>(undefined);
+  const callbackUrl = useRef<string>();
 
   useEffect(() => {
     fetchPaymentStandards()

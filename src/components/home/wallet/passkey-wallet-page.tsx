@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type JSX,
 } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 

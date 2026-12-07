@@ -1,4 +1,4 @@
-import { PropsWithChildren, useEffect, useRef, type JSX } from 'react';
+import { PropsWithChildren, useEffect, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 // The dialog is focused on open unless a child, such as an auto-focused field, already has the cursor.

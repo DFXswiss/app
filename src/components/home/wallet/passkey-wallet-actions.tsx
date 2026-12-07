@@ -1,4 +1,4 @@
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 // Each action opens its page (/wallet/receive, /wallet/send). Address routes stay reachable on their own.

@@ -1,4 +1,3 @@
-import type { JSX } from 'react';
 interface Props {
   value: string;
   max: number;
