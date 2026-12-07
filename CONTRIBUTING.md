@@ -107,16 +107,19 @@ as `REACT_APP_FEATURE_ENV`; a build without that variable (`npm start`, Jest, th
 uses `loc.json`. Every file sets every switch to `true` or `false`, and nothing else. A missing switch or a value other
 than `true` or `false` fails the type check of the build. A missing switch, an unknown switch or another value fails
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. A build whose environment has no file
-stops. No test pins the value of a switch, so an activation or deactivation changes only these files.
+stops. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and test a
+feature in the state it has there (for example the service notice on `/sell` and `/swap`), so switching a feature on
+or off in Develop, Staging or Production changes only `dev.json`, `stg.json` or `prd.json`; changing `loc.json` also
+changes those tests.
 
 Older gates that decide by URL or page host are not in these files yet and keep their behaviour until the owner
 decides:
 
-- The passkey entry points follow the URL flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`). The passkey
-  login tile, the home Wallet tile and the menu entry Wallet show only with it, on every host, and never when the app
-  is embedded or framed. The DFX Wallet tile of the wallet selection shows always on the Develop, Staging and local
-  hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in `src/util/test-network.ts`) and on
-  every other host, Production included, only with the flag.
+- The passkey entry points follow the URL flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`) and never show
+  when the app is embedded or framed. The passkey login tile, the home Wallet tile and the menu entry Wallet show only
+  with the flag, on every host. The DFX Wallet tile of the wallet selection shows always on the Develop, Staging and
+  local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in `src/util/test-network.ts`) and
+  on every other host, Production included, only with the flag.
 - The simulated bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
 - The passkey wallet chooses its environment (relying party and wallet-api environment) by page host
   (`walletEnvForHost` in `src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature

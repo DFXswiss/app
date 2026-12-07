@@ -33,6 +33,9 @@ import { SECURITY_INCIDENT_URL, ServiceNoticeBanner } from 'src/components/servi
 import { FEATURE_CONFIG, FeatureFlags } from 'src/config/feature-flags';
 import { setupLanguages } from 'src/translations';
 
+// Read before any test switches the flag.
+const SHIPPED_FLAGS = { ...FeatureFlags };
+
 const TEXT = {
   en: 'All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.',
   de: 'Alle DFX-Core-Funktionen sind wieder verfügbar. Senden Sie keine Crypto Tokens an Einzahlungsadressen, die Sie vor dem 18. November 2026 von DFX erhalten haben.',
@@ -73,8 +76,8 @@ describe('ServiceNoticeBanner', () => {
 
   // The value per environment is in src/config/features/; switching it on or off changes only those files.
   it('takes the service notice switch from the feature configuration', () => {
-    expect(FeatureFlags).toEqual(FEATURE_CONFIG.loc);
-    expect(typeof FeatureFlags.serviceNotice).toBe('boolean');
+    expect(SHIPPED_FLAGS).toEqual(FEATURE_CONFIG.loc);
+    expect(typeof SHIPPED_FLAGS.serviceNotice).toBe('boolean');
   });
 
   it.each(['/', '/buy', '/account', '/sell', '/sell/', '/swap', '/swap/', '/sell/info', '/support/tickets'])(
