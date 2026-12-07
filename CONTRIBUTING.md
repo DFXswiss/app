@@ -83,9 +83,9 @@ binds in this repository; a change of the rule comes into this section through a
   Staging.
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges `develop`
-  into `staging` (for agents suspended until the owner decides, see below) and tests on Staging that the feature is
-  really off and that the existing functions still work. It goes to the next stage only after successful tests and
-  then reports to a person that the change is ready for Production. Only a person merges into Production.
+  into `staging` and tests on Staging that the feature is really off and that the existing functions still work. It
+  goes to the next stage only after successful tests and then reports to a person that the change is ready for
+  Production. Only a person merges into Production.
 - Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
   files: no code, no fix, no refactoring and no unrelated configuration change. An agent prepares and opens it only
   after an explicit order of a person; it never decides on its own to switch a feature on or off. An activation is
@@ -94,8 +94,8 @@ binds in this repository; a change of the rule comes into this section through a
 
 The other sections of this file stay in force. Where they differ from this rule, in particular
 [Releases into main](#releases-into-main) and [Staging](#staging) (the direction of the branch flow and when to merge
-into `staging`), the existing wording applies until the owner decides. In addition, until then an agent merges neither
-into `staging` nor into `main` itself; it stops and reports, and a person merges.
+into `staging`), the existing wording applies until the owner decides. Where an existing rule leaves a merge to a
+person, the agent stops and reports, and a person merges; a merge into `main` (Production) is always a person's.
 
 ### Feature configuration
 
@@ -128,6 +128,8 @@ decides:
 - The simulated bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`).
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch.
+- Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
+  switch exists in this repository, so it is not in these files.
 
 ### Branches and environments today
 
