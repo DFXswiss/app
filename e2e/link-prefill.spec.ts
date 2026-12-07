@@ -195,6 +195,8 @@ test.describe('Forms pre-filled from a link - Visual Regression Tests', () => {
   });
 
   test('KYC personal-data form with the personal values of the link', async ({ page }) => {
+    // the form is taller than 1280x720: the screenshot has to show it down to its Next button
+    await page.setViewportSize({ width: 1280, height: 900 });
     await installRoutes(page, 'PersonalData');
     await page.goto(
       `/kyc?${query({ code: KYC_CODE, step: 'PersonalData', 'account-type': 'Personal', ...PERSONAL_PARAMS })}`,
@@ -213,6 +215,8 @@ test.describe('Forms pre-filled from a link - Visual Regression Tests', () => {
   });
 
   test('KYC personal-data form with the organization values of the link', async ({ page }) => {
+    // the organization part lies below the personal part: the screenshot has to show it down to the Next button
+    await page.setViewportSize({ width: 1280, height: 1280 });
     await installRoutes(page, 'PersonalData');
     await page.goto(
       `/kyc?${query({
