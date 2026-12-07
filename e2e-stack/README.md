@@ -267,7 +267,7 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 
 ## Relation to the existing suite under `e2e/`
 
-The suite under `e2e/` is visual-regression testing (screenshot baselines). It deliberately does not run in CI, because baselines are platform- and font-dependent.
+The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on every pull request in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
 
 This harness checks function, not appearance. Draft pull requests run the
 job after Build and test. GitHub may hold fork runs as `action_required`.

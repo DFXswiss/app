@@ -181,8 +181,8 @@ describe('ErrorScreen reporting', () => {
     });
   });
 
-  // Screens navigate to /error?msg=... deliberately; that path has no route, so the router
-  // reports a bare 404 that says nothing about the actual failure.
+  // /error?msg=... has no route, so the router reports a bare 404 that says nothing about the
+  // actual failure. The message is reported, though the screen no longer shows URL free text.
   it('reports the explicit message instead of the 404 behind it', async () => {
     renderAt('/error?msg=The%20address%20could%20not%20be%20added');
 
@@ -191,7 +191,8 @@ describe('ErrorScreen reporting', () => {
       message: 'The address could not be added',
       name: 'HandledError',
     });
-    expect(screen.getByText('The address could not be added')).toBeInTheDocument();
+    expect(screen.queryByText('The address could not be added')).not.toBeInTheDocument();
+    expect(screen.getByText(/Please return to the previous page/)).toBeInTheDocument();
     expect(mockReloadOnceForChunkError).not.toHaveBeenCalled();
   });
 });

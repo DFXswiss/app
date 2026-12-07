@@ -203,7 +203,7 @@ describe('AppHandlingContextProvider', () => {
         {},
         '',
         '/buy?wallet=Partner&mode=partner&special-code=CODE&blockchain=ethereum&session=jwt&balances=BTC:1' +
-          '&redirect-uri=https://partner.example/done&mail=customer@example.com',
+          '&redirect-uri=https://app.coinsnap.io/done&mail=customer@example.com',
       );
 
       await renderProvider();
@@ -225,7 +225,7 @@ describe('AppHandlingContextProvider', () => {
       expect(mockReadBalances).toHaveBeenCalledWith('BTC:1');
       expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', mode: 'partner' });
       expect(storedQueryParams()?.session).toBeUndefined();
-      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://partner.example/done');
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/done');
       expect(localStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
       expect(window.location.search).toBe('');
@@ -233,10 +233,10 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('ignores and removes a redirect URI an older version left in localStorage', async () => {
-      localStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/old');
+      localStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/old');
       localStorage.setItem(
         QUERY_PARAMS_KEY,
-        JSON.stringify({ wallet: 'Stored', redirectUri: 'https://partner.example/old' }),
+        JSON.stringify({ wallet: 'Stored', redirectUri: 'https://app.coinsnap.io/old' }),
       );
 
       await renderProvider();
@@ -250,25 +250,25 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('keeps the redirect URI on a reload in the same session', async () => {
-      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/done');
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/done');
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
 
       await renderProvider();
 
       expect(ctx.canClose).toBe(true);
       expect(ctx.params.wallet).toBe('Stored');
-      expect(ctx.params.redirectUri).toBe('https://partner.example/done');
-      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://partner.example/done');
+      expect(ctx.params.redirectUri).toBe('https://app.coinsnap.io/done');
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/done');
       expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
     });
 
     it('keeps the redirect URI in the parameters on a reload with other URL parameters in the same session', async () => {
-      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/done');
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/done');
       window.history.pushState({}, '', '/buy?wallet=Partner');
 
       await renderProvider();
 
-      expect(ctx.params).toMatchObject({ wallet: 'Partner', redirectUri: 'https://partner.example/done' });
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', redirectUri: 'https://app.coinsnap.io/done' });
       expect(ctx.canClose).toBe(true);
       expect(storedQueryParams()).toMatchObject({ wallet: 'Partner' });
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
@@ -276,13 +276,13 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('prefers the redirect URI in the URL over the one of the session', async () => {
-      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/old');
-      window.history.pushState({}, '', '/buy?redirect-uri=https://partner.example/new');
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/old');
+      window.history.pushState({}, '', '/buy?redirect-uri=https://app.coinsnap.io/new');
 
       await renderProvider();
 
-      expect(ctx.params.redirectUri).toBe('https://partner.example/new');
-      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://partner.example/new');
+      expect(ctx.params.redirectUri).toBe('https://app.coinsnap.io/new');
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/new');
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
     });
 
@@ -298,12 +298,12 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('keeps the session redirect URI out of the stored parameters on a parameter update', async () => {
-      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/done');
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/done');
 
       await renderProvider();
       act(() => ctx.setParams({ assetIn: 'EUR' }));
 
-      expect(ctx.params).toMatchObject({ assetIn: 'EUR', redirectUri: 'https://partner.example/done' });
+      expect(ctx.params).toMatchObject({ assetIn: 'EUR', redirectUri: 'https://app.coinsnap.io/done' });
       expect(storedQueryParams()).toMatchObject({ assetIn: 'EUR' });
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
     });
@@ -493,17 +493,59 @@ describe('AppHandlingContextProvider', () => {
       expect(localStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
     });
 
+    it.each([
+      ['an https URL', 'https://partner.example/done'],
+      ['a custom scheme', 'mywallet://callback'],
+      ['a look-alike host', 'https://app.coinsnap.io.evil.example/'],
+    ])('ignores %s in the URL that is not a known return target', async (_, redirectUri) => {
+      window.history.pushState({}, '', `/buy?wallet=Partner&redirect-uri=${encodeURIComponent(redirectUri)}`);
+
+      await renderProvider();
+
+      expect(ctx.isInitialized).toBe(true);
+      expect(ctx.params.wallet).toBe('Partner');
+      expect(ctx.params.redirectUri).toBeUndefined();
+      expect(ctx.canClose).toBe(false);
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
+      expect(storedQueryParams()).not.toHaveProperty('redirectUri');
+      expect(window.location.search).toBe('');
+      expect(ctx.closeServices({ type: CloseType.CANCEL }, false)).toBe(false);
+    });
+
+    it('keeps the redirect URI of the session when the URL brings one that is not a known return target', async () => {
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/done');
+      window.history.pushState({}, '', '/buy?redirect-uri=https://partner.example/new');
+
+      await renderProvider();
+
+      expect(ctx.params.redirectUri).toBe('https://app.coinsnap.io/done');
+      expect(ctx.canClose).toBe(true);
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/done');
+    });
+
+    it('ignores and removes a redirect URI of the session that is not a known return target', async () => {
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/done');
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+
+      await renderProvider();
+
+      expect(ctx.params.wallet).toBe('Stored');
+      expect(ctx.params.redirectUri).toBeUndefined();
+      expect(ctx.canClose).toBe(false);
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
+    });
+
     it('merges parameter updates and stores them without credentials or the redirect URI', async () => {
       await renderProvider();
 
-      act(() => ctx.setParams({ wallet: 'Partner', session: 'jwt', redirectUri: 'https://partner.example/done' }));
+      act(() => ctx.setParams({ wallet: 'Partner', session: 'jwt', redirectUri: 'https://app.coinsnap.io/done' }));
       act(() => ctx.setParams({ assetIn: 'EUR' }));
 
       expect(ctx.params).toMatchObject({
         wallet: 'Partner',
         session: 'jwt',
         assetIn: 'EUR',
-        redirectUri: 'https://partner.example/done',
+        redirectUri: 'https://app.coinsnap.io/done',
       });
       expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', assetIn: 'EUR' });
       expect(storedQueryParams()?.session).toBeUndefined();
@@ -529,7 +571,7 @@ describe('AppHandlingContextProvider', () => {
 
     it('clears the parameters, the stored parameters and the redirect URI on logout', async () => {
       mockSession = { ...mockSession, isLoggedIn: true };
-      window.history.pushState({}, '', '/buy?wallet=Partner&mode=partner&redirect-uri=https://partner.example/done');
+      window.history.pushState({}, '', '/buy?wallet=Partner&mode=partner&redirect-uri=https://app.coinsnap.io/done');
       const result = await renderProvider();
       expect(ctx.canClose).toBe(true);
 
@@ -590,13 +632,35 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('does not take the redirect URI an earlier widget left in the session store', async () => {
-      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/earlier-widget');
+      sessionStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/earlier-widget');
 
       await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
 
       expect(ctx.params.wallet).toBe('Partner');
       expect(ctx.params.redirectUri).toBeUndefined();
       expect(ctx.redirectUri).toBeUndefined();
+      expect(ctx.canClose).toBe(false);
+    });
+
+    it('keeps a redirect URI of the widget attributes that is not a known return target', async () => {
+      await renderProvider({ isWidget: true, params: { redirectUri: 'https://partner.example/done' } });
+
+      expect(ctx.params.redirectUri).toBe('https://partner.example/done');
+      expect(ctx.canClose).toBe(true);
+    });
+
+    it('drops an unsafe redirect URI of the widget attributes', async () => {
+      await renderProvider({ isWidget: true, params: { redirectUri: 'javascript:alert(1)' } });
+
+      expect(ctx.canClose).toBe(false);
+    });
+
+    it('does not take a redirect URI from the host URL', async () => {
+      window.history.pushState({}, '', '/host?redirect-uri=https://app.coinsnap.io/done');
+
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
+
+      expect(ctx.params.redirectUri).toBeUndefined();
       expect(ctx.canClose).toBe(false);
     });
 
@@ -705,18 +769,18 @@ describe('AppHandlingContextProvider', () => {
       }
 
       it('redirects a buy to <uri>/buy and forgets the redirect URI', async () => {
-        expect(await closeWith('https://partner.example/done', { type: CloseType.BUY, isComplete: true })).toBe(true);
+        expect(await closeWith('https://app.coinsnap.io/done', { type: CloseType.BUY, isComplete: true })).toBe(true);
         advance(1999);
         expect(assigned).toBeUndefined();
         advance(1);
 
-        expect(assigned).toBe('https://partner.example/done/buy');
+        expect(assigned).toBe('https://app.coinsnap.io/done/buy');
         expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
         expect(ctx.canClose).toBe(false);
       });
 
       it('redirects an open sell after two seconds and forgets the redirect URI', async () => {
-        const closed = await closeWith('https://partner.example/', { type: CloseType.SELL, isComplete: false, sell });
+        const closed = await closeWith('https://app.coinsnap.io/', { type: CloseType.SELL, isComplete: false, sell });
 
         expect(closed).toBe(true);
         advance(1999);
@@ -724,7 +788,7 @@ describe('AppHandlingContextProvider', () => {
         advance(1);
 
         expect(assigned).toBe(
-          'https://partner.example/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=false',
+          'https://app.coinsnap.io/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=false',
         );
         expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
         expect(ctx.canClose).toBe(false);
@@ -732,59 +796,59 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('redirects an open swap after two seconds and forgets the redirect URI', async () => {
-        expect(await closeWith('mywallet://', { type: CloseType.SWAP, isComplete: false, swap })).toBe(true);
+        expect(await closeWith('dfxtaro://', { type: CloseType.SWAP, isComplete: false, swap })).toBe(true);
         advance(1999);
         expect(assigned).toBeUndefined();
         advance(1);
 
-        expect(assigned).toBe('mywallet://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=false');
+        expect(assigned).toBe('dfxtaro://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=false');
         expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
         expect(ctx.canClose).toBe(false);
         expect(ctx.isHandingOff).toBe(false);
       });
 
       it('redirects a completed sell after two seconds and forgets the redirect URI', async () => {
-        await closeWith('https://partner.example/', { type: CloseType.SELL, isComplete: true, sell });
+        await closeWith('https://app.coinsnap.io/', { type: CloseType.SELL, isComplete: true, sell });
         advance(1999);
         expect(assigned).toBeUndefined();
         advance(1);
 
         expect(assigned).toBe(
-          'https://partner.example/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=true',
+          'https://app.coinsnap.io/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=true',
         );
         expect(ctx.canClose).toBe(false);
         expect(ctx.isHandingOff).toBe(false);
       });
 
       it('names the confirmed sell order in the redirect', async () => {
-        await closeWith('https://partner.example/', { type: CloseType.SELL, isComplete: true, sell: sellWithUid });
+        await closeWith('https://app.coinsnap.io/', { type: CloseType.SELL, isComplete: true, sell: sellWithUid });
         advance(2000);
 
         expect(assigned).toBe(
-          'https://partner.example/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=true' +
+          'https://app.coinsnap.io/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=true' +
             '&orderUid=S-order-1',
         );
       });
 
       it('names the confirmed swap order in a deep link redirect', async () => {
-        await closeWith('mywallet://', { type: CloseType.SWAP, isComplete: true, swap: swapWithUid });
+        await closeWith('dfxtaro://', { type: CloseType.SWAP, isComplete: true, swap: swapWithUid });
         advance(2000);
 
         expect(assigned).toBe(
-          'mywallet://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=true&orderUid=W-order-2',
+          'dfxtaro://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=true&orderUid=W-order-2',
         );
       });
 
       it('leaves the order out of the redirect when the payment info has no uid', async () => {
-        await closeWith('https://partner.example/', { type: CloseType.SELL, isComplete: true, sell });
+        await closeWith('https://app.coinsnap.io/', { type: CloseType.SELL, isComplete: true, sell });
         advance(2000);
 
         expect(new URL(assigned as string).searchParams.has('orderUid')).toBe(false);
       });
 
       it('does not redirect a buy when only an older version left a redirect URI in localStorage', async () => {
-        localStorage.setItem(REDIRECT_URI_KEY, 'https://partner.example/old');
-        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ redirectUri: 'https://partner.example/old' }));
+        localStorage.setItem(REDIRECT_URI_KEY, 'https://app.coinsnap.io/old');
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ redirectUri: 'https://app.coinsnap.io/old' }));
         await renderProvider();
         recordLocation();
 
@@ -798,30 +862,30 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('adds the swap details to a deep link redirect', async () => {
-        await closeWith('mywallet://', { type: CloseType.SWAP, isComplete: true, swap });
+        await closeWith('dfxtaro://', { type: CloseType.SWAP, isComplete: true, swap });
         advance(1999);
         expect(assigned).toBeUndefined();
         advance(1);
 
-        expect(assigned).toBe('mywallet://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=true');
+        expect(assigned).toBe('dfxtaro://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=true');
       });
 
       it('appends the type to the path of a deep link redirect', async () => {
-        await closeWith('mywallet:/callback', { type: CloseType.BUY, isComplete: true });
+        await closeWith('dfxtaro:/callback', { type: CloseType.BUY, isComplete: true });
         advance(1999);
         expect(assigned).toBeUndefined();
         advance(1);
 
-        expect(assigned).toBe('mywallet:/callback/buy/');
+        expect(assigned).toBe('dfxtaro:/callback/buy/');
       });
 
       it('redirects a payment to the redirect URI as is', async () => {
-        await closeWith('mywallet:', { type: CloseType.PAYMENT });
+        await closeWith('dfxtaro:', { type: CloseType.PAYMENT });
         advance(1999);
         expect(assigned).toBeUndefined();
         advance(1);
 
-        expect(assigned).toBe('mywallet:');
+        expect(assigned).toBe('dfxtaro:');
       });
 
       it('discards an unsafe stored redirect URI', async () => {
@@ -832,11 +896,23 @@ describe('AppHandlingContextProvider', () => {
         expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
         expect(ctx.canClose).toBe(false);
       });
+
+      it.each(['https://partner.example/', 'mywallet://'])(
+        'does not redirect to the stored redirect URI %s that is not a known return target',
+        async (redirectUri) => {
+          expect(await closeWith(redirectUri, { type: CloseType.SELL, isComplete: true, sell })).toBe(false);
+          advance(2000);
+
+          expect(assigned).toBeUndefined();
+          expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
+          expect(ctx.canClose).toBe(false);
+        },
+      );
     });
   });
 
   describe('handOff', () => {
-    const sellUri = 'https://partner.example/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=false';
+    const sellUri = 'https://app.coinsnap.io/sell?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=false';
 
     beforeEach(() => {
       jest.useFakeTimers();
@@ -863,12 +939,12 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('redirects a sell at once and keeps the redirect URI for this page', async () => {
-      await renderWithRedirectUri('https://partner.example/');
+      await renderWithRedirectUri('https://app.coinsnap.io/');
 
       expect(handOff({ type: CloseType.SELL, isComplete: false, sell })).toBe(true);
       expect(assigned).toBe(sellUri);
       expect(ctx.canClose).toBe(true);
-      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://partner.example/');
+      expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/');
       expect(ctx.isHandingOff).toBe(true);
       expect(mockRouterNavigate).not.toHaveBeenCalled();
 
@@ -878,7 +954,7 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('a reload after a hand-off keeps the hand-off page', async () => {
-      const result = await renderWithRedirectUri('https://partner.example/');
+      const result = await renderWithRedirectUri('https://app.coinsnap.io/');
       handOff({ type: CloseType.SELL, isComplete: false, sell });
       result.unmount();
 
@@ -891,24 +967,24 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('redirects a swap to a deep link at once', async () => {
-      await renderWithRedirectUri('mywallet://');
+      await renderWithRedirectUri('dfxtaro://');
 
       expect(handOff({ type: CloseType.SWAP, isComplete: false, swap })).toBe(true);
-      expect(assigned).toBe('mywallet://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=false');
+      expect(assigned).toBe('dfxtaro://swap/?routeId=8&amount=1.5&asset=ETH&blockchain=Ethereum&isComplete=false');
       expect(ctx.canClose).toBe(true);
     });
 
     it('names the confirmed order in the hand-off to a deep link', async () => {
-      await renderWithRedirectUri('mywallet://');
+      await renderWithRedirectUri('dfxtaro://');
 
       expect(handOff({ type: CloseType.SELL, isComplete: false, sell: sellWithUid })).toBe(true);
       expect(assigned).toBe(
-        'mywallet://sell/?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=false&orderUid=S-order-1',
+        'dfxtaro://sell/?routeId=7&amount=0.5&asset=BTC&blockchain=Bitcoin&isComplete=false&orderUid=S-order-1',
       );
     });
 
     it('ends the hand-off state after three seconds', async () => {
-      await renderWithRedirectUri('https://partner.example/');
+      await renderWithRedirectUri('https://app.coinsnap.io/');
       handOff({ type: CloseType.SELL, isComplete: false, sell });
 
       advance(2999);
@@ -918,7 +994,7 @@ describe('AppHandlingContextProvider', () => {
     });
 
     it('restarts the three seconds on another hand-off', async () => {
-      await renderWithRedirectUri('https://partner.example/');
+      await renderWithRedirectUri('https://app.coinsnap.io/');
       handOff({ type: CloseType.SELL, isComplete: false, sell });
       advance(2000);
       handOff({ type: CloseType.SELL, isComplete: false, sell });
@@ -932,7 +1008,7 @@ describe('AppHandlingContextProvider', () => {
     it('stops the hand-off timer on unmount', async () => {
       const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
       try {
-        const result = await renderWithRedirectUri('https://partner.example/');
+        const result = await renderWithRedirectUri('https://app.coinsnap.io/');
         handOff({ type: CloseType.SELL, isComplete: false, sell });
         result.unmount();
 
@@ -955,6 +1031,21 @@ describe('AppHandlingContextProvider', () => {
       expect(ctx.canClose).toBe(false);
       expect(ctx.isHandingOff).toBe(false);
     });
+
+    it.each(['https://partner.example/', 'mywallet://'])(
+      'does not hand off to the stored redirect URI %s that is not a known return target',
+      async (redirectUri) => {
+        await renderWithRedirectUri(redirectUri);
+
+        expect(handOff({ type: CloseType.SELL, isComplete: false, sell })).toBe(false);
+        advance(3000);
+
+        expect(assigned).toBeUndefined();
+        expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
+        expect(ctx.canClose).toBe(false);
+        expect(ctx.isHandingOff).toBe(false);
+      },
+    );
 
     it('hands off through the widget callback', async () => {
       const closeCallback = jest.fn();
