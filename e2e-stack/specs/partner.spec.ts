@@ -474,6 +474,105 @@ test.describe('Partner onboarding fee', () => {
     expect(afterUserData).toEqual(beforeUserData);
   });
 
+  test('lists only the own customers and sets and removes their fee from the overview', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Partner');
+    const ref = await seedRef(userId);
+
+    const customer = await createUser({
+      tag: 'partner-overview-customer',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    // Starting state the API transitions from: an NA account with an NA user.
+    await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
+    await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
+
+    // A customer of another key-account manager: the overview must not show it.
+    const otherManager = await createUser({ tag: 'partner-overview-other-manager', kycLevel: 30 });
+    const foreignRef = await seedRef(otherManager.userId);
+    const foreignCustomer = await createUser({ tag: 'partner-overview-foreign', kycLevel: 30 });
+    await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [foreignCustomer.userId, foreignRef]);
+
+    await openScreen(page, '/partner/onboarding-fee', jwt);
+    await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Your commission', exact: true })).toBeVisible();
+    await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // Assign through the form; the overview reloads from the API and lists the customer with its fee.
+    const assign = assignSection(page);
+    await fillAssignForm(assign, customer.address, '400');
+    const putResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+    expect((await putResponse).status()).toBe(200);
+
+    const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
+    await expect(item.getByText('Onboarding fee: Assigned, not yet charged: CHF 400', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByTestId('partner-customer')).toHaveCount(1);
+    await expect(page.getByText(foreignCustomer.address)).toHaveCount(0);
+
+    // The details come from the API: a new customer has no buys and no commission yet.
+    const detailResponse = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/v1/partner/customer',
+    );
+    await item.getByRole('button', { name: 'Show details', exact: true }).click();
+    expect((await detailResponse).status()).toBe(200);
+    await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // "Set fee" puts the customer into the assign form; the partner changes the amount there.
+    await item.getByRole('button', { name: 'Set fee', exact: true }).click();
+    await expect(styledInput(assign, 'Customer address')).toHaveValue(customer.address);
+    await styledInput(assign, 'Onboarding fee (CHF)').fill('800');
+    const changeResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+    const change = await changeResponse;
+    expect(change.status()).toBe(200);
+    expect(change.request().postDataJSON()).toEqual({ address: customer.address, amount: 800 });
+    await expect(item.getByText('Onboarding fee: Assigned, not yet charged: CHF 800', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+
+    // "Remove fee" asks for the same confirmation as the remove form, then removes the fee.
+    await item.getByRole('button', { name: 'Remove fee', exact: true }).click();
+    await expect(page.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
+    const deleteResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
+    );
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    expect((await deleteResponse).status()).toBe(200);
+
+    await expect(item.getByText('Onboarding fee: Not assigned', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(item.getByRole('button', { name: 'Remove fee', exact: true })).toHaveCount(0);
+
+    const userRow = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
+      customer.userId,
+    ]);
+    expect(userRow?.usedRef).toBe(ref);
+    const userDataRow = await queryOne<{ individualFees: string | null }>(
+      `SELECT "individualFees" FROM user_data WHERE id = $1`,
+      [customer.userDataId],
+    );
+    expect((userDataRow?.individualFees ?? '').split(';').filter(Boolean)).toEqual([]);
+
+    const log = await waitForMatchingRow<{ id: number; message: string | null }>(
+      `SELECT id, message FROM support_log
+       WHERE "userDataId" = $1 AND clerk = $2`,
+      [customer.userDataId, 'E2E Test Staff'],
+      (row) => decryptPii(row.message)?.startsWith('Onboarding fee removed') ?? false,
+      20000,
+    );
+    trackRow('support_log', log.id);
+  });
+
   test('redirects a plain User away from the Partner screen', async ({ page }) => {
     const { jwt } = await loginAs('User');
 

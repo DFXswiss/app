@@ -1,0 +1,250 @@
+import { expect, Page, Route, test } from './visual/fixtures';
+
+/**
+ * E2E Visual Regression Tests: Partner customer overview
+ *
+ * Route: /partner/onboarding-fee (Partner only), the overview below the onboarding-fee forms.
+ *
+ * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2`
+ * request is answered by the test. No backend is needed. Unexpected requests are collected and asserted
+ * empty. The dates shown are dates of the fixtures, not of today, so the clock is not fixed.
+ *
+ * This spec only brings the screen into the state it photographs (handbook baseline). The real test of the
+ * overview runs against the real API and database in e2e-stack/specs/partner.spec.ts.
+ */
+
+const PARTNER_ACCOUNT = 9201;
+
+const CUSTOMERS = {
+  total: 3,
+  customers: [
+    {
+      address: '0x1111111111111111111111111111111111111111',
+      registered: '2026-11-20T09:00:00.000Z',
+      onboardingFee: {
+        state: 'Charged',
+        amount: 400,
+        chargeCount: 1,
+        charges: [{ transactionId: 92101, date: '2026-11-25T10:00:00.000Z', amount: 400 }],
+      },
+      transactionCount: 2,
+      commissionChf: 103.12,
+    },
+    {
+      address: 'bc1qexampleexampleexampleexampleexample0000',
+      registered: '2026-11-28T09:00:00.000Z',
+      onboardingFee: { state: 'Assigned', amount: 800, chargeCount: 0, charges: [] },
+      transactionCount: 0,
+      commissionChf: 0,
+    },
+    {
+      address: '0x2222222222222222222222222222222222222222',
+      registered: '2026-11-29T09:00:00.000Z',
+      onboardingFee: { state: 'NotAssigned', chargeCount: 0, charges: [] },
+      transactionCount: 0,
+      commissionChf: 0,
+    },
+  ],
+};
+
+const COMMISSION = {
+  totalChf: 123.12,
+  completeChf: 103.12,
+  openChf: 20,
+  failedChf: 0,
+  openCreditEur: 21,
+  commissions: [
+    { id: 92302, date: '2026-12-01T03:00:00.000Z', amountChf: 20, amountEur: 21, state: 'Created' },
+    {
+      id: 92301,
+      date: '2026-11-26T03:00:00.000Z',
+      customerAddress: '0x1111111111111111111111111111111111111111',
+      transactionId: 92101,
+      amount: 0.00118,
+      asset: 'BTC',
+      amountChf: 103.12,
+      amountEur: 110,
+      state: 'Complete',
+      outputDate: '2026-11-26T08:00:00.000Z',
+    },
+  ],
+};
+
+const DETAIL = {
+  address: '0x1111111111111111111111111111111111111111',
+  transactions: [
+    {
+      id: 92102,
+      date: '2026-11-30T12:00:00.000Z',
+      inputAmount: 50,
+      inputAsset: 'EUR',
+      state: 'Pending',
+      onboardingFeeCharged: false,
+    },
+    {
+      id: 92101,
+      date: '2026-11-25T10:00:00.000Z',
+      inputAmount: 1000,
+      inputAsset: 'CHF',
+      state: 'PaidOut',
+      feeAmount: 412.5,
+      feeAsset: 'CHF',
+      feeAmountChf: 412.5,
+      onboardingFeeCharged: true,
+      outputDate: '2026-11-25T14:00:00.000Z',
+    },
+  ],
+  commissions: [COMMISSION.commissions[1]],
+};
+
+function jwt(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: PARTNER_ACCOUNT,
+    user: PARTNER_ACCOUNT,
+    role: 'Partner',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.synthetic`;
+}
+
+async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
+  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+async function installSyntheticApi(
+  page: Page,
+  customers: unknown,
+  commission: unknown,
+): Promise<{ unexpectedRequests: string[]; seenGets: string[] }> {
+  const unexpectedRequests: string[] = [];
+  const seenGets: string[] = [];
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET') seenGets.push(path);
+
+    if (request.method() === 'GET' && path === '/v1/partner/onboardingFee/amounts') {
+      await fulfillJson(route, { amounts: [400, 800, 1200] });
+      return;
+    }
+
+    if (request.method() === 'GET' && path === '/v1/partner/customers') {
+      await fulfillJson(route, customers);
+      return;
+    }
+
+    if (request.method() === 'GET' && path === '/v1/partner/commission') {
+      await fulfillJson(route, commission);
+      return;
+    }
+
+    if (request.method() === 'GET' && path === '/v1/partner/customer') {
+      await fulfillJson(route, DETAIL);
+      return;
+    }
+
+    if (
+      request.method() === 'GET' &&
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
+    ) {
+      await fulfillJson(route, []);
+      return;
+    }
+
+    if (request.method() === 'GET' && path === '/v1/setting/infoBanner') {
+      await fulfillJson(route, null);
+      return;
+    }
+
+    // The app reports a failed request to the API whenever it has an API address (as in the visual gate
+    // and in production): the error report is no data request of the screen.
+    if (request.method() === 'POST' && path === '/v1/log/clientError') {
+      await fulfillJson(route, {});
+      return;
+    }
+
+    unexpectedRequests.push(`${request.method()} ${path}`);
+    await route.fulfill({
+      status: 501,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Unexpected test request' }),
+    });
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+
+    if (request.method() === 'GET' && path === '/v2/user') {
+      await fulfillJson(route, {
+        id: PARTNER_ACCOUNT,
+        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+        addresses: [],
+        kyc: { level: 50, status: 'Completed' },
+        language: { id: 1, name: 'English', symbol: 'EN' },
+      });
+      return;
+    }
+
+    unexpectedRequests.push(`${request.method()} ${path}`);
+    await route.fulfill({
+      status: 501,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Unexpected test request' }),
+    });
+  });
+
+  return { unexpectedRequests, seenGets };
+}
+
+async function gotoScreen(page: Page): Promise<void> {
+  await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
+  await page.waitForLoadState('networkidle');
+}
+
+test.describe('Partner customer overview - Visual Regression Tests', () => {
+  test('1. customers with their fee state, the commission and the details of a customer', async ({ page }) => {
+    const { unexpectedRequests, seenGets } = await installSyntheticApi(page, CUSTOMERS, COMMISSION);
+
+    await gotoScreen(page);
+
+    await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
+    const charged = page.getByTestId('partner-customer').filter({ hasText: CUSTOMERS.customers[0].address });
+    await expect(
+      charged.getByText('Onboarding fee: Charged: CHF 400 on transaction 92101 (25.11.2026)', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Onboarding fee: Not assigned', { exact: true })).toBeVisible();
+    await expect(page.getByText('EUR 21.00', { exact: true })).toBeVisible();
+
+    await expect(page).toHaveScreenshot('partner-customer-overview-01-list.png', { fullPage: true });
+
+    await charged.getByRole('button', { name: 'Show details', exact: true }).click();
+    await expect(charged.getByText('Onboarding fee charged', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(charged.getByText('Paid out', { exact: true })).toBeVisible();
+
+    await expect(page).toHaveScreenshot('partner-customer-overview-02-details.png', { fullPage: true });
+
+    expect(seenGets).toEqual(
+      expect.arrayContaining(['/v1/partner/customers', '/v1/partner/commission', '/v1/partner/customer']),
+    );
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('2. a partner without customers and commission', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(
+      page,
+      { total: 0, customers: [] },
+      { totalChf: 0, completeChf: 0, openChf: 0, failedChf: 0, openCreditEur: 0, commissions: [] },
+    );
+
+    await gotoScreen(page);
+
+    await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('No commission yet.', { exact: true })).toBeVisible();
+
+    await expect(page).toHaveScreenshot('partner-customer-overview-03-empty.png', { fullPage: true });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+});

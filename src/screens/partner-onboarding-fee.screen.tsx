@@ -10,6 +10,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
+import { PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { usePartnerGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -57,6 +58,9 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   const [removeError, setRemoveError] = useState<string>();
   const [removeNotice, setRemoveNotice] = useState<string>();
   const [pendingRemove, setPendingRemove] = useState<string>();
+  // Raised after every successful assignment or removal, so the customer overview reloads.
+  const [overviewKey, setOverviewKey] = useState(0);
+  const assignSectionRef = useRef<HTMLElement>(null);
 
   // Sync guard: isSaving only disables the button after re-render; a second click in the same tick
   // must not start another update. mountedRef keeps a late answer from touching a gone screen.
@@ -173,6 +177,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         }),
       );
       resetAssign();
+      setOverviewKey((key) => key + 1);
     } catch (e: unknown) {
       if (mountedRef.current)
         setAssignError(failureMessage(e, translate('screens/partner', 'Failed to assign the onboarding fee')));
@@ -188,6 +193,15 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     setRemoveError(undefined);
     setRemoveNotice(undefined);
     setPendingRemove(data.address.trim());
+  }
+
+  // "Set fee" in the customer overview fills the assign form with the customer's address and brings the
+  // form into view; the partner enters the amount and assigns as usual, with every check of the form.
+  function assignFromOverview(address: string): void {
+    setAssignError(undefined);
+    setAssignNotice(undefined);
+    setAssignValue('address', address, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
+    assignSectionRef.current?.scrollIntoView?.({ behavior: 'smooth' });
   }
 
   function cancelRemove(): void {
@@ -209,6 +223,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
       setPendingRemove(undefined);
       setRemoveNotice(translate('screens/partner', 'Onboarding fee of {{address}} removed.', { address }));
       resetRemove();
+      setOverviewKey((key) => key + 1);
     } catch (e: unknown) {
       if (mountedRef.current)
         setRemoveError(failureMessage(e, translate('screens/partner', 'Failed to remove the onboarding fee')));
@@ -229,7 +244,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
         )}
       </p>
 
-      <section className="w-full flex flex-col gap-4">
+      <section ref={assignSectionRef} className="w-full flex flex-col gap-4">
         <h2 className="text-dfxBlue-800 font-semibold text-base">
           {translate('screens/partner', 'Assign onboarding fee')}
         </h2>
@@ -345,6 +360,13 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
 
         {removeNotice && <p className="text-dfxGreen-100">{removeNotice}</p>}
       </section>
+
+      <PartnerCustomerOverview
+        reloadKey={overviewKey}
+        isSaving={isSaving}
+        onAssign={assignFromOverview}
+        onRemove={(address) => requestRemove({ address })}
+      />
     </StyledVerticalStack>
   );
 }
