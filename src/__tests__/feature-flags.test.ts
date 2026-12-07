@@ -48,8 +48,12 @@ describe('featureEnvironment', () => {
     expect(featureEnvironment(environment, 'development')).toBe(environment);
   });
 
-  it.each([undefined, ''])('treats a production build without an environment (%p) as production', (value) => {
-    expect(featureEnvironment(value, 'production')).toBe('prd');
+  it.each([
+    [undefined, 'production'],
+    ['', 'production'],
+    [undefined, 'staging'],
+  ])('treats a build without an environment (%p) and NODE_ENV %p as production', (value, nodeEnv) => {
+    expect(featureEnvironment(value, nodeEnv)).toBe('prd');
   });
 
   it.each([
@@ -64,12 +68,12 @@ describe('featureEnvironment', () => {
     expect(featureEnvironment(undefined)).toBe('loc');
   });
 
-  it('treats a run without an environment and without NODE_ENV as local', () => {
+  it('treats a build without an environment and without NODE_ENV as production', () => {
     const env = process.env as Record<string, string | undefined>;
     const nodeEnv = env.NODE_ENV;
     delete env.NODE_ENV;
     try {
-      expect(featureEnvironment(undefined)).toBe('loc');
+      expect(featureEnvironment(undefined)).toBe('prd');
     } finally {
       env.NODE_ENV = nodeEnv;
     }

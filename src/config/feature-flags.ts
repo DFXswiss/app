@@ -6,11 +6,12 @@ import stg from './features/stg.json';
 // Feature switches, one versioned file per environment in src/config/features/. The values live only in
 // those files: no env var or remote setting sets a switch, so changing one needs a reviewed PR and a
 // redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh,
-// scripts/build-widget.sh and the full-stack harness images). Without it a production build (NODE_ENV
-// production, for example an app that bundles this package) uses prd and every other run (npm start, Jest)
-// uses loc, so no build ships a feature that is only on locally. Every file defines every switch as true or
-// false and nothing else: a missing or non-boolean switch fails the type check of the build, a missing,
-// unknown or non-boolean one fails the Jest suite, and the app refuses to load such a file.
+// scripts/build-widget.sh and the full-stack harness images). Without it only a development run or Jest
+// (NODE_ENV development or test: npm start, Jest) uses loc; every other build, for example an app that
+// bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
+// every switch as true or false and nothing else: a missing or non-boolean switch fails the type check of
+// the build, a missing, unknown or non-boolean one fails the Jest suite, and the app refuses to load such a
+// file.
 export type FeatureFlagSet = {
   serviceNotice: boolean; // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
 };
@@ -25,7 +26,7 @@ export function featureEnvironment(
   value: string | undefined,
   nodeEnv: string | undefined = process.env.NODE_ENV,
 ): FeatureEnvironment {
-  if (value === undefined || value === '') return nodeEnv === 'production' ? 'prd' : 'loc';
+  if (value === undefined || value === '') return nodeEnv === 'development' || nodeEnv === 'test' ? 'loc' : 'prd';
   if (Object.prototype.hasOwnProperty.call(FEATURE_CONFIG, value)) return value as FeatureEnvironment;
   throw new Error(`Unknown feature environment "${value}"`);
 }
