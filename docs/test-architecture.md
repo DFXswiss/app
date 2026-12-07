@@ -273,13 +273,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the API does while its switch `userDataOperatorMutation` is off. A green run proves how the form
   renders that state, not that the switch is off in any environment.
 - **The organization-data edit visuals give the customer an organization and answer the save themselves.**
-  `e2e/compliance.spec.ts` (`compliance-user-25`, `-26` and `-27`) rewrite the fetched dossier of 1005 to
-  `accountType` `Organization` with a fixed linked organization (`Muster Handels AG`); `-27` also intercepts
+  `e2e/compliance.spec.ts` (`compliance-user-25` to `-28`) rewrite the fetched dossier of 1005 to
+  `accountType` `Organization` with a fixed linked organization (`Muster Handels AG`); `-28` also intercepts
   `PUT /v1/userData/1005/operatorMutation` and answers HTTP 404, as the API does while its switch
   `userDataOperatorMutation` is off. A green run proves how the section and its form render for that
   organization, not that the account has one or that the switch is off in any environment.
 - **The organization-data edit tests write the organization account themselves.**
-  `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id lets Admin edit the organization data …` and
+  `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id lets Admin edit the organization data …`,
+  `… refuses to clear a field in the organization data edit form` and
   `… shows Compliance the organization data without an edit entry point`) insert an `organization` row and set
   `user_data.accountType` to `Organization` and `user_data.organizationId` to that row by SQL, because the
   KYC contact-data step that creates both does not run in these tests. A green run proves the edit of a

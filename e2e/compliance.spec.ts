@@ -373,6 +373,25 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         });
       });
 
+    test('shows the organization data with its edit entry point', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const editButton = page.getByRole('button', { name: 'Edit organization data', exact: true });
+      await expect(editButton).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-25-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows the organization data edit form', async ({ page }) => {
       await withOrganization(page);
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
@@ -386,7 +405,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .getByText('Organization Data', { exact: true })
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-25-edit-organization-data.png', {
+      await expect(page).toHaveScreenshot('compliance-user-26-edit-organization-data.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -404,7 +423,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await expect(nameError).toBeVisible();
       await nameError.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-26-edit-organization-data-invalid.png', {
+      await expect(page).toHaveScreenshot('compliance-user-27-edit-organization-data-invalid.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -439,7 +458,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await expect(notEnabled).toBeVisible();
       await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-27-edit-organization-data-not-enabled.png', {
+      await expect(page).toHaveScreenshot('compliance-user-28-edit-organization-data-not-enabled.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });

@@ -38,11 +38,17 @@ describe('organization-edit.util', () => {
 
   describe('canEditOrganization', () => {
     it('allows Admin only, the one role the API lets change organization fields', () => {
-      expect(canEditOrganization('Admin' as UserRole)).toBe(true);
+      expect(canEditOrganization('Admin' as UserRole, 'Organization')).toBe(true);
       for (const role of ['Compliance', 'Support', 'Marketing', 'VIP', 'User']) {
-        expect(canEditOrganization(role as UserRole)).toBe(false);
+        expect(canEditOrganization(role as UserRole, 'Organization')).toBe(false);
       }
-      expect(canEditOrganization(undefined)).toBe(false);
+      expect(canEditOrganization(undefined, 'Organization')).toBe(false);
+    });
+
+    it('allows only the account types whose linked organization the API writes', () => {
+      expect(canEditOrganization('Admin' as UserRole, 'SoleProprietorship')).toBe(true);
+      expect(canEditOrganization('Admin' as UserRole, 'Personal')).toBe(false);
+      expect(canEditOrganization('Admin' as UserRole, undefined)).toBe(false);
     });
   });
 

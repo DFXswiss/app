@@ -14,6 +14,7 @@ import type { UserDataStatusInfo } from 'src/hooks/account-reactivation.hook';
 import { useClipboard } from 'src/hooks/clipboard.hook';
 import { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { useOrganizationEdit } from 'src/hooks/organization-edit.hook';
 import { canReactivateAccount, DEACTIVATED_STATUS } from 'src/util/account-reactivation.util';
 import { canMergeAccounts } from 'src/util/account-merge.util';
 import { appOrigin } from 'src/util/app-origin';
@@ -260,17 +261,16 @@ export function UserDataPanel({
 }: Readonly<UserDataPanelProps>): JSX.Element {
   const [showLimitRequestModal, setShowLimitRequestModal] = useState(false);
   const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
-  const [organizationFormUserDataId, setOrganizationFormUserDataId] = useState<number>();
+  const organizationEdit = useOrganizationEdit(userDataId, onAccountAccessChanged);
   const { session } = useAuthContext();
   const inRouter = useInRouterContext();
   const editFields = editableTextFields(session?.role);
   const mayEditUserData = editFields !== undefined;
 
-  // The forms belong to one account: they must not carry over to another one, or returning to the first
-  // account would reopen its form.
+  // The form belongs to one account: it must not carry over to another one, or returning to the first
+  // account would reopen its form. The organization form does the same in useOrganizationEdit.
   useEffect(() => {
     setEditFormUserDataId(undefined);
-    setOrganizationFormUserDataId(undefined);
   }, [userDataId]);
 
   // A reactivation answers with the account's new status row; the box shows it until the screen reloads
@@ -287,17 +287,18 @@ export function UserDataPanel({
       ? { userDataId, reload: onAccountAccessChanged, fields: editFields }
       : undefined;
   const editTarget = editEntryPoint && editEntryPoint.userDataId === editFormUserDataId ? editEntryPoint : undefined;
-  // The organization form follows the same rules, for a linked organization and a role that may edit it.
+  // The organization form follows the same rules, for a linked organization of an organization account and
+  // a role that may edit it.
   const organizationEditEntryPoint =
     userDataId !== undefined &&
     rowIsThisAccount &&
     onAccountAccessChanged &&
     userData.organization &&
-    canEditOrganization(session?.role)
-      ? { userDataId, reload: onAccountAccessChanged }
+    canEditOrganization(session?.role, userData.accountType)
+      ? { userDataId }
       : undefined;
   const organizationEditTarget =
-    organizationEditEntryPoint && organizationEditEntryPoint.userDataId === organizationFormUserDataId
+    organizationEditEntryPoint && organizationEditEntryPoint.userDataId === organizationEdit.formUserDataId
       ? organizationEditEntryPoint
       : undefined;
   const current: UserDataDetail =
@@ -355,11 +356,8 @@ export function UserDataPanel({
       <OrganizationEditForm
         userDataId={organizationEditTarget.userDataId}
         organization={userData.organization}
-        onSaved={() => {
-          setOrganizationFormUserDataId(undefined);
-          organizationEditTarget.reload();
-        }}
-        onCancel={() => setOrganizationFormUserDataId(undefined)}
+        onSave={organizationEdit.save}
+        onCancel={organizationEdit.close}
       />
     );
   } else {
@@ -371,7 +369,7 @@ export function UserDataPanel({
             <button
               type="button"
               className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors whitespace-nowrap"
-              onClick={() => setOrganizationFormUserDataId(organizationEditEntryPoint.userDataId)}
+              onClick={() => organizationEdit.open(organizationEditEntryPoint.userDataId)}
             >
               Edit organization data
             </button>

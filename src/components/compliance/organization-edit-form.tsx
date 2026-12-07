@@ -4,7 +4,6 @@ import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import type { OrganizationDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
-import { useUserDataOperatorMutation } from 'src/hooks/user-data-operator-mutation.hook';
 import {
   EDITABLE_ORGANIZATION_FIELDS,
   EditableOrganizationField,
@@ -20,7 +19,7 @@ const OPERATOR_MUTATION_DISABLED = 'Editing organization data is not enabled on 
 interface Props {
   userDataId: number;
   organization: OrganizationDetail;
-  onSaved: () => void;
+  onSave: (userDataId: number, payload: Record<string, string | number>, comment: string) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -36,7 +35,7 @@ const buttonClass =
 const secondaryButtonClass =
   'px-3 py-1 text-xs bg-white text-dfxBlue-800 border border-dfxBlue-800 rounded hover:bg-dfxGray-300 transition-colors whitespace-nowrap';
 
-export function OrganizationEditForm({ userDataId, organization, onSaved, onCancel }: Readonly<Props>): JSX.Element {
+export function OrganizationEditForm({ userDataId, organization, onSave, onCancel }: Readonly<Props>): JSX.Element {
   const { countries } = useSettingsContext();
 
   // The country list is fetched after the panel mounts. Editing before it arrives would lock the
@@ -59,7 +58,7 @@ export function OrganizationEditForm({ userDataId, organization, onSaved, onCanc
       userDataId={userDataId}
       organization={organization}
       countries={countries}
-      onSaved={onSaved}
+      onSave={onSave}
       onCancel={onCancel}
     />
   );
@@ -76,10 +75,9 @@ function OrganizationEditFields({
   userDataId,
   organization,
   countries,
-  onSaved,
+  onSave,
   onCancel,
 }: Readonly<FieldsProps>): JSX.Element {
-  const { mutateUserData } = useUserDataOperatorMutation();
   const { name: clerk, isLoading: isLoadingClerk, error: clerkError } = useStaffVerifiedName();
 
   // Captured once, with the countries already loaded: the initial values must not drift apart from
@@ -129,8 +127,9 @@ function OrganizationEditFields({
     const editPlan = plan;
     const comment = reason.trim();
 
+    // The panel sends the request, and on success closes this form and reloads the account.
     try {
-      await mutateUserData(requestedId, editPlan.payload, comment);
+      await onSave(requestedId, editPlan.payload, comment);
     } catch (e: unknown) {
       if (mountedRef.current && userDataIdRef.current === requestedId) setError(saveErrorMessage(e));
       if (userDataIdRef.current === requestedId) {
@@ -140,7 +139,6 @@ function OrganizationEditFields({
       return;
     }
 
-    if (mountedRef.current && userDataIdRef.current === requestedId) onSaved();
     if (userDataIdRef.current === requestedId) {
       savingRef.current = false;
       if (mountedRef.current) setSaving(false);

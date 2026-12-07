@@ -30,9 +30,10 @@ const mockEditFormProps: {
 const mockOrganizationFormProps: {
   userDataId?: number;
   organization?: OrganizationDetail;
-  onSaved?: () => void;
+  onSave?: (userDataId: number, payload: Record<string, string | number>, comment: string) => Promise<void>;
   onCancel?: () => void;
 } = {};
+const mockMutateUserData = jest.fn();
 const mockRiskStatusProps: {
   userDataId?: number;
   currentRiskStatus?: string;
@@ -146,12 +147,19 @@ jest.mock('src/components/compliance/user-data-edit-form', () => ({
   },
 }));
 
+jest.mock('src/hooks/user-data-operator-mutation.hook', () => ({
+  useUserDataOperatorMutation: () => ({ mutateUserData: mockMutateUserData }),
+}));
+
 jest.mock('src/components/compliance/organization-edit-form', () => ({
   OrganizationEditForm: (props: typeof mockOrganizationFormProps) => {
     Object.assign(mockOrganizationFormProps, props);
     return (
       <div data-testid="organization-edit-form">
-        <button type="button" onClick={() => props.onSaved?.()}>
+        <button
+          type="button"
+          onClick={() => void props.onSave?.(props.userDataId as number, { organizationName: 'New AG' }, 'reason')}
+        >
           saved organization
         </button>
         <button type="button" onClick={() => props.onCancel?.()}>
@@ -819,15 +827,43 @@ describe('UserDataPanel', () => {
       country: { symbol: 'CH' },
     };
     const withOrganization = (overrides: Partial<UserDataDetail> = {}): UserDataDetail =>
-      detail({ organization, ...overrides });
+      detail({ accountType: 'Organization', organization, ...overrides });
     const editButton = () => screen.queryByRole('button', { name: 'Edit organization data' });
 
-    it('offers the edit entry point to Admin', () => {
+    beforeEach(() => {
+      mockMutateUserData.mockReset();
+      mockMutateUserData.mockResolvedValue(undefined);
+    });
+
+    it.each(['Organization', 'SoleProprietorship'])('offers the edit entry point to Admin for a %s account', (type) => {
       mockSession = { role: 'Admin' };
-      render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+      render(
+        <UserDataPanel
+          userData={withOrganization({ accountType: type })}
+          userDataId={88001}
+          onAccountAccessChanged={jest.fn()}
+        />,
+      );
 
       expect(editButton()).toBeInTheDocument();
     });
+
+    it.each([['Personal'], [undefined]])(
+      'hides the entry point for the account type %p, whose organization the API does not write',
+      (type) => {
+        mockSession = { role: 'Admin' };
+        render(
+          <UserDataPanel
+            userData={withOrganization({ accountType: type })}
+            userDataId={88001}
+            onAccountAccessChanged={jest.fn()}
+          />,
+        );
+
+        expect(screen.getByText('DFX AG')).toBeInTheDocument();
+        expect(editButton()).not.toBeInTheDocument();
+      },
+    );
 
     it.each(['Compliance', 'Support', 'User'])(
       'hides the entry point from %s, whose request the API refuses',
@@ -895,7 +931,7 @@ describe('UserDataPanel', () => {
       expect(onAccountAccessChanged).not.toHaveBeenCalled();
     });
 
-    it('closes the form and reloads the account after a clean save', () => {
+    it('sends the save of the form, then closes the form and reloads the account', async () => {
       const onAccountAccessChanged = jest.fn();
       mockSession = { role: 'Admin' };
       render(
@@ -907,8 +943,11 @@ describe('UserDataPanel', () => {
       );
       fireEvent.click(screen.getByRole('button', { name: 'Edit organization data' }));
 
-      fireEvent.click(screen.getByRole('button', { name: 'saved organization' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'saved organization' }));
+      });
 
+      expect(mockMutateUserData).toHaveBeenCalledWith(88001, { organizationName: 'New AG' }, 'reason');
       expect(screen.queryByTestId('organization-edit-form')).not.toBeInTheDocument();
       expect(editButton()).toBeInTheDocument();
       expect(onAccountAccessChanged).toHaveBeenCalledTimes(1);

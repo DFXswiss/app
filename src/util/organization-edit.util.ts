@@ -23,10 +23,14 @@ export interface OrganizationEditPlan {
   errors: string[];
 }
 
+// The API writes the linked organization row only for these account types; on any other account the
+// organization keys reach the account's own columns, which this section does not show.
+const ORGANIZATION_ACCOUNT_TYPES = ['Organization', 'SoleProprietorship'];
+
 // On the audited operatorMutation route the organization fields are Admin-only: the API refuses them for
 // Compliance and Support with 403.
-export function canEditOrganization(role: UserRole | undefined): boolean {
-  return role === UserRole.ADMIN;
+export function canEditOrganization(role: UserRole | undefined, accountType: string | undefined): boolean {
+  return role === UserRole.ADMIN && accountType !== undefined && ORGANIZATION_ACCOUNT_TYPES.includes(accountType);
 }
 
 /** Values the form starts with: text fields from the organization (missing → ''), country by symbol. */

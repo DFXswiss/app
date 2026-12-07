@@ -773,6 +773,10 @@ test.describe('Compliance area (overview)', () => {
     const customer = await createOrganizationCustomer('cmp-organization-edit');
     const newName = `E2E Renamed Org ${Date.now()} AG`;
     const reason = `e2e organization edit ${Date.now()}`;
+    const germany = required(
+      await queryOne<{ id: number }>(`SELECT id FROM country WHERE symbol = 'DE'`),
+      'country DE in the stack database',
+    );
 
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
 
@@ -783,6 +787,7 @@ test.describe('Compliance area (overview)', () => {
     await expect(form.getByLabel('name', { exact: true })).toHaveValue('E2E Org AG');
     await form.getByLabel('name', { exact: true }).fill(newName);
     await form.getByLabel('zip', { exact: true }).fill('3011');
+    await form.getByLabel('country', { exact: true }).selectOption(String(germany.id));
     await form.getByLabel('Reason', { exact: true }).fill(reason);
 
     const mutationResponsePromise = page.waitForResponse(
@@ -804,9 +809,10 @@ test.describe('Compliance area (overview)', () => {
     // The linked organization row changed in the requested columns only, and the account kept its type.
     await waitForRow(
       `SELECT o.id FROM organization o JOIN user_data u ON u."organizationId" = o.id
-         WHERE u.id = $1 AND o.id = $2 AND o.name = $3 AND o.zip = '3011'
-           AND o.street = 'Org Street' AND o.location = 'Bern' AND u."accountType" = 'Organization'`,
-      [customer.userDataId, customer.organizationId, newName],
+         WHERE u.id = $1 AND o.id = $2 AND o.name = $3 AND o.zip = '3011' AND o."countryId" = $4
+           AND o.street = 'Org Street' AND o."houseNumber" = '1' AND o.location = 'Bern'
+           AND u."accountType" = 'Organization'`,
+      [customer.userDataId, customer.organizationId, newName, germany.id],
       15000,
     );
     await waitForRow(
@@ -821,11 +827,42 @@ test.describe('Compliance area (overview)', () => {
       ],
       15000,
     );
-    await waitForRow(
-      `SELECT id FROM support_log WHERE "userDataId" = $1 AND message LIKE $2 AND message LIKE $3`,
-      [customer.userDataId, 'operatorMutation requested previous=%"organizationName":"E2E Org AG"%', `%${newName}%`],
-      15000,
-    );
+    // support_log.message is stored encrypted, so the request record is read back and decrypted here.
+    const requestRecords = (
+      await queryRows<{ message: string }>(`SELECT message FROM support_log WHERE "userDataId" = $1`, [
+        customer.userDataId,
+      ])
+    )
+      .map((row) => decryptPii(row.message))
+      .filter((message) => message.startsWith('operatorMutation requested '));
+    expect(requestRecords).toHaveLength(1);
+    const [, previous, next] = /^operatorMutation requested previous=(.*) next=(.*)$/.exec(requestRecords[0]) ?? [];
+    expect(JSON.parse(previous)).toMatchObject({
+      organizationRow: { id: customer.organizationId, name: 'E2E Org AG', zip: '3000' },
+    });
+    expect(JSON.parse(next)).toEqual({
+      organizationName: newName,
+      organizationZip: '3011',
+      organizationCountryId: germany.id,
+    });
+  });
+
+  test('/compliance/user/:id refuses to clear a field in the organization data edit form', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Admin');
+    await ensureStaffKycComplete(userId);
+
+    const customer = await createOrganizationCustomer('cmp-organization-edit-invalid');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+    const form = page.getByTestId('organization-edit-form');
+    await form.getByLabel('name', { exact: true }).fill('');
+    await form.getByLabel('Reason', { exact: true }).fill('Clearing the name');
+
+    await expect(form.getByText('name cannot be cleared', { exact: true })).toBeVisible();
+    await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await waitForRow(`SELECT id FROM organization WHERE id = $1 AND name = 'E2E Org AG'`, [customer.organizationId]);
   });
 
   test('/compliance/user/:id shows Compliance the organization data without an edit entry point', async ({ page }) => {

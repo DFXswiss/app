@@ -2,7 +2,6 @@ const mockStaffName: { name?: string; isLoading: boolean; error?: string } = {
   name: 'Staff Example',
   isLoading: false,
 };
-const mockMutateUserData = jest.fn();
 let mockCountries = [
   { id: 1, symbol: 'CH', name: 'Switzerland' },
   { id: 2, symbol: 'DE', name: 'Germany' },
@@ -17,10 +16,6 @@ jest.mock('@dfx.swiss/react', () => ({
     COMPLIANCE: 'Compliance',
     ADMIN: 'Admin',
   },
-}));
-
-jest.mock('src/hooks/user-data-operator-mutation.hook', () => ({
-  useUserDataOperatorMutation: () => ({ mutateUserData: mockMutateUserData }),
 }));
 
 jest.mock('src/hooks/staff-verified-name.hook', () => ({
@@ -39,10 +34,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { OrganizationEditForm } from 'src/components/compliance/organization-edit-form';
 import type { OrganizationDetail } from 'src/hooks/compliance.hook';
 
+const mockSave = jest.fn();
+
 interface FormProps {
   userDataId: number;
   organization: OrganizationDetail;
-  onSaved: jest.Mock;
   onCancel: jest.Mock;
 }
 
@@ -65,16 +61,15 @@ function form(props: Partial<FormProps> = {}) {
     <OrganizationEditForm
       userDataId={props.userDataId ?? 88001}
       organization={props.organization ?? organization()}
-      onSaved={props.onSaved ?? jest.fn()}
+      onSave={mockSave}
       onCancel={props.onCancel ?? jest.fn()}
     />
   );
 }
 
 function renderForm(props: Partial<FormProps> = {}) {
-  const onSaved = props.onSaved ?? jest.fn();
   const onCancel = props.onCancel ?? jest.fn();
-  return { ...render(form({ ...props, onSaved, onCancel })), onSaved, onCancel };
+  return { ...render(form({ ...props, onCancel })), onCancel };
 }
 
 function createDeferred<T>() {
@@ -104,6 +99,10 @@ function fillChange(reason = 'Commercial register extract'): void {
   typeInto('Reason', reason);
 }
 
+function saveButton(): HTMLElement {
+  return screen.getByRole('button', { name: 'Save' });
+}
+
 function saveForm(): void {
   fireEvent.submit(screen.getByTestId('organization-edit-form'));
 }
@@ -117,8 +116,8 @@ describe('OrganizationEditForm', () => {
       { id: 1, symbol: 'CH', name: 'Switzerland' },
       { id: 2, symbol: 'DE', name: 'Germany' },
     ];
-    mockMutateUserData.mockReset();
-    mockMutateUserData.mockResolvedValue(undefined);
+    mockSave.mockReset();
+    mockSave.mockResolvedValue(undefined);
   });
 
   it('renders the current values and keeps Save disabled until something changes', () => {
@@ -134,7 +133,7 @@ describe('OrganizationEditForm', () => {
     expect(screen.queryByRole('option', { name: 'No country' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('legalEntity')).not.toBeInTheDocument();
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
   });
 
   it('offers an empty country option only when the organization has no country', () => {
@@ -179,7 +178,7 @@ describe('OrganizationEditForm', () => {
     expect(screen.getByTestId('error-hint')).toHaveTextContent(
       'Staff identification requires a verified name on this account.',
     );
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
   });
 
   it('shows a staff-name load error instead of the missing hint', () => {
@@ -195,7 +194,7 @@ describe('OrganizationEditForm', () => {
     renderForm();
     fillChange();
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
@@ -203,13 +202,13 @@ describe('OrganizationEditForm', () => {
     renderForm();
 
     typeInto('Reason', 'why');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
 
     typeInto('zip', '6301');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(saveButton()).toBeEnabled();
 
     typeInto('Reason', '   ');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
   });
 
   it('lists a validation error as soon as a field is cleared and disables Save', () => {
@@ -218,68 +217,60 @@ describe('OrganizationEditForm', () => {
     typeInto('Reason', 'why');
 
     expect(screen.getByTestId('organization-edit-validation')).toHaveTextContent('name cannot be cleared');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
   });
 
-  it('saves the changed fields and the country in one operator mutation call with the trimmed reason', async () => {
-    const onSaved = jest.fn();
-    renderForm({ onSaved });
+  it('hands the changed fields and the country to one save with the trimmed reason', async () => {
+    renderForm();
 
     typeInto('name', 'DFX Swiss AG');
     typeInto('location', 'Baar');
     fireEvent.change(select('country'), { target: { value: '2' } });
     typeInto('Reason', '  Commercial register extract  ');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(saveButton());
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
 
-    expect(mockMutateUserData).toHaveBeenCalledTimes(1);
-    expect(mockMutateUserData).toHaveBeenCalledWith(
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledWith(
       88001,
       { organizationName: 'DFX Swiss AG', organizationLocation: 'Baar', organizationCountryId: 2 },
       'Commercial register extract',
     );
-    expect(mockMutateUserData.mock.invocationCallOrder[0]).toBeLessThan(onSaved.mock.invocationCallOrder[0]);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
   it('explains a 404 from the operator mutation endpoint instead of the raw message', async () => {
-    mockMutateUserData.mockRejectedValueOnce({ statusCode: 404, message: 'Not Found' });
-    const onSaved = jest.fn();
-    renderForm({ onSaved });
+    mockSave.mockRejectedValueOnce({ statusCode: 404, message: 'Not Found' });
+    renderForm();
     fillChange();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(saveButton());
 
     expect(
       await screen.findByText('Editing organization data is not enabled on this environment yet.'),
     ).toBeInTheDocument();
-    expect(onSaved).not.toHaveBeenCalled();
     expect(input('name').value).toBe('DFX Swiss AG');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(saveButton()).toBeEnabled();
   });
 
-  it('shows the API message of a refusal unchanged and keeps the values', async () => {
-    mockMutateUserData.mockRejectedValueOnce({
-      statusCode: 403,
-      message: 'Compliance is not allowed to update this value',
-    });
-    const onSaved = jest.fn();
-    renderForm({ onSaved });
+  it('shows the message of a refusal unchanged and keeps the values', async () => {
+    mockSave.mockRejectedValueOnce({ statusCode: 403, message: 'Compliance is not allowed to update this value' });
+    renderForm();
     fillChange();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(saveButton());
 
     expect(await screen.findByText('Compliance is not allowed to update this value')).toBeInTheDocument();
-    expect(onSaved).not.toHaveBeenCalled();
     expect(input('name').value).toBe('DFX Swiss AG');
   });
 
   it.each([['refused'], [undefined]])('uses a generic message for the rejection %p', async (reason) => {
-    mockMutateUserData.mockRejectedValueOnce(reason);
+    mockSave.mockRejectedValueOnce(reason);
     renderForm();
     fillChange();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(saveButton());
 
     expect(await screen.findByText('Failed to save the organization data')).toBeInTheDocument();
   });
@@ -291,41 +282,38 @@ describe('OrganizationEditForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(mockMutateUserData).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
   });
 
   it('saves once for two clicks and disables both controls while it runs', async () => {
     const deferred = createDeferred<void>();
-    mockMutateUserData.mockReturnValue(deferred.promise);
-    const onSaved = jest.fn();
-    renderForm({ onSaved });
+    mockSave.mockReturnValue(deferred.promise);
+    renderForm();
     fillChange();
 
-    const save = screen.getByRole('button', { name: 'Save' });
     act(() => {
-      fireEvent.click(save);
-      fireEvent.click(save);
+      fireEvent.click(saveButton());
+      fireEvent.click(saveButton());
     });
 
-    expect(mockMutateUserData).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(saveButton()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
 
     await act(async () => {
       deferred.resolve();
       await deferred.promise;
     });
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(saveButton()).toBeEnabled();
   });
 
   it('ignores a successful answer and a rejection after unmount', async () => {
     for (const settle of ['resolve', 'reject'] as const) {
       const deferred = createDeferred<void>();
-      mockMutateUserData.mockReturnValue(deferred.promise);
-      const onSaved = jest.fn();
-      const { unmount } = renderForm({ onSaved });
+      mockSave.mockReturnValue(deferred.promise);
+      const { unmount } = renderForm();
       fillChange();
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.click(saveButton());
       unmount();
 
       await act(async () => {
@@ -334,59 +322,46 @@ describe('OrganizationEditForm', () => {
         await deferred.promise.catch(() => undefined);
       });
 
-      expect(onSaved).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     }
   });
 
-  it('drops a successful answer for the previous account', async () => {
-    const deferred = createDeferred<void>();
-    mockMutateUserData.mockReturnValue(deferred.promise);
-    const onSaved = jest.fn();
-    const { rerender } = render(form({ onSaved }));
-    fillChange();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  it('keeps the next account free of the previous account answer', async () => {
+    for (const settle of ['resolve', 'reject'] as const) {
+      const deferred = createDeferred<void>();
+      mockSave.mockReturnValue(deferred.promise);
+      const { rerender, unmount } = render(form());
+      fillChange();
+      fireEvent.click(saveButton());
 
-    rerender(form({ userDataId: 88002, onSaved }));
-    await act(async () => {
-      deferred.resolve();
-      await deferred.promise;
-    });
+      rerender(form({ userDataId: 88002 }));
+      await act(async () => {
+        if (settle === 'resolve') deferred.resolve();
+        else deferred.reject(new Error('late'));
+        await deferred.promise.catch(() => undefined);
+      });
 
-    expect(onSaved).not.toHaveBeenCalled();
-  });
-
-  it('drops a rejection for the previous account', async () => {
-    const deferred = createDeferred<void>();
-    mockMutateUserData.mockReturnValue(deferred.promise);
-    const { rerender } = render(form());
-    fillChange();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    rerender(form({ userDataId: 88002 }));
-    await act(async () => {
-      deferred.reject(new Error('late'));
-      await deferred.promise.catch(() => undefined);
-    });
-
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('does not save a submit without the required inputs, a verified name or while the name loads', () => {
     const { rerender } = render(form());
     typeInto('Reason', 'why');
     saveForm();
-    expect(mockMutateUserData).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
 
     mockStaffName.name = undefined;
     rerender(form());
     typeInto('name', 'DFX Swiss AG');
     saveForm();
-    expect(mockMutateUserData).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
 
     mockStaffName.name = 'Staff Example';
     mockStaffName.isLoading = true;
     rerender(form());
     saveForm();
-    expect(mockMutateUserData).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
   });
 });
