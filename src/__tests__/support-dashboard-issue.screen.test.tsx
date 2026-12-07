@@ -358,7 +358,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const createObjectURL = jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:ticket-preview');
     const revokeObjectURL = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     mockGetMessageFile.mockResolvedValue({
-      data: { type: 'Buffer', data: [1, 2, 3] },
+      data: { type: 'Buffer', data: Array.from(Buffer.from('%PDF-1.7\n')) },
       contentType: 'application/pdf',
     });
     const { rerender } = render(<SupportDashboardIssueScreen />);

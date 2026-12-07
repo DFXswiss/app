@@ -1,7 +1,7 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'pay' | 'sell';
+export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -14,18 +14,16 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   buy: `${WALLET_ROOT}/buy`,
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
-  pay: `${WALLET_ROOT}/pay`,
   sell: `${WALLET_ROOT}/sell`,
 };
 
-// Back on a page returns to this one: a choice page for a flow, /wallet for a choice page.
+// Back on a page returns to this one: the QR or camera page for an address or old bank URL, /wallet for those pages.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
   buy: 'receive',
   send: 'home',
   'send-address': 'send',
-  pay: 'send',
   sell: 'send',
 };
 
@@ -33,11 +31,10 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
 export const WALLET_TITLES: Record<WalletSubpage, string> = {
   receive: 'Receive',
   'receive-address': 'Receive Bitcoin to my address',
-  buy: 'Buy with a bank transfer',
+  buy: 'Receive',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
-  pay: 'Pay',
-  sell: 'Sell to my bank account',
+  sell: 'Send',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.

@@ -6,7 +6,7 @@ import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
 const mockChangeLanguage = jest.fn();
 const mockLanguages = [
   { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
-  { id: 2, symbol: 'EN', name: 'English', foreignName: 'English' },
+  { id: 2, symbol: 'EN', name: 'English' },
   { id: 3, symbol: 'FR', name: 'French', foreignName: 'Français' },
   { id: 4, symbol: 'IT', name: 'Italian', foreignName: 'Italiano' },
 ];
@@ -24,7 +24,10 @@ jest.mock('../contexts/settings.context', () => ({
 describe('Passkey wallet dialogs', () => {
   it('scrolls a new or changed revocation note into view', () => {
     const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
-    const scrollIntoView = jest.fn();
+    const scrolledElements: Element[] = [];
+    const scrollIntoView = jest.fn(function trackScrollTarget(this: Element) {
+      scrolledElements.push(this);
+    });
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
     const props = {
       acknowledged: false,
@@ -39,7 +42,9 @@ describe('Passkey wallet dialogs', () => {
       view.rerender(<PasskeyRevokeSheet {...props} note="first" />);
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
-      expect(screen.getByRole('alert')).toHaveClass('scroll-mt-[68px]');
+      const alertContainer = screen.getByRole('alert').parentElement;
+      expect(scrolledElements[0]).toBe(alertContainer);
+      expect(alertContainer).toHaveClass('scroll-mt-[84px]');
       view.rerender(<PasskeyRevokeSheet {...props} note="first" />);
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       view.rerender(<PasskeyRevokeSheet {...props} note="second" />);
@@ -118,8 +123,11 @@ describe('Passkey wallet dialogs', () => {
       const view = render(<PasskeyWordsSheet {...props} words={['one', 'two']} />);
       // Words that arrive before the confirmed reveal stay hidden.
       expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      const dialog = screen.getByRole('dialog');
+      dialog.scrollTop = 320;
       screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
       fireEvent.click(revealButton());
+      expect(dialog.scrollTop).toBe(0);
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('2 two');
       expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
@@ -143,6 +151,18 @@ describe('Passkey wallet dialogs', () => {
       });
       fireEvent.click(revealButton());
       expect(props.onReveal).toHaveBeenCalledTimes(2);
+    });
+
+    it('focuses the recovery heading without a dialog role to provide a scroll container', () => {
+      render(<PasskeyWordsSheet {...sheetProps()} words={['one']} />);
+      const dialog = screen.getByRole('dialog');
+      dialog.removeAttribute('role');
+
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+
+      expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
     });
 
     it('locks every control while busy and closes through Cancel and the close button', () => {

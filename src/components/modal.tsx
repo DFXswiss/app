@@ -65,11 +65,11 @@ export function Modal({
   if (variant === 'dialog') {
     return createPortal(
       <div
-        className={`fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`}
+        className={`dfx-wallet-modal-backdrop fixed inset-0 z-50 bg-black/40 overflow-y-auto ${className}`}
         onClick={(e) => e.target === e.currentTarget && onClose?.()}
       >
         <div className="flex min-h-full items-center justify-center p-4">
-          <div className={`w-full ${maxWidthClass} flex flex-col`}>{children}</div>
+          <div className={`dfx-wallet-modal-surface w-full ${maxWidthClass} flex flex-col`}>{children}</div>
         </div>
       </div>,
       rootRef.current,
@@ -78,11 +78,13 @@ export function Modal({
 
   return createPortal(
     <div
-      className={`fixed left-0 right-0 bottom-0 z-50 bg-white overflow-y-auto ${className}`}
+      className={`dfx-wallet-modal-backdrop fixed left-0 right-0 bottom-0 z-50 bg-white overflow-y-auto ${className}`}
       style={{ top: topOffset }}
     >
       <div className="flex flex-grow justify-center h-full">
-        <div className={`w-full ${maxWidthClass} flex flex-grow flex-col p-4`}>{children}</div>
+        <div className={`dfx-wallet-modal-surface w-full ${maxWidthClass} flex flex-grow flex-col p-4`}>
+          {children}
+        </div>
       </div>
     </div>,
     rootRef.current,

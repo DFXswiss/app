@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getLinkedEvmAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 /**
  * E2E Tests for Sell process with Ethereum wallet linked to Bitcoin account.
@@ -12,10 +13,11 @@ import { getLinkedEvmAuth } from './helpers/auth-cache';
 test.describe('Sell Process - Ethereum Linked to Bitcoin Account', () => {
   test('should link Ethereum address and load sell page', async ({ page, request }) => {
     const { token, credentials } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
     console.log(`Linked Ethereum address: ${credentials.address}`);
 
-    await page.goto(`/sell?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
 
@@ -86,8 +88,9 @@ test.describe('Sell Process - Ethereum Linked to Bitcoin Account', () => {
 
   test('should handle sell flow with pre-filled amount for linked Ethereum', async ({ page, request }) => {
     const { token } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
-    await page.goto(`/sell?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -112,8 +115,9 @@ test.describe('Sell Process - Ethereum Linked to Bitcoin Account', () => {
 
   test('should display exchange rate for linked Ethereum sell', async ({ page, request }) => {
     const { token } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
-    await page.goto(`/sell?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -158,11 +162,12 @@ test.describe('Sell Process - Ethereum Linked Full UI Flow', () => {
     test.setTimeout(60000);
 
     const { token, credentials } = await getLinkedEvmAuth(request);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
     console.log(`Testing sell flow with linked Ethereum address: ${credentials.address}`);
 
     // Step 1: Navigate to sell page
-    await page.goto(`/sell?session=${token}&blockchain=Ethereum`);
+    await page.goto(`/sell?session=${token}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.1`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
