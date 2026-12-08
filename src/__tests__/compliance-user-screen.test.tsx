@@ -409,6 +409,30 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
   });
 
+  it('keeps the reload marks of the transaction rows across a tab switch and clears the stale ones with a shown reload', async () => {
+    await renderDossier();
+    act(() => {
+      mockTransactionsTableProps.reloadMarks.setStaleTxIds(new Set([7]));
+      mockTransactionsTableProps.reloadMarks.setStopsInFlight(new Set([8]));
+    });
+
+    // Another tab unmounts the transactions table; coming back shows the same marks.
+    fireEvent.click(screen.getByRole('button', { name: 'Users (1)' }));
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Transactions (1)' }));
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+    expect([...mockTransactionsTableProps.reloadMarks.staleTxIds]).toEqual([7]);
+    expect([...mockTransactionsTableProps.reloadMarks.stopsInFlight]).toEqual([8]);
+
+    // A newly shown dossier is newer than the failed reload; the running stop keeps its mark.
+    mockGetUserData.mockResolvedValueOnce(dossier());
+    await act(async () => {
+      await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(mockTransactionsTableProps.reloadMarks.staleTxIds.size).toBe(0);
+    expect([...mockTransactionsTableProps.reloadMarks.stopsInFlight]).toEqual([8]);
+  });
+
   it('ignores a late transaction reload of the previous customer while the next one loads', async () => {
     const { rerender } = await renderDossier();
     const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;

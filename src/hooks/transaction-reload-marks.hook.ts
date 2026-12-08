@@ -1,0 +1,46 @@
+import { Dispatch, SetStateAction, useEffect, useState } from 'react';
+import type { TransactionInfo } from 'src/hooks/compliance.hook';
+
+type TxIdSet = ReadonlySet<number>;
+
+/**
+ * The rows of the compliance transactions tab that wait for a reload, or whose reload failed. The screen keeps them,
+ * because it stays mounted while the tab is switched away; the tab only reads and sets them.
+ */
+export interface TransactionReloadMarks {
+  /** Every transaction whose stop is still running or whose list and detail still reload. */
+  stopsInFlight: TxIdSet;
+  setStopsInFlight: Dispatch<SetStateAction<TxIdSet>>;
+  /** Every transaction refunded on this screen whose list and detail still reload. */
+  refundsInFlight: TxIdSet;
+  setRefundsInFlight: Dispatch<SetStateAction<TxIdSet>>;
+  /** Every transaction whose route changed on this screen and whose list and detail still reload. */
+  routeChangesInFlight: TxIdSet;
+  setRouteChangesInFlight: Dispatch<SetStateAction<TxIdSet>>;
+  /** Every transaction whose list reload after an action failed: the shown list is older than that action. */
+  staleTxIds: TxIdSet;
+  setStaleTxIds: Dispatch<SetStateAction<TxIdSet>>;
+}
+
+export function useTransactionReloadMarks(transactions: TransactionInfo[] | undefined): TransactionReloadMarks {
+  const [stopsInFlight, setStopsInFlight] = useState<TxIdSet>(new Set());
+  const [refundsInFlight, setRefundsInFlight] = useState<TxIdSet>(new Set());
+  const [routeChangesInFlight, setRouteChangesInFlight] = useState<TxIdSet>(new Set());
+  const [staleTxIds, setStaleTxIds] = useState<TxIdSet>(new Set());
+
+  // A newly shown list is newer than every failed reload.
+  useEffect(() => {
+    setStaleTxIds((prev) => (prev.size > 0 ? new Set() : prev));
+  }, [transactions]);
+
+  return {
+    stopsInFlight,
+    setStopsInFlight,
+    refundsInFlight,
+    setRefundsInFlight,
+    routeChangesInFlight,
+    setRouteChangesInFlight,
+    staleTxIds,
+    setStaleTxIds,
+  };
+}

@@ -1,6 +1,6 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Dispatch, Fragment, SetStateAction, useEffect, useRef, useState } from 'react';
+import { Dispatch, Fragment, SetStateAction, useRef, useState } from 'react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
@@ -18,6 +18,7 @@ import {
   useCompliance,
   UserDataDetail,
 } from 'src/hooks/compliance.hook';
+import { TransactionReloadMarks, useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import {
   getCurrentBuyRoute,
   getRouteChangeErrorMessage,
@@ -52,6 +53,8 @@ interface TransactionsTableProps {
    * result the list counts as shown.
    */
   onStatusChanged?: () => void | Promise<boolean | void>;
+  /** The reload marks of the rows, kept by the screen so that they survive a switch to another tab. */
+  reloadMarks?: TransactionReloadMarks;
 }
 
 export function TransactionsTable({
@@ -74,6 +77,7 @@ export function TransactionsTable({
   onExpandFiatOutput,
   onExpandTxUid,
   onStatusChanged,
+  reloadMarks,
 }: TransactionsTableProps): JSX.Element {
   const { getTransactionByUid } = useTransaction();
   const { downloadTransactionPdf, stopTransaction, resumeTransaction, changeBuyCryptoRoute } = useCompliance();
@@ -94,22 +98,20 @@ export function TransactionsTable({
   const [routeChangeTxId, setRouteChangeTxId] = useState<number>();
   // The newest detail reload per transaction uid: an older answer that arrives later is dropped.
   const detailRequestsRef = useRef<Map<string, number>>(new Map());
-  // Every transaction whose stop is still running or whose list and detail still reload; stopping a second row must
-  // not release the first.
-  const [stopsInFlight, setStopsInFlight] = useState<ReadonlySet<number>>(new Set());
-  // Every transaction refunded on this screen whose list and detail still reload.
-  const [refundsInFlight, setRefundsInFlight] = useState<ReadonlySet<number>>(new Set());
-  // Every transaction whose route changed on this screen and whose list and detail still reload.
-  const [routeChangesInFlight, setRouteChangesInFlight] = useState<ReadonlySet<number>>(new Set());
-  // Every transaction whose list reload after a stop, resume, refund or route change failed: the list on the screen is
-  // older than that action, so the row offers no route change until a later list is shown.
-  const [staleTxIds, setStaleTxIds] = useState<ReadonlySet<number>>(new Set());
+  // The rows that wait for a reload or whose list reload failed (stopping a second row must not release the first).
+  // The screen keeps them, so that they survive a switch to another tab; without the screen the table keeps its own.
+  const ownReloadMarks = useTransactionReloadMarks(transactions);
+  const {
+    stopsInFlight,
+    setStopsInFlight,
+    refundsInFlight,
+    setRefundsInFlight,
+    routeChangesInFlight,
+    setRouteChangesInFlight,
+    staleTxIds,
+    setStaleTxIds,
+  } = reloadMarks ?? ownReloadMarks;
   const [isChangingRoute, setIsChangingRoute] = useState(false);
-
-  // A newly shown list is newer than every failed reload.
-  useEffect(() => {
-    setStaleTxIds((prev) => (prev.size > 0 ? new Set() : prev));
-  }, [transactions]);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
   function setTxDetailError(uid: string, message: string): void {

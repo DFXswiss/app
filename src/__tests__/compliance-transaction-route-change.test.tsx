@@ -86,6 +86,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { TransactionsTable } from 'src/components/compliance/transactions-tab';
 import { FeatureFlags } from 'src/config/feature-flags';
+import { useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import type { BuyCryptoRouteChangeRefusal, BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 
 // The API allows the change and offers route 702; 701 is the current route, 703 is inactive.
@@ -366,6 +367,121 @@ describe('TransactionsTable route change after a failed list reload', () => {
     expect(dialogConfirmButton()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(mockChangeBuyCryptoRoute).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The screen keeps the reload marks and unmounts the table when another tab opens.
+function renderSwitchableTable(reload: (setRows: SetRows) => Promise<boolean | void>) {
+  function Screen() {
+    const [rows, setRows] = useState<TransactionInfo[]>([pendingTx]);
+    const [isTransactionsTab, setIsTransactionsTab] = useState(true);
+    const [expandedTxUid, setExpandedTxUid] = useState<string | undefined>();
+    const reloadMarks = useTransactionReloadMarks(rows);
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => {
+            setExpandedTxUid(undefined);
+            setIsTransactionsTab((value) => !value);
+          }}
+        >
+          switch tab
+        </button>
+        {isTransactionsTab && (
+          <TransactionsTable
+            transactions={rows}
+            bankTxs={[]}
+            cryptoInputs={[]}
+            bankDatas={[]}
+            buyRoutes={routes}
+            userData={{ id: 1 } as any}
+            userDataId={1}
+            onExpandBankTx={jest.fn()}
+            onExpandCryptoInput={jest.fn()}
+            onExpandBankData={jest.fn()}
+            onExpandFiatOutput={jest.fn()}
+            onExpandTxUid={setExpandedTxUid}
+            expandedTxUid={expandedTxUid}
+            onStatusChanged={() => reload(setRows)}
+            reloadMarks={reloadMarks}
+          />
+        )}
+      </>
+    );
+  }
+
+  return render(<Screen />);
+}
+
+async function switchTabAwayAndBack(): Promise<void> {
+  await click(screen.getByRole('button', { name: 'switch tab' }));
+  expect(screen.queryByText(pendingTx.uid)).not.toBeInTheDocument();
+  await click(screen.getByRole('button', { name: 'switch tab' }));
+  await click(screen.getByText(pendingTx.uid));
+  expect(await screen.findByRole('button', { name: 'Transaction PDF (DE)' })).toBeInTheDocument();
+}
+
+describe('TransactionsTable route change across a tab switch', () => {
+  it('offers no change after a tab switch when the list reload after a change failed', async () => {
+    mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+    renderSwitchableTable(() => Promise.resolve(false));
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
+
+    await switchTabAwayAndBack();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      action: 'a stop',
+      start: async () => {
+        mockStopTransaction.mockResolvedValue(undefined);
+        await click(screen.getByText(pendingTx.uid));
+        await confirmStopOfOpenRow();
+      },
+    },
+    {
+      action: 'a route change',
+      start: async () => {
+        mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
+        await openRouteChangeDialog();
+        fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+        await click(dialogConfirmButton());
+      },
+    },
+    {
+      action: 'a refund',
+      start: async () => {
+        mockGetTransactionByUid.mockResolvedValueOnce(detail('CheckPending'));
+        await click(screen.getByText(pendingTx.uid));
+        await click(await screen.findByRole('button', { name: 'Chargeback' }));
+        await click(screen.getByRole('button', { name: 'Refund succeeds' }));
+      },
+    },
+  ])('waits across a tab switch while the list reload after $action still runs', async ({ start }) => {
+    const list = deferred<void>();
+    renderSwitchableTable((setRows) =>
+      list.promise.then(() => {
+        setRows([{ ...pendingTx }]);
+        return true;
+      }),
+    );
+
+    await start();
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
+
+    await switchTabAwayAndBack();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      list.resolve();
+    });
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
   });
 });
 

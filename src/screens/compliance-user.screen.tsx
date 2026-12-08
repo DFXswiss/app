@@ -29,6 +29,7 @@ import { ComplianceUserData, KycFile, useCompliance } from 'src/hooks/compliance
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
+import { useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
@@ -231,6 +232,8 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   const data = loaded && loaded.userDataId === userDataId ? loaded.data : undefined;
   const error = failure && failure.userDataId === userDataId ? failure.message : undefined;
+  // Kept here, not in the transactions tab: the tab unmounts when another tab opens, the reloads it waits for do not.
+  const transactionReloadMarks = useTransactionReloadMarks(data?.transactions);
 
   if (error && !data) return <ErrorHint message={error} />;
   if (!data || !userDataId) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
@@ -372,6 +375,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               onExpandFiatOutput={handleExpandFiatOutput}
               onExpandTxUid={handleExpandTxUid}
               onStatusChanged={loadData}
+              reloadMarks={transactionReloadMarks}
             />
           )}
 
