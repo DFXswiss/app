@@ -176,9 +176,8 @@ the "level 50 but no limit granted" case instead.
 - **Returns:** `{ uidPrefix, buyId, count }`.
 - The uid prefix is `T` plus nine random base-36 characters, so batches created in the same
   millisecond do not collide.
-- **Options:** `tag`, `userId`, `userDataId`, `jwt`, `count`, optional `amount`, `inputAsset`,
-  `sameDate`, `subMillisecondTie` (default `false`; `sameDate` and `subMillisecondTie` are mutually
-  exclusive).
+- **Options:** `userId`, `userDataId`, `jwt`, `count`, optional `amount`, `inputAsset`, `sameDate`,
+  `subMillisecondTie` (default `false`; `sameDate` and `subMillisecondTie` are mutually exclusive).
 - **Why SQL:** The Partner Wallets pagination guards need 1,000 identical-boundary payments and more
   than 30,000 advancing payments. The boundary-tie case needs stored microsecond timestamps that the
   API cannot create. Creating those starting rows through individual API calls is not reasonable, and

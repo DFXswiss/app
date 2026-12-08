@@ -709,7 +709,6 @@ test.describe('Partner Wallets dashboard', () => {
     try {
       partner = await createDedicatedPartner(stagnantPagePartnerWallet, 'partner-dashboard-stagnant-page');
       const createdBatch = await createCompletedBuyBatch({
-        tag: 'partner-dashboard-stagnant-page',
         userId: partner.customerId,
         userDataId: partner.customerDataId,
         jwt: partner.customerJwt,
@@ -759,7 +758,6 @@ test.describe('Partner Wallets dashboard', () => {
     try {
       partner = await createDedicatedPartner(pageLimitPartnerWallet, 'partner-dashboard-page-limit');
       const createdBatch = await createCompletedBuyBatch({
-        tag: 'partner-dashboard-page-limit',
         userId: partner.customerId,
         userDataId: partner.customerDataId,
         jwt: partner.customerJwt,
@@ -797,7 +795,6 @@ test.describe('Partner Wallets dashboard', () => {
     try {
       partner = await createDedicatedPartner(subMillisecondPartnerWallet, 'partner-dashboard-sub-millisecond');
       const createdBatch = await createCompletedBuyBatch({
-        tag: 'partner-dashboard-sub-millisecond',
         userId: partner.customerId,
         userDataId: partner.customerDataId,
         jwt: partner.customerJwt,

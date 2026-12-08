@@ -418,7 +418,6 @@ export interface CreateTransactionResult {
 }
 
 export interface CreateCompletedBuyBatchOptions {
-  tag: string;
   userId: number;
   userDataId: number;
   jwt: string;
