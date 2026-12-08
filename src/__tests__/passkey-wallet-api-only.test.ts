@@ -125,6 +125,12 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // The voluntary recovery-word self-check (gap analysis M-22): pure functions on the word list on the device, no
+    // network and no storage.
+    'checkRecoveryWord',
+    'pickRecoveryChallenge',
+    'RECOVERY_CHALLENGE_SIZE',
+    'recoveryWordOptions',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   'hooks/navigation.hook': new Set(['useNavigation']),
