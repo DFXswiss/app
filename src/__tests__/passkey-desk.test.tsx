@@ -327,6 +327,12 @@ async function confirmWarningsAndReveal(): Promise<void> {
 }
 
 describe('PasskeyDesk', () => {
+  const lastPasskeyWarning = FeatureFlags.lastPasskeyWarning;
+
+  afterAll(() => {
+    FeatureFlags.lastPasskeyWarning = lastPasskeyWarning;
+  });
+
   beforeEach(() => {
     jest.useRealTimers();
     setOpenPasskey(undefined);
@@ -352,6 +358,8 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
     mockClient.syncAddresses.mockResolvedValue(undefined);
+    // The tests set the switch of the last-passkey warning themselves instead of reading loc.json; the default is on.
+    FeatureFlags.lastPasskeyWarning = true;
     // The block sheet lists the account's passkeys when it opens; by default wallet-api lists none.
     mockClient.credentials.mockReset();
     mockClient.credentials.mockResolvedValue([]);
@@ -2665,22 +2673,17 @@ describe('PasskeyDesk', () => {
     });
 
     it('blocks without warning, list or confirmation while lastPasskeyWarning is off', async () => {
-      const original = FeatureFlags.lastPasskeyWarning;
       FeatureFlags.lastPasskeyWarning = false;
-      try {
-        const session = { ...open(), receiveIndex: 2 };
-        mockClient.revoke.mockResolvedValue(undefined);
-        const dialog = await openBlockSheet();
-        expect(within(dialog).queryByTestId('passkey-revoke-last')).not.toBeInTheDocument();
-        expect(within(dialog).queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
-        expect(mockClient.credentials).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
-        await click('Block');
-        expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: false });
-        expect(onRevoked).toHaveBeenCalledTimes(1);
-      } finally {
-        FeatureFlags.lastPasskeyWarning = original;
-      }
+      const session = { ...open(), receiveIndex: 2 };
+      mockClient.revoke.mockResolvedValue(undefined);
+      const dialog = await openBlockSheet();
+      expect(within(dialog).queryByTestId('passkey-revoke-last')).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
+      expect(mockClient.credentials).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      await click('Block');
+      expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: false });
+      expect(onRevoked).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the warning without the words button for a session that cannot show them', async () => {
