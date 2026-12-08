@@ -711,7 +711,7 @@
     "Unlocked on this device until {{date}}.": "Déverrouillé sur cet appareil jusqu’au {{date}}.",
     "Ask for the password on this device": "Demander le mot de passe sur cet appareil",
     "This device now asks for the password at the next sign-in.": "Cet appareil demandera le mot de passe à la prochaine connexion.",
-    "Another device has just set the password of this wallet. Enter that password to open it.": "Un autre appareil vient de définir le mot de passe de ce wallet. Saisissez ce mot de passe pour l’ouvrir.",
+    "The password of this wallet is already set. Enter it to open the wallet.": "Le mot de passe de ce wallet est déjà défini. Saisissez-le pour ouvrir le wallet.",
     "Next, enter the password of this wallet. The words then appear on this screen.": "Saisissez ensuite le mot de passe de ce wallet. Les mots s’affichent alors sur cet écran.",
     "The wallet name can have at most {{max}} characters.": "Le nom du wallet peut comporter au maximum {{max}} caractères.",
     "The wallet name cannot contain control characters.": "Le nom du wallet ne peut pas contenir de caractères de contrôle.",
