@@ -1165,7 +1165,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
-  wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+  wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api. The case of a
+  failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it adds a
+  `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api answers
+  500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the write
+  (the general sentence, the code in the next diagnostic), not which real failure would cause a 500 in production.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

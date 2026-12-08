@@ -354,7 +354,7 @@ test.describe('Passkey wallet with wallet-api', () => {
          FROM passkey_diagnostic WHERE wallet_account_id = $1 AND payload->>'stage' = 'Error'`,
       [account!.wallet_account_id],
     );
-    expect(failures).toEqual([{ stage: 'Error', outcome: 'failed', error_name: 'InternalServerError' }]);
+    expect(failures).toEqual([{ stage: 'Error', outcome: 'Failure', error_name: 'InternalServerError' }]);
     const all = await walletDb<{ n: number }>(
       `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1`,
       [account!.wallet_account_id],
