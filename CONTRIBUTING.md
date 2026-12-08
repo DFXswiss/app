@@ -1189,7 +1189,8 @@ source. A gateway forwards `<api>/v1/wallet/*` to wallet-api and every other pat
 front-api does in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
 extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
 therefore gets its real test in this harness like any other website function
-(`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
+(`e2e-stack/specs/passkey-wallet.spec.ts`, `e2e-stack/specs/passkey-imports.spec.ts` for imported wallets, and
+the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`).
 
 wallet-api is built from the commit pinned in `e2e-stack/wallet-api.ref`. A pull request that needs a

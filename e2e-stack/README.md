@@ -185,9 +185,10 @@ rates there.
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
   (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
-- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
-  recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
-  wallet it opened.
+- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index, passphrase?)` computes a regtest receive
+  address from recovery words (and an optional BIP-39 passphrase) without the app or `@dfx.swiss/wallet`,
+  so a test can check exported words against the wallet it opened. `randomMnemonic()` makes new words for
+  an imported wallet (`specs/passkey-imports.spec.ts`).
 
 The desk loads the wallet when it opens and when the visitor chooses Settings › Reload data; it does not
 poll. `reloadUntilShown(page, locator)` does what a visitor would do until a payment shows up. wallet-api
