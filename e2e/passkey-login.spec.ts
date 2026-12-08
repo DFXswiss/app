@@ -424,6 +424,10 @@ test.describe('Passkey login', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
 
     await openSettings(page);
+    // A password wallet has "Change password" in its Security group.
+    await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
+    await page.getByRole('button', { name: 'Change password' }).scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('passkey-login-password-settings.png', { fullPage: true });
     await page.getByRole('button', { name: 'Change password' }).click();
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     await expect(sheet.getByLabel('Current password')).toBeVisible();
@@ -440,7 +444,20 @@ test.describe('Passkey login', () => {
     await page.route('**/v1/wallet/wallets', (route) =>
       fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'off' }, 403),
     );
-    await page.route('**/v1/wallet/seed/password/begin', (route) => fulfillJson(route, DESK_CHALLENGE));
+    // The step-up answers once with a server error, then waits until the test lets it go, then answers.
+    let beginCalls = 0;
+    let releaseBegin: () => void = () => undefined;
+    const beginHeld = new Promise<void>((resolve) => {
+      releaseBegin = resolve;
+    });
+    await page.route('**/v1/wallet/seed/password/begin', async (route) => {
+      beginCalls += 1;
+      if (beginCalls === 1) {
+        return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+      }
+      await beginHeld;
+      return fulfillJson(route, DESK_CHALLENGE);
+    });
     await page.route('**/v1/wallet/seed/password', (route) => fulfillJson(route, { updated: 1 }));
 
     // A wrong current password fails on this device before the passkey is asked.
@@ -452,11 +469,25 @@ test.describe('Passkey login', () => {
     await expect(sheet.getByLabel('Current password')).toHaveValue('');
     await expect(page).toHaveScreenshot('passkey-login-password-change-wrong.png', { fullPage: true });
 
+    // wallet-api fails the step-up: the generic message, nothing changed.
+    const fillChange = async () => {
+      await sheet.getByLabel('Current password').fill('correct horse battery');
+      await sheet.getByLabel('New password').fill('another long password 7');
+      await sheet.getByLabel('Confirm password').fill('another long password 7');
+      await sheet.getByRole('button', { name: 'Change password' }).click();
+    };
+    await fillChange();
+    await expect(sheet.getByText('Something went wrong. Please try again.')).toBeVisible({ timeout: 30000 });
+    await expect(page).toHaveScreenshot('passkey-login-password-change-failed.png', { fullPage: true });
+
     // The change itself: every slot re-wrapped on this device, the passkey step-up, one request with the new slots.
-    await sheet.getByLabel('Current password').fill('correct horse battery');
-    await sheet.getByLabel('New password').fill('another long password 7');
-    await sheet.getByLabel('Confirm password').fill('another long password 7');
-    await sheet.getByRole('button', { name: 'Change password' }).click();
+    // While it runs, the sheet says so and both Close buttons wait.
+    await fillChange();
+    await expect(sheet.getByText('Securing your wallet. This can take a few seconds…')).toBeVisible();
+    await expect.poll(() => beginCalls, { timeout: 30000 }).toBe(2);
+    await expect(sheet.getByRole('button', { name: 'Close' }).last()).toBeDisabled();
+    await expect(page).toHaveScreenshot('passkey-login-password-change-busy.png', { fullPage: true });
+    releaseBegin();
     await expect(sheet.getByText('The password was changed.')).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveScreenshot('passkey-login-password-changed.png', { fullPage: true });
 
@@ -482,24 +513,35 @@ test.describe('Passkey login', () => {
     await expect(words.getByTestId('passkey-recovery-words').locator('li')).toHaveCount(12, { timeout: 30000 });
   });
 
-  test('switches to the unlock step when another device set the password meanwhile', async ({ page }) => {
+  test('switches to the unlock step when the seed is stored already', async ({ page }) => {
     await openPasswordAccount(page, 'none');
     await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible();
-    // wallet-api stores one seed per account: this device lost the race.
-    await page.route('**/v1/wallet/seed', (route) =>
-      route.request().method() === 'POST'
-        ? fulfillJson(route, { statusCode: 409, code: 'WalletSeedExists', message: 'exists' }, 409)
-        : route.fallback(),
-    );
+    // wallet-api stores one seed per account: this device lost the race. The answer waits until the working state of
+    // the step is photographed.
+    let releaseStore: () => void = () => undefined;
+    const storeHeld = new Promise<void>((resolve) => {
+      releaseStore = resolve;
+    });
+    let storeCalled = false;
+    await page.route('**/v1/wallet/seed', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      storeCalled = true;
+      await storeHeld;
+      return fulfillJson(route, { statusCode: 409, code: 'WalletSeedExists', message: 'exists' }, 409);
+    });
     await page
       .getByLabel('Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.')
       .uncheck();
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await page.getByLabel('Confirm password').fill('correct horse battery');
     await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('status')).toHaveText('Securing your wallet. This can take a few seconds…');
+    await expect.poll(() => storeCalled, { timeout: 30000 }).toBe(true);
+    await expect(page).toHaveScreenshot('passkey-login-password-busy.png', { fullPage: true });
+    releaseStore();
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
     await expect(
-      page.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+      page.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
     ).toBeVisible();
     await expect(
       page.getByLabel(
@@ -507,6 +549,20 @@ test.describe('Passkey login', () => {
       ),
     ).not.toBeChecked();
     await expect(page).toHaveScreenshot('passkey-login-password-elsewhere.png', { fullPage: true });
+  });
+
+  test('names the rate limit of the seed read on the login', async ({ page }) => {
+    await openDesk(page, 'locked');
+    await page.route('**/v1/wallet/authenticate/finish', (route) =>
+      fulfillJson(route, { token: 'password-wallet-token', accountId: '00000000-0000-4000-8000-00000000c0de' }),
+    );
+    await page.route('**/v1/wallet/seed', (route) =>
+      fulfillJson(route, { statusCode: 429, code: 'WalletSeedRateLimited', message: 'Too many requests' }, 429),
+    );
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Too many attempts. Please wait a while and try again.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-password-login-rate-limited.png', { fullPage: true });
   });
 
   test('asks the password of a password account and shows what the unlock answered', async ({ page }) => {

@@ -1010,6 +1010,33 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     await createWallet();
     expect(mockRegisterAllowsPassword).toHaveBeenCalledWith(true);
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+    // The account was just created without a seed: no read of wallet-api, so no failed read can offer a retry that
+    // registers a second passkey.
+    expect(mockSeedState).not.toHaveBeenCalled();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the old messages for a rate limit and a refused registration while the switch is off', async () => {
+    FeatureFlags.passwordWallet = false;
+    mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'ChallengeRateLimited' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    await click('Try again');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it('names only WalletFeatureDisabled on a registration as a passkey that cannot hold a wallet', async () => {
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 404, code: 'NotFound' });
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
   });
 
   it.each(['wallet-seed-exists', 'WalletSeedExists'])(
@@ -1152,7 +1179,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     await click('Set password');
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
     expect(
-      screen.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+      screen.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(REMEMBER)).not.toBeChecked();
 
