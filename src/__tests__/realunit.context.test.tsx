@@ -125,7 +125,7 @@ describe('RealunitContextProvider', () => {
     });
   });
 
-  it('fetchAccountHistory sets history from the API response', async () => {
+  it('fetchAccountHistory sets history from the API response and clears it on catch', async () => {
     const history = {
       address: '0x1',
       addressType: 1,
@@ -144,6 +144,14 @@ describe('RealunitContextProvider', () => {
       expect(result.current.history).toEqual(history);
     });
     expect(mockGetAccountHistory).toHaveBeenCalledWith('0x1', 'c1', PaginationDirection.NEXT);
+
+    mockGetAccountHistory.mockRejectedValueOnce(new Error('Not found'));
+    act(() => {
+      result.current.fetchAccountHistory('0x2');
+    });
+    await waitFor(() => {
+      expect(result.current.history).toBeUndefined();
+    });
   });
 
   it('fetchHolders loads the first page, early-returns when already loaded without cursor, and paginates with cursor', async () => {

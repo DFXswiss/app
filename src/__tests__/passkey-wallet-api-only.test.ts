@@ -125,6 +125,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // Pure and offline: public watch-only data of the unlocked key ring (M-04, packages#296).
+    'bitcoinAccountDescriptor',
+    'bitcoinSegwitAccountKey',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   'hooks/navigation.hook': new Set(['useNavigation']),
