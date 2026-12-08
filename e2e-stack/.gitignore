@@ -4,3 +4,4 @@ playwright-report/
 .env
 .env.generated
 node_modules/
+.cache/

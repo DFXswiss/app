@@ -11,6 +11,8 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
+  // Only for a password wallet (a passkey without PRF): opens the password change.
+  onPassword?: () => void;
   onRefresh: () => void;
   onStatus: () => void;
   onDiagnostics: () => void;
@@ -146,6 +148,13 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>{t('Export recovery phrase')}</span>
           <Chevron />
         </button>
+        {props.onPassword && (
+          <button className={row} disabled={props.busy} onClick={props.onPassword}>
+            <Icon path={icons.key} />
+            <span className={text}>{t('Change password')}</span>
+            <Chevron />
+          </button>
+        )}
         {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
         {FeatureFlags.hardwareWallets && (
           <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>

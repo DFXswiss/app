@@ -1,4 +1,5 @@
 {
   "serviceNotice": true,
-  "hardwareWallets": true
+  "hardwareWallets": true,
+  "passwordWallet": true
 }
