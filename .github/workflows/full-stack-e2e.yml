@@ -1,0 +1,537 @@
+# Full-stack E2E: the app, the DFX API, front-api and wallet-api in one Docker Compose stack, driven by
+# Playwright in Chromium (e2e-stack/). The one full-stack check of all four repositories.
+#
+# Which commits run: every run fixes one commit per repository in the job "Resolve heads" and uses exactly those
+# commits in every later job. All four repositories have the branches develop, staging and main.
+# - Called from pull request CI (workflow_call): `repository` is the calling repository, `sha` its pull request
+#   head and `branch` the pull request base; the other three run at the current head of `branch`.
+# - Started by hand (workflow_dispatch) with a branch: all four run at the current head of that branch.
+# There is no pinned revision and no fallback to another revision: a branch that is missing fails the run.
+#
+# Callers: pr.yml of this repository (`./.github/workflows/full-stack-e2e.yml`) and the pull request CI of
+# DFXswiss/wallet-api and DFXswiss/front-api (`DFXswiss/app/.github/workflows/full-stack-e2e.yml@develop`). The
+# private API repository runs the same harness on agent.dfx.swiss (its scripts/agent-ci.sh e2e), because its pull
+# requests run no GitHub Actions.
+#
+# What it never does: no `environment:`, no deployment, no commit status, no repository_dispatch, no schedule.
+# The only check a pull request sees as its result is the job "Full-stack E2E" at the end; the other jobs are its
+# parts, like the parts of `Build and test` in pr.yml.
+#
+# Secret: E2E_API_CHECKOUT_KEY, a read-only deploy key of the private API repository. A run without it (a pull
+# request from a fork, or a repository that does not have the secret) fails in "Resolve heads" with that reason;
+# it never reports success without having run the suite.
+#
+# The private API source and its image never leave a job unencrypted: the API image is passed to the shards as an
+# artifact encrypted with that key (artifacts of a public repository are public), and no layer of it is written to
+# the GitHub Actions cache (a fork pull request can read the cache of the base branch).
+
+name: Full-stack E2E
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: The calling repository (app, wallet-api or front-api); it runs at `sha`
+        required: true
+        type: string
+      sha:
+        description: The commit of the calling repository (the pull request head)
+        required: true
+        type: string
+      branch:
+        description: develop, staging or main; the other three repositories run at the current head of this branch
+        required: true
+        type: string
+    secrets:
+      E2E_API_CHECKOUT_KEY:
+        description: Read-only deploy key of the private API repository
+        required: false
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: All four repositories run at the current head of this branch
+        required: true
+        type: choice
+        options:
+          - develop
+          - staging
+          - main
+
+permissions:
+  contents: read
+
+env:
+  # The number of shards the suite is split into, each on its own runner with its own stack.
+  SHARDS: 5
+
+jobs:
+  heads:
+    name: Resolve heads
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 2
+    outputs:
+      branch: ${{ steps.heads.outputs.branch }}
+      app: ${{ steps.heads.outputs.app }}
+      api: ${{ steps.heads.outputs.api }}
+      wallet_api: ${{ steps.heads.outputs.wallet_api }}
+      front_api: ${{ steps.heads.outputs.front_api }}
+      shards: ${{ steps.heads.outputs.shards }}
+    steps:
+      - name: Resolve the four commits
+        id: heads
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ inputs.repository }}
+          SHA: ${{ inputs.sha }}
+          BRANCH: ${{ inputs.branch }}
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            REPOSITORY=''
+            SHA=''
+          else
+            case "$REPOSITORY" in
+              app|wallet-api|front-api) ;;
+              *) echo "::error::repository must be app, wallet-api or front-api (got '${REPOSITORY}')."; exit 1 ;;
+            esac
+            if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::sha must be a full commit SHA of DFXswiss/${REPOSITORY} (got '${SHA}')."
+              exit 1
+            fi
+          fi
+          case "$BRANCH" in
+            develop|staging|main) ;;
+            *) echo "::error::branch must be develop, staging or main (got '${BRANCH}')."; exit 1 ;;
+          esac
+          if [ -z "${KEY:-}" ]; then
+            echo '::error::E2E_API_CHECKOUT_KEY is not available to this run, so the private API repository cannot be read and the full stack cannot run.'
+            echo '::error::A pull request from a fork never receives it; a repository that calls this workflow needs it as a repository secret.'
+            exit 1
+          fi
+
+          key="$RUNNER_TEMP/api-key"
+          known_hosts="$RUNNER_TEMP/known_hosts"
+          trap 'rm -f -- "$key" "$known_hosts"' EXIT
+          umask 077
+          printf '%s\n' "$KEY" > "$key"
+          # Host keys from GitHub's published meta, not from ssh-keyscan.
+          curl --silent --show-error --fail https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+
+          head_of() {
+            local url=$1 sha
+            sha="$(git ls-remote "$url" "refs/heads/${BRANCH}" | awk '{print $1}')"
+            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::${url} has no branch ${BRANCH}."
+              exit 1
+            fi
+            echo "$sha"
+          }
+          pick() {
+            if [ "$REPOSITORY" = "$1" ]; then echo "$SHA"; else head_of "https://github.com/DFXswiss/$1.git"; fi
+          }
+          app="$(pick app)"
+          wallet_api="$(pick wallet-api)"
+          front_api="$(pick front-api)"
+          api="$(head_of git@github.com:DFXswiss/backend.git)"
+
+          shards="$(seq -s, 1 "$SHARDS")"
+          {
+            echo "branch=$BRANCH"
+            echo "app=$app"
+            echo "api=$api"
+            echo "wallet_api=$wallet_api"
+            echo "front_api=$front_api"
+            echo "shards=[${shards}]"
+          } >> "$GITHUB_OUTPUT"
+          echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"
+
+  api-image:
+    name: Build the API image
+    needs: heads
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 9
+    steps:
+      - name: Check out the API
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/backend
+          ref: ${{ needs.heads.outputs.api }}
+          path: api
+          ssh-key: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+          persist-credentials: false
+
+      - name: Build the API image
+        env:
+          API_SHA: ${{ needs.heads.outputs.api }}
+        run: |
+          set -euo pipefail
+          test "$(git -C api rev-parse HEAD)" = "$API_SHA"
+          DOCKER_BUILDKIT=1 docker build -t dfx-api:e2e --build-arg GIT_COMMIT="$API_SHA" api
+
+      # Artifacts of a public repository can be downloaded by anyone: the image is encrypted with the deploy key,
+      # which only the jobs of this run hold.
+      - name: Encrypt the API image
+        env:
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          docker save dfx-api:e2e | zstd -q -T0 -3 | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KEY -out out/api-image.enc
+          ls -l out
+
+      - name: Upload the encrypted API image
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-api-image
+          path: out/api-image.enc
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  images:
+    name: Build the public images
+    needs: heads
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 9
+    steps:
+      - name: Check out the app
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          ref: ${{ needs.heads.outputs.app }}
+          path: app
+          persist-credentials: false
+
+      - name: Check out wallet-api
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/wallet-api
+          ref: ${{ needs.heads.outputs.wallet_api }}
+          path: wallet-api
+          persist-credentials: false
+
+      - name: Check out front-api
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/front-api
+          ref: ${{ needs.heads.outputs.front_api }}
+          path: front-api
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      # Public sources only, so their layers may live in the GitHub Actions cache of the calling repository.
+      - name: Build the frontend
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: app
+          file: app/e2e-stack/images/frontend/Dockerfile
+          tags: dfx-services-frontend:e2e
+          outputs: type=docker,dest=${{ runner.temp }}/frontend.tar
+          cache-from: type=gha,scope=e2e-frontend
+          cache-to: type=gha,mode=max,scope=e2e-frontend
+
+      - name: Build the widget
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: app
+          file: app/e2e-stack/images/frontend-widget/Dockerfile
+          tags: dfx-services-widget:e2e
+          outputs: type=docker,dest=${{ runner.temp }}/widget.tar
+          cache-from: type=gha,scope=e2e-widget
+          cache-to: type=gha,mode=max,scope=e2e-widget
+
+      - name: Build wallet-api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: wallet-api
+          tags: dfx-wallet-api:e2e
+          outputs: type=docker,dest=${{ runner.temp }}/wallet-api.tar
+          cache-from: type=gha,scope=e2e-wallet-api
+          cache-to: type=gha,mode=max,scope=e2e-wallet-api
+
+      # A Rust build of several minutes when its Dockerfile changed; otherwise it comes from the cache.
+      - name: Build electrs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: wallet-api/docker/electrs
+          tags: dfx-wallet-api-electrs:e2e
+          outputs: type=docker,dest=${{ runner.temp }}/electrs.tar
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+          cache-to: type=gha,mode=max,scope=e2e-wallet-api-electrs
+
+      - name: Build front-api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: front-api
+          tags: dfx-front-api:e2e
+          outputs: type=docker,dest=${{ runner.temp }}/front-api.tar
+          cache-from: type=gha,scope=e2e-front-api
+          cache-to: type=gha,mode=max,scope=e2e-front-api
+
+      - name: Pack the images
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cd "$RUNNER_TEMP"
+          tar -cf - frontend.tar widget.tar wallet-api.tar electrs.tar front-api.tar | zstd -q -T0 -3 -o "$GITHUB_WORKSPACE/out/public-images.tar.zst"
+          ls -l "$GITHUB_WORKSPACE/out"
+
+      - name: Upload the public images
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-public-images
+          path: out/public-images.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  shard:
+    name: Shard ${{ matrix.shard }}
+    needs: [heads, api-image, images]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.heads.outputs.shards) }}
+    env:
+      E2E_API_IMAGE: dfx-api:e2e
+      E2E_FRONTEND_IMAGE: dfx-services-frontend:e2e
+      E2E_WIDGET_IMAGE: dfx-services-widget:e2e
+      E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+      E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
+      E2E_FRONT_API_IMAGE: dfx-front-api:e2e
+      E2E_TESTS_IMAGE: dfx-e2e-stack-tests:e2e
+    steps:
+      - name: Check out the app (harness)
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          ref: ${{ needs.heads.outputs.app }}
+          persist-credentials: false
+
+      - name: Download the images
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-*-image*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+
+      - name: Load the images
+        env:
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/images"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in api-image.enc | zstd -q -d | docker load
+          zstd -q -d -c public-images.tar.zst | tar -xf -
+          for image in frontend widget wallet-api electrs front-api; do
+            docker load -i "$image.tar"
+          done
+          rm -rf "$RUNNER_TEMP/images"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      # The Playwright image with the harness's packages and specs of this checkout, with the GitHub Actions cache;
+      # up.sh takes it as prebuilt (E2E_TESTS_IMAGE).
+      - name: Build the tests image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: e2e-stack/images/playwright/Dockerfile
+          tags: ${{ env.E2E_TESTS_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=e2e-tests
+          cache-to: type=gha,mode=max,scope=e2e-tests
+
+      - name: Bring the stack up
+        run: bash e2e-stack/scripts/up.sh
+
+      # front-api's /version names the commit of the API it reaches (its background probe of the API's /version,
+      # which reports GIT_COMMIT of the API image): proof that the browser's entry talks to the resolved API.
+      - name: Record the running commits
+        env:
+          API_SHA: ${{ needs.heads.outputs.api }}
+        run: |
+          set -euo pipefail
+          reported="$(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml exec -T front-api \
+            node -e "require('http').get('http://127.0.0.1:3000/version',r=>{let b='';r.on('data',c=>b+=c);r.on('end',()=>console.log(b))})")"
+          echo "front-api /version: ${reported}"
+          if [ "$(jq -r '.upstreams.backend.commit' <<< "$reported")" != "$API_SHA" ]; then
+            echo "::error::front-api does not reach the API at the resolved commit ${API_SHA}."
+            exit 1
+          fi
+
+      # This shard's part of the browser projects; the coverage gate runs once over all shards in the last job.
+      - name: Run the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ env.SHARDS }}
+        run: |
+          set -euo pipefail
+          E2E_FULL_RUN='' docker compose \
+            -p dfx-e2e-stack \
+            --env-file e2e-stack/.env.generated \
+            -f e2e-stack/compose.yml \
+            -f e2e-stack/compose.tests.yml \
+            run --name dfx-e2e-stack-tests tests \
+            --project=chromium --shard="${SHARD}/${TOTAL}" --reporter=blob,list
+
+      - name: Collect the shard results
+        if: always()
+        run: |
+          set +e
+          mkdir -p shard-out
+          docker cp dfx-e2e-stack-tests:/work/blob-report shard-out/blob-report
+          docker cp dfx-e2e-stack-tests:/work/test-results shard-out/test-results
+          docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml logs --no-color --timestamps > shard-out/services.log 2>&1
+          exit 0
+
+      - name: Upload the shard results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shard-${{ matrix.shard }}
+          path: shard-out
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Tear down the stack
+        if: always()
+        run: bash e2e-stack/scripts/down.sh
+
+  result:
+    name: Full-stack E2E
+    needs: [heads, api-image, images, shard]
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 4
+    steps:
+      - name: Stop when the commits were not resolved
+        if: needs.heads.result != 'success'
+        run: |
+          echo "::error::Resolve heads did not succeed (${{ needs.heads.result }}); no part of the suite ran. See that job's log."
+          exit 1
+
+      - name: Check out the app (harness)
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          ref: ${{ needs.heads.outputs.app }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: e2e-stack/package-lock.json
+
+      - name: Install the harness
+        working-directory: e2e-stack
+        run: npm ci --no-audit --no-fund
+
+      - name: Download the shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-shard-*
+          path: shards
+
+      - name: Merge the report
+        if: always()
+        working-directory: e2e-stack
+        run: |
+          set -euo pipefail
+          mkdir -p ../all-blobs
+          find ../shards -path '*/blob-report/*.zip' -exec cp {} ../all-blobs/ \;
+          npx playwright merge-reports --reporter=html ../all-blobs
+          ls playwright-report
+
+      # The route gate over the whole run: every claimed route was opened by its owning suite in some shard.
+      - name: Check route coverage over all shards
+        working-directory: e2e-stack
+        run: |
+          set -euo pipefail
+          mkdir -p ../merged-results
+          cat ../shards/*/test-results/visited-routes.log > ../merged-results/visited-routes.log 2>/dev/null || true
+          E2E_FULL_RUN=1 E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/merged-results" \
+            npx playwright test --project=coverage-gate --no-deps --reporter=list
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-stack-e2e-report
+          path: e2e-stack/playwright-report
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        env:
+          BRANCH: ${{ needs.heads.outputs.branch }}
+          REPOSITORY: ${{ inputs.repository }}
+          APP: ${{ needs.heads.outputs.app }}
+          API: ${{ needs.heads.outputs.api }}
+          WALLET_API: ${{ needs.heads.outputs.wallet_api }}
+          FRONT_API: ${{ needs.heads.outputs.front_api }}
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+          API_IMAGE: ${{ needs.api-image.result }}
+          IMAGES: ${{ needs.images.result }}
+          SHARDS_RESULT: ${{ needs.shard.result }}
+        run: |
+          set -uo pipefail
+          key="$RUNNER_TEMP/api-key"
+          known_hosts="$RUNNER_TEMP/known_hosts"
+          trap 'rm -f -- "$key" "$known_hosts"' EXIT
+          umask 077
+          printf '%s\n' "$KEY" > "$key"
+          curl --silent --fail https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+          now() { git ls-remote "$1" "refs/heads/${BRANCH}" | awk '{print $1}'; }
+          row() {
+            local name=$1 url=$2 ran=$3 role head_now
+            if [ "$REPOSITORY" = "$name" ]; then
+              role='pull request head'
+              head_now='-'
+            else
+              role="head of ${BRANCH}"
+              head_now="$(now "$url")"
+            fi
+            echo "| ${name} | \`${ran}\` | ${role} | \`${head_now}\` |"
+          }
+          {
+            echo '### Full-stack E2E'
+            echo
+            echo "| Repository | Commit that ran | Why this commit | Head of ${BRANCH} at the end of the run |"
+            echo '| --- | --- | --- | --- |'
+            row app https://github.com/DFXswiss/app.git "$APP"
+            row api git@github.com:DFXswiss/backend.git "$API"
+            row wallet-api https://github.com/DFXswiss/wallet-api.git "$WALLET_API"
+            row front-api https://github.com/DFXswiss/front-api.git "$FRONT_API"
+            echo
+            echo "API image: ${API_IMAGE}, public images: ${IMAGES}, shards: ${SHARDS_RESULT}."
+            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Every part passed
+        env:
+          API_IMAGE: ${{ needs.api-image.result }}
+          IMAGES: ${{ needs.images.result }}
+          SHARDS_RESULT: ${{ needs.shard.result }}
+        run: |
+          failed=0
+          for part in "Build the API image:$API_IMAGE" "Build the public images:$IMAGES" "Shards:$SHARDS_RESULT"; do
+            name="${part%%:*}"
+            result="${part##*:}"
+            if [ "$result" != 'success' ]; then
+              echo "::error::${name}: ${result:-no result}."
+              failed=1
+            fi
+          done
+          exit "$failed"

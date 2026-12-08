@@ -1,6 +1,7 @@
-# Hermetic full-stack E2E harness: Postgres + DFX API + frontend + debug proxy, and the passkey wallet's
-# backend: wallet-api with its own Postgres, its sync service, a Bitcoin regtest chain (bitcoind + electrs)
-# and a price mock, behind a gateway that routes /v1/wallet/* to wallet-api like front-api does.
+# Hermetic full-stack E2E harness of the four services: the app (frontend and widget), the DFX API with its
+# Postgres, front-api as the public HTTP entry in front of both backends, and the passkey wallet's backend
+# wallet-api with its own Postgres, its sync service, a Bitcoin regtest chain (bitcoind + electrs) and a price
+# mock. The browser reaches the backends only through front-api, as in the deployed environments.
 # The sandbox network is internal (no internet). Only proxy joins the edge network
 # and publishes ports for manual debugging; tests talk to services by DNS name
 # inside sandbox.
@@ -66,8 +67,8 @@ services:
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
     # the local build with the default name below, so `compose up` runs exactly what was just
-    # built. Set (by CI that already pulled a prebuilt image, see
-    # .github/workflows/e2e-images.yml), scripts/up.sh skips the local build and compose runs
+    # built. Set (by CI, which builds the image once per run and hands it to every shard, see
+    # .github/workflows/full-stack-e2e.yml), scripts/up.sh skips the local build and compose runs
     # the prebuilt image instead. Either way the variable must resolve identically in every
     # compose invocation — a service whose resolved configuration differs from the running
     # container gets recreated mid-run — which is why up.sh records it in .env.generated.
@@ -110,8 +111,7 @@ services:
       - "127.0.0.1:${E2E_PORT_API:-3000}:3000"
       - "127.0.0.1:${E2E_PORT_FRONTEND:-3001}:3001"
     depends_on:
-      - api
-      - gateway
+      - front-api
       - frontend
     healthcheck:
       # Checks the frontend-passthrough listener (port 3001, see images/proxy/nginx.conf):
@@ -126,17 +126,54 @@ services:
       retries: 10
       start_period: 5s
 
+  # front-api (DFXswiss/front-api), the public HTTP entry of the backends, as in the deployed environments: it
+  # answers its own listed routes (version, the public GET cache, country and language from the API's database),
+  # forwards /v1/wallet and below to wallet-api (through wallet-link) and every other request to the DFX API. The
+  # browser's localhost:3000 forwarder in the tests container and the proxy's port 3000 point here. Built from a
+  # checkout of front-api, or E2E_FRONT_API_IMAGE (scripts/up.sh).
+  front-api:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      PORT: "3000"
+      BIND: 0.0.0.0
+      BACKEND_URL: http://api:3000
+      WALLET_API_URL: http://wallet-link:3000
+      FEATURE_ENV: loc
+      SQL_HOST: sql-dfx-api-loc
+      SQL_PORT: "5432"
+      SQL_DB: dfx
+      SQL_USERNAME: sa
+      SQL_PASSWORD: LocalDev2026
+      # The deployed default is 10 seconds; the harness reports the API as up within a second of its restart.
+      UPSTREAM_CHECK_INTERVAL_MS: "1000"
+    depends_on:
+      api:
+        condition: service_healthy
+      wallet-link:
+        condition: service_healthy
+    healthcheck:
+      # Healthy once front-api serves its public cache: /v1/asset is answered from local state only after the
+      # first background refresh from the API succeeded (until then front-api answers 503 `not served`).
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/asset', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+    restart: "no"
+
   # ---------------------------------------------------------------------------------------------------------
-  # The passkey wallet's backend. The app calls wallet-api below <api>/v1/wallet/ (wallet-client.ts); in the
-  # deployed environments front-api forwards that path. Here the gateway does, and the browser's localhost:3000
-  # forwarder in the tests container points at the gateway. wallet-api is built from DFXswiss/wallet-api at the
-  # commit pinned in wallet-api.ref (or E2E_WALLET_API_REPO / E2E_WALLET_API_IMAGE, see scripts/up.sh).
+  # The passkey wallet's backend. The app calls wallet-api below <api>/v1/wallet/ (wallet-client.ts); front-api
+  # forwards that path. wallet-api is built from a checkout of DFXswiss/wallet-api, or E2E_WALLET_API_IMAGE
+  # (scripts/up.sh).
   # ---------------------------------------------------------------------------------------------------------
 
-  # front-api's role: /v1/wallet and below to wallet-api, every other path to the DFX API (images/gateway).
-  gateway:
+  # Passes every request of front-api on to wallet-api; its control port switches that link off for the outage
+  # test (images/wallet-link).
+  wallet-link:
     build:
-      context: ./images/gateway
+      context: ./images/wallet-link
     networks:
       - sandbox
     healthcheck:

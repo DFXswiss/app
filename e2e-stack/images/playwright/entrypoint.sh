@@ -30,9 +30,9 @@ export TEST_IBAN TEST_COUNTERPARTY_IBAN
 # In this multi-container harness that is false, so browser calls to localhost would miss the API.
 # This script forwards local port 3000 so those URLs work.
 #
-# The upstream is the gateway (E2E_LOOPBACK_UPSTREAM, compose.tests.yml): it routes /v1/wallet/* to wallet-api
-# and every other path to the API, as front-api does in the deployed environments. Without that variable the
-# forwarder falls back to E2E_API_URL, the API alone.
+# The upstream is front-api (E2E_LOOPBACK_UPSTREAM, compose.tests.yml): it answers its own routes, sends
+# /v1/wallet/* to wallet-api and every other path to the API, as in the deployed environments. Without that
+# variable the forwarder falls back to E2E_API_URL, the API alone.
 
 LISTEN_PORT="${E2E_LOOPBACK_PORT:-3000}"
 API_URL="${E2E_LOOPBACK_UPSTREAM:-${E2E_API_URL:-http://api:3000}}"

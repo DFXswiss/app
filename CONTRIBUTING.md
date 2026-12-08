@@ -1104,48 +1104,62 @@ SDK family for one staff route is not a finding (#1696, #1699).
 
 ## Full-stack E2E tests
 
-The full-stack harness under `e2e-stack/` runs the real frontend, API, and
-Postgres together (external providers are mocked). Unlike the visual-regression
-gate under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
-above, which answers the API itself — this harness runs the real API and is
-called from PR CI after the three parts of Build and test succeed. Draft pull requests run the job after them. GitHub
-also holds fork runs from external contributors as `action_required`. Ready
-does not start CI. After a
-fresh A38 enforce pass on
-the current head, `dfx pr guard` approves those waiting initial runs. Do not
-ask a maintainer to approve workflow runs. In PR CI the job never brings the
-stack up: a pull request without a pair records `mode=none` (the job still
-runs), whatever its base or labels. A develop pull request that declares a
-pair instead records `mode=paired-attested` after the trusted coordinator
-verified its exact pair; see
-[Paired backend and app pull requests](#paired-backend-and-app-pull-requests).
-The pair runs once in the coordinator instead of starting a second stack in
-either local job. The stack itself runs only by hand and every night on
-`develop`; see [Starting the long runs by hand](#starting-the-long-runs-by-hand).
+The full-stack harness under `e2e-stack/` runs the four services of the product
+together: this frontend (app and widget), the DFX API with its Postgres,
+[DFXswiss/front-api](https://github.com/DFXswiss/front-api) as the one public
+HTTP entry in front of the backends, and
+[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) with its own
+Postgres, its sync service and a Bitcoin regtest chain. External providers are
+mocked. Unlike the visual-regression gate under `e2e/` — see
+[Visual regression tests (Playwright)](#visual-regression-tests-playwright)
+above, which answers the API itself — this harness runs the real services and
+real HTTP between them, driven by Playwright in Chromium.
 
-### Starting the long runs by hand
+### The Full-stack E2E check
 
-No run that a pull request, a pull-request comment or a push starts may take 10
-minutes or more, so the runs that bring the stack up are started by a
-maintainer (`workflow_dispatch`), by the backend's pairing notifier
-(`repository_dispatch`) or by a schedule:
+Every pull request of this repository, of DFXswiss/wallet-api and of
+DFXswiss/front-api runs the same reusable workflow
+[`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml);
+the API repository runs the same harness as its platform check `agent/e2e` on
+agent.dfx.swiss, because its pull requests run no GitHub Actions. The result is
+one check, `Full-stack E2E`. Its parts are visible beside it: `Resolve heads`,
+`Build the API image`, `Build the public images` and one `Shard <n>` per part
+of the suite.
 
-- **Full stack for a branch** (a feature branch, `develop`, or the head of a
-  release pull request, which is `develop`):
-  `gh workflow run e2e-stack.yml --repo DFXswiss/app --ref <branch>`. A run
-  without `base_ref` is a full run against `DFXswiss/backend` at `develop`. For
-  a change aimed at `staging`, add `-f base_ref=staging`; `-f api_ref=<ref>`
-  picks another backend revision. Link the run in the pull request. A release
-  pull request into `main` is merged only after a green full run on its head.
-- **Nightly:** `e2e-stack.yml` runs the full stack every night at 02:00 UTC on
-  the default branch (`develop`).
-- **Paired pull requests:** after both review gates pass, start the shared run
-  with `gh workflow run e2e-paired.yml --repo DFXswiss/app --ref develop -f app_pr=<app number>`
-  (or `-f backend_pr=<backend number>`). A push to the backend side starts it
-  through the pairing notifier (`repository_dispatch`).
+- **Which commits run.** All four repositories have the branches `develop`,
+  `staging` and `main`. `Resolve heads` reads the heads once at the start and
+  every later job uses exactly those commits: the pull request head of the
+  calling repository, and the current head of the pull request's base branch
+  in the other three. A run started by hand
+  (`gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=<develop|staging|main>`)
+  runs the current head of that branch in all four. There is no pinned
+  revision. The job summary of `Full-stack E2E` lists the commit each
+  repository ran and the head of the branch at the end of the run, and the
+  shards check that front-api reaches the API at the resolved commit (its
+  `/version`).
+- **What it reports.** `Full-stack E2E` passes only when every part passed and
+  the route gate (below) holds over all shards. The merged Playwright HTML
+  report, with traces, screenshots and videos of failed tests, is the
+  artifact `full-stack-e2e-report`; every shard artifact (`e2e-shard-<n>`)
+  holds its raw results and the logs of all services.
+- **What it never does.** No deployment, no `environment:`, no commit status,
+  no `repository_dispatch` and no schedule. Nothing runs between repositories:
+  each repository tests its own pull requests against the current heads of the
+  others.
+- **Time.** The suite is split into shards, each on its own GitHub-hosted
+  runner with its own stack. The API image is built once per run from the
+  private API repository and handed to the shards encrypted, because artifacts
+  of this public repository are public; no layer of it goes into the GitHub
+  Actions cache, which a fork pull request can read.
+- **Secret.** The run reads the private API repository with the read-only
+  deploy key `E2E_API_CHECKOUT_KEY`. A pull request from a fork does not
+  receive it, so its `Full-stack E2E` fails in `Resolve heads` and says so; it
+  never passes without having run the suite.
 
-These runs cannot start on a fork: `--ref` names a branch of this repository,
-and the paired coordinator refuses an app head from a fork.
+Draft pull requests run the check. GitHub holds fork runs from external
+contributors as `action_required`. Ready does not start CI. After a fresh A38
+enforce pass on the current head, `dfx pr guard` approves those waiting initial
+runs. Do not ask a maintainer to approve workflow runs.
 
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness, and that test must have run. See
@@ -1163,13 +1177,10 @@ therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it on every pull
 request (step `Check route ownership`); a route added without its claim fails
-there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
-comes up (a run started by hand, the nightly run, or a verified paired run); PR
-CI does not enforce it. Opening a
-route satisfies only this route gate. It does not satisfy
-[Real tests](#real-tests). A green check on a run that records `mode=none` does
-not satisfy that rule either; a paired run enforces the same full-run route
-gate in the coordinator.
+there (#1686, #1699, #1717, #1719). The navigation half runs in
+`Full-stack E2E` over the navigations of all shards together. Opening a route
+satisfies only this route gate. It does not satisfy
+[Real tests](#real-tests).
 
 Run locally:
 
@@ -1184,21 +1195,17 @@ Details: [`e2e-stack/README.md`](e2e-stack/README.md).
 The harness also runs the passkey wallet's backend: [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api)
 with its own Postgres, its migrations and its sync service. The sync service reads a Bitcoin regtest chain
 (bitcoind and electrs, as in wallet-api's regtest profile) and takes its prices from a mock of the price
-source. A gateway forwards `<api>/v1/wallet/*` to wallet-api and every other path to the DFX API, as
-front-api does in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
+source. front-api forwards `<api>/v1/wallet/*` to wallet-api and every other path it does not answer itself
+to the DFX API, as in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
 extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
 therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`).
 
-wallet-api is built from the commit pinned in `e2e-stack/wallet-api.ref`. A pull request that needs a
-wallet-api change pins the head commit of its wallet-api pull request there, so a full run of its branch
-(see [Starting the long runs by hand](#starting-the-long-runs-by-hand)) tests both together.
-Before that app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`. A full
-run of `develop` or `main` (the nightly run, and the run a release needs) and a run with `base_ref=main` fail
-while the pin is not on wallet-api's `develop`. A manual run of the Full-stack
-E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/<n>/head` (not in a run of
-`develop` or `main` or with `base_ref=main`).
+wallet-api, front-api and the API run at the current head of the pull request's base branch (see
+[The Full-stack E2E check](#the-full-stack-e2e-check)). A change that needs both sides lands in the order
+that keeps each base branch green: the backend change first, then the app change that uses it; the app pull
+request's check turns green once the backend change is on the base branch.
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
@@ -1211,166 +1218,3 @@ harness cannot switch on — swap today, which the API's `loc` environment keeps
 off through a feature flag — is the exception: its cases accept the unavailable
 answer only with an entry in the reality declaration of
 `docs/test-architecture.md` that says what a green run of them does not prove.
-
-### Paired backend and app pull requests
-
-A feature that needs one backend pull request and one app pull request is
-declared as a pair in code. Add `e2e-companion.json` at the root of each pull
-request's repository:
-
-```json
-{ "repository": "DFXswiss/backend", "pull_request": 6140, "app_pull_request": 1685 }
-```
-
-The app file names `DFXswiss/backend` and, as `app_pull_request`, its own app
-pull request. The backend file names `DFXswiss/app` and contains exactly
-`repository` and `pull_request`. Every number must be a positive integer. The
-file is active when the pull request's own diff changes it, including `added`,
-`modified`, `renamed`, `copied`, and `changed` rows. A row with status
-`removed` or `unchanged` is inactive. An unchanged copy inherited from
-`develop` does not pair anything, and deleting it removes the pairing.
-
-The coordinator marks the pair invalid while the open app pull request's file
-does not name that pull request as `app_pull_request`. A file on `develop`
-therefore names a pull request that is already merged, or, if it was merged
-before this rule, has no `app_pull_request`. Neither equals a file that names
-its own open app pull request, so a rebase or a merge of the base keeps that
-file in the diff (#1685). A merged app
-side is read at its merge commit; a file merged there without
-`app_pull_request` stays valid. On a conflict with another pointer on
-`develop`, keep this pull request's companion.
-
-Both companion files must be active and name each other's pull request. Both
-pull requests must target `develop`. Every **open** side's exact head must
-carry its own repository's complete A38 review state before any paired code
-runs; each repository is evaluated with its own pinned guard checkout and the
-guard identity from `.github/e2e-pairing/guard-identities.json`. The selected
-first-review comment must name exactly that head. A companion merged into
-`develop` is resolved through its immutable merge commit, not through moving
-`develop`. The remaining open side is then re-resolved, re-reviewed and
-re-attested against the companion's merge commit. A companion closed without
-merge, or merged into `main` or any other base, makes the pair invalid and the
-other open side receives a `failure` status.
-
-The one shared run happens in
-[`.github/workflows/e2e-paired.yml`](.github/workflows/e2e-paired.yml) on an
-ephemeral GitHub-hosted `ubuntu-latest` runner. Its resolve and publish jobs
-use a dedicated GitHub App token, while the job that executes the app and
-backend heads has only `contents: read` and no App credential. The backend
-read-only deploy key is used in exactly one fetch step, with an explicit
-per-command `GIT_SSH_COMMAND`, and is removed before any pull-request-controlled
-file runs. Because that job holds the deploy key, an open app pull request of a
-pair must come from a branch of `DFXswiss/app`: the job refuses an app head from
-a fork before it checks anything of it out, and the pair then receives a
-`failure` status. Before the shared run, the App posts `pending` on every open head
-with a description naming both full heads and the run:
-`pair app#<A>@<app head> backend#<B>@<backend head> running <run id>`. Each
-`<app head>` and `<backend head>` must be exactly 40 lowercase hex characters;
-a short prefix is not an attestation. A result is the same description with
-`run` instead of `running`, posted as a commit status `Full-stack E2E (paired)`
-on every open head of the pair. The whole description stays below GitHub's
-140-character limit.
-The app-side `verify-attestation` runs in the app's `pull_request` workflow
-without a token for the private backend repository. It binds the exact app
-head, the app pull request, the backend pull request number, and the newest App
-status on that app head; it cannot read the backend head. The backend side
-(DFXswiss/backend#6154, `scripts/e2e-pairing` `verify-attestation`) binds both
-exact heads. When the backend head moves, the backend notifier dispatches to
-the coordinator, which re-resolves and replaces the App status on the app head
-(`pending` or `failure`), so the app-side check then fails. The local
-`Full-stack E2E` job accepts only a terminal `success`; a `pending` running
-marker is not an attestation. The coordinator polls the local run every 30
-seconds for at most 60 minutes after posting the result, then reruns its
-`Full-stack E2E` job once the run has completed. If the deadline passes, it
-warns and leaves the coordinator status posted. The local check never falls
-back to an older success and never matches by wildcard. The result is therefore
-one run of both exact heads, not two independent stacks.
-
-Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
-schedule only reconciles. A pull-request event or a comment never starts one,
-because no run started by a pull request may take 10 minutes or more. No
-workflow uses `pull_request_target`, which GitHub restricts on public
-repositories. Two signals with no permissions, no secret, no checkout and one
-`echo` start the coordinator on `workflow_run` with the default-branch
-definition. The `pull_request` signal
-[`.github/workflows/e2e-paired-pr-event.yml`](.github/workflows/e2e-paired-pr-event.yml)
-(an app pull request into `develop` that is opened, pushed, reopened or closed)
-takes its definition from the merge commit with the base, so it covers every
-pull request that merges cleanly, also a branch opened before the push signal
-existed. The push signal
-[`.github/workflows/e2e-paired-push-event.yml`](.github/workflows/e2e-paired-push-event.yml)
-(a push to any branch but `develop` and `main`) takes its definition from the
-pushed commit, so it covers a push to a branch that carries it, also during a
-merge conflict. GitHub runs no `pull_request` workflow while a pull request has
-a merge conflict. A push that both signals report invalidates twice. That never
-produces a false green: the second invalidation posts the same `pending`
-statuses again, and at most it cancels a companion's local run that the first
-one restarted, so that check ends cancelled until the next run or the
-reconcile repairs it. A
-push to a head branch the push signal ignores (`main`) is reported by the
-`pull_request` signal alone. Every push or event GitHub starts no workflow for,
-for example a pull request with a merge conflict whose branch lacks the push
-signal, a commit with a skip instruction such as `[skip ci]`, or a push made
-with `GITHUB_TOKEN`, waits for the 30-minute reconcile, which then repairs the
-companion's statuses; until then a companion's green `Full-stack E2E (paired)`
-status can stay. The coordinator (`cli.mjs
-resolve-event`) resolves the pull request through the API from the signal
-run's head branch and head commit, never from the run's `pull_requests` list
-or its artifacts. It takes the previous head of a push from the run name only
-as a lookup hint, which can at most post `pending`. A fork pull request never
-reaches the job that holds the App token. The event of a pull request from this
-repository only invalidates (the signal at most 1 minute, the coordinator's
-resolve job at most 8), and it does not wait: it posts every
-status first (the previous companion's included), then reruns the local
-`Full-stack E2E` jobs whose runs have already completed. A companion's local run
-that is still in progress is cancelled (one API call with the pairing App's
-token, no waiting), so its unfinished `Full-stack E2E` job ends as cancelled
-instead of staying green. When the coordinator later reruns a local run (after
-the new shared run publishes, or in the reconcile), a run that did not succeed,
-such as one cancelled here or one where only the lint job failed, is rerun as a
-whole, so `Build and test` runs again and `Full-stack E2E` reads the current
-status. Rerunning only `Full-stack E2E` would be skipped behind a cancelled or
-failed part of `Build and test` (a skipped check counts as passing), and rerunning only
-the failed and cancelled jobs would keep a `Full-stack E2E` success from before
-the invalidation. Only a successful run gets its single `Full-stack E2E` job
-rerun. The pull request's own new run is left alone: its `Full-stack E2E` job has
-not run yet and reads the new `pending` status. The scheduled reconcile does
-not touch a fresh `pending` status. A stale green status cannot be reused; the new head
-needs a new run started by hand
-(see [Starting the long runs by hand](#starting-the-long-runs-by-hand)). A
-backend `repository_dispatch` follows the same invalidation path as an app
-push, using the dispatch's `before` head as a hint to find the previous
-companion at that SHA, and then starts the shared run. A run is cancelled only
-after the re-resolved heads prove that a head of the pair moved; a dispatch
-does not cancel unconditionally. If both pull requests are open, merge order is
-free for merges into `develop`: after one side merges into `develop`, a
-maintainer starts the remaining side's run by hand; it resolves against that
-side's merge commit and is re-run and re-attested. A side
-closed without merging, or merged into `main` or any other base, fails the pair
-closed. A pair whose both sides are already merged is not run.
-The coordinator also reconciles every open paired pull request in both
-repositories every 30 minutes, on any base, and repairs divergent and stale
-pending statuses. It catches a retarget away from `develop` and any lost
-notification. After an invalidation it also reruns the local required
-`Full-stack E2E` jobs, and it replaces a running marker whose shared run ended
-without a result with a terminal `failure`, then reruns those local jobs so a
-later trigger can start a new shared run.
-Reconcile leaves a stale review-gate pending only when every open head carries
-that marker; otherwise it posts `pending`, reruns the local jobs of the open
-sides, and publishes the gate result. A close-path inspection error and an
-internal review-gate error are failures, never review-pending verdicts. The
-resolve job sets up Node 24 before any CLI step, and a final cleanup step fails
-closed after an earlier failure before the CLI runs.
-
-Administrators provision the GitHub App on `DFXswiss/app` and
-`DFXswiss/backend` with commit-status read/write, Actions read/write, Contents
-read/write, Pull requests read, Issues read, and Metadata read. Both
-repositories need the variables `E2E_PAIR_APP_CLIENT_ID` and
-`E2E_PAIR_APP_SLUG`. The private key is **not** a repository secret: in
-`DFXswiss/app`, create the GitHub Actions environment `e2e-pairing` with a
-deployment-branch policy limited to `develop`, and store
-`E2E_PAIR_APP_PRIVATE_KEY` as an environment secret there. The `resolve` and
-`publish` jobs declare `environment: e2e-pairing`, so no pull-request workflow
-— including a same-repository pull request that edits a workflow — can read the
-key. No `A38_GUARD_APP_SLUG` variable is used. Contributors cannot provision or
-bypass this App.
