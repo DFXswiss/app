@@ -336,6 +336,23 @@ test.describe('Passkey wallet with wallet-api', () => {
     await openWallet(page);
     await registerWallet(page, 'E2E self-check wallet');
 
+    // Requests in flight, followed from here on: the desk's own loading (config, accounts, address sync, chart) and
+    // the reveal may still be running when the words appear.
+    // Keyed by the request object, so two parallel requests to the same URL are two entries.
+    const inFlight = new Set<object>();
+    let lastActivity = Date.now();
+    const started = (request: object): void => {
+      inFlight.add(request);
+      lastActivity = Date.now();
+    };
+    const ended = (request: object): void => {
+      inFlight.delete(request);
+      lastActivity = Date.now();
+    };
+    page.on('request', started);
+    page.on('requestfinished', ended);
+    page.on('requestfailed', ended);
+
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
@@ -346,9 +363,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(items).toHaveCount(12, { timeout: 30_000 });
     const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
 
-    // The check runs on the device only: once the desk's own loading (config, accounts, address sync, chart) has
-    // settled, the page makes no request at all.
-    await page.waitForLoadState('networkidle');
+    // The check runs on the device only: once nothing has been in flight for a second, the page makes no request at
+    // all until the check is over.
+    await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
 
@@ -387,7 +404,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       await check.getByRole('button', { name: expected, exact: true }).click();
       await answered(legend);
     }
-    expect(asked.length).toBeGreaterThanOrEqual(2);
+    // Twelve words: the check asks RECOVERY_CHALLENGE_SIZE (3) different positions.
+    expect(asked).toHaveLength(3);
     await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText(
       'You found every word, but not all at the first try. Correct those words on your paper.',
     );
@@ -397,12 +415,16 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(items).toHaveCount(12);
     await page.getByRole('button', { name: 'Check my words' }).click();
     await expect(check).toBeVisible();
+    const askedAgain: number[] = [];
     while (await check.isVisible()) {
       const legend = (await check.locator('legend').innerText()).trim();
       const position = Number(/(\d+)/.exec(legend)?.[1]);
+      expect(askedAgain).not.toContain(position);
+      askedAgain.push(position);
       await check.getByRole('button', { name: words[position - 1], exact: true }).click();
       await answered(legend);
     }
+    expect(askedAgain).toHaveLength(3);
     await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText('All words you checked are correct.');
     expect(requests).toEqual([]);
 
