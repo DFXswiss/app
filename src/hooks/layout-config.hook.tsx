@@ -4,6 +4,7 @@ import { LayoutConfig, useLayoutConfigContext } from '../contexts/layout-config.
 
 export function useLayoutOptions({
   title,
+  hasPageHeading,
   backButton,
   textStart,
   noPadding,
@@ -21,6 +22,7 @@ export function useLayoutOptions({
   useLayoutEffect(() => {
     const newConfig: LayoutConfig = {
       title,
+      hasPageHeading,
       backButton,
       textStart,
       noPadding,
@@ -39,7 +41,7 @@ export function useLayoutOptions({
       prevConfig.current = newConfig;
       setConfig(newConfig);
     }
-  }, [title, backButton, textStart, noPadding, noHeader, noMaxWidth, smallMenu, onBack, setConfig]);
+  }, [title, hasPageHeading, backButton, textStart, noPadding, noHeader, noMaxWidth, smallMenu, onBack, setConfig]);
 
   useLayoutEffect(() => {
     return () => setConfig({});

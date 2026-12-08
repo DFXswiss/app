@@ -66,7 +66,7 @@ function StyledButtonTile({
   return (
     <div
       onClick={onClick}
-      className="flex flex-1 flex-col gap-2 w-full p-4 border rounded-md text-dfxBlue-800 border-dfxGray-400 cursor-pointer hover:bg-link"
+      className="dfx-wallet-support-tile flex flex-1 flex-col gap-2 w-full p-4 border rounded-md text-dfxBlue-800 border-dfxGray-400 cursor-pointer hover:bg-link"
     >
       <div className="flex flex-row items-center gap-2 text-dfxBlue-800">
         {icon}

@@ -13,6 +13,10 @@ jest.mock('src/hooks/app-params.hook', () => ({
   useAppParams: () => ({}),
 }));
 
+jest.mock('src/config/feature-tree', () => ({
+  FeatureTree: [],
+}));
+
 jest.mock('src/components/info-banner', () => ({
   InfoBannerComponent: () => null,
 }));

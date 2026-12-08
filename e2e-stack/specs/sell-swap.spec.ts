@@ -67,6 +67,12 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
+import {
+  expectQuoteFeeDisclosure,
+  matchesQuoteRequest,
+  type QuoteForFeeDisclosure,
+  type QuoteRequestExpectation,
+} from './fixtures/quote-fees';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -93,6 +99,46 @@ function nextWalletIndex(): number {
 const SANCTION_LIST_WALLET_INDEX = 7700001;
 const NO_COVERAGE_WALLET_INDEX = 7700002;
 const NO_COVERAGE_WALLET_ADDRESS = '0x81a2e624a3dc4139c0e21e4479389826acf43005';
+// Keep in sync with TRADE_RESET.urlParams; the Playwright image does not copy src/util into its build context.
+const TRADE_RESET_URL_PARAMS = [
+  'amount',
+  'amount-in',
+  'amount-out',
+  'asset',
+  'assets',
+  'asset-in',
+  'asset-out',
+  'currency',
+  'blockchain',
+  'payment-method',
+  'bank-account',
+  'external-transaction-id',
+  'personal-iban',
+  'lightning',
+  'key',
+  'address',
+  'signature',
+  'pubkey',
+  'mail',
+  'account-type',
+  'first-name',
+  'last-name',
+  'street',
+  'house-number',
+  'zip',
+  'city',
+  'country',
+  'organization-name',
+  'organization-street',
+  'organization-house-number',
+  'organization-zip',
+  'organization-city',
+  'organization-country',
+  'phone',
+  'session',
+  'special-code',
+  'balances',
+] as const;
 
 /**
  * The API serialises every precheck behind one non-waiting Postgres advisory lock and answers
@@ -159,6 +205,11 @@ async function safeCreateSwap(
 }
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
+}
+
+/** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
+function ibanTextPattern(iban: string): RegExp {
+  return new RegExp(`^${iban.replace(/\s+/g, '').split('').join('\\s*')}$`, 'i');
 }
 
 interface AssetDto {
@@ -250,14 +301,41 @@ async function waitForPricingOutcome(
 function trackPaymentInfosResponses(
   page: Page,
   pathIncludes: string,
-): { last: { status: number; body: string } | null } {
-  const box: { last: { status: number; body: string } | null } = { last: null };
+  successfulRequest?: { path: string; request: QuoteRequestExpectation },
+): {
+  last: { status: number; body: string; quote?: QuoteForFeeDisclosure } | null;
+  matching: { status: number; body: string; quote: QuoteForFeeDisclosure } | null;
+} {
+  const box: {
+    last: { status: number; body: string; quote?: QuoteForFeeDisclosure } | null;
+    matching: { status: number; body: string; quote: QuoteForFeeDisclosure } | null;
+  } = { last: null, matching: null };
+  let nextMatchingSequence = 0;
+  let capturedMatchingSequence = -1;
   page.on('response', async (res: Response) => {
     const url = res.url();
     if (!url.includes(pathIncludes)) return;
     if (res.request().method() !== 'PUT') return;
+    const requestMatches =
+      successfulRequest !== undefined &&
+      new URL(url).pathname === successfulRequest.path &&
+      matchesQuoteRequest(res.request().postDataJSON(), successfulRequest.request);
+    const matchingSequence = requestMatches ? nextMatchingSequence++ : -1;
     const body = await res.text().catch(() => '');
-    box.last = { status: res.status(), body: body.slice(0, 500) };
+    let quote: QuoteForFeeDisclosure | undefined;
+    if (res.ok()) {
+      try {
+        quote = JSON.parse(body) as QuoteForFeeDisclosure;
+      } catch {
+        // The response body remains available in the diagnostic below.
+      }
+    }
+    const captured = { status: res.status(), body: body.slice(0, 500), quote };
+    box.last = captured;
+    if (requestMatches && quote !== undefined && matchingSequence > capturedMatchingSequence) {
+      capturedMatchingSequence = matchingSequence;
+      box.matching = { ...captured, quote };
+    }
   });
   return box;
 }
@@ -304,7 +382,16 @@ async function setupSellFullUiFlow(
   });
   await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Sell UI BA' });
 
-  const paymentInfos = trackPaymentInfosResponses(page, 'paymentInfos');
+  const paymentInfos = trackPaymentInfosResponses(page, 'paymentInfos', {
+    path: '/v1/sell/paymentInfos',
+    request: {
+      amount: 0.1,
+      exactPrice: true,
+      iban: TEST_IBAN,
+      currency: 'CHF',
+      asset: { name: 'ETH', blockchain: 'Ethereum' },
+    },
+  });
 
   // Pre-fill amount, asset and currency via URL params so the form is complete without fragile
   // dropdown clicks. The bank account is deliberately NOT passed as a parameter: the account
@@ -315,8 +402,8 @@ async function setupSellFullUiFlow(
   await gotoWithSession(page, `${origin}/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1${extraQuery}`, user.jwt);
   expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
 
-  await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText(/CH93|CH 93/i).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(ibanTextPattern(TEST_IBAN)).first()).toBeVisible({ timeout: 15000 });
 
   return { user, paymentInfos };
 }
@@ -443,18 +530,30 @@ async function setupSwapFullUiFlow(
     language: 'EN',
   });
 
-  const paymentInfos = trackPaymentInfosResponses(page, 'paymentInfos');
+  const paymentInfos = trackPaymentInfosResponses(page, 'paymentInfos', {
+    path: '/v1/swap/paymentInfos',
+    request: {
+      amount: 0.1,
+      exactPrice: true,
+      sourceAsset: { name: 'ETH', blockchain: 'Ethereum' },
+      targetAsset: { name: 'USDT', blockchain: 'Ethereum' },
+    },
+  });
 
   // Same rationale as the /sell case above: skip 'networkidle', rely on content waits.
-  await gotoWithSession(page, `/swap?asset-in=ETH&amount-in=0.1${extraQuery}`, user.jwt);
+  await gotoWithSession(
+    page,
+    `/swap?asset-in=ETH&asset-out=USDT&blockchain=Ethereum&amount-in=0.1${extraQuery}`,
+    user.jwt,
+  );
   expect(normPath(new URL(page.url()).pathname)).toBe('/swap');
 
-  await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
 
   return { user, paymentInfos };
 }
 
-const WALLET_REDIRECT_URI = 'https://wallet.e2e.test/return/';
+const WALLET_REDIRECT_URI = 'https://app.coinsnap.io/return/';
 const WALLET_REDIRECT_QUERY = `&redirect-uri=${encodeURIComponent(WALLET_REDIRECT_URI)}`;
 const REDIRECT_URI_KEY = 'dfx.srv.redirectUri';
 
@@ -619,7 +718,7 @@ async function redirectUriInLocalStorage(page: Page): Promise<{ key: string | nu
  */
 async function recordWalletRedirects(page: Page): Promise<URL[]> {
   const redirects: URL[] = [];
-  await page.route('https://wallet.e2e.test/**', async (route) => {
+  await page.route('https://app.coinsnap.io/**', async (route) => {
     redirects.push(new URL(route.request().url()));
     await route.fulfill({ status: 204 });
   });
@@ -714,7 +813,7 @@ async function expectHandOffAfterReload(
 
   await page.reload();
   expect(normPath(new URL(page.url()).pathname)).toBe(opts.screen);
-  await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
   const reloaded = await waitForPricingOutcome(page, { timeoutMs: 25000 });
   expect(reloaded.kind, reloaded.detail).toBe('payment_info');
 
@@ -819,8 +918,8 @@ async function openSellWithInjectedWalletAs(
   });
 
   await page.goto('/login?blockchain=Ethereum');
-  await page.locator('img[src*="cryptowallet"]').click({ timeout: 15000 });
-  await page.locator('img[src*="metamask"]').click();
+  await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15000 });
+  await page.locator('[data-dfx-tile="metamask"]').click();
   await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
   // the login finishes loading the session on /buy; opening /sell before that can leave the form loading
   await page.waitForLoadState('networkidle');
@@ -828,8 +927,8 @@ async function openSellWithInjectedWalletAs(
   // Only the sell answer: the /buy screen the login lands on can still answer its own paymentInfos request here.
   const paymentInfos = trackPaymentInfosResponses(page, 'sell/paymentInfos');
   await page.goto(`/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1${query}`);
-  await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText(/CH93|CH 93/i).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(ibanTextPattern(TEST_IBAN)).first()).toBeVisible({ timeout: 15000 });
   const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
   const apiDetail = paymentInfos.last
     ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
@@ -923,13 +1022,233 @@ test.describe('Sell + Swap e2e', () => {
 
     // Layout title from useLayoutOptions → Navigation.
     await expect(page.getByText('Sell', { exact: true }).first()).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible();
     await expect(page.getByText(/You get( about)?/)).toBeVisible();
     // Bank account selector placeholder (no accounts yet).
     await expect(page.getByText('Add or select your IBAN', { exact: true })).toBeVisible();
     // Amount field is a number input (StyledInput type=number → inputMode=decimal).
     await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible();
   });
+
+  test('standalone trade tabs drop incompatible quote state without losing session or integration context', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'trade-tab-context',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const redirectUri = 'https://wallet.e2e.test/trade-return';
+    await gotoWithSession(
+      page,
+      '/buy?amount=300&amount-in=300&amount-out=0.01&asset=BTC&assets=Bitcoin&asset-in=CHF&asset-out=BTC' +
+        '&currency=CHF&blockchain=Bitcoin&payment-method=Bank&bank-account=old-bank' +
+        '&external-transaction-id=old-order&lightning=old-invoice&key=old-key' +
+        '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat' +
+        `&redirect-uri=${encodeURIComponent(redirectUri)}`,
+      user.jwt,
+    );
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+    expect(await sessionAccount(page)).toBe(user.userDataId);
+
+    await page.getByRole('link', { name: 'Sell' }).click();
+    await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
+
+    const target = new URL(page.url());
+    expect(Array.from(target.searchParams.entries())).toEqual([
+      ['feature', 'trade-tabs'],
+      ['scope', 'orders'],
+      ['ref', 'campaign'],
+      ['client', 'Aktionariat'],
+    ]);
+    expect(await sessionAccount(page)).toBe(user.userDataId);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBe(redirectUri);
+
+    const stored = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('dfx.srv.queryParams');
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    });
+    for (const key of [
+      'amountIn',
+      'amountOut',
+      'assets',
+      'assetIn',
+      'assetOut',
+      'paymentMethod',
+      'bankAccount',
+      'externalTransactionId',
+      'personalIban',
+    ]) {
+      expect(stored).not.toHaveProperty(key);
+    }
+    expect(stored.blockchain).not.toBe('Bitcoin');
+  });
+
+  test('hamburger Sell link drops stale amount and asset state', async ({ page }) => {
+    const user = await createUser({
+      walletIndex: nextWalletIndex(),
+      tag: 'trade-menu-reset',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await gotoWithSession(
+      page,
+      '/buy?amount=200&amount-in=200&asset=BTC&asset-in=CHF&asset-out=BTC&blockchain=Bitcoin&feature=trade-menu',
+      user.jwt,
+    );
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    const sellLink = page.locator('#dfx-navigation-menu').getByRole('link', { name: 'Sell', exact: true });
+    await expect(sellLink).toBeVisible();
+    await sellLink.click();
+    await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
+
+    const target = new URL(page.url());
+    for (const param of TRADE_RESET_URL_PARAMS) expect(target.searchParams.has(param)).toBe(false);
+    expect(target.searchParams.get('feature')).toBe('trade-menu');
+    await expect(page.locator('input[name="asset"]')).toBeVisible();
+    await expect(page.locator('input[name="asset"]')).not.toHaveValue('BTC');
+    await expect(
+      page.locator('h2', { hasText: 'You spend' }).locator('..').locator('input[type="number"]').first(),
+    ).not.toHaveValue('200');
+
+    const sellUrl = page.url();
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.locator('#dfx-navigation-menu').getByRole('link', { name: 'Sell', exact: true }).click();
+    await expect(page.locator('#dfx-navigation-menu')).toHaveCount(0);
+    expect(page.url()).toBe(sellUrl);
+  });
+
+  for (const nativeMode of ['modifier', 'middle'] as const) {
+    test(`standalone ${nativeMode} click opens a trade tab without restoring incompatible quote state`, async ({
+      page,
+    }) => {
+      const user = await createUser({
+        walletIndex: nextWalletIndex(),
+        tag: `trade-tab-${nativeMode}`,
+        kycLevel: 30,
+        completePersonalData: true,
+        language: 'EN',
+      });
+      await gotoWithSession(
+        page,
+        '/buy?amount-in=200&asset-in=CHF&asset-out=ETH&blockchain=Ethereum' +
+          '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat',
+        user.jwt,
+      );
+      await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+
+      const sellLink = page.getByRole('link', { name: 'Sell' });
+      const sellHref = required(await sellLink.getAttribute('href'), 'Sell href');
+      const nativeTarget = new URL(sellHref, page.url());
+      expect(nativeTarget.pathname).toBe('/sell');
+      expect(nativeTarget.searchParams.get('dfx-trade-reset')).toBe('1');
+      expect(nativeTarget.searchParams.has('session')).toBe(false);
+      expect(
+        Array.from(nativeTarget.searchParams.entries()).filter(([key]) => key !== 'dfx-trade-reset'),
+      ).toEqual([
+        ['feature', 'trade-tabs'],
+        ['scope', 'orders'],
+        ['ref', 'campaign'],
+        ['client', 'Aktionariat'],
+      ]);
+
+      const storedNetworkBeforeSwitch = await page.evaluate(() => {
+        const raw = window.localStorage.getItem('dfx.srv.queryParams');
+        const stored = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        stored.blockchain = 'Bitcoin';
+        window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify(stored));
+        return stored.blockchain;
+      });
+
+      const modifier: 'Meta' | 'Control' = process.platform === 'darwin' ? 'Meta' : 'Control';
+      const [tab] = await Promise.all([
+        page.context().waitForEvent('page'),
+        nativeMode === 'modifier'
+          ? sellLink.click({ modifiers: [modifier] })
+          : sellLink.click({ button: 'middle' }),
+      ]);
+
+      try {
+        await tab.waitForLoadState('domcontentloaded');
+        await expect(tab.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+        await expect.poll(() => sessionAccount(tab), { timeout: 15000 }).toBe(user.userDataId);
+        await expect(tab.locator('input[name="asset"]')).toBeVisible();
+        await expect(tab.locator('input[name="asset"]')).not.toHaveValue('CHF');
+        const currencySelector = tab
+          .locator('h2', { hasText: /You get/ })
+          .locator('..')
+          .locator('button#dropDownButton')
+          .first();
+        await expect(currencySelector).toBeVisible();
+        await expect(currencySelector).not.toContainText('ETH');
+        await expect(
+          tab.locator('h2', { hasText: 'You spend' }).locator('..').locator('input[type="number"]').first(),
+        ).not.toHaveValue('200');
+
+        await expect
+          .poll(() => {
+            const target = new URL(tab.url());
+            return {
+              path: normPath(target.pathname),
+              marker: target.searchParams.has('dfx-trade-reset'),
+              query: Array.from(target.searchParams.entries()),
+            };
+          })
+          .toEqual({
+            path: '/sell',
+            marker: false,
+            query: [
+              ['feature', 'trade-tabs'],
+              ['scope', 'orders'],
+              ['ref', 'campaign'],
+              ['client', 'Aktionariat'],
+            ],
+          });
+
+        const stored = await tab.evaluate(() => {
+          const raw = window.localStorage.getItem('dfx.srv.queryParams');
+          return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        });
+        for (const key of [
+          'amountIn',
+          'amountOut',
+          'assets',
+          'assetIn',
+          'assetOut',
+          'paymentMethod',
+          'bankAccount',
+          'externalTransactionId',
+          'personalIban',
+        ]) {
+          expect(stored).not.toHaveProperty(key);
+        }
+        expect(stored.blockchain).toBeDefined();
+        expect(stored.blockchain).not.toBe(storedNetworkBeforeSwitch);
+
+        await tab.reload();
+        await expect(tab.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(tab.locator('input[name="asset"]')).not.toHaveValue('CHF');
+        const reloadedCurrencySelector = tab
+          .locator('h2', { hasText: /You get/ })
+          .locator('..')
+          .locator('button#dropDownButton')
+          .first();
+        await expect(reloadedCurrencySelector).toBeVisible();
+        await expect(reloadedCurrencySelector).not.toContainText('ETH');
+        await expect(
+          tab.locator('h2', { hasText: 'You spend' }).locator('..').locator('input[type="number"]').first(),
+        ).not.toHaveValue('200');
+        await expect.poll(() => sessionAccount(tab), { timeout: 15000 }).toBe(user.userDataId);
+      } finally {
+        await tab.close();
+      }
+    });
+  }
 
   test('/sell checks the connected wallet in parallel and shows no banner when the API answers Ok', async ({
     page,
@@ -974,11 +1293,11 @@ test.describe('Sell + Swap e2e', () => {
     await page.goto('/sell?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/sell');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -1004,7 +1323,7 @@ test.describe('Sell + Swap e2e', () => {
 
     await checkRequest;
     // The form is unaffected: it renders and accepts input while and after the check runs.
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible();
     const amount = page.locator('input[inputmode="decimal"]').first();
     await expect(amount).toBeEnabled();
     await amount.fill('0.1');
@@ -1081,11 +1400,11 @@ test.describe('Sell + Swap e2e', () => {
     await page.goto('/sell?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/sell');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -1110,7 +1429,7 @@ test.describe('Sell + Swap e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/sell');
 
     await checkRequest;
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible();
     const amount = page.locator('input[inputmode="decimal"]').first();
     await expect(amount).toBeEnabled();
     await amount.fill('0.1');
@@ -1178,11 +1497,11 @@ test.describe('Sell + Swap e2e', () => {
     await page.goto('/sell?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/sell');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -1207,7 +1526,7 @@ test.describe('Sell + Swap e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/sell');
 
     await checkRequest;
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible();
     const amount = page.locator('input[inputmode="decimal"]').first();
     await expect(amount).toBeEnabled();
     await amount.fill('0.1');
@@ -1292,7 +1611,7 @@ test.describe('Sell + Swap e2e', () => {
     expect(sellableNames.size, 'seed must have at least one sellable asset').toBeGreaterThan(0);
 
     await openScreen(page, '/sell', user.jwt);
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
 
     // Asset field is a StyledSearchDropdown: the CURRENT selection renders inside a text
     // <input name="asset">, not a button — only the OPEN list's items are <button>s. Click/focus
@@ -1411,6 +1730,12 @@ test.describe('Sell + Swap e2e', () => {
     });
     const paymentHeading = page.getByRole('heading', { name: 'Payment Information', exact: true });
     await expect(paymentHeading.or(completeBtn).first()).toBeVisible();
+    await expect.poll(() => paymentInfos.matching?.quote, { timeout: 15000 }).toBeDefined();
+    const quote = required(
+      paymentInfos.matching?.quote,
+      'successful exact ETH/CHF/0.1 PUT /sell/paymentInfos JSON body',
+    );
+    await expectQuoteFeeDisclosure(page, quote, 'sell');
 
     // When the complete CTA is the visible panel path, click through and assert success hard.
     if (await completeBtn.isVisible()) {
@@ -1535,11 +1860,11 @@ test.describe('Sell + Swap e2e', () => {
       const userResponse = await userResponsePromise;
       expect(userResponse.ok(), `GET /v2/user returned ${userResponse.status()}`).toBe(true);
       // /buy sends a visitor without a login to /login; the buy form on /buy shows the page is logged in.
-      await expect(next.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(next.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
       await next.goto('/');
-      await expect(next.locator('img[alt="logo"]')).toBeVisible({ timeout: 15000 });
+      await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
       await expect(headerBackButton(next)).toHaveCount(0);
 
       expect(await next.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBeNull();
@@ -1569,7 +1894,7 @@ test.describe('Sell + Swap e2e', () => {
 
     await gotoWithSession(page, `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.2${WALLET_REDIRECT_QUERY}`, user.jwt);
     expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Add or select your IBAN', { exact: true })).toBeVisible();
     const spend = page.locator('h2', { hasText: 'You spend' }).locator('..').locator('input[type="number"]').first();
     await expect(spend).toHaveValue('0.2');
@@ -1585,10 +1910,10 @@ test.describe('Sell + Swap e2e', () => {
     // createUser always sets a mail, so ContactData is already complete and /link ends on "no matching account"
     // (the /link cases in kyc.spec.ts); its Back runs the same return as the OK after the merge mail was sent.
     await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
     await expect(spend).toHaveValue('0.2');
     expect(await page.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBe(
       WALLET_REDIRECT_URI,
@@ -1662,7 +1987,7 @@ test.describe('Sell + Swap e2e', () => {
     const sessionAccountId = required(await sessionAccount(page), 'the account of the session');
     const { kycLevel } = await userDataRow<{ kycLevel: number }>(sessionAccountId, '"kycLevel" AS "kycLevel"');
     expect(kycLevel).toBeGreaterThan(0);
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
     await expect(spend).toHaveValue('0.2', { timeout: 15000 });
     await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0, { timeout: 15000 });
     expect(await page.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBe(
@@ -1704,7 +2029,7 @@ test.describe('Sell + Swap e2e', () => {
       await expect.poll(() => new URL(mailPage.url()).searchParams.has('session'), { timeout: 15000 }).toBe(false);
       await expect.poll(() => sessionAccount(mailPage), { timeout: 20000 }).toBe(master.userDataId);
 
-      await expect(mailPage.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(mailPage.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
       const spend = mailPage
         .locator('h2', { hasText: 'You spend' })
         .locator('..')
@@ -2153,7 +2478,7 @@ test.describe('Sell + Swap e2e', () => {
     await openScreen(page, '/swap', user.jwt);
 
     await expect(page.getByText('Swap', { exact: true }).first()).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible();
     await expect(page.getByText(/You get( about)?/)).toBeVisible();
     await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible();
   });
@@ -2226,7 +2551,7 @@ test.describe('Sell + Swap e2e', () => {
     const buyable = new Set(assets.filter((a) => a.buyable && !a.comingSoon).map((a) => a.name));
 
     await openScreen(page, '/swap', user.jwt);
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
 
     // Both source and target asset fields are StyledSearchDropdown: the current selection lives
     // in a text <input>, and only the OPEN list's items are <button>s (see StyledSearchDropdown).
@@ -2254,7 +2579,7 @@ test.describe('Sell + Swap e2e', () => {
     // StyledSearchDropdown only closes on a 'mousedown' OUTSIDE the input/list (see component
     // source) — it has no Escape-key handling, so Escape leaves the open list overlapping the
     // rest of the form and intercepting later clicks. Click a neutral heading instead.
-    await page.getByText('You spend', { exact: true }).click();
+    await page.getByRole('heading', { name: 'You spend', exact: true }).click();
     await page.waitForTimeout(200);
 
     const targetInput = page.locator('input[name="targetAsset"]');
@@ -2322,10 +2647,19 @@ test.describe('Sell + Swap e2e', () => {
     expect(route.type).toBe('Crypto');
   });
 
-  test('/swap full UI flow: payment panel renders after paymentInfos', async ({ page }) => {
+  test('/swap full UI flow: successful payment info exposes the real quote fees', async ({ page }) => {
     test.setTimeout(90000);
     const { paymentInfos } = await setupSwapFullUiFlow(page, 'swap-ui-panel');
-    if (await swapQuoteUnavailable(page, paymentInfos)) return;
+    const unavailable = await expectUnavailableQuoteOnScreen(page, () => paymentInfos.last);
+    // The pinned loc backend currently leaves the route unmounted. Keep this positive proof independently
+    // reported as unexecuted until an upstream-supported backend/fixture enables Swap; any enabled run must
+    // continue below with the exact ETH/USDT request and the real fee disclosure assertions.
+    test.skip(
+      unavailable !== undefined,
+      unavailable === undefined
+        ? undefined
+        : `Swap fee proof not executed (${unavailable.kind}, HTTP ${unavailable.status}): ${unavailable.message}`,
+    );
 
     const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
     const apiDetail = paymentInfos.last
@@ -2341,6 +2675,12 @@ test.describe('Sell + Swap e2e', () => {
     });
     const paymentHeading = page.getByRole('heading', { name: 'Payment Information', exact: true });
     await expect(paymentHeading.or(completeBtn).first()).toBeVisible();
+    await expect.poll(() => paymentInfos.matching?.quote, { timeout: 15000 }).toBeDefined();
+    const quote = required(
+      paymentInfos.matching?.quote,
+      'successful exact ETH/USDT/0.1 PUT /swap/paymentInfos JSON body',
+    );
+    await expectQuoteFeeDisclosure(page, quote, 'swap');
 
     // When the complete CTA is the visible panel path, click through and assert success hard.
     if (await completeBtn.isVisible()) {
@@ -2393,8 +2733,8 @@ test.describe('Sell + Swap e2e', () => {
     });
 
     await page.goto('/login?blockchain=Ethereum');
-    await page.locator('img[src*="cryptowallet"]').click({ timeout: 15000 });
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15000 });
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(user.wallet.address);
@@ -2422,7 +2762,7 @@ test.describe('Sell + Swap e2e', () => {
     // Only the swap answer: the /buy screen the login lands on can still answer its own paymentInfos request here.
     const paymentInfos = trackPaymentInfosResponses(page, 'swap/paymentInfos');
     await page.goto(`/swap?asset-in=ETH&amount-in=0.1${WALLET_REDIRECT_QUERY}`);
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 30000 });
     if (await swapQuoteUnavailable(page, paymentInfos)) return;
     const redirects = await recordWalletRedirects(page);
 
@@ -2606,7 +2946,7 @@ test.describe('Sell + Swap e2e', () => {
       `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&bank-account=${encodeURIComponent(TEST_IBAN)}`,
       user.jwt,
     );
-    await expect(page.getByText('You spend', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(20000);
 
     expect(bankAccountPosts, 'an existing bank account must not be created again').toBe(0);
@@ -2627,22 +2967,22 @@ test.describe('Partner sell wallet lists', () => {
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends straight into the wallet list.
-    await expect(page.locator('img[src$="/hardwarewallets_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
 
     // The DFX app tile supports only Lightning, so the preset Bitcoin blockchain hides it here.
-    const tileImages = await page
-      .locator('img[src$="_en.jpg"]')
-      .evaluateAll((images) => images.map((image) => (image.getAttribute('src') ?? '').split('/').pop() ?? ''));
-    expect(tileImages.sort()).toEqual(['hardwarewallets_en.jpg']);
+    const tileIds = await page
+      .locator('[data-dfx-tile]:visible')
+      .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+    expect(tileIds.sort()).toEqual(['hw-wallet']);
 
-    await page.locator('img[src$="/hardwarewallets_en.jpg"]').click();
+    await page.locator('[data-dfx-tile="hw-wallet"]').click();
 
     // The hardware-wallet selection, still without Alby.
-    await expect(page.locator('img[src$="/bitbox_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src$="/ledger_en.jpg"]')).toBeVisible();
-    await expect(page.locator('img[src$="/trezor_en.jpg"]')).toBeVisible();
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="ledger"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="trezor"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
   });
 
   test('kevinsoell sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
@@ -2658,12 +2998,12 @@ test.describe('Partner sell wallet lists', () => {
 
     // This partner allows only the hardware-wallet tile, whose page is the only tile on the list,
     // so the app descends one step further into the hardware-wallet selection right away.
-    await expect(page.locator('img[src$="/bitbox_en.jpg"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
     // The hardware-wallet list is exactly these three tiles.
-    const hardwareTiles = await page
-      .locator('img[src$="_en.jpg"]')
-      .evaluateAll((images) => images.map((image) => (image.getAttribute('src') ?? '').split('/').pop() ?? ''));
-    expect(hardwareTiles.sort()).toEqual(['bitbox_en.jpg', 'ledger_en.jpg', 'trezor_en.jpg']);
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    const hardwareTileIds = await page
+      .locator('[data-dfx-tile]:visible')
+      .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+    expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
   });
 });

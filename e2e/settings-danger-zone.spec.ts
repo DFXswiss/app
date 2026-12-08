@@ -1,4 +1,4 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: Settings Danger Zone
@@ -147,7 +147,6 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-danger-zone-01-collapsed.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -165,7 +164,6 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-danger-zone-02-expanded.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -186,7 +184,6 @@ test.describe('Settings Danger Zone - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('settings-danger-zone-03-overlay.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 });

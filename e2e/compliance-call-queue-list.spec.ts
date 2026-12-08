@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const USER_DATA_ID = 2001;
 const QUEUE = 'UnavailableSuspicious';
@@ -107,6 +107,7 @@ function jwt(): string {
     account: 9001,
     user: 9001,
     role: 'Compliance',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -224,9 +225,7 @@ test.describe('Call-queue list', () => {
     await expect(page.getByRole('columnheader', { name: 'Date', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Phone Call Times', exact: true })).toBeVisible();
 
-    await expect(page.locator('table')).toHaveScreenshot('compliance-call-queue-list-manual-check-phone.png', {
-      maxDiffPixels: 5000,
-    });
+    await expect(page.locator('table')).toHaveScreenshot('compliance-call-queue-list-manual-check-phone.png', {});
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -239,9 +238,7 @@ test.describe('Call-queue list', () => {
     await expect(page.getByRole('columnheader', { name: 'Date', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Phone Call Times', exact: true })).toBeVisible();
 
-    await expect(page.locator('table')).toHaveScreenshot('compliance-call-queue-list-ip-country-phone.png', {
-      maxDiffPixels: 5000,
-    });
+    await expect(page.locator('table')).toHaveScreenshot('compliance-call-queue-list-ip-country-phone.png', {});
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -255,9 +252,7 @@ test.describe('Call-queue list', () => {
     await expect(page.getByRole('columnheader', { name: 'Phone Call Times', exact: true })).not.toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Status', exact: true })).toBeVisible();
 
-    await expect(page.locator('table')).toHaveScreenshot('compliance-call-queue-list-unavailable-suspicious.png', {
-      maxDiffPixels: 5000,
-    });
+    await expect(page.locator('table')).toHaveScreenshot('compliance-call-queue-list-unavailable-suspicious.png', {});
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -275,7 +270,7 @@ test.describe('Call-queue callback list', () => {
     await page.goto(`/compliance/call-queues/${QUEUE}?session=${jwt()}`);
 
     await expectVisibleCallbackList(page, { date: '01.01.2099', marked: '02.01.2099', deadline: '15.01.2099' }, false);
-    await expect(page.locator('table')).toHaveScreenshot('future-deadline.png', { maxDiffPixels: 5000 });
+    await expect(page.locator('table')).toHaveScreenshot('future-deadline.png');
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -287,7 +282,7 @@ test.describe('Call-queue callback list', () => {
     await page.goto(`/compliance/call-queues/${QUEUE}?session=${jwt()}`);
 
     await expectVisibleCallbackList(page, { date: '01.01.2020', marked: '02.01.2020', deadline: '15.01.2020' }, true);
-    await expect(page.locator('table')).toHaveScreenshot('past-deadline.png', { maxDiffPixels: 5000 });
+    await expect(page.locator('table')).toHaveScreenshot('past-deadline.png');
 
     expect(unexpectedRequests).toEqual([]);
   });
