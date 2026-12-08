@@ -160,7 +160,7 @@ export async function holdPasskeyPlatform(page: Page): Promise<void> {
 export async function openLogin(page: Page): Promise<void> {
   await installLoginRoutes(page);
   await page.goto('/login?feature=Passkey&lang=en');
-  await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
 }
 
 export async function waitForPlatform(page: Page): Promise<void> {
@@ -324,7 +324,7 @@ export async function openDesk(
   await installLoginRoutes(page, options.languages);
   await installDeskRoutes(page);
   await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
-  await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('img[src$="login-passkey.jpg"]').click();
   await waitForPlatform(page);
 }
