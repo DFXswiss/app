@@ -460,7 +460,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shot(page, 'passkey-imports-revoke-names.png');
   });
 
-  test('checks the imports before a block, and warns when the check failed', async ({ page }) => {
+  test('checks the imports before a block', async ({ page }) => {
     const state = await openImports(page);
     state.list = 'hold';
     await openBlockSheet(page);
