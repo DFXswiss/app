@@ -129,6 +129,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PasskeyNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PayloadTooLarge: null,
   PeriodInvalid: null,
+  // A cancel of a prepared payment that was already submitted (409); the wallet's release() swallows it today.
+  PrepareAlreadySubmitted: null,
   PrepareExpired: PASSKEY_ERROR_EXPIRED,
   // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
   PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
@@ -161,6 +163,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Another prepare or submit of this wallet holds the spend lock for a moment (503 with Retry-After).
   SpendLockBusy: PASSKEY_ERROR_BUSY,
   SubmitPayloadInvalid: null,
+  // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
+  SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   TooManyAddresses: null,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
