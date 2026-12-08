@@ -367,12 +367,6 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
   the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
   not that the portfolio, its balances, history or orders load.
-- **The mixed `/routes` case does not run until the screen handles a route without a deposit.** The stack keeps the
-  `Lightning` process off, so `GET /v1/route` sends the payment link's Lightning sell route without `deposit`, and
-  `src/screens/payment-routes.screen.tsx` crashes on it (DFXswiss/app#1814). The case
-  `/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden` of
-  `e2e-stack/specs/payment-links.spec.ts` is marked `test.fixme`. A green run proves nothing about the buy, sell and
-  payment-link cards of `/routes`, only its login redirect and empty state; #1814 removes the mark with the fix.
 - **The anonymous payment-route cases open the route to anonymous invoices with SQL.** Since DFXswiss/backend#6213
   `GET /v1/paymentLink/recipient` and the sticker links show a Lightning payment route to an anonymous caller only
   while its owner's `user_data.paymentLinksConfig` has `allowAnonymousInvoices: true`, a setting DFX staff store and no
@@ -380,6 +374,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
   (`e2e-stack/specs/fixtures/factories.ts`). A green run does not prove how staff set it or that a route stays hidden
   without it.
+- **The mixed payment routes list case does not run until the screen handles a route without deposit.** With the
+  Lightning sell chain on, `GET /v1/route` lists the payment link's Lightning sell route without `deposit`, and
+  `src/screens/payment-routes.screen.tsx` reads `route.deposit` unchecked and throws. The mixed `/routes` case of
+  `e2e-stack/specs/payment-links.spec.ts` (buy, sell, payment link and pending payment) is marked `test.fixme` until
+  DFXswiss/app#1810 fixes the screen. A green run proves nothing about the payment routes list with a buy, a sell and
+  a payment-link route.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
