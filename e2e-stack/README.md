@@ -164,7 +164,7 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 ### Payment links on
 
 The API's `loc` configuration switches `paymentLinks`, `lightning` and the Lightning sell chain on, as production
-does (DFXswiss/backend#6669), and `env/api.env` opens the pay-request gate (`!PaymentLinkPayment` in
+does (DFXswiss/backend#6681), and `env/api.env` opens the pay-request gate (`!PaymentLinkPayment` in
 `DISABLED_PROCESSES`), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
 instead of passing on it. No payment is settled: the jobs that confirm and forward payments stay off. The public
 screens `/invoice` and `/stickers` find a route only while its owner is open to anonymous invoices
