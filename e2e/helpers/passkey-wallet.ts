@@ -403,7 +403,7 @@ export async function openDesk(
   await installLoginRoutes(page);
   await installDeskRoutes(page, options);
   await page.goto('/login?feature=Passkey&lang=en');
-  await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('img[src$="login-passkey.jpg"]').click();
   await waitForPlatform(page);
 }
