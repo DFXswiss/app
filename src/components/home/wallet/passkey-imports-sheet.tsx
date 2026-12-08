@@ -72,6 +72,20 @@ function codeOf(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+// wallet-api's sentence for the user of a refusal (`userMessage`): on the ApiException of a refused prepare, or on the
+// `refusal` of a BitcoinSubmitError.
+function userMessageOf(error: unknown): string | undefined {
+  const own = (error as { userMessage?: unknown })?.userMessage;
+  const refusal = (error as { refusal?: { userMessage?: unknown } })?.refusal?.userMessage;
+  const message = typeof own === 'string' ? own : refusal;
+  return typeof message === 'string' && message.trim() !== '' ? message : undefined;
+}
+
+// The SDK's rule for a kept payment: submit it again only when its outcome is unknown or wallet-api says it may retry.
+function canResubmit(failure: BitcoinSubmitFailure): boolean {
+  return failure.code === 'submit-unknown' || failure.refusal?.retryable === true;
+}
+
 // The imported wallets only the passkey of this session can open: revoking that passkey makes them unreadable.
 // Undefined when they could not be checked, so the revoke sheet warns in general terms instead of saying nothing.
 export async function importsOnlyThisPasskeyOpens(session: OpenPasskey | undefined): Promise<string[] | undefined> {
@@ -117,7 +131,10 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   const fail = (caught: unknown) => {
     if (!mounted.current) return;
     const code = codeOf(caught);
-    setError(t(MESSAGES[code ?? ''] ?? 'Something went wrong. Please try again.', { count: MAX_IMPORTED_WALLETS }));
+    const mapped = MESSAGES[code ?? ''];
+    // A refusal without its own text here shows wallet-api's sentence for the user; anything else the general error.
+    const text = mapped ?? userMessageOf(caught) ?? 'Something went wrong. Please try again.';
+    setError(t(text, { count: MAX_IMPORTED_WALLETS }));
   };
 
   // Every change of view starts without the message of the previous one.
@@ -687,9 +704,12 @@ function ImportDetail(props: {
       // Set once the user confirmed: from then on the payment is being sent.
       const confirmed: { settle?: () => void } = {};
       try {
+        const addresses = await imports.spendableAddresses(wallet);
+        // No BIP-84 coins: nothing this app can send from (wallet-api takes 1 to 50 spending addresses).
+        if (addresses.length === 0) throw Object.assign(new Error('No spendable coins'), { code: 'InsufficientFunds' });
         const result = await sender.send(
           {
-            addresses: await imports.spendableAddresses(wallet),
+            addresses,
             changeAddress: await imports.nextAddress(wallet, 1),
             destination: destination.trim(),
             amount: btcToSats(amount) as number,
@@ -697,6 +717,8 @@ function ImportDetail(props: {
           },
           (prepared) =>
             new Promise<boolean>((resolve) => {
+              // A review that arrives after the screen closed is answered with no at once: nothing is signed.
+              if (closed.current) return resolve(false);
               shown = reviewOf(prepared);
               const answer = (ok: boolean) => {
                 reviewRef.current = undefined;
@@ -818,7 +840,7 @@ function ImportDetail(props: {
               {kept.failure.code === 'submit-unknown' ? (
                 <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
               ) : (
-                <p>{refusalDetail(kept.failure)}</p>
+                <p>{userMessageOf(kept.failure) ?? refusalDetail(kept.failure)}</p>
               )}
             </div>
           )}
@@ -852,13 +874,16 @@ function ImportDetail(props: {
                   {t('Cancel')}
                 </button>
               )}
-              <button
-                className={`${button} col-start-2 bg-dfxBlue-800 text-white`}
-                disabled={busy}
-                onClick={() => void resubmit(kept as KeptPayment)}
-              >
-                {t('Try again')}
-              </button>
+              {/* Submitting again only where the SDK allows it: an unknown outcome or a refusal wallet-api calls retryable. */}
+              {canResubmit((kept as KeptPayment).failure) && (
+                <button
+                  className={`${button} col-start-2 bg-dfxBlue-800 text-white`}
+                  disabled={busy}
+                  onClick={() => void resubmit(kept as KeptPayment)}
+                >
+                  {t('Try again')}
+                </button>
+              )}
             </div>
           )}
         </div>

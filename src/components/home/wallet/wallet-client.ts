@@ -49,6 +49,8 @@ export interface BitcoinSubmitFailure {
   code: 'submit-unknown' | 'submit-refused';
   prepared: PreparedBitcoinSend;
   signed: Parameters<BitcoinSend['submit']>[1];
+  /** wallet-api's refusal, when it sent one: show `userMessage`; submit again only when `retryable`. */
+  refusal?: { userMessage: string; retryable: boolean };
 }
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:

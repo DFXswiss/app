@@ -1135,6 +1135,84 @@
       "description": "A kept payment from an import that was refused"
     },
     {
+      "id": "imports-list-failed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-list-failed",
+      "description": "Imported wallets when the list could not be loaded"
+    },
+    {
+      "id": "imports-add-word-count",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-word-count",
+      "description": "Add existing wallet with a wrong number of words"
+    },
+    {
+      "id": "imports-add-checksum",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-checksum",
+      "description": "Add existing wallet with words that do not fit their checksum"
+    },
+    {
+      "id": "imports-add-electrum-refused",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-electrum-refused",
+      "description": "Add existing wallet with Electrum recovery words, refused"
+    },
+    {
+      "id": "imports-add-duplicate",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-duplicate",
+      "description": "An import refused because the wallet is already in the account"
+    },
+    {
+      "id": "imports-add-limit",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-add-limit",
+      "description": "An import refused at the limit of imported wallets"
+    },
+    {
+      "id": "imports-open-failed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-open-failed",
+      "description": "An import that could not be opened: Back and the error"
+    },
+    {
+      "id": "imports-syncing",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-syncing",
+      "description": "An opened import while its addresses are still read"
+    },
+    {
+      "id": "imports-wallet-empty",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-wallet-empty",
+      "description": "An opened import without coins or history"
+    },
+    {
+      "id": "imports-send-cancelled",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-send-cancelled",
+      "description": "A payment from an import whose review was cancelled"
+    },
+    {
+      "id": "imports-send-insufficient",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-send-insufficient",
+      "description": "A payment from an import refused before signing: amount and fee over the balance"
+    },
+    {
+      "id": "imports-words-passphrase",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-words-passphrase",
+      "description": "The recovery words of an import with its BIP39 passphrase"
+    },
+    {
+      "id": "imports-remove-pending",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-remove-pending",
+      "description": "The list after a remove refused while a payment of the import is not final"
+    },
+    {
       "id": "revoke-imports-names",
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-names",

@@ -78,12 +78,16 @@ function later<T>() {
   return { promise, ...settle };
 }
 
-function submitFailure(code: 'submit-unknown' | 'submit-refused') {
+function submitFailure(
+  code: 'submit-unknown' | 'submit-refused',
+  refusal?: { userMessage: string; retryable: boolean },
+) {
   return Object.assign(new Error(code), {
     code,
     prepared: PREPARED,
     signed: { hex: 'signed' },
     cause: new Error('Rejected by the node'),
+    ...(refusal ? { refusal } : {}),
   });
 }
 
@@ -442,10 +446,41 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
-  it('shows why a payment was refused, submits it again on request, or drops it', async () => {
+  it('shows a final refusal with wallet-api words and offers only to drop it', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-refused', { userMessage: 'The network refused this payment.', retryable: false });
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment was refused.')).toBeTruthy();
+    expect(screen.getByText('The network refused this payment.')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.getByText('Review payment')).toBeTruthy();
+  });
+
+  it('offers no new submit of a refusal without retry hint, and shows its cause', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
       throw submitFailure('submit-refused');
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('Rejected by the node')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+  });
+
+  it('shows why a payment was refused, submits it again on request, or drops it', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-refused', { userMessage: 'Another payment is still being sent.', retryable: true });
     });
     mockSubmit.mockRejectedValueOnce(new Error('offline'));
     await openSavings(fakeImports());
@@ -454,7 +489,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(screen.getByText('The payment was refused.')).toBeTruthy();
-    expect(screen.getByText('Rejected by the node')).toBeTruthy();
+    expect(screen.getByText('Another payment is still being sent.')).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByText('Try again'));
     });
@@ -678,6 +713,40 @@ describe('imported wallets sheet (M-03 part B)', () => {
       expect(screen.getByRole('alert').textContent).toBe(text);
       view.unmount();
     }
+  });
+
+  it('shows wallet-api words for a refusal it has no text of its own for', async () => {
+    mockSend.mockRejectedValueOnce(
+      Object.assign(new Error('dust'), { code: 'AmountBelowDust', userMessage: 'The amount is too small to send.' }),
+    );
+    await openSavings(fakeImports());
+    await reviewPayment();
+    expect(screen.getByRole('alert').textContent).toBe('The amount is too small to send.');
+  });
+
+  it('refuses a payment from an import without BIP-84 coins before asking wallet-api', async () => {
+    await openSavings(fakeImports({ spendableAddresses: jest.fn(async () => []) }));
+    await reviewPayment();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The amount and the network fee are more than the balance of this wallet.',
+    );
+  });
+
+  it('answers a review with no when it arrives after the screen closed', async () => {
+    const preparing = later<void>();
+    let answer: Promise<boolean> | undefined;
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await preparing.promise;
+      answer = confirm(PREPARED);
+      if (!(await answer)) throw Object.assign(new Error('no'), { code: 'send-cancelled' });
+      return { txid: 'c'.repeat(64) };
+    });
+    const view = await openSavings(fakeImports());
+    await reviewPayment();
+    view.unmount();
+    await act(async () => preparing.resolve());
+    await expect(answer).resolves.toBe(false);
   });
 
   it('offers Back when the wallet cannot be opened', async () => {
