@@ -77,7 +77,7 @@ export default function PasskeyBusinessHistory({
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
-        setView({ status: businessRefusal(error) === 'feature_disabled' ? 'unavailable' : 'error' });
+        setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
       });
   }, [token, available, attempt]);
 

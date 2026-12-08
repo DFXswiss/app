@@ -54,17 +54,20 @@ describe('businessHistoryClient', () => {
 });
 
 describe('businessRefusal', () => {
-  it.each(['feature_disabled', 'not_found', 'not_completed', 'rate_unavailable', 'invalid_range'])(
-    'reads the documented code %s',
-    (code) => {
-      expect(businessRefusal({ statusCode: 400, code })).toBe(code);
-    },
-  );
+  it.each([
+    [403, 'WalletFeatureDisabled'],
+    [404, 'HistoryEntryNotFound'],
+    [409, 'ReceiptNotCompleted'],
+    [409, 'ReceiptRateUnavailable'],
+  ])('reads the code of a %s %s', (statusCode, code) => {
+    expect(businessRefusal({ statusCode, code, message: code })).toBe(code);
+  });
 
   it('reads nothing else', () => {
-    expect(businessRefusal({ code: 'other' })).toBeUndefined();
+    expect(businessRefusal({ statusCode: 429, code: 'DfxHistoryRateLimited' })).toBeUndefined();
+    expect(businessRefusal({ code: 'feature_disabled' })).toBeUndefined();
     expect(businessRefusal(new Error('x'))).toBeUndefined();
-    expect(businessRefusal('not_found')).toBeUndefined();
+    expect(businessRefusal('HistoryEntryNotFound')).toBeUndefined();
     expect(businessRefusal(null)).toBeUndefined();
   });
 });
@@ -78,6 +81,7 @@ describe('amount texts', () => {
   it('signs an amount by its direction', () => {
     expect(signedAmount('1', 'in', 'BTC')).toBe('+1 BTC');
     expect(signedAmount('1', 'out', 'CHF')).toBe('−1 CHF');
+    expect(signedAmount('1', 'self', 'BTC')).toBe('1 BTC');
   });
 
   it('joins the legs in the order wallet-api gave them', () => {
@@ -90,6 +94,7 @@ describe('amount texts', () => {
   it('formats a time and leaves out a missing or broken one', () => {
     expect(formatTime(TIME, 'en-US')).toBe(shown(TIME));
     expect(formatTime(undefined, 'en-US')).toBeUndefined();
+    expect(formatTime(null, 'en-US')).toBeUndefined();
     expect(formatTime('not a time', 'en-US')).toBeUndefined();
   });
 });
@@ -156,7 +161,6 @@ describe('businessRow', () => {
 
   it.each([
     ['sell', 'sell', 't:Sold'],
-    ['payout', 'send', 't:Bank payout'],
     ['send', 'send', 't:Sent'],
     ['receive', 'receive', 't:Received'],
     ['self', 'send', 't:Sent to yourself'],

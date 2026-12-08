@@ -113,7 +113,13 @@ describe('PasskeyBusinessHistory', () => {
   });
 
   it('keeps the Bitcoin history while wallet-api has the switch off', async () => {
-    mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockRejectedValue({ code: 'feature_disabled' }) }));
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistory: jest
+          .fn()
+          .mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
+      }),
+    );
 
     await show();
 
@@ -204,7 +210,7 @@ describe('PasskeyBusinessHistory', () => {
         getHistory: jest
           .fn()
           .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: 'c2' })
-          .mockResolvedValueOnce({ entries: [entry('h2', { kind: 'payout' })], nextCursor: null }),
+          .mockResolvedValueOnce({ entries: [entry('h2', { kind: 'deposit' })], nextCursor: null }),
       });
       mockUseWalletApi.mockReturnValue(api);
 
@@ -214,7 +220,7 @@ describe('PasskeyBusinessHistory', () => {
 
       expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c2' });
       expect(screen.getByText('Swapped')).toBeInTheDocument();
-      expect(screen.getByText('Bank payout')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
       expect(screen.getByText('That is all your transactions.')).toBeInTheDocument();
     });
 

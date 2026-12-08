@@ -6,7 +6,8 @@ import type { WalletCurrency } from './passkey-price';
 // wallet-api merges buys, sells, swaps, bank deposits and payouts with their chain transactions and
 // answers every value shown here; the app only renders the answer and sends the user's choice.
 
-export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'payout' | 'send' | 'receive' | 'self' | 'referral';
+// The kinds and states of wallet-api#96 (src/dfx-history/history-entry.ts there).
+export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'send' | 'receive' | 'self' | 'referral';
 export type BusinessState = 'pending' | 'processing' | 'completed' | 'failed' | 'returned' | 'unassigned';
 export type BusinessDirection = 'in' | 'out';
 
@@ -46,8 +47,10 @@ export interface BusinessHistoryPage {
   nextCursor?: string | null;
 }
 
+// `network`: the fee the wallet paid on its own chain transaction; `dfx`, `payoutNetwork`, `bank` and `platform`:
+// the fees DFX charged.
 export interface BusinessFee {
-  kind: 'network' | 'dfx' | 'bank';
+  kind: 'network' | 'dfx' | 'payoutNetwork' | 'bank' | 'platform';
   assetId?: string;
   currency?: string;
   amount: string;
@@ -56,23 +59,27 @@ export interface BusinessFee {
 export interface BusinessRate {
   from: string;
   to: string;
-  rate: string | number;
+  rate: string;
+  kind?: 'exchange' | 'final';
 }
 
 export interface BusinessChainTransaction {
   networkId: string;
   txId: string;
-  direction: BusinessDirection;
-  amount: string;
+  // 'self': the wallet sent to itself.
+  direction: BusinessDirection | 'self';
+  // null while the wallet's own chain data does not hold the transaction (only DFX reported it).
+  amount?: string | null;
   assetId: string;
-  blockTime?: string;
+  confirmed?: boolean;
+  blockTime?: string | null;
 }
 
 export interface BusinessDetail extends BusinessEntry {
   fees?: BusinessFee[];
   rates?: BusinessRate[];
   paymentMethod?: 'bank' | 'card' | 'instant' | 'crypto' | null;
-  times?: { created?: string; updated?: string; completed?: string };
+  times?: { created?: string; updated?: string; completed?: string | null };
   chainTransactions?: BusinessChainTransaction[];
 }
 
@@ -112,15 +119,23 @@ export function businessHistoryClient(api: object | undefined): BusinessHistoryC
 
 export const HISTORY_PAGE_SIZE = 20;
 
-// wallet-api's documented refusals of these routes, by their code.
-export type BusinessRefusal = 'feature_disabled' | 'not_found' | 'not_completed' | 'rate_unavailable' | 'invalid_range';
+// wallet-api's refusals these screens tell apart, by their `code` (wallet-api's walletError body):
+// - WalletFeatureDisabled (403): the switch dfxHistory of wallet-api is off (WalletFeatureGuard, wallet-api#96);
+// - HistoryEntryNotFound (404): the entry is not in this wallet's history (wallet-api#96);
+// - ReceiptNotCompleted and ReceiptRateUnavailable (409): the receipt refusals this pull request asks of
+//   wallet-api#97, which does not define its routes yet.
+// Every other code (for example DfxHistoryRateLimited) is a failure the screen offers to try again.
+export type BusinessRefusal =
+  | 'WalletFeatureDisabled'
+  | 'HistoryEntryNotFound'
+  | 'ReceiptNotCompleted'
+  | 'ReceiptRateUnavailable';
 
 const REFUSALS: BusinessRefusal[] = [
-  'feature_disabled',
-  'not_found',
-  'not_completed',
-  'rate_unavailable',
-  'invalid_range',
+  'WalletFeatureDisabled',
+  'HistoryEntryNotFound',
+  'ReceiptNotCompleted',
+  'ReceiptRateUnavailable',
 ];
 
 export function businessRefusal(error: unknown): BusinessRefusal | undefined {
@@ -128,9 +143,9 @@ export function businessRefusal(error: unknown): BusinessRefusal | undefined {
   return REFUSALS.find((refusal) => refusal === code);
 }
 
-export const RECEIPT_ERRORS: Record<'not_completed' | 'rate_unavailable' | 'other', string> = {
-  not_completed: 'A receipt is available once the transaction is completed.',
-  rate_unavailable: 'No exchange rate is stored for this receipt yet. Try again later.',
+export const RECEIPT_ERRORS: Record<'ReceiptNotCompleted' | 'ReceiptRateUnavailable' | 'other', string> = {
+  ReceiptNotCompleted: 'A receipt is available once the transaction is completed.',
+  ReceiptRateUnavailable: 'No exchange rate is stored for this receipt yet. Try again later.',
   other: 'The receipt could not be downloaded. Try again.',
 };
 
@@ -139,7 +154,6 @@ export const BUSINESS_TITLES: Record<BusinessKind, string> = {
   sell: 'Sold',
   swap: 'Swapped',
   deposit: 'Bank deposit',
-  payout: 'Bank payout',
   send: 'Sent',
   receive: 'Received',
   self: 'Sent to yourself',
@@ -165,7 +179,9 @@ export const PAYMENT_METHODS: Record<NonNullable<BusinessDetail['paymentMethod']
 export const FEE_KINDS: Record<BusinessFee['kind'], string> = {
   network: 'Network fee',
   dfx: 'DFX fee',
+  payoutNetwork: 'Payout network fee',
   bank: 'Bank fee',
+  platform: 'Platform fee',
 };
 
 const ICONS: Record<BusinessKind, PasskeyTx['type']> = {
@@ -173,7 +189,6 @@ const ICONS: Record<BusinessKind, PasskeyTx['type']> = {
   sell: 'sell',
   swap: 'swap',
   deposit: 'receive',
-  payout: 'send',
   send: 'send',
   receive: 'receive',
   self: 'send',
@@ -186,8 +201,10 @@ export function assetSymbol(assetId: string): string {
   return index < 0 ? assetId : assetId.slice(index + 1);
 }
 
-export function signedAmount(amount: string, direction: BusinessDirection, unit: string): string {
-  return `${direction === 'in' ? '+' : '−'}${amount} ${unit}`;
+// A transfer to the wallet itself ('self') carries no sign.
+export function signedAmount(amount: string, direction: BusinessDirection | 'self', unit: string): string {
+  const sign = direction === 'in' ? '+' : direction === 'out' ? '−' : '';
+  return `${sign}${amount} ${unit}`;
 }
 
 // "−1 BTC / +22 ETH": the legs in the order wallet-api gave them.
@@ -199,7 +216,7 @@ export function fiatLegsText(legs: BusinessFiatLeg[] | undefined): string {
   return (legs ?? []).map((leg) => signedAmount(leg.amount, leg.direction, leg.currency)).join(' / ');
 }
 
-export function formatTime(iso: string | undefined, locale: string): string | undefined {
+export function formatTime(iso: string | null | undefined, locale: string): string | undefined {
   if (!iso) return undefined;
   const date = new Date(iso);
   return Number.isNaN(date.getTime())

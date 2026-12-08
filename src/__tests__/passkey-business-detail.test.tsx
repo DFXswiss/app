@@ -17,7 +17,7 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
 }));
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   RECEIPT_ERRORS,
@@ -64,12 +64,25 @@ const swap: BusinessDetail = {
     { kind: 'dfx', currency: 'CHF', amount: '200' },
     { kind: 'network', assetId: 'bitcoin:BTC', amount: '0.0001' },
     { kind: 'bank', amount: '1' },
+    { kind: 'payoutNetwork', assetId: 'ethereum:ETH', amount: '0.002' },
+    { kind: 'platform', currency: 'CHF', amount: '5' },
   ],
-  rates: [{ from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '22' }],
+  rates: [
+    { from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '22', kind: 'exchange' },
+    { from: 'bitcoin:BTC', to: 'ethereum:ETH', rate: '21.9', kind: 'final' },
+  ],
   paymentMethod: 'crypto',
   times: { created: CREATED, updated: UPDATED, completed: COMPLETED },
   chainTransactions: [
-    { networkId: 'bitcoin', txId: 'btc-tx', direction: 'out', amount: '1', assetId: 'bitcoin:BTC', blockTime: BLOCK },
+    {
+      networkId: 'bitcoin',
+      txId: 'btc-tx',
+      direction: 'out',
+      amount: '1',
+      assetId: 'bitcoin:BTC',
+      confirmed: true,
+      blockTime: BLOCK,
+    },
     { networkId: 'ethereum', txId: 'eth-tx', direction: 'in', amount: '22', assetId: 'ethereum:ETH' },
   ],
 };
@@ -127,7 +140,11 @@ describe('PasskeyBusinessDetail', () => {
 
   it('shows the Bitcoin transaction page while wallet-api has the switch off', async () => {
     mockUseWalletApi.mockReturnValue(
-      client({ getHistoryEntry: jest.fn().mockRejectedValue({ code: 'feature_disabled' }) }),
+      client({
+        getHistoryEntry: jest
+          .fn()
+          .mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
+      }),
     );
     await show();
     expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
@@ -152,7 +169,10 @@ describe('PasskeyBusinessDetail', () => {
     expect(fact('DFX fee')).toHaveTextContent('200 CHF');
     expect(fact('Network fee')).toHaveTextContent('0.0001 BTC');
     expect(fact('Bank fee')).toHaveTextContent(/^1$/);
+    expect(fact('Payout network fee')).toHaveTextContent('0.002 ETH');
+    expect(fact('Platform fee')).toHaveTextContent('5 CHF');
     expect(fact('Exchange rate')).toHaveTextContent('1 BTC = 22 ETH');
+    expect(fact('Final rate')).toHaveTextContent('1 BTC = 21.9 ETH');
     expect(fact('Payment method')).toHaveTextContent('Crypto');
     expect(fact('DFX reference')).toHaveTextContent('DFX-123');
     const chain = screen.getByRole('region', { name: 'Chain transactions' });
@@ -162,6 +182,42 @@ describe('PasskeyBusinessDetail', () => {
     expect(chain).toHaveTextContent('btc-tx');
     expect(chain).toHaveTextContent('+22 ETH');
     expect(chain).toHaveTextContent('eth-tx');
+    expect(screen.queryByText('Not confirmed yet')).not.toBeInTheDocument();
+  });
+
+  it('shows a chain transaction only DFX reported, an unconfirmed one and one to the wallet itself', async () => {
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          ...swap,
+          kind: 'self',
+          times: { created: CREATED, updated: UPDATED, completed: null },
+          chainTransactions: [
+            {
+              networkId: 'bitcoin',
+              txId: 'dfx-only',
+              direction: 'in',
+              amount: null,
+              assetId: 'bitcoin:BTC',
+              confirmed: false,
+              blockTime: null,
+            },
+            { networkId: 'bitcoin', txId: 'own', direction: 'self', amount: '0.5', assetId: 'bitcoin:BTC' },
+          ],
+        }),
+      }),
+    );
+
+    await show();
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent to yourself');
+    expect(screen.queryByText('Completed', { selector: 'dt' })).not.toBeInTheDocument();
+    const rows = within(screen.getByRole('region', { name: 'Chain transactions' })).getAllByRole('listitem');
+    expect(within(rows[0]).getByText('BTC')).toHaveClass('text-[#8A5A00]');
+    expect(rows[0]).toHaveTextContent('Not confirmed yet');
+    expect(rows[0]).not.toHaveTextContent('null');
+    expect(within(rows[1]).getByText('0.5 BTC')).not.toHaveClass('text-[#8A5A00]');
+    expect(rows[1]).not.toHaveTextContent('Not confirmed yet');
   });
 
   it('shows a pending buy without the optional fields wallet-api left out', async () => {
@@ -229,7 +285,13 @@ describe('PasskeyBusinessDetail', () => {
   });
 
   it('says an unknown entry is not in this wallet and leads back', async () => {
-    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockRejectedValue({ code: 'not_found' }) }));
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest
+          .fn()
+          .mockRejectedValue({ statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' }),
+      }),
+    );
 
     await show('missing');
 
@@ -281,9 +343,10 @@ describe('PasskeyBusinessDetail', () => {
   });
 
   it.each([
-    [{ code: 'not_completed' }, RECEIPT_ERRORS.not_completed],
-    [{ code: 'rate_unavailable' }, RECEIPT_ERRORS.rate_unavailable],
-    [{ code: 'not_found' }, RECEIPT_ERRORS.other],
+    [{ statusCode: 409, code: 'ReceiptNotCompleted' }, RECEIPT_ERRORS.ReceiptNotCompleted],
+    [{ statusCode: 409, code: 'ReceiptRateUnavailable' }, RECEIPT_ERRORS.ReceiptRateUnavailable],
+    [{ statusCode: 404, code: 'HistoryEntryNotFound' }, RECEIPT_ERRORS.other],
+    [{ statusCode: 429, code: 'DfxHistoryRateLimited' }, RECEIPT_ERRORS.other],
     [new Error('down'), RECEIPT_ERRORS.other],
   ])('names a refused receipt (%p)', async (error, message) => {
     mockLanguage = undefined;

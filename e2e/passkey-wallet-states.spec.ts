@@ -417,7 +417,8 @@ test.describe('Passkey transaction page', () => {
 // The merged business history (switch walletBusinessHistory, on in loc.json). @dfx.swiss/react has no history calls
 // yet, so window.__dfxHandbookBusinessHistory answers in place of wallet-api (GET wallet/history, history/:id, its
 // receipt and the CoinTracking export). Each call reads window.__businessMode: 'hold' keeps it open, 'fail' refuses
-// it, 'missing' answers not_found, 'not_completed' refuses a receipt. These shots prove no wallet-api answer.
+// it, any other mode refuses it with that wallet-api code (ReceiptNotCompleted, ReceiptRateUnavailable); an unknown
+// entry answers HistoryEntryNotFound. These shots prove no wallet-api answer.
 type BusinessWindow = { __businessMode?: Record<string, string> };
 
 async function installBusinessHistory(page: Page): Promise<void> {
@@ -428,7 +429,7 @@ async function installBusinessHistory(page: Page): Promise<void> {
       const mode = scope.__businessMode?.[call];
       if (mode === 'hold') return new Promise<T>(() => undefined);
       if (mode === 'fail') return Promise.reject(new Error('wallet-api did not answer'));
-      if (mode) return Promise.reject({ statusCode: 404, code: mode });
+      if (mode) return Promise.reject({ statusCode: 409, code: mode, message: mode });
       return new Promise<T>((resolve) => resolve(value()));
     };
     const time = '2026-11-28T09:15:00.000Z';
@@ -519,7 +520,7 @@ async function installBusinessHistory(page: Page): Promise<void> {
       getHistory: () => answer('getHistory', () => ({ entries, nextCursor: null })),
       getHistoryEntry: (id: string) =>
         answer('getHistoryEntry', () => {
-          if (!details[id]) throw { statusCode: 404, code: 'not_found' };
+          if (!details[id]) throw { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
           return details[id];
         }),
       getHistoryReceipt: () =>
@@ -618,13 +619,13 @@ test.describe('Passkey business history', () => {
 
   test('shows a receipt of a transaction that is not completed', async ({ page }) => {
     await openBusinessEntry(page, /Bought/, 'Bought');
-    await setBusinessMode(page, 'getHistoryReceipt', 'not_completed');
+    await setBusinessMode(page, 'getHistoryReceipt', 'ReceiptNotCompleted');
     await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
     await expect(
       page.getByText('A receipt is available once the transaction is completed.', { exact: true }),
     ).toBeVisible();
     await shot(page, 'passkey-business-receipt-error.png');
-    await setBusinessMode(page, 'getHistoryReceipt', 'rate_unavailable');
+    await setBusinessMode(page, 'getHistoryReceipt', 'ReceiptRateUnavailable');
     await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
     await expect(
       page.getByText('No exchange rate is stored for this receipt yet. Try again later.', { exact: true }),

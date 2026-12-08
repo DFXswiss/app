@@ -78,7 +78,12 @@ export default function PasskeyBusinessDetail({
         if (cancelled) return;
         const refusal = businessRefusal(error);
         setView({
-          status: refusal === 'not_found' ? 'missing' : refusal === 'feature_disabled' ? 'unavailable' : 'error',
+          status:
+            refusal === 'HistoryEntryNotFound'
+              ? 'missing'
+              : refusal === 'WalletFeatureDisabled'
+                ? 'unavailable'
+                : 'error',
         });
       });
     return () => {
@@ -105,7 +110,9 @@ export default function PasskeyBusinessDetail({
     } catch (error) {
       const refusal = businessRefusal(error);
       setReceiptError(
-        RECEIPT_ERRORS[refusal === 'not_completed' || refusal === 'rate_unavailable' ? refusal : 'other'],
+        RECEIPT_ERRORS[
+          refusal === 'ReceiptNotCompleted' || refusal === 'ReceiptRateUnavailable' ? refusal : 'other'
+        ],
       );
     } finally {
       setReceipt('idle');
@@ -210,7 +217,7 @@ function EntryFacts({
   const pending = entry.state !== 'completed';
   const chains = entry.chainTransactions ?? [];
   const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), pending }];
-  const times: [string, string | undefined][] = [
+  const times: [string, string | null | undefined][] = [
     ['Created', entry.times?.created ?? entry.time],
     ['Updated', entry.times?.updated],
     ['Completed', entry.times?.completed],
@@ -226,7 +233,7 @@ function EntryFacts({
   }
   for (const rate of entry.rates ?? []) {
     facts.push({
-      label: t('Exchange rate'),
+      label: t(rate.kind === 'final' ? 'Final rate' : 'Exchange rate'),
       value: `1 ${assetSymbol(rate.from)} = ${rate.rate} ${assetSymbol(rate.to)}`,
     });
   }
@@ -257,10 +264,13 @@ function EntryFacts({
               <li key={`${chain.networkId}:${chain.txId}`} className="border-b border-white px-4 py-3">
                 <div className="flex justify-between gap-3">
                   <span className="text-dfxGray-800">{chain.networkId}</span>
-                  <span className="font-semibold">
-                    {signedAmount(chain.amount, chain.direction, assetSymbol(chain.assetId))}
+                  <span className={`font-semibold ${chain.confirmed === false ? 'text-[#8A5A00]' : ''}`}>
+                    {chain.amount
+                      ? signedAmount(chain.amount, chain.direction, assetSymbol(chain.assetId))
+                      : assetSymbol(chain.assetId)}
                   </span>
                 </div>
+                {chain.confirmed === false && <p className="text-sm text-[#8A5A00]">{t('Not confirmed yet')}</p>}
                 {formatTime(chain.blockTime, locale) && (
                   <p className="text-sm text-dfxGray-800">{formatTime(chain.blockTime, locale)}</p>
                 )}
