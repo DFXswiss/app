@@ -178,6 +178,13 @@ export class GitHubClient {
     });
   }
 
+  // Reruns every job of a completed run.
+  async rerunRun(repo, runId) {
+    return this.getJson(`/repos/${repo}/actions/runs/${runId}/rerun`, {
+      method: 'POST',
+    });
+  }
+
   async cancelRun(repo, runId) {
     return this.getJson(`/repos/${repo}/actions/runs/${runId}/cancel`, {
       method: 'POST',

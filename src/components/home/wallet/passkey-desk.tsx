@@ -27,9 +27,15 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
-import { passkeyMessage, walletEnvForHost } from './passkey-host';
+import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
-import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
+import {
+  fiatKey,
+  formatWalletAmount,
+  readWalletCurrency,
+  storeWalletCurrency,
+  type WalletCurrency,
+} from './passkey-price';
 import { sendReview } from './passkey-send-review';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
@@ -46,6 +52,7 @@ import {
   withDeskRevocation,
   type OpenPasskey,
 } from './passkey-session';
+import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
 import {
   PasskeyReceivePanel,
@@ -182,7 +189,10 @@ async function readClientCapabilities(): Promise<Record<string, boolean> | undef
   return credential.getClientCapabilities();
 }
 
-function diagnosticRecord(report: PlatformReport, capabilities: Record<string, boolean> | undefined): DiagnosticPayload {
+function diagnosticRecord(
+  report: PlatformReport,
+  capabilities: Record<string, boolean> | undefined,
+): DiagnosticPayload {
   const prf = diagnosticPrf(report.prf);
   return passkeyDiagnostic({
     stage: 'Capability',
@@ -221,7 +231,7 @@ export default function PasskeyDesk({
   const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'password'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -558,6 +568,7 @@ export default function PasskeyDesk({
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    getOpenPasskey()?.password?.lock();
     clearChartCache();
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
@@ -651,14 +662,20 @@ export default function PasskeyDesk({
   };
 
   // Runs only from the words sheet once every warning there is confirmed: the passkey is asked for
-  // the words after the confirmations, never before. The words stay in this tab's memory.
-  async function showWords(): Promise<void> {
+  // the words after the confirmations, never before. The words stay in this tab's memory. A password wallet (no PRF)
+  // opens its words with the password entered on the sheet instead; a failure there names the password's message.
+  async function showWords(password?: string): Promise<void> {
     await run(async (client, session) => {
       if (!canUseKeys(session)) return;
       const generation = ++wordsGeneration.current;
       wordsKeys.current = session.keys;
       setWords(undefined);
-      const exported = await client.exportMnemonic(session);
+      const exported = session.password
+        ? // The sheet hands the password over for a password wallet (askPassword).
+          await client.passwordWords(session, password as string).catch((caught: unknown) => {
+            throw new Error(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+          })
+        : await client.exportMnemonic(session);
       const current = getOpenPasskey();
       if (generation === wordsGeneration.current && current?.keys === session.keys) setWords(exported);
     });
@@ -819,8 +836,7 @@ export default function PasskeyDesk({
   if (page !== 'home') {
     const current = page;
     const sendBusy =
-      (current === 'send' || current === 'send-address' || current === 'sell') &&
-      sendProgress?.status === 'submitting';
+      (current === 'send' || current === 'send-address' || current === 'sell') && sendProgress?.status === 'submitting';
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
@@ -908,7 +924,10 @@ export default function PasskeyDesk({
                   <div className="min-w-0">
                     <b className="font-medium">{row.label}</b>
                     {'address' in row ? (
-                      <p className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]" title={row.address}>
+                      <p
+                        className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
+                        title={row.address}
+                      >
                         {row.address.slice(0, 10)}…{row.address.slice(-8)}
                       </p>
                     ) : (
@@ -959,6 +978,7 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
+          onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
               await reloadWallet(session);
@@ -1009,9 +1029,21 @@ export default function PasskeyDesk({
           note={note}
           busy={busy}
           returnFocus={sheetOrigin.current}
-          onReveal={() => void showWords()}
+          askPassword={open.password !== undefined}
+          onReveal={(password) => void showWords(password)}
           onClose={requestCloseSheet}
           onDone={closeSheet}
+        />
+      )}
+      {sheet === 'password' && (
+        <PasskeyPasswordSheet
+          returnFocus={sheetOrigin.current}
+          onChange={(currentPassword, newPassword) =>
+            createWalletClient().changePassword(open, currentPassword, newPassword)
+          }
+          loadDeviceUntil={() => createWalletClient().deviceUnlockUntil(open)}
+          onForgetDevice={() => createWalletClient().forgetOnDevice(open)}
+          onClose={closeSheet}
         />
       )}
       {sheet === 'revoke' && (
@@ -1026,6 +1058,8 @@ export default function PasskeyDesk({
             void run(async (client, session) => {
               await withDeskRevocation(async () => {
                 await client.revoke(session);
+                // A revoked passkey's wallet does not stay unlocked on this device.
+                await client.forgetOnDevice(session).catch(() => undefined);
                 setWords(undefined);
                 setSheet(undefined);
                 if (sameSession(getOpenPasskey(), session)) {
