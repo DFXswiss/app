@@ -1,5 +1,6 @@
-import type { KeyRing, PasswordWallet, WalletManagement } from '@dfx.swiss/wallet';
+import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import type { WalletManagement } from './passkey-wallet-management';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
 // Keys, the wallet session token, and any in-flight payment disappear when the tab closes.

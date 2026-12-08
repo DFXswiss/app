@@ -1,4 +1,4 @@
-import { looksLikePlaintextSecret, type ManagedWallet, type WalletManagement } from '@dfx.swiss/wallet';
+import { looksLikePlaintextSecret } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
@@ -7,10 +7,16 @@ import PasskeyQrScan from './passkey-qr-scan';
 import type { OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
 import { dropWalletLabel, storeWalletLabel, walletLabels } from './passkey-wallet-labels';
+import type {
+  ManagedWallet,
+  ManagedWalletAddress,
+  ManagedWalletKind as WalletKind,
+  WalletBalanceAnswer,
+  WalletManagement,
+} from './passkey-wallet-management';
 import { createWalletClient } from './wallet-client';
 
 type AddKind = 'address' | 'xpub' | 'private-key';
-type WalletKind = ManagedWallet['wallet']['kind'];
 
 type View =
   | { name: 'list' }
@@ -176,7 +182,7 @@ export default function PasskeyWalletsSheet({
       let next: Balance;
       let limited = false;
       try {
-        const account = await client.walletAccount(session, id);
+        const account: WalletBalanceAnswer = await client.walletAccount(session, id);
         next = { state: 'ok', total: account.balance.total, complete: account.complete !== false };
         if (!next.complete) syncing.push(id);
       } catch (caught) {
@@ -200,7 +206,7 @@ export default function PasskeyWalletsSheet({
     setItems(undefined);
     setError(undefined);
     try {
-      const list = await wallets.list();
+      const list: ManagedWallet[] = await wallets.list();
       if (attempt !== listAttempt.current) return;
       setItems(list);
       if (!mounted.current) return;
@@ -484,7 +490,7 @@ export default function PasskeyWalletsSheet({
           </>
         );
       }
-      const addresses = wallet.addresses.slice(0, 5);
+      const addresses: ManagedWalletAddress[] = wallet.addresses.slice(0, 5);
       return (
         <>
           <p className="text-sm text-dfxBlue-400">

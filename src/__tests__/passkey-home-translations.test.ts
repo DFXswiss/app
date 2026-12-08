@@ -318,6 +318,8 @@ const unchangedTranslations: Record<string, string[]> = {
     'Ethereum & EVM',
     'Normal',
     'Status',
+    'Wallets',
+    'Name',
     ...sameEverywhere,
   ],
   fr: [
@@ -331,6 +333,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Lightning (Spark)',
     'Ethereum & EVM',
     'Normal',
+    'Wallets',
     ...sameEverywhere,
   ],
   it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Password', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],

@@ -69,7 +69,7 @@ function base58Check(payload: Uint8Array): string {
 }
 
 // SLIP-132 version bytes of a test-network extended key: `vpub` (BIP-84, P2WPKH) and `vprv`.
-const VPUB = [0x04, 0x5f, 0x1c, 0x42];
+const VPUB = [0x04, 0x5f, 0x1c, 0xf6];
 const VPRV = [0x04, 0x5f, 0x18, 0xbc];
 
 /** An extended key of `node` under other version bytes (ethers writes the mainnet `xpub`/`xprv`). */

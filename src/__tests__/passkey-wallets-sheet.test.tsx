@@ -36,7 +36,7 @@ jest.mock('../components/home/wallet/passkey-qr-scan', () => {
   };
 });
 
-import type { ManagedWallet, WalletManagement } from '@dfx.swiss/wallet';
+import type { ManagedWallet, WalletManagement } from '../components/home/wallet/passkey-wallet-management';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_LABELS_KEY } from '../components/home/wallet/passkey-wallet-labels';

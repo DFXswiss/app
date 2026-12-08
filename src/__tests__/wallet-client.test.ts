@@ -583,6 +583,16 @@ describe('createWalletClient', () => {
       );
     });
 
+    it('builds no further wallets for an unlocked session without an account id', async () => {
+      mockAuth.login.mockResolvedValue({ token: 'login-token', keys, state: 'unlocked' });
+      const client = createWalletClient();
+
+      const opened = await client.login();
+      expect(opened).toEqual({ token: 'login-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
+      expect(opened).not.toHaveProperty('wallets');
+      expect(mockManagementCreated).not.toHaveBeenCalled();
+    });
+
     it('builds no further wallets for a session that did not unlock', async () => {
       mockAuth.login.mockResolvedValue({ token: 'login-token', accountId: 'account-1', state: 'locked' });
       const client = createWalletClient();
