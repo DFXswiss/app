@@ -355,8 +355,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
   quotes list expects the `404` of `GET /v1/realunit/admin/quotes` and its load error with no row, and proves no
   list. The Promo codes part of `RealUnit opens treasury and insights from the section nav` expects the `404` of
-  `GET /v1/realunit/referral/promo` and `GET /v1/realunit/referral/admin/relations` (the referral controllers are not
-  mounted either) and the two error hints instead of a promo list or the redemption table's empty hint; it proves
+  `GET /v1/realunit/referral/promo` and `GET /v1/realunit/referral/admin/relations` (the staff referral controller
+  `RealUnitReferralAdminController` is mounted only with `realUnit` on; the customer referral controller, mounted in
+  `loc` through `realUnitReferral` since DFXswiss/backend#6643, serves neither route) and the two error hints instead of a promo list or the redemption table's empty hint; it proves
   neither list nor the redemption search. The other RealUnit staff screens of that spec (transactions, support,
   referrals, and the quote detail and compliance dossier with an implausible id) accept an empty state or an error
   hint and prove no more than that the screen does not crash.
@@ -663,6 +664,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
+  ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
+  (`assign route opens list with unassigned row and assigns to single buy target` and
+  `public uid assign route opens the guest assign form and assigns to the single buy target`) adds a bank account with
+  its own fresh IBAN (`uniqueTestIban()`, because an approved IBAN belongs to one account only) and sets `approved`
+  with SQL. A green run does **not** prove that compliance approval of bank data, or the name-match fallback of
+  `BankTxService.getUserDataForBankTx`, makes the owner of the sender IBAN see and assign the credit.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a

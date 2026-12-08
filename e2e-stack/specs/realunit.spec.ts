@@ -6,8 +6,10 @@
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev, stg and
  * prd): DFXswiss/backend mounts only the RealUnit account view, bank buy (with legal and client
- * policy) and receipt controllers (loc also keeps `realUnitSell` off), so every RealUnit staff
- * route (admin quotes, stats, holders, compliance, support, referral admin) answers 404. The
+ * policy), receipt and customer referral controllers (`realUnitReferral` is on in loc since
+ * DFXswiss/backend#6643; loc keeps `realUnitSell` off), so every RealUnit staff route (admin quotes,
+ * stats, holders, compliance, support, and the staff referral controller RealUnitReferralAdminController)
+ * answers 404. The
  * cases below assert what the screens show for that answer; see the RealUnit entries of
  * docs/test-architecture.md for what a green run does not prove.
  *
@@ -187,8 +189,9 @@ test.describe('RealUnit area', () => {
     },
   );
 
-  // With `realUnit` off the stats and referral controllers are not mounted, so GET /v1/realunit/admin/stats/holders and
-  // the promo and redemption lists answer 404: Insights shows its holder-count hint and Promo codes its error hints.
+  // With `realUnit` off the stats and staff referral controllers are not mounted, so
+  // GET /v1/realunit/admin/stats/holders and the promo and redemption lists answer 404: Insights shows its
+  // holder-count hint and Promo codes its error hints.
   // assertNoErrors already drops the browser's 4xx lines; pageerror stays strict.
   test('RealUnit opens treasury and insights from the section nav', async ({ page }) => {
     const { jwt } = await loginAs('RealUnit');
@@ -219,9 +222,11 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('heading', { name: 'Start promo code' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Redeemed promo codes' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Promo codes' })).toHaveAttribute('aria-current', 'page');
-    // redemption table filters: credited-only starts off. The referral controllers are not mounted while realUnit is
-    // off, so GET /v1/realunit/referral/promo and GET /v1/realunit/referral/admin/relations answer 404 and the promo
-    // list and the redemption table each show the error hint instead of rows or the empty hint.
+    // redemption table filters: credited-only starts off. The staff referral controller
+    // (RealUnitReferralAdminController) is mounted only with realUnit on, so GET /v1/realunit/referral/promo and
+    // GET /v1/realunit/referral/admin/relations answer 404 (the customer referral controller of realUnitReferral
+    // serves neither route) and the promo list and the redemption table each show the error hint instead of rows or
+    // the empty hint.
     await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
     await expect(page.getByPlaceholder('Search name, guest account or remittance info')).toBeVisible();
