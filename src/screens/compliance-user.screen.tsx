@@ -67,6 +67,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [failure, setFailure] = useState<{ userDataId?: string; message: string }>();
   // The dossier is kept with the route id it was requested for and only shown while that id is open.
   const [loaded, setLoaded] = useState<{ userDataId: string; data: ComplianceUserData }>();
+  // Raised every time a load shows a dossier.
+  const [shownDossiers, setShownDossiers] = useState(0);
   const [preview, setPreview] = useState<FilePreviewSource & { userDataId?: string; name: string; uid?: string }>();
   const [fileFailure, setFileFailure] = useState<{ userDataId?: string; message: string }>();
   const [activeTab, setActiveTab] = useState<TabType>('transactions');
@@ -164,21 +166,25 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   // Settles once the newest load is shown (true) or failed (false), so a caller can wait for the reloaded dossier and
   // knows whether the dossier on the screen is newer than its action.
-  const loadData = useCallback((): Promise<boolean> | undefined => {
+  const loadData = useCallback((): Promise<boolean> => {
     // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
     // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
-    if (userDataId !== currentUserDataIdRef.current) return;
+    // It shows nothing, so it resolves as not shown and its caller keeps its rows marked.
+    if (userDataId !== currentUserDataIdRef.current) return Promise.resolve(false);
     const request = ++latestRequestRef.current;
     const isNewest = (): boolean => request === latestRequestRef.current;
     setFailure(undefined);
     if (!userDataId) {
       latestLoadRef.current = Promise.resolve(false);
       setFailure({ userDataId, message: 'No ID provided' });
-      return;
+      return latestLoadRef.current;
     }
     const load: Promise<boolean> = getUserData(+userDataId)
       .then((response) => {
-        if (isNewest()) setLoaded({ userDataId, data: response });
+        if (isNewest()) {
+          setLoaded({ userDataId, data: response });
+          setShownDossiers((count) => count + 1);
+        }
         return true;
       })
       .catch((e: unknown) => {
@@ -202,6 +208,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   }, [loadData]);
 
   useEffect(() => {
+    // The dossier of another account is never shown again: coming back to an account waits for its new load.
+    setLoaded(undefined);
     setPreview(undefined);
     setFileFailure(undefined);
     setActiveTab('transactions');
@@ -233,7 +241,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   const data = loaded && loaded.userDataId === userDataId ? loaded.data : undefined;
   const error = failure && failure.userDataId === userDataId ? failure.message : undefined;
   // Kept here, not in the transactions tab: the tab unmounts when another tab opens, the reloads it waits for do not.
-  const transactionReloadMarks = useTransactionReloadMarks(data?.transactions);
+  // Stale marks are cleared only when a load shows a newer dossier.
+  const transactionReloadMarks = useTransactionReloadMarks(shownDossiers);
 
   if (error && !data) return <ErrorHint message={error} />;
   if (!data || !userDataId) return <StyledLoadingSpinner size={SpinnerSize.LG} />;

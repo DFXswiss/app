@@ -433,6 +433,64 @@ describe('ComplianceUserScreen', () => {
     expect([...mockTransactionsTableProps.reloadMarks.stopsInFlight]).toEqual([8]);
   });
 
+  it('does not show the old dossier of an account again when coming back to it, also when its new load fails', async () => {
+    const { rerender } = await renderDossier();
+    mockGetUserData.mockReset();
+    // A reload of customer 12 fails: the older dossier stays, with the failure.
+    mockGetUserData.mockRejectedValueOnce(new Error('Reload of 12 failed'));
+    await act(async () => {
+      await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+
+    // Customer 13 opens and does not answer; back on 12 before it does.
+    const customer13 = deferred<ComplianceUserData>();
+    const customer12Again = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(customer13.promise).mockReturnValueOnce(customer12Again.promise);
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    mockUserDataId = '12';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenLastCalledWith(12));
+
+    // The old dossier of 12 is not shown again while its new load runs ...
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+
+    // ... nor after that load failed: the failure replaces it.
+    await act(async () => {
+      customer12Again.reject(new Error('Load of 12 failed'));
+    });
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Load of 12 failed');
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+
+    // The answer of 13 arrives late and changes nothing.
+    await act(async () => {
+      customer13.resolve(dossier({ users: [{}, {}] }));
+    });
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+  });
+
+  it('resolves a transaction reload of the previous customer as not shown, so its rows stay marked', async () => {
+    const { rerender } = await renderDossier();
+    const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
+    mockGetUserData.mockReset();
+    mockGetUserData.mockResolvedValue(dossier({ users: [{}, {}] }));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+
+    // A stop or route change of customer 12 ends while 13 is open and asks for its reload.
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await reloadOfPreviousCustomer();
+    });
+    expect(result).toBe(false);
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledWith(13);
+  });
+
   it('ignores a late transaction reload of the previous customer while the next one loads', async () => {
     const { rerender } = await renderDossier();
     const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
@@ -445,7 +503,9 @@ describe('ComplianceUserScreen', () => {
     await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(13));
 
     // The route change, stop or resume of customer 12 answers late and asks for its reload.
-    act(() => reloadOfPreviousCustomer());
+    act(() => {
+      void reloadOfPreviousCustomer();
+    });
 
     await act(async () => {
       nextCustomer.resolve(dossier({ users: [{}, {}] }));
@@ -465,7 +525,9 @@ describe('ComplianceUserScreen', () => {
     rerender(<ComplianceUserScreen />);
     expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
 
-    act(() => reloadOfPreviousCustomer());
+    act(() => {
+      void reloadOfPreviousCustomer();
+    });
 
     expect(mockGetUserData).toHaveBeenCalledTimes(1);
     expect(mockGetUserData).toHaveBeenCalledWith(13);
