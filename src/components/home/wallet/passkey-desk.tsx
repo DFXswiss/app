@@ -864,6 +864,8 @@ export default function PasskeyDesk({
         expanded={expanded}
         onExpandedChange={setExpanded}
         onSettings={() => openSheet('settings')}
+        // DFX Ultra opens from the settings; coming back from it focuses Settings again.
+        focusSettings={leftPage === 'ultra'}
       />
       <PasskeyWalletActions
         busy={busy || submissionPending}

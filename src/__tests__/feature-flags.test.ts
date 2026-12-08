@@ -50,7 +50,8 @@ describe('feature configuration files', () => {
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
   });
 
-  // The files hold the same values today, so only identity shows that each environment reads its own file.
+  // Some files hold the same values (stg.json equals prd.json), so only identity shows that each environment reads
+  // its own file.
   it.each(ENVIRONMENTS)('maps %s to its own file', (environment) => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     expect(FEATURE_CONFIG[environment]).toBe(require(`src/config/features/${environment}.json`));

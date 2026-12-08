@@ -704,6 +704,8 @@ describe('PasskeyDesk', () => {
       await click('Back', ultra);
       expect(mockNavigate).toHaveBeenLastCalledWith(-1);
       expect(pathname()).toBe('/wallet');
+      // Settings opened DFX Ultra, so it takes the focus again.
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
     });
 
     it('opens DFX Ultra reached by a deep link and returns it to the wallet in place', async () => {
@@ -715,6 +717,7 @@ describe('PasskeyDesk', () => {
       await click('Back', page('DFX Ultra'));
       expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
       expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
     });
 
     it('shows no DFX Ultra entry in the settings while the switch is off', async () => {
