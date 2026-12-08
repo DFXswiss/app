@@ -27,6 +27,24 @@ describe('lockOpenPasskey', () => {
     expect(mockClearChartCache).toHaveBeenCalledTimes(1);
   });
 
+  it('drops the data key of a password wallet with its key ring', () => {
+    const wipe = jest.fn();
+    const lock = jest.fn();
+    setOpenPasskey({
+      token: 'token',
+      accountId: 'account-1',
+      bitcoinNetwork: 'regtest',
+      keys: { wipe } as unknown as NonNullable<OpenPasskey['keys']>,
+      password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+
+    lockOpenPasskey();
+
+    expect(wipe).toHaveBeenCalledTimes(1);
+    expect(lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
   it('closes a session without a key ring and does nothing harmful when none is open', () => {
     setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
     lockOpenPasskey();
