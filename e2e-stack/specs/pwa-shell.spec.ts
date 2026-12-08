@@ -9,8 +9,8 @@
  * context); the stack host `frontend.e2e.test` is plain HTTP, where browsers allow no service worker.
  */
 
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { devices, type Page } from '@playwright/test';
+import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const WORKER_URL = `${PASSKEY_PAGE_ORIGIN}/service-worker.js`;
@@ -84,6 +84,10 @@ test.describe('Installable wallet', () => {
   test('the wallet starts offline from the kept shell and loads from the network again online', async ({ page }) => {
     test.setTimeout(120000);
     await startUnderWorker(page);
+    // The kept document carries the Date of the install. Two seconds later, an answer of the network cannot carry a
+    // date more than a second before this moment, so the date tells the kept copy from a fresh one.
+    await page.waitForTimeout(2000);
+    const afterInstall = Date.now() - 1000;
 
     const mainScripts: boolean[] = [];
     page.on('response', (response) => {
@@ -96,7 +100,17 @@ test.describe('Installable wallet', () => {
       const offline = await page.goto(WALLET_URL);
       expect(offline?.status()).toBe(200);
       expect(offline?.fromServiceWorker()).toBe(true);
+      expect(Date.parse(offline?.headers()['date'] ?? '')).toBeLessThan(afterInstall);
       expect(await offline?.text()).toContain('href="/wallet-manifest.json"');
+      // The page itself has no network: a file the worker does not answer fails.
+      expect(
+        await page.evaluate(() =>
+          fetch('/version.json', { cache: 'no-store' }).then(
+            () => 'answered',
+            () => 'failed',
+          ),
+        ),
+      ).toBe('failed');
       await expect(page.getByText('Loading ...')).toHaveCount(0, { timeout: 20000 });
       await expect(page.locator('#root > *')).not.toHaveCount(0);
       expect(mainScripts).toEqual([true]);
@@ -106,6 +120,37 @@ test.describe('Installable wallet', () => {
 
     const online = await page.goto(WALLET_URL);
     expect(online?.status()).toBe(200);
+    expect(Date.parse(online?.headers()['date'] ?? '')).toBeGreaterThanOrEqual(afterInstall);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
+
+  test('an iPhone keeps form fields from zooming in, a desktop browser keeps its viewport', async ({ page, browser }) => {
+    test.setTimeout(120000);
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await openWallet(page);
+    expect(await viewportContent(page)).not.toContain('maximum-scale');
+
+    const iphone = devices['iPhone 13'];
+    const phone = await browser.newContext({
+      userAgent: iphone.userAgent,
+      viewport: iphone.viewport,
+      deviceScaleFactor: iphone.deviceScaleFactor,
+      isMobile: true,
+      hasTouch: true,
+    });
+    try {
+      const phonePage = await phone.newPage();
+      await isolateFromExternalHosts(phonePage);
+      await installVirtualPasskey(phonePage);
+      await openWallet(phonePage);
+      expect(await viewportContent(phonePage)).toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
+    } finally {
+      await phone.close();
+    }
+  });
 });
+
+async function viewportContent(page: Page): Promise<string | null> {
+  return page.locator('meta[name="viewport"]').getAttribute('content');
+}

@@ -1818,6 +1818,19 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
+- **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
+  `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
+  network behaves.
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs in Chromium only.** The iPhone case gives Chromium the user agent, screen
+  and touch of an iPhone. A green run does not prove how Safari on iOS or iPadOS installs the wallet, keeps its worker
+  or treats `maximum-scale=1`.
+- **`e2e-stack/specs/pwa-shell.spec.ts` is served by the harness's nginx, not Cloudflare Pages.**
+  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run does not prove the headers of
+  `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
+  Pages rewrite of `/wallet`.
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The harness builds once, with `loc.json`.
+  A green run does not prove the update from one build to the next or the removal of the worker by a build with
+  `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a browser.
 
 ## Known gaps
 

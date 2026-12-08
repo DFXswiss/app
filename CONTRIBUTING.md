@@ -570,7 +570,10 @@ The wallet is installable as an app (Add to Home Screen, Install app). `/wallet`
 background like the wallet page, icons of 192 and 512 pixels and a maskable one), and with the tags Safari on iOS
 reads when the page is added to the home screen (`scripts/wallet-html.js`: open without the browser bar, default status
 bar, name "DFX Wallet"). Every page uses the opaque `public/icons/apple-touch-icon.png`, because iOS fills a transparent
-home screen icon with black. `bash scripts/pwa-icons/render.sh` renders the icons from the DFX mark. These are static
+home screen icon with black. The icons in `public/icons/` show the DFX mark of `src/static/assets/logo-dark.svg` (the
+"D" with its two circles) centred on white: at 72 % of the width in `icon-192.png` and `icon-512.png`, at 60 % in
+`icon-maskable-512.png`, so the mark stays inside the central circle of 80 % that every mask keeps, and at 66 % in the
+180-pixel `apple-touch-icon.png`. These are static
 files that the browser reads before any script runs, so they are the same in every environment.
 
 The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) turns on the rest:
