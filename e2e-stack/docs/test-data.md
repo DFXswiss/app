@@ -13,7 +13,7 @@ factories, auth, db, and the other helpers) or from a specific module such as
 | Frontend | `http://frontend.e2e.test`                                              |
 | Postgres | `sql-dfx-api-loc:5432`, db `dfx`, user `sa`                             |
 
-A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
+A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the gateway (`E2E_LOOPBACK_UPSTREAM`), which sends `/v1/wallet/*` to wallet-api and every other path to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
 
 The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
 `TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the

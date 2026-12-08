@@ -355,7 +355,8 @@ jobs:
     # Never on a pull-request event: only workflow_dispatch and repository_dispatch start it.
     if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The same budget as a full run of the Full-stack E2E job of e2e-stack.yml, which runs the same stack and suite.
+    timeout-minutes: 75
     permissions:
       contents: read
     # One shared run per pair. The resolve job cancels a run only after it has
@@ -517,6 +518,49 @@ jobs:
             exit 1
           fi
 
+      # wallet-api at the commit the app head pins (e2e-stack/wallet-api.ref), the same images the local
+      # Full-stack E2E job builds. This job runs pull-request code on the default branch's cache scope, so it
+      # only reads the Actions cache (warmed by the E2E images workflow on develop) and never writes it.
+      # DFXswiss/wallet-api is public: a plain fetch without any credential, verified against the pin. Not an
+      # actions/checkout step, so the checkouts of this workflow stay the four opted-in ones.
+      - name: Fetch wallet-api at the pin
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
+          if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
+            exit 1
+          fi
+          rm -rf -- wallet-api-repo
+          git init --quiet --template= wallet-api-repo
+          git -C wallet-api-repo -c core.hooksPath=/dev/null fetch --quiet --depth=1 https://github.com/DFXswiss/wallet-api.git "$pinned"
+          git -C wallet-api-repo -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git -C wallet-api-repo rev-parse HEAD)" = "$pinned"
+
+      - name: Set up Docker Buildx for the wallet-api images
+        id: buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          use: false
+
+      - name: Build electrs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo/docker/electrs
+          tags: dfx-wallet-api-electrs:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+
+      - name: Build wallet-api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo
+          tags: dfx-wallet-api:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -532,6 +576,9 @@ jobs:
 
       - name: Bring stack up
         id: stack-up
+        env:
+          E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+          E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
         run: E2E_API_REPO=$GITHUB_WORKSPACE/api-repo bash e2e-stack/scripts/up.sh
 
       - name: Run Playwright tests
