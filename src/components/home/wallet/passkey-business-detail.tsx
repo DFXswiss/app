@@ -11,7 +11,7 @@ import {
   formatTime,
   legsText,
   PAYMENT_METHODS,
-  RECEIPT_ERRORS,
+  receiptErrorText,
   receiptLanguage,
   saveFile,
   signedAmount,
@@ -19,7 +19,7 @@ import {
   type BusinessHistoryClient,
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
-import { readWalletCurrency } from './passkey-price';
+import { fiatKey, readWalletCurrency } from './passkey-price';
 
 export const ENTRY_NOT_FOUND = 'Transaction not found';
 export const ENTRY_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
@@ -103,17 +103,12 @@ export default function PasskeyBusinessDetail({
     setReceiptError(undefined);
     try {
       const file = await api.getHistoryReceipt(entry.id, {
-        currency: readWalletCurrency(),
+        currency: fiatKey(readWalletCurrency()),
         language: receiptLanguage(language?.symbol),
       });
       saveFile(file, fileName(file, `dfx-receipt-${entry.id}.pdf`));
     } catch (error) {
-      const refusal = businessRefusal(error);
-      setReceiptError(
-        RECEIPT_ERRORS[
-          refusal === 'ReceiptNotCompleted' || refusal === 'ReceiptRateUnavailable' ? refusal : 'other'
-        ],
-      );
+      setReceiptError(receiptErrorText(error));
     } finally {
       setReceipt('idle');
     }

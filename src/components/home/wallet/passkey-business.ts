@@ -1,10 +1,11 @@
 import type { PasskeyTx } from './passkey-wallet-history';
-import type { WalletCurrency } from './passkey-price';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
 // GET wallet/history/:id) with its receipts and the CoinTracking export (DFXswiss/wallet-api#97).
 // wallet-api merges buys, sells, swaps, bank deposits and payouts with their chain transactions and
 // answers every value shown here; the app only renders the answer and sends the user's choice.
+// The shapes follow the client API of @dfx.swiss/core (WalletHistoryPage, WalletHistoryEntryDetail,
+// WalletHistoryReceiptQuery, WalletCoinTrackingQuery of DFXswiss/packages#310).
 
 // The kinds and states of wallet-api#96 (src/dfx-history/history-entry.ts there).
 export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'send' | 'receive' | 'self' | 'referral';
@@ -83,6 +84,10 @@ export interface BusinessDetail extends BusinessEntry {
   chainTransactions?: BusinessChainTransaction[];
 }
 
+// 'all': every completed entry; 'withoutDfxExport': only what the CoinTracking connection of the DFX account leaves
+// out, so both together count nothing twice (wallet-api#97, src/business-receipts/cointracking-export.ts).
+export type CoinTrackingScope = 'all' | 'withoutDfxExport';
+
 export type ReceiptLanguage = 'de' | 'en' | 'fr' | 'it';
 
 // A file answer of the wallet-api client (CustomFile of @dfx.swiss/core).
@@ -91,17 +96,17 @@ export interface BusinessFile {
   headers?: Record<string, string>;
 }
 
-// The calls this screen needs from useWalletApi. @dfx.swiss/react does not offer them yet; the pull
-// request names them as the package work it waits for. Until the package has all four, the history
-// says it is not available, the same as while wallet-api keeps the switch off.
+// The calls this screen needs from useWalletApi (DFXswiss/packages#310). A package without all four
+// keeps the wallet's Bitcoin history, the same as while wallet-api keeps the switch off.
 export interface BusinessHistoryClient {
   getHistory: (query: { limit?: number; cursor?: string }) => Promise<BusinessHistoryPage>;
   getHistoryEntry: (id: string) => Promise<BusinessDetail>;
   getHistoryReceipt: (
     id: string,
-    query: { currency: WalletCurrency; language: ReceiptLanguage },
+    // wallet-api takes the currency in lower case (PRICE_CURRENCIES), else it answers 400 CurrencyInvalid.
+    query: { currency: 'chf' | 'eur' | 'usd'; language: ReceiptLanguage },
   ) => Promise<BusinessFile>;
-  getCoinTrackingExport: (query: { from?: string; to?: string }) => Promise<BusinessFile>;
+  getCoinTrackingExport: (query: { scope: CoinTrackingScope }) => Promise<BusinessFile>;
 }
 
 const CLIENT_CALLS: (keyof BusinessHistoryClient)[] = [
@@ -120,22 +125,25 @@ export function businessHistoryClient(api: object | undefined): BusinessHistoryC
 export const HISTORY_PAGE_SIZE = 20;
 
 // wallet-api's refusals these screens tell apart, by their `code` (wallet-api's walletError body):
-// - WalletFeatureDisabled (403): the switch dfxHistory of wallet-api is off (WalletFeatureGuard, wallet-api#96);
+// - WalletFeatureDisabled (403): the switch dfxHistory or businessReceipts of wallet-api is off (wallet-api#96, #97);
 // - HistoryEntryNotFound (404): the entry is not in this wallet's history (wallet-api#96);
-// - ReceiptNotCompleted and ReceiptRateUnavailable (409): the receipt refusals this pull request asks of
-//   wallet-api#97, which does not define its routes yet.
-// Every other code (for example DfxHistoryRateLimited) is a failure the screen offers to try again.
+// - the receipt of a send, receive or self entry is the chain receipt (wallet-api#88) with its refusals:
+//   409 TransactionDropped (the transaction left the network) and 503 PricesNotSynced (no price stored yet);
+// - ReceiptRateLimited (429): the per-account receipt budget, shared with the chain receipt (wallet-api#97).
+// Every other code (for example DfxHistoryRateLimited, CurrencyInvalid) is a failure the screen offers to try again.
 export type BusinessRefusal =
   | 'WalletFeatureDisabled'
   | 'HistoryEntryNotFound'
-  | 'ReceiptNotCompleted'
-  | 'ReceiptRateUnavailable';
+  | 'TransactionDropped'
+  | 'PricesNotSynced'
+  | 'ReceiptRateLimited';
 
 const REFUSALS: BusinessRefusal[] = [
   'WalletFeatureDisabled',
   'HistoryEntryNotFound',
-  'ReceiptNotCompleted',
-  'ReceiptRateUnavailable',
+  'TransactionDropped',
+  'PricesNotSynced',
+  'ReceiptRateLimited',
 ];
 
 export function businessRefusal(error: unknown): BusinessRefusal | undefined {
@@ -143,11 +151,23 @@ export function businessRefusal(error: unknown): BusinessRefusal | undefined {
   return REFUSALS.find((refusal) => refusal === code);
 }
 
-export const RECEIPT_ERRORS: Record<'ReceiptNotCompleted' | 'ReceiptRateUnavailable' | 'other', string> = {
-  ReceiptNotCompleted: 'A receipt is available once the transaction is completed.',
-  ReceiptRateUnavailable: 'No exchange rate is stored for this receipt yet. Try again later.',
+export type ReceiptRefusal = 'TransactionDropped' | 'PricesNotSynced' | 'ReceiptRateLimited';
+
+export const RECEIPT_ERRORS: Record<ReceiptRefusal | 'other', string> = {
+  TransactionDropped: 'This transaction was dropped by the network. There is no receipt for it.',
+  PricesNotSynced: 'No exchange rate is stored for this receipt yet. Try again later.',
+  ReceiptRateLimited: 'Too many receipts were requested. Try again in a minute.',
   other: 'The receipt could not be downloaded. Try again.',
 };
+
+export function receiptErrorText(error: unknown): string {
+  const refusal = businessRefusal(error);
+  return RECEIPT_ERRORS[
+    refusal === 'TransactionDropped' || refusal === 'PricesNotSynced' || refusal === 'ReceiptRateLimited'
+      ? refusal
+      : 'other'
+  ];
+}
 
 export const BUSINESS_TITLES: Record<BusinessKind, string> = {
   buy: 'Bought',

@@ -12,6 +12,7 @@ import {
   saveFile,
   type BusinessEntry,
   type BusinessHistoryClient,
+  type CoinTrackingScope,
 } from './passkey-business';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -25,6 +26,8 @@ declare global {
 
 export const HISTORY_LOAD_ERROR = 'Could not load transactions.';
 export const EXPORT_ERROR = 'The export could not be downloaded. Try again.';
+export const EXPORT_SCOPE_HINT =
+  'If your DFX account is already connected to CoinTracking, use the export without the DFX account, so nothing is counted twice.';
 export const COINTRACKING_PATH = '/tx';
 
 // The history client of the open wallet session: useWalletApi, or the handbook's answers outside production.
@@ -59,7 +62,7 @@ export default function PasskeyBusinessHistory({
   const available = client !== undefined;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<CoinTrackingScope>();
   const [exportError, setExportError] = useState(false);
   // Raised on every new load, so a late page of an earlier session or attempt never lands in this list.
   const generation = useRef(0);
@@ -94,17 +97,17 @@ export default function PasskeyBusinessHistory({
     }));
   }
 
-  async function exportCoinTracking(): Promise<void> {
+  async function exportCoinTracking(scope: CoinTrackingScope): Promise<void> {
     const api = clientRef.current as BusinessHistoryClient;
-    setExporting(true);
+    setExporting(scope);
     setExportError(false);
     try {
-      const file = await api.getCoinTrackingExport({});
-      saveFile(file, fileName(file, 'dfx-wallet-cointracking.csv'));
+      const file = await api.getCoinTrackingExport({ scope });
+      saveFile(file, fileName(file, `dfx-wallet-cointracking-${scope}.csv`));
     } catch {
       setExportError(true);
     } finally {
-      setExporting(false);
+      setExporting(undefined);
     }
   }
 
@@ -144,9 +147,23 @@ export default function PasskeyBusinessHistory({
         onOpen={onOpen}
       />
       <div className="mt-4 grid gap-2">
-        <button type="button" className={button} disabled={exporting} onClick={() => void exportCoinTracking()}>
-          {t(exporting ? 'Preparing the export…' : 'Export for CoinTracking (CSV)')}
+        <button
+          type="button"
+          className={button}
+          disabled={exporting !== undefined}
+          onClick={() => void exportCoinTracking('all')}
+        >
+          {t(exporting === 'all' ? 'Preparing the export…' : 'Export for CoinTracking (CSV)')}
         </button>
+        <button
+          type="button"
+          className={button}
+          disabled={exporting !== undefined}
+          onClick={() => void exportCoinTracking('withoutDfxExport')}
+        >
+          {t(exporting === 'withoutDfxExport' ? 'Preparing the export…' : 'Export without the DFX account (CSV)')}
+        </button>
+        <p className="text-sm text-dfxGray-800">{t(EXPORT_SCOPE_HINT)}</p>
         {exportError && (
           <p role="alert" className="text-sm text-dfxRedBlue-400">
             {t(EXPORT_ERROR)}

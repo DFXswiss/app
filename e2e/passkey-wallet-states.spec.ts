@@ -417,7 +417,7 @@ test.describe('Passkey transaction page', () => {
 // The merged business history (switch walletBusinessHistory, on in loc.json). @dfx.swiss/react has no history calls
 // yet, so window.__dfxHandbookBusinessHistory answers in place of wallet-api (GET wallet/history, history/:id, its
 // receipt and the CoinTracking export). Each call reads window.__businessMode: 'hold' keeps it open, 'fail' refuses
-// it, any other mode refuses it with that wallet-api code (ReceiptNotCompleted, ReceiptRateUnavailable); an unknown
+// it, any other mode refuses it with that wallet-api code (TransactionDropped, PricesNotSynced, ReceiptRateLimited); an unknown
 // entry answers HistoryEntryNotFound. These shots prove no wallet-api answer.
 type BusinessWindow = { __businessMode?: Record<string, string> };
 
@@ -429,7 +429,8 @@ async function installBusinessHistory(page: Page): Promise<void> {
       const mode = scope.__businessMode?.[call];
       if (mode === 'hold') return new Promise<T>(() => undefined);
       if (mode === 'fail') return Promise.reject(new Error('wallet-api did not answer'));
-      if (mode) return Promise.reject({ statusCode: 409, code: mode, message: mode });
+      const status: Record<string, number> = { TransactionDropped: 409, PricesNotSynced: 503, ReceiptRateLimited: 429 };
+      if (mode) return Promise.reject({ statusCode: status[mode] ?? 400, code: mode, message: mode });
       return new Promise<T>((resolve) => resolve(value()));
     };
     const time = '2026-11-28T09:15:00.000Z';
@@ -586,6 +587,7 @@ test.describe('Passkey business history', () => {
     await setBusinessMode(page, 'getCoinTrackingExport', 'hold');
     await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     await expect(page.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
     await shot(page, 'passkey-business-export-busy.png');
   });
 
@@ -617,20 +619,26 @@ test.describe('Passkey business history', () => {
     await shot(page, 'passkey-business-receipt-busy.png');
   });
 
-  test('shows a receipt of a transaction that is not completed', async ({ page }) => {
+  test('shows the refused receipts', async ({ page }) => {
     await openBusinessEntry(page, /Bought/, 'Bought');
-    await setBusinessMode(page, 'getHistoryReceipt', 'ReceiptNotCompleted');
+    await setBusinessMode(page, 'getHistoryReceipt', 'TransactionDropped');
     await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
     await expect(
-      page.getByText('A receipt is available once the transaction is completed.', { exact: true }),
+      page.getByText('This transaction was dropped by the network. There is no receipt for it.', { exact: true }),
     ).toBeVisible();
     await shot(page, 'passkey-business-receipt-error.png');
-    await setBusinessMode(page, 'getHistoryReceipt', 'ReceiptRateUnavailable');
+    await setBusinessMode(page, 'getHistoryReceipt', 'PricesNotSynced');
     await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
     await expect(
       page.getByText('No exchange rate is stored for this receipt yet. Try again later.', { exact: true }),
     ).toBeVisible();
     await shot(page, 'passkey-business-receipt-rate.png');
+    await setBusinessMode(page, 'getHistoryReceipt', 'ReceiptRateLimited');
+    await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
+    await expect(
+      page.getByText('Too many receipts were requested. Try again in a minute.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-business-receipt-limited.png');
     await setBusinessMode(page, 'getHistoryReceipt', 'fail');
     await page.getByRole('button', { name: 'Download receipt (PDF)' }).click();
     await expect(page.getByText('The receipt could not be downloaded. Try again.', { exact: true })).toBeVisible();

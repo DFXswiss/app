@@ -337,14 +337,16 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.getByRole('button', { name: 'Preparing the receipt…' })).toBeDisabled();
     await act(async () => pending.resolve(file));
 
-    expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'EUR', language: 'de' });
+    expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
     expect(screen.getByRole('button', { name: 'Download receipt (PDF)' })).toBeEnabled();
   });
 
   it.each([
-    [{ statusCode: 409, code: 'ReceiptNotCompleted' }, RECEIPT_ERRORS.ReceiptNotCompleted],
-    [{ statusCode: 409, code: 'ReceiptRateUnavailable' }, RECEIPT_ERRORS.ReceiptRateUnavailable],
+    [{ statusCode: 409, code: 'TransactionDropped' }, RECEIPT_ERRORS.TransactionDropped],
+    [{ statusCode: 503, code: 'PricesNotSynced' }, RECEIPT_ERRORS.PricesNotSynced],
+    [{ statusCode: 429, code: 'ReceiptRateLimited' }, RECEIPT_ERRORS.ReceiptRateLimited],
+    [{ statusCode: 403, code: 'WalletFeatureDisabled' }, RECEIPT_ERRORS.other],
     [{ statusCode: 404, code: 'HistoryEntryNotFound' }, RECEIPT_ERRORS.other],
     [{ statusCode: 429, code: 'DfxHistoryRateLimited' }, RECEIPT_ERRORS.other],
     [new Error('down'), RECEIPT_ERRORS.other],
@@ -356,7 +358,7 @@ describe('PasskeyBusinessDetail', () => {
     await show();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
 
-    expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'CHF', language: 'en' });
+    expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'chf', language: 'en' });
     expect(screen.getByRole('alert')).toHaveTextContent(message);
     expect(mockSaveFile).not.toHaveBeenCalled();
   });

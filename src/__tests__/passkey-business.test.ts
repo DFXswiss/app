@@ -57,8 +57,9 @@ describe('businessRefusal', () => {
   it.each([
     [403, 'WalletFeatureDisabled'],
     [404, 'HistoryEntryNotFound'],
-    [409, 'ReceiptNotCompleted'],
-    [409, 'ReceiptRateUnavailable'],
+    [409, 'TransactionDropped'],
+    [503, 'PricesNotSynced'],
+    [429, 'ReceiptRateLimited'],
   ])('reads the code of a %s %s', (statusCode, code) => {
     expect(businessRefusal({ statusCode, code, message: code })).toBe(code);
   });

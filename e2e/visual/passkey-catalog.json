@@ -628,13 +628,19 @@
       "id": "business-receipt-error",
       "source": "src/components/home/wallet/passkey-business-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-error",
-      "description": "Receipt refused: the transaction is not completed"
+      "description": "Receipt refused: the network dropped the transaction"
     },
     {
       "id": "business-receipt-rate",
       "source": "src/components/home/wallet/passkey-business-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-rate",
       "description": "Receipt refused: no stored exchange rate"
+    },
+    {
+      "id": "business-receipt-limited",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-receipt-limited",
+      "description": "Receipt refused: too many receipts requested"
     },
     {
       "id": "business-receipt-failed",

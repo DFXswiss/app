@@ -22,6 +22,7 @@ import type { BusinessEntry, BusinessHistoryClient } from '../components/home/wa
 import PasskeyBusinessHistory, {
   COINTRACKING_PATH,
   EXPORT_ERROR,
+  EXPORT_SCOPE_HINT,
   HISTORY_LOAD_ERROR,
 } from '../components/home/wallet/passkey-business-history';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
@@ -255,17 +256,36 @@ describe('PasskeyBusinessHistory', () => {
     mockUseWalletApi.mockReturnValue(api);
 
     await show();
+    expect(screen.getByText(EXPORT_SCOPE_HINT)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' }));
     expect(screen.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
     await act(async () => pending.resolve(file));
 
-    expect(api.getCoinTrackingExport).toHaveBeenCalledWith({});
+    expect(api.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'all' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'ct.csv');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeEnabled();
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })));
     expect(screen.getByRole('alert')).toHaveTextContent(EXPORT_ERROR);
     expect(mockSaveFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('exports only what the DFX account leaves out, under the file name of its scope', async () => {
+    const file = { data: new Blob(['csv']), headers: {} };
+    const pending = deferred<typeof file>();
+    const api = client({ getCoinTrackingExport: jest.fn().mockReturnValueOnce(pending.promise) });
+    mockUseWalletApi.mockReturnValue(api);
+
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Export without the DFX account (CSV)' }));
+    expect(screen.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeDisabled();
+    await act(async () => pending.resolve(file));
+
+    expect(api.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'withoutDfxExport' });
+    expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-withoutDfxExport.csv');
   });
 
   it('takes the handbook answers outside production only', async () => {
