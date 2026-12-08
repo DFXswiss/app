@@ -1,0 +1,26 @@
+# Pull-request event signal for dfx pr guard. The pattern comes from the open draft
+# DFXswiss/agent#623 (head bbd6f3caf471220046a11dc9e4d449f1a2110729); neither the pinned guard
+# commit 3528240c nor agent develop documents it yet. The pinned guard 3528240c already resolves
+# a workflow_run event to its pull request by head branch and head commit.
+# The guard lists its name "a38 pr event" under workflow_run. It runs on pull_request with no
+# permissions, checks out nothing and runs no pull-request code; its completion starts the guard
+# on the default branch.
+
+name: a38 pr event
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  event:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Signal the pull request event to the A38 guard
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+        run: echo "pull request ${PR_NUMBER} ${ACTION}"
