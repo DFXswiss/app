@@ -1,4 +1,4 @@
-import type { ImportedWallets, KeyRing } from '@dfx.swiss/wallet';
+import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
@@ -9,7 +9,12 @@ export interface OpenPasskey {
   // Base64url id of the passkey that opened the session, when wallet-api names it. wallet-api's
   // register/finish and authenticate/finish do not, so it is usually undefined.
   credentialId?: string;
+  // wallet-api account of the session; the password wallet binds its ciphertext to it.
+  accountId?: string;
   keys?: KeyRing;
+  // The password wallet of an account whose passkey has no PRF (wallet-api seedProtection "password"). It holds the
+  // unlocked data key only as a non-extractable CryptoKey in memory; lockOpenPasskey() drops it.
+  password?: PasswordWallet;
   bitcoinNetwork: PasskeyBitcoinNetwork;
   // BIP-84 receive index the device found by gap-limit discovery against the wallet-api account.
   receiveIndex?: number;
@@ -43,9 +48,7 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   current = next;
   // A finished outcome belongs to the session that produced it. An in-flight send keeps its lock
   // until that send releases it, so a new login cannot paint or replace the payment.
-  const dropOutcome = Boolean(
-    deskSend?.kind === 'desk' && !deskSend.operation && !sameSession(next, deskSend.session),
-  );
+  const dropOutcome = Boolean(deskSend?.kind === 'desk' && !deskSend.operation && !sameSession(next, deskSend.session));
   if (dropOutcome) deskSend = undefined;
   listeners.forEach((listener) => listener());
   if (dropOutcome) publishDeskSend();
@@ -129,36 +132,20 @@ export function reserveSellPayment(session: OpenPasskey, operation: Promise<unkn
 // The reserved promise is the only caller that may release the slot.
 // A session that is no longer open does not receive this outcome.
 export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): void {
-  if (
-    deskSend?.kind !== 'desk' ||
-    deskSend.operation !== operation ||
-    !sameSession(deskSend.session, session)
-  )
-    return;
+  if (deskSend?.kind !== 'desk' || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
   deskSend = sameSession(current, session) ? { kind: 'desk', session, progress } : undefined;
   publishDeskSend();
 }
 
 export function settleSellPayment(session: OpenPasskey, operation: Promise<unknown>): void {
-  if (
-    deskSend?.kind !== 'sell' ||
-    deskSend.operation !== operation ||
-    !sameSession(deskSend.session, session)
-  )
-    return;
+  if (deskSend?.kind !== 'sell' || deskSend.operation !== operation || !sameSession(deskSend.session, session)) return;
   deskSend = undefined;
   publishDeskSend();
 }
 
 // Drops a finished outcome for this session. An in-flight send, or another session's record, stays.
 export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
-  if (
-    !session ||
-    deskSend?.kind !== 'desk' ||
-    deskSend.operation ||
-    !sameSession(deskSend.session, session)
-  )
-    return;
+  if (!session || deskSend?.kind !== 'desk' || deskSend.operation || !sameSession(deskSend.session, session)) return;
   deskSend = undefined;
   publishDeskSend();
 }

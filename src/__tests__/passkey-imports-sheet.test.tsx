@@ -200,6 +200,19 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByRole('alert').textContent).toBe('This passkey cannot open imported wallets.');
   });
 
+  it('says so for a password wallet, whose passkey has no PRF and so no slot key', () => {
+    // wallet-client opens a locked session without imports; the password then opens the wallet with the same session.
+    const passwordSession: OpenPasskey = {
+      token: 't',
+      accountId: 'account-1',
+      bitcoinNetwork: 'mainnet',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    };
+    render(<PasskeyImportsSheet session={passwordSession} onClose={jest.fn()} />);
+    expect(screen.getByRole('alert').textContent).toBe('This passkey cannot open imported wallets.');
+    expect(screen.queryByRole('button', { name: 'Add existing wallet' })).not.toBeInTheDocument();
+  });
+
   it('adds a wallet: checks the words, shows the first address, and passes words, passphrase and name', async () => {
     const imports = fakeImports();
     render(<PasskeyImportsSheet session={session(imports)} onClose={jest.fn()} />);

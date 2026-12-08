@@ -199,6 +199,42 @@ describe('Passkey wallet dialogs', () => {
       expect(props.onClose).toHaveBeenCalledTimes(2);
     });
 
+    it('asks the password of a password wallet before the words and does not keep it', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} askPassword words={['one']} />);
+      expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
+        'Next, enter the password of this wallet. The words then appear on this screen.',
+      );
+      const field = screen.getByLabelText('Password');
+      expect(field).toHaveAttribute('type', 'password');
+      expect(field).toHaveAttribute('autocomplete', 'current-password');
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      // Every warning confirmed, but no password yet.
+      expect(revealButton()).toBeDisabled();
+      fireEvent.change(field, { target: { value: 'correct horse battery' } });
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledWith('correct horse battery');
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+      // A message while the words show stays at the top of the sheet, as for a PRF wallet.
+      view.rerender(<PasskeyWordsSheet {...props} askPassword words={['one']} note="Copied" />);
+      expect(screen.getByRole('alert')).toHaveTextContent('Copied');
+      expect(screen.getByRole('alert').compareDocumentPosition(screen.getByTestId('passkey-recovery-words'))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+
+      // A wrong password: the desk drops the words and names it; the field is empty for the next try.
+      view.rerender(
+        <PasskeyWordsSheet {...props} askPassword words={undefined} note="This password is not correct." />,
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
+      // Next to the field, not at the top of the sheet.
+      expect(screen.getByLabelText('Password').parentElement).toContainElement(screen.getByRole('alert'));
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(revealButton()).toBeDisabled();
+      view.rerender(<PasskeyWordsSheet {...props} askPassword busy words={undefined} />);
+      expect(screen.getByLabelText('Password')).toBeDisabled();
+    });
+
     it('starts again with no confirmation after the sheet was closed', () => {
       const props = sheetProps();
       const first = render(<PasskeyWordsSheet {...props} />);
@@ -314,6 +350,15 @@ describe('Passkey wallet dialogs', () => {
     expect(screen.getByRole('button', { name: 'Record a diagnostic' })).toHaveTextContent('Diagnostic recorded.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
+    // Only a password wallet (a passkey without PRF) offers the password change.
+    expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument();
+    const onPassword = jest.fn();
+    view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(onPassword).toHaveBeenCalledTimes(1);
+    view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} busy />);
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
+
     view.rerender(<PasskeySettingsSheet {...props} busy />);
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();
@@ -340,23 +385,22 @@ describe('Passkey wallet dialogs', () => {
     expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
 
     const currencies = screen.getByRole('group', { name: 'Currency' });
-    expect(within(currencies).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'CHF',
-      'EUR',
-      'USD',
-    ]);
+    expect(
+      within(currencies)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['CHF', 'EUR', 'USD']);
     expect(within(currencies).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(currencies).getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(currencies).getByRole('button', { name: 'USD' }));
     expect(onCurrencyChange).toHaveBeenCalledWith('USD');
 
     const languages = screen.getByRole('group', { name: 'Language' });
-    expect(within(languages).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Deutsch',
-      'English',
-      'Français',
-      'Italiano',
-    ]);
+    expect(
+      within(languages)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
     expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
     fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));
