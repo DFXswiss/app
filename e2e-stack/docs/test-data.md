@@ -27,7 +27,7 @@ Master data (fiats, assets, countries, languages, banks, fees, one wallet) is se
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 `env/api.env` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment`. `Scorechain`,
 `UserDataRiskStatus`, `Buy`, `Sell` and `PaymentLinkPayment` are request-path gates, not jobs, so still no cron runs.
-Payment links and Lightning are on in the API's `loc` configuration (DFXswiss/backend#6711), as in production. Swap stays off through the
+Payment links and Lightning are on in the API's `loc` configuration (DFXswiss/backend#6730), as in production. Swap stays off through the
 API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
