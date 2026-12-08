@@ -140,19 +140,20 @@ the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
 these scripts. The images of the full-stack harness set `loc` themselves. Without that variable only a development run
-and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every
+other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
-is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file
-directly. Secrets and connection settings (for example the API address) are not feature switches: they stay in the
-build environment. No unit test pins the value of a switch. The end-to-end and visual tests build with `loc.json` and
-test a feature in the state it has there (for example the service notice on `/sell` and `/swap`), so switching a
-feature on or off in Develop, Staging or Production changes only `dev.json`, `stg.json` or `prd.json`; changing
-`loc.json` also changes those tests, and they change in the same pull request.
+is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
+`src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
+are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
+and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
+`/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
+`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request.
 
 #### The DFX feature configuration model
 
@@ -178,18 +179,18 @@ the service notice renders nothing when it is off, it has no route, menu entry o
 `src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
 different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
-not in the files and so miss points 4, 5, 6 and 7.
+not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
 The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
 needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
   build any argument they do not know as Production. For a build the fallback is the most restrictive file, not a
-  permissive one, but it is a fallback; only a development run and Jest fall back to `loc.json`. An unknown value of `REACT_APP_FEATURE_ENV` is refused only when the app loads, not by
-  the build: a build that sets it to an unknown value outside the two scripts completes and then fails on every page
-  load. Recommendation: let the build scripts refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the
-  bundler runs, and decide whether an app that bundles `@dfx.swiss/services-react` names its environment instead of
-  getting `prd.json`.
+  permissive one, but it is a fallback; only a development run and Jest fall back to `loc.json`. An unknown value of
+  `REACT_APP_FEATURE_ENV` is refused only when the app loads, not by the build: a build that sets it to an unknown
+  value outside the two scripts completes and then fails on every page load. Recommendation: let the build scripts
+  refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the bundler runs, and decide whether an app that
+  bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
 - Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
   (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
   home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
@@ -197,9 +198,9 @@ needs the owner's order.
   flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
   Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
   owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
-- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the URL flag on the Develop,
-  Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list in
-  `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
+- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
+  URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
+  in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
   checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
   Recommendation: switches in the files, with the simulated payment kept off in `prd.json` for good and its use on
