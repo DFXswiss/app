@@ -628,7 +628,7 @@ test.describe('Passkey wallet', () => {
       { mode: 'submit-unknown', title: 'The payment may have been sent.', detail: 'Try again submits this same payment again.' },
       {
         mode: 'submit-refused',
-        title: 'Another payment from this wallet is still being sent.',
+        title: 'Another payment from your account is still being sent.',
         detail: 'Please wait until it is sent or has failed.',
       },
     ] as const) {

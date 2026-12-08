@@ -2717,7 +2717,7 @@ describe('PasskeySendPanel after a failed submit', () => {
 
   it("shows wallet-api's refusal and offers Try again only while wallet-api says it can succeed", async () => {
     const unresolved =
-      'Another payment from this wallet is still being sent. Please wait until it is sent or has failed.';
+      'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
     const expired = 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.';
     const resubmit: Resubmit = jest
       .fn()

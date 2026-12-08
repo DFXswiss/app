@@ -589,7 +589,7 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
           refusal: {
             statusCode: 409,
             code: 'PaymentUnresolved',
-            userMessage: 'Another payment from this wallet is still being sent. Please wait until it is sent or has failed.',
+            userMessage: 'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
             retryable: true,
           },
         });

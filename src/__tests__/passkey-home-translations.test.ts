@@ -245,15 +245,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Normal',
     ...sameEverywhere,
   ],
-  it: [
-    'EVM',
-    'Bitcoin',
-    'Spark',
-    'Wallet',
-    'Lightning (Spark)',
-    'Ethereum & EVM',
-    ...sameEverywhere,
-  ],
+  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
 };
 
 const paymentSimulationKeys = [
@@ -273,6 +265,30 @@ it('translates the STG/DEV simulation texts in German, French and Italian', () =
       expect(value.trim()).not.toBe('');
       expect(value).not.toBe(key);
     }
+  }
+});
+
+// Sentences of wallet-api's error catalog (`userMessage`) that its payment life cycle added or reworded: the page
+// shows them through these keys, so each must be translated, and the earlier wording must not stay behind.
+const walletApiRefusalKeys = [
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+  'This payment was already submitted and can no longer be cancelled.',
+  'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
+  'This imported wallet is not known. Please reload the wallet.',
+  'This wallet cannot be shown this way. Please reload the wallet.',
+];
+
+it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of walletApiRefusalKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).not.toBe(key);
+    }
+    expect(
+      home['Another payment from this wallet is still being sent. Please wait until it is sent or has failed.'],
+    ).toBeUndefined();
   }
 });
 

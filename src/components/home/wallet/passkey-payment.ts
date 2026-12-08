@@ -21,7 +21,7 @@ export const PASSKEY_LOCKED = 'Open your passkey wallet first.';
 // While this tab's own payment request is in flight, a bank sale is refused with the sentence wallet-api answers for
 // its 409 PaymentUnresolved: the same situation, in the same words.
 export const PASSKEY_PAYMENT_IN_FLIGHT =
-  'Another payment from this wallet is still being sent. Please wait until it is sent or has failed.';
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
 // Submits the kept signed transaction of a failed payment again under its prepareId, as BitcoinSend documents
 // for both codes; it never prepares a new payment. A new BitcoinSend does not know that an earlier attempt had an
 // unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes.

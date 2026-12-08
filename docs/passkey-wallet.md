@@ -321,7 +321,7 @@ Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurüc
 Schlägt das Einreichen der signierten Zahlung fehl, zeigt die Seite die Antwort von wallet-api und entscheidet
 nichts selbst nach einem Code. Bei `submit-unknown` (der Ausgang ist offen) steht **The payment may have been sent.**
 mit **Try again submits this same payment again.** Lehnt wallet-api ab, steht ihr Satz für dich (`userMessage`),
-zum Beispiel **Another payment from this wallet is still being sent. Please wait until it is sent or has failed.**;
+zum Beispiel **Another payment from your account is still being sent. Please wait until it is sent or has failed.**;
 eine Ablehnung ohne diesen Satz zeigt **The payment was refused.** Einen Code zeigt die Seite nie. **Try again** gibt
 es bei `submit-unknown` und dort, wo wallet-api die Ablehnung als wiederholbar meldet (`retryable`); es reicht
 dieselbe signierte Zahlung noch einmal ein (`submit()` des Pakets mit derselben Vorbereitung) und bereitet keine neue
