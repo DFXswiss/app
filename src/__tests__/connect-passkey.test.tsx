@@ -1083,6 +1083,61 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     },
   );
 
+  it.each(['answer', 'failure'])(
+    'drops the password step when another session opened and closed again before its %s came in',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      // Another session opens and its user takes "Use another passkey" before the answer is in (A, B, A).
+      act(() => setOpenPasskey(unlocked()));
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+
+      const late = unlocked();
+      await act(async () =>
+        outcome === 'answer'
+          ? settle(late)
+          : refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+      );
+      // The late answer opens nothing and leaves nothing behind.
+      expect(getOpenPasskey()).toBeUndefined();
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it('ignores a seed read that answers after another session opened and closed again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await renderReady();
+    await click('Log in');
+    act(() => setOpenPasskey(unlocked()));
+    act(() => setOpenPasskey(undefined));
+    await act(async () => answer({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+  });
+
   it('keeps the old messages for a rate limit and a refused registration while the switch is off', async () => {
     FeatureFlags.passwordWallet = false;
     mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'ChallengeRateLimited' });

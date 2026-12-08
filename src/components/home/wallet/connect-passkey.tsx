@@ -135,6 +135,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // The signed-in but locked wallet-api session of a password account, until its password opens the wallet. It
   // holds no key; it is dropped on Cancel and never becomes the open passkey without keys.
   const lockedSessionRef = useRef<OpenPasskey>();
+  // The password step and its seed read belong to the moment no wallet is open. Every session that opens counts this up:
+  // a step or an answer started before it is stale, even when that session has closed again by then (A, B, A).
+  const passwordStepRef = useRef(0);
   const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
@@ -154,6 +157,18 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       cancelled = true;
     };
   }, []);
+
+  // A session opened (this login, another login in this tab): the password step of a locked account and every answer
+  // still running for it are over; "Use another passkey" later shows the start screen, not that step.
+  useEffect(() => {
+    if (!open) return;
+    passwordStepRef.current += 1;
+    if (lockedSessionRef.current === undefined) return;
+    lockedSessionRef.current = undefined;
+    setPasswordNotice(undefined);
+    setPasswordError(undefined);
+    setView('idle');
+  }, [open]);
 
   // Clears the copied-link timer when this component leaves the page. It does not abandon a ceremony.
   useEffect(() => {
@@ -209,8 +224,10 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setPasswordNotice(undefined);
       return 'password-set';
     }
-    // A ceremony that was given up, or a newer session that opened meanwhile, ends this one after every wait.
-    const stale = () => abandonedRef.current || getOpenPasskey() !== initialSession;
+    // A ceremony that was given up, or a session that opened meanwhile (also one that closed again since), ends this one
+    // after every wait: every session that opens invalidates the password step (passwordStepRef).
+    const step = passwordStepRef.current;
+    const stale = () => abandonedRef.current || passwordStepRef.current !== step;
     if (FeatureFlags.passwordWallet && result.accountId) {
       const client = createWalletClient();
       // wallet-api with its switch passwordWallet off answers 403 WalletFeatureDisabled (404 before the route
@@ -258,7 +275,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     const session = lockedSessionRef.current as OpenPasskey;
     busyRef.current = true;
     abandonedRef.current = false;
-    const initialSession = getOpenPasskey();
+    const step = passwordStepRef.current;
     setPasswordBusy(true);
     setPasswordError(undefined);
     const client = createWalletClient();
@@ -266,20 +283,14 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       mode === 'set'
         ? client.createPasswordWallet(session, password, remember)
         : client.unlockWithPassword(session, password, remember);
-    // Another session opened while the step ran: this step's account is no longer the one to open, so the step and its
-    // locked session go, and "Use another passkey" later brings the start screen, not this step.
-    const replaced = () => getOpenPasskey() !== initialSession;
-    const dropStep = () => {
-      lockedSessionRef.current = undefined;
-      setPasswordNotice(undefined);
-      setView('idle');
-    };
+    // A session that opened while the step ran has dropped the step already (the effect on `open`), also when it closed
+    // again before this answer: the answer is then wiped and locked and shows nothing.
+    const stale = () => abandonedRef.current || passwordStepRef.current !== step;
     void action
       .then((opened) => {
-        if (abandonedRef.current || replaced()) {
+        if (stale()) {
           opened.keys?.wipe();
           opened.password?.lock();
-          if (!abandonedRef.current) dropStep();
           return;
         }
         lockedSessionRef.current = undefined;
@@ -288,11 +299,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       })
       .catch((caught: unknown) => {
         // Unmount marks the step abandoned as well (layout cleanup).
-        if (abandonedRef.current) return;
-        if (replaced()) {
-          dropStep();
-          return;
-        }
+        if (stale()) return;
         // The seed is stored already: another device set it meanwhile, or an earlier try of this device stored it and
         // its answer or the address registration after it failed. The account now opens with that password; the notice
         // says so without guessing which case it was. The package names it before it sends (`wallet-seed-exists`);
