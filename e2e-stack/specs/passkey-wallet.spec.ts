@@ -311,7 +311,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('button', { name: 'Open a new account' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
 
-    await expect(page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.')).toBeVisible();
+    await expect(
+      page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.'),
+    ).toBeVisible();
     await expect(
       page.getByText('You can find your 12 recovery words at any time under Settings → Security.'),
     ).toBeVisible();
