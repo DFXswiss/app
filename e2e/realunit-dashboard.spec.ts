@@ -1,4 +1,4 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * Visual regression for every RealUnit workspace function and scenario:
@@ -19,6 +19,7 @@ function jwt(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -212,10 +213,7 @@ function holdersBody(page: 1 | 2) {
   }
   if (world.holders === 'mixed') {
     return {
-      holders: [
-        holder(ADDRESS, '100', 1.5),
-        holder('0xabc0000000000000000000000000000000008002', '40', 0.8),
-      ],
+      holders: [holder(ADDRESS, '100', 1.5), holder('0xabc0000000000000000000000000000000008002', '40', 0.8)],
       pageInfo: { ...pageInfo, hasNextPage: false, hasPreviousPage: false },
       totalCount: 2,
     };
@@ -244,7 +242,9 @@ function adminHoldersBody(page: 1 | 2, registration: string | null) {
     return { ...body, holders };
   }
   const filtered = holders.filter((entry) =>
-    registration === 'registered' ? entry.mail !== null && entry.mail.trim() !== '' : entry.mail === null || entry.mail.trim() === '',
+    registration === 'registered'
+      ? entry.mail !== null && entry.mail.trim() !== ''
+      : entry.mail === null || entry.mail.trim() === '',
   );
   return { ...body, holders: filtered, totalCount: filtered.length };
 }
@@ -369,7 +369,7 @@ async function installDashboardRoutes(page: Page): Promise<void> {
   });
 }
 
-const shot = { maxDiffPixels: 8000, animations: 'disabled' as const };
+const shot = { animations: 'disabled' as const };
 const query = () => `?session=${encodeURIComponent(jwt())}&lang=en`;
 
 async function shootPage(page: Page, name: string): Promise<void> {
@@ -483,13 +483,19 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     world.buyLimit = 'error';
     await open(page, '/realunit/treasury');
     await expect(page.getByText('Failed to load buy limit.')).toBeVisible();
-    await expect(section(page, 'Max tokens per buy')).toHaveScreenshot('realunit-dashboard-14-buy-limit-error.png', shot);
+    await expect(section(page, 'Max tokens per buy')).toHaveScreenshot(
+      'realunit-dashboard-14-buy-limit-error.png',
+      shot,
+    );
 
     resetWorld();
     world.wallet = 'missing';
     await open(page, '/realunit/treasury');
     await expect(page.getByText('Prize wallet is not configured')).toBeVisible();
-    await expect(section(page, 'Bonus and Referral')).toHaveScreenshot('realunit-dashboard-15-wallet-missing.png', shot);
+    await expect(section(page, 'Bonus and Referral')).toHaveScreenshot(
+      'realunit-dashboard-15-wallet-missing.png',
+      shot,
+    );
 
     world.wallet = 'error';
     await open(page, '/realunit/treasury');
@@ -517,7 +523,10 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     world.priceHistory = 'error';
     await open(page, '/realunit/insights');
     await expect(page.getByText('Failed to load price history.')).toBeVisible();
-    await expect(section(page, 'Price History')).toHaveScreenshot('realunit-dashboard-21-price-history-error.png', shot);
+    await expect(section(page, 'Price History')).toHaveScreenshot(
+      'realunit-dashboard-21-price-history-error.png',
+      shot,
+    );
 
     resetWorld();
     world.buyVolume = 'error';
@@ -529,7 +538,10 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     world.holderCount = 'error';
     await open(page, '/realunit/insights');
     await expect(page.getByText('Failed to load holder count.')).toBeVisible();
-    await expect(section(page, 'Holders over time')).toHaveScreenshot('realunit-dashboard-23-holders-chart-error.png', shot);
+    await expect(section(page, 'Holders over time')).toHaveScreenshot(
+      'realunit-dashboard-23-holders-chart-error.png',
+      shot,
+    );
 
     resetWorld();
     world.registration = 'error';

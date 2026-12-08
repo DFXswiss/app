@@ -12,11 +12,14 @@
 # request has merged, that workflow bootstraps the harness from this pull request's head
 # instead, which means neither side is blocked on the other and either merge order works.
 #
-# A develop PR without the ci:full label does not bring up the stack (mode=none
-# inside the job). That is what keeps a standard develop PR under 10 minutes.
-# PRs into main, a bare workflow_dispatch, and the ci:full label run the full
-# suite. PR CI passes the boolean `full` (derived from base branch and labels);
-# the workflow_call path only reads that input. A PR whose own diff activates
+# No run started by a pull request, a comment or a push may take 10 minutes or
+# more, so PR CI never brings up the stack (mode=none inside the job), whatever
+# the base branch or labels. The stack comes up in every run started by hand
+# (workflow_dispatch, any base_ref) unless its pr_number names a paired develop
+# pull request, which only verifies that pair's attestation; in the nightly
+# schedule on the default branch (develop); and in a manual run of pr.yml that
+# passes `full`. The workflow_call path only reads that input; PR
+# CI passes `full: false` for every pull_request event. A PR whose own diff activates
 # e2e-companion.json takes mode=paired-attested instead: it waits for the
 # coordinator's commit status on its exact head and never starts a second stack.
 # Fork pull requests otherwise take mode=none: they do not receive repository
@@ -29,7 +32,7 @@
 name: Full-stack E2E
 
 on:
-  # Called from pr.yml after Build and test succeed. A pull_request trigger
+  # Called from pr.yml after the parts of Build and test succeed. A pull_request trigger
   # here would start this job in parallel with unit tests.
   workflow_call:
     inputs:
@@ -42,7 +45,7 @@ on:
         required: false
         type: string
       full:
-        description: Bring up the stack (main / ci:full / bare dispatch)
+        description: Bring up the stack (only a manual pr.yml run passes true)
         required: false
         type: boolean
         default: false
@@ -55,6 +58,16 @@ on:
         required: false
         type: boolean
         default: false
+    # The only secret this workflow reads. pr.yml passes it explicitly (never `secrets: inherit`)
+    # and only for pull requests from this repository.
+    secrets:
+      E2E_API_CHECKOUT_KEY:
+        description: Read-only deploy key for DFXswiss/backend
+        required: false
+  # Nightly full run on the default branch (develop). Event name `schedule`
+  # takes the full path in the scope step below.
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
       api_ref:
@@ -86,9 +99,14 @@ jobs:
   e2e:
     name: Full-stack E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Called from PR CI without a full run (every pull_request event), the job only decides its
+    # scope or verifies a paired attestation; it runs after the three parallel parts of Build and
+    # test (7 minutes each), and the two stages share 9 minutes. Bringing the stack up builds the
+    # API and frontend images and runs the whole suite; that happens only by hand or on the
+    # schedule and keeps 45 minutes.
+    timeout-minutes: ${{ (inputs.called && !inputs.full) && 2 || 45 }}
     steps:
-      # Event-only: no checkout. Develop PRs without ci:full stop here.
+      # Event-only: no checkout. Every pull_request run stops here (mode=none) or verifies a pair.
       # Modes are full, none and paired-attested; there is no selected/partial
       # spec mapping in this repository.
       - name: Determine e2e scope
@@ -214,43 +232,18 @@ jobs:
               echo 'Full run: caller requested a full stack.'
               echo "mode=full" >> "$GITHUB_OUTPUT"
             else
-              echo 'E2E skipped: add the ci:full label to run the stack.'
+              echo 'E2E skipped: PR CI never brings the stack up; start e2e-stack.yml by hand (CONTRIBUTING.md, "Starting the long runs by hand").'
               echo "mode=none" >> "$GITHUB_OUTPUT"
             fi
             exit 0
           fi
 
-          # Manual workflow_dispatch with a non-empty base_ref maps to
-          # pull-request scope. A bare manual dispatch has empty BASE and stays full.
-          if [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -n "${BASE:-}" ]; then
-            EVENT_NAME=pull_request
-          fi
-
-          # Release PRs into main (and any non-develop base) and manual dispatches always
-          # run everything: they are the last gate before a release, so no selection there.
-          if [ "$EVENT_NAME" != 'pull_request' ] || [ "$BASE" != 'develop' ]; then
-            echo "Scope: full (event=$EVENT_NAME, base=${BASE:-n/a})"
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Exact `.name == "ci:full"` via jq: GitHub's `contains()` on label arrays is
-          # not case-sensitive. jq exit 1 (no match) must not be conflated with >=2
-          # (failure) - a failed jq must fail the step, not silently shrink the gate.
-          rc=0
-          jq -e 'any(.pull_request.labels[]?; .name == "ci:full")' "$GITHUB_EVENT_PATH" >/dev/null || rc=$?
-          if (( rc >= 2 )); then
-            echo "::error::jq failed while checking for the ci:full label (exit $rc)."
-            exit 1
-          fi
-          if (( rc == 0 )); then
-            echo 'Full run: the PR has the ci:full label.'
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo 'E2E skipped: add the ci:full label to run the stack.'
-          echo "mode=none" >> "$GITHUB_OUTPUT"
+          # Not called from PR CI: a run started by hand or by the schedule. This
+          # workflow has no pull-request trigger, so every such run brings the
+          # stack up (a paired develop pull request named in pr_number took the
+          # attestation path above instead).
+          echo "Scope: full (event=$EVENT_NAME, base=${BASE:-n/a})"
+          echo "mode=full" >> "$GITHUB_OUTPUT"
 
       # The local check consumes a status, not PR head code. Load only the
       # pull request's base-commit verifier so a pull request cannot rewrite the
@@ -438,7 +431,7 @@ jobs:
               exit 0
               ;;
             none)
-              echo 'E2E skipped: add the ci:full label to run the stack (or target main / dispatch).'
+              echo 'E2E skipped: PR CI never brings the stack up; start e2e-stack.yml by hand (CONTRIBUTING.md, "Starting the long runs by hand").'
               exit 0
               ;;
             full)

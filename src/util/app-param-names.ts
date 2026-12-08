@@ -50,3 +50,67 @@ export const APP_PARAM_URL_NAMES: Record<Exclude<keyof AppParams, 'personalIban'
   bankAccount: 'bank-account',
   externalTransactionId: 'external-transaction-id',
 };
+
+export const TRADE_RESET: {
+  queryParam: string;
+  queryValue: string;
+  paths: string[];
+  urlParams: string[];
+  appParams: Partial<AppParams>;
+} = {
+  queryParam: 'dfx-trade-reset',
+  queryValue: '1',
+  paths: ['/buy', '/sell', '/swap'],
+  urlParams: [
+    'amount',
+    'amount-in',
+    'amount-out',
+    'asset',
+    'assets',
+    'asset-in',
+    'asset-out',
+    'currency',
+    'blockchain',
+    'payment-method',
+    'bank-account',
+    'external-transaction-id',
+    'personal-iban',
+    'lightning',
+    'key',
+    // Never copy credentials, customer data or supplied balances into a generated cross-trade link.
+    'address',
+    'signature',
+    'pubkey',
+    'mail',
+    'account-type',
+    'first-name',
+    'last-name',
+    'street',
+    'house-number',
+    'zip',
+    'city',
+    'country',
+    'organization-name',
+    'organization-street',
+    'organization-house-number',
+    'organization-zip',
+    'organization-city',
+    'organization-country',
+    'phone',
+    'session',
+    'special-code',
+    'balances',
+  ],
+  appParams: {
+    blockchain: undefined,
+    amountIn: undefined,
+    amountOut: undefined,
+    assets: undefined,
+    assetIn: undefined,
+    assetOut: undefined,
+    paymentMethod: undefined,
+    bankAccount: undefined,
+    externalTransactionId: undefined,
+    personalIban: undefined,
+  },
+};

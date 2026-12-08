@@ -213,7 +213,7 @@ describe('csp report function', () => {
   it.each([
     ['/wallet/receive/address', '/wallet/receive/address'],
     ['/wallet/send/address', '/wallet/send/address'],
-    ['/wallet/pay', '/wallet/pay'],
+    ['/wallet/buy', '/wallet/buy'],
     ['/wallet/tx/abcdef0123', '/wallet/tx/:id'],
   ])('keeps the passkey wallet page %s apart and drops its transaction id', async (path, expected) => {
     await onRequest(

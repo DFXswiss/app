@@ -77,12 +77,13 @@ jest.mock('src/components/compliance/file-preview-panel', () => ({
     onClose,
     onDownload,
   }: {
-    preview?: { name: string };
+    preview?: { name: string; url?: string; contentType: string };
     onClose: () => void;
     onDownload: () => void;
   }) => (
     <div data-testid="file-preview">
       {preview?.name}
+      <span data-testid="preview-source">{preview ? `${preview.url ?? 'no url'}|${preview.contentType}` : ''}</span>
       <button type="button" onClick={onClose}>
         close-preview
       </button>
@@ -1013,7 +1014,43 @@ describe('SupportDashboardIssueScreen composer', () => {
 });
 
 describe('SupportDashboardIssueScreen file preview', () => {
-  const pdf = { data: { type: 'Buffer', data: [1, 2, 3] }, contentType: 'application/pdf' };
+  const pdf = { data: { type: 'Buffer', data: Array.from(Buffer.from('%PDF-1.7\n')) }, contentType: 'application/pdf' };
+  const svgWithScript = Array.from(
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+  );
+
+  // SEC-073: an attachment is customer content, so its bytes decide whether it gets a blob URL of the app
+  it.each(['image/svg+xml', 'image/png', 'image/png\n', 'text/html'])(
+    'gives an SVG attachment declared as %j no blob URL, only Download',
+    async (contentType) => {
+      mockGetMessageFile.mockResolvedValue({ data: { type: 'Buffer', data: svgWithScript }, contentType });
+      const { unmount } = await renderLoaded();
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'open-file' })));
+      expect(screen.getByTestId('preview-source')).toHaveTextContent('no url|application/octet-stream');
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'download-preview' })));
+      expect(mockSaveBufferedFile).toHaveBeenCalledWith({ type: 'Buffer', data: svgWithScript }, contentType, 'a.pdf');
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'open-file' })));
+      fireEvent.click(screen.getByRole('button', { name: 'close-preview' }));
+      unmount();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows a PDF attachment with its sniffed type', async () => {
+    mockGetMessageFile.mockResolvedValue({ ...pdf, contentType: 'image/svg+xml' });
+    await renderLoaded();
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'open-file' })));
+
+    expect(screen.getByTestId('preview-source')).toHaveTextContent('blob:preview|application/pdf');
+    expect((URL.createObjectURL as jest.Mock).mock.calls.map(([blob]) => (blob as Blob).type)).toEqual([
+      'application/pdf',
+    ]);
+  });
 
   it('opens an attachment, downloads it and closes the preview', async () => {
     mockGetMessageFile.mockResolvedValue(pdf);

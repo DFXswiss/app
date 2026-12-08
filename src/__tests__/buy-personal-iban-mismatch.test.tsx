@@ -49,6 +49,7 @@ jest.mock('@dfx.swiss/react', () => {
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
+    KycLevel: { Completed: 50 },
     PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
     VirtualIbanStatus: {
       RESERVED: 'Reserved',
@@ -224,7 +225,10 @@ jest.mock('../components/edit/name.edit', () => ({ NameEdit: () => null }));
 jest.mock('../components/error-hint', () => ({
   ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div>,
 }));
-jest.mock('../components/exchange-rate', () => ({ ExchangeRate: () => <div data-testid="exchange-rate" /> }));
+jest.mock('../components/exchange-rate', () => ({
+  ExchangeRate: () => <div data-testid="exchange-rate" />,
+  UnavailableFeeDisclosure: () => null,
+}));
 jest.mock('../components/payment/address-switch', () => ({ AddressSwitch: () => null }));
 jest.mock('../components/payment/buy-completion', () => ({
   BuyCompletion: ({ paymentInfo }: { paymentInfo: { iban?: string } }) => (

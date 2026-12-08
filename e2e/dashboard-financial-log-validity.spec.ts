@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression for the Log Validity admin screen (/dashboard/financial/log-validity): the empty
@@ -18,6 +18,7 @@ function jwt(): string {
     account: 1,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -58,7 +59,7 @@ async function installShellRoutes(page: Page): Promise<void> {
   });
 }
 
-const shot = { fullPage: true, maxDiffPixels: 1000, animations: 'disabled' as const };
+const shot = { fullPage: true, animations: 'disabled' as const };
 
 test.describe('Log Validity - Visual Regression Tests', () => {
   // The confirmation prints the picked local time as UTC, so the zone is pinned for a stable baseline.

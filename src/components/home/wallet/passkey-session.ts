@@ -2,7 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
-// Keys and the wallet session token disappear when the tab closes.
+// Keys, the wallet session token, and any in-flight payment disappear when the tab closes.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;
@@ -36,7 +36,14 @@ export function getOpenPasskey(): OpenPasskey | undefined {
 
 export function setOpenPasskey(next: OpenPasskey | undefined): void {
   current = next;
+  // A finished outcome belongs to the session that produced it. An in-flight send keeps its lock
+  // until that send releases it, so a new login cannot paint or replace the payment.
+  const dropOutcome = Boolean(
+    deskSend?.kind === 'desk' && !deskSend.operation && !sameSession(next, deskSend.session),
+  );
+  if (dropOutcome) deskSend = undefined;
   listeners.forEach((listener) => listener());
+  if (dropOutcome) publishDeskSend();
 }
 
 // Applies a change only while the same session is still open, so a late answer never lands on a newer login.
@@ -53,6 +60,115 @@ export function subscribeOpenPasskey(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+// One payment for this tab, beside the open passkey. Not written to web storage.
+// `operation` is the lock, taken only after the user confirms and only while that session is still open.
+// A desk payment keeps its accepted outcome so the desk can show it again after a remount. A DFX sell
+// payment keeps no desk progress and disappears when it settles.
+export interface DeskSendRecord {
+  kind: 'desk';
+  session: OpenPasskey;
+  operation?: Promise<unknown>;
+  progress?: unknown;
+}
+
+export interface SellPaymentRecord {
+  kind: 'sell';
+  session: OpenPasskey;
+  operation: Promise<unknown>;
+  progress?: never;
+}
+
+export type PasskeyPaymentRecord = DeskSendRecord | SellPaymentRecord;
+
+let deskSend: PasskeyPaymentRecord | undefined;
+// A revoke uses this instead of the desk busy ref: that ref also covers a bank sign-in, which may still
+// overlap a confirmation. This flag stays set across a desk unmount until the revoke finishes.
+let deskRevocation = false;
+const deskSendListeners = new Set<() => void>();
+
+function publishDeskSend(): void {
+  deskSendListeners.forEach((listener) => listener());
+}
+
+export function subscribeDeskSend(listener: () => void): () => void {
+  deskSendListeners.add(listener);
+  return () => {
+    deskSendListeners.delete(listener);
+  };
+}
+
+export function getDeskSend(): PasskeyPaymentRecord | undefined {
+  return deskSend;
+}
+
+function reservePayment(record: PasskeyPaymentRecord): boolean {
+  const { session } = record;
+  if (deskRevocation || !sameSession(current, session) || deskSend?.operation) return false;
+  deskSend = record;
+  publishDeskSend();
+  return true;
+}
+
+// Reserves only when `session` is still the open one, no revoke holds the tab, and no payment already holds the
+// slot. A second confirmation must not replace the first promise.
+export function reserveDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): boolean {
+  return reservePayment({ kind: 'desk', session, operation, progress });
+}
+
+export function reserveSellPayment(session: OpenPasskey, operation: Promise<unknown>): boolean {
+  return reservePayment({ kind: 'sell', session, operation });
+}
+
+// The reserved promise is the only caller that may release the slot.
+// A session that is no longer open does not receive this outcome.
+export function settleDeskSend(session: OpenPasskey, operation: Promise<unknown>, progress: unknown): void {
+  if (
+    deskSend?.kind !== 'desk' ||
+    deskSend.operation !== operation ||
+    !sameSession(deskSend.session, session)
+  )
+    return;
+  deskSend = sameSession(current, session) ? { kind: 'desk', session, progress } : undefined;
+  publishDeskSend();
+}
+
+export function settleSellPayment(session: OpenPasskey, operation: Promise<unknown>): void {
+  if (
+    deskSend?.kind !== 'sell' ||
+    deskSend.operation !== operation ||
+    !sameSession(deskSend.session, session)
+  )
+    return;
+  deskSend = undefined;
+  publishDeskSend();
+}
+
+// Drops a finished outcome for this session. An in-flight send, or another session's record, stays.
+export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
+  if (
+    !session ||
+    deskSend?.kind !== 'desk' ||
+    deskSend.operation ||
+    !sameSession(deskSend.session, session)
+  )
+    return;
+  deskSend = undefined;
+  publishDeskSend();
+}
+
+// Holds the tab for one revoke. A second revoke, or an in-flight payment, returns false and does not
+// call `action`. The flag drops in `finally`, including when `action` throws.
+export async function withDeskRevocation(action: () => Promise<void>): Promise<boolean> {
+  if (deskRevocation || deskSend?.operation) return false;
+  deskRevocation = true;
+  try {
+    await action();
+    return true;
+  } finally {
+    deskRevocation = false;
+  }
 }
 
 // The wallet-entry handbook shot sets an unlocked session through this hook.
