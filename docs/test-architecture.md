@@ -279,14 +279,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   resolves that clerk or that it refuses a real change.
 - **The route-change visuals answer or hold the change and rewrite the fetched dossier themselves.**
   `e2e/compliance.spec.ts` (`compliance-user-28` to `-31`, `-35`): `-28` intercepts `PUT /v1/buyCrypto/:id` and
-  answers HTTP 400 with `Cannot update route: payout already in progress or completed`; `-29` sets
-  `active: false` on every buy route of the fetched dossier `/v1/support/1005`; `-30` and `-31` set the AML
-  check of the pending transaction to `Pending` in that dossier, and `-31` never answers the
+  answers HTTP 400 with `Cannot update route: payout already in progress or completed`; `-29` sets the
+  pending transaction's `buyCryptoRouteChangeBuyIds` to `[]` in the fetched dossier `/v1/support/1005`; `-30`
+  and `-31` set its `buyCryptoRouteChangeResetsMail` to `true` in that dossier, and `-31` never answers the
   `PUT /v1/buyCrypto/:id`; `-35` answers that `PUT` with the same HTTP 400 and, after it, sets the
-  pending transaction's `buyCryptoStatus` to `Batched` in every reloaded dossier. A green run proves how the
-  dialog renders the refusal, the missing route, the mail note, the running change and the change that the
-  reloaded transaction no longer allows, not that the API refuses that change, that the customer has no
-  active route, that the transaction's AML check is pending, that the API is slow, or that a payout started.
+  pending transaction's `buyCryptoRouteChangeAllowed` to `false` with `buyCryptoRouteChangeRefusal`
+  `PayoutStarted` in every reloaded dossier. A green run proves how the dialog renders the refusal, the missing
+  target, the mail note, the running change and the change that the reloaded transaction no longer allows, not
+  that the API refuses that change, that the customer has no other active route, that the change resets the
+  mail send date, that the API is slow, or that a payout started.
 - **The Compliance-role visual gives the browser an unsigned session and the Admin token to the API.**
   `e2e/compliance.spec.ts` (`compliance-user-23`) gives the browser an unsigned session with role
   Compliance and rewrites the Authorization header of every API request to the Admin token. A green
@@ -609,8 +610,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   stop-and-resume case and the transactions-tab chargeback case) writes, through `createTransaction` with
   state `pending_buy`, a `transaction`, a `bank_tx` and a `buy_crypto` row with status `Created` on the
   customer's first buy route as the starting state, with AML check `Pending` (`Pass` for the resume case,
-  because the API resumes only a passed transaction); the refusal case then sets that `buy_crypto.status`
-  to `Batched` by SQL while the dialog is open, the stop-refusal case sets it to `Stopped` by SQL while
+  because the API resumes only a passed transaction); the API (DFXswiss/backend#6675, paired through
+  `e2e-companion.json`) decides from these rows whether the route may change; the refusal case then sets that
+  `buy_crypto.status` to `Batched` by SQL while the dialog is open, the stop-refusal case sets it to `Stopped` by SQL while
   the Stop dialog is open (another clerk's stop), and the payout-batch case inserts a `buy_crypto_batch`
   row and links the buy to it with status `PendingLiquidity` by SQL before the screen opens. A green run
   does **not** prove that the bank-tx cron

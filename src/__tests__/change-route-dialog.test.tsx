@@ -27,6 +27,16 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import type { BuyRouteInfo } from 'src/hooks/compliance.hook';
 
+const currentRoute: BuyRouteInfo = {
+  id: 20,
+  bankUsage: 'ZZZZ-YYYY-XXXX',
+  assetName: 'ETH',
+  blockchain: 'Ethereum',
+  volume: 0,
+  active: true,
+  created: '2025-12-31T00:00:00.000Z',
+};
+
 const routes: BuyRouteInfo[] = [
   {
     id: 21,
@@ -51,19 +61,26 @@ const routes: BuyRouteInfo[] = [
 const onConfirm = jest.fn();
 const onCancel = jest.fn();
 
-function renderDialog(props: Partial<Parameters<typeof ChangeRouteDialog>[0]> = {}) {
-  return render(
+type Props = Parameters<typeof ChangeRouteDialog>[0];
+
+function dialog(props: Partial<Props> = {}): JSX.Element {
+  return (
     <ChangeRouteDialog
       buyCryptoId={11}
-      resetsMailSendDate={false}
+      currentRoute={currentRoute}
       routes={routes}
+      resetsMail={false}
       isLoading={false}
       isOffered
       onConfirm={onConfirm}
       onCancel={onCancel}
       {...props}
-    />,
+    />
   );
+}
+
+function renderDialog(props: Partial<Props> = {}) {
+  return render(dialog(props));
 }
 
 beforeEach(() => {
@@ -72,35 +89,40 @@ beforeEach(() => {
 });
 
 describe('ChangeRouteDialog', () => {
-  it('lists every given route and says that the current route may be among them', () => {
+  it('shows the current route and lists exactly the given targets', () => {
     renderDialog();
 
     expect(screen.getByText('Route ändern')).toBeInTheDocument();
     expect(screen.getByText(/Neue Kaufroute für BuyCrypto 11 wählen/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen/),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Aktuelle Route: #20 · ZZZZ-YYYY-XXXX · ETH (Ethereum)')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '#21 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '#22 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /#20/ })).not.toBeInTheDocument();
   });
 
-  it('says that every change resets fees, referral data and status, and nothing about the mail by default', () => {
+  it('shows no current route line when the dossier does not list it', () => {
+    renderDialog({ currentRoute: undefined });
+
+    expect(screen.queryByText(/Aktuelle Route/)).not.toBeInTheDocument();
+  });
+
+  it('says that the change resets fees, referral data and status, and nothing about the mail by default', () => {
     renderDialog();
 
     expect(
       screen.getByText(
-        /Jede Änderung, auch auf die aktuelle Route, setzt die Gebühren und die Referral-Daten zurück und den Status auf Created/,
+        /Die Änderung setzt die Gebühren und die Referral-Daten zurück und den Status auf Created: die Transaktion geht zurück in die automatische Verarbeitung/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
   });
 
-  it('says that the mail send date is reset and the customer mail may go out again', () => {
-    renderDialog({ resetsMailSendDate: true });
+  it('says that the mail send date is reset and the customer mail may go out again when the API says so', () => {
+    renderDialog({ resetsMail: true });
 
     expect(
       screen.getByText(
-        'Die AML-Prüfung ist offen oder fehlgeschlagen: die Änderung setzt das Mail-Versanddatum zurück; je nach AML-Status und -Grund wird die Kunden-Mail zu dieser Transaktion erneut versendet.',
+        'Die Änderung setzt das Mail-Versanddatum zurück; je nach AML-Status und -Grund wird die Kunden-Mail zu dieser Transaktion erneut versendet.',
       ),
     ).toBeInTheDocument();
   });
@@ -125,10 +147,10 @@ describe('ChangeRouteDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('says so when the customer has no active buy route and offers nothing to confirm', () => {
+  it('says so when the API offers no other route and offers nothing to confirm', () => {
     renderDialog({ routes: [] });
 
-    expect(screen.getByText('Keine aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Neue Kaufroute')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
   });
@@ -142,19 +164,34 @@ describe('ChangeRouteDialog', () => {
   });
 
   it('shows the error of a failed change', () => {
-    renderDialog({ error: 'Cannot update route: UserData mismatch' });
+    renderDialog({ error: 'Cannot update route: route is not active' });
 
-    expect(screen.getByText('Cannot update route: UserData mismatch')).toBeInTheDocument();
+    expect(screen.getByText('Cannot update route: route is not active')).toBeInTheDocument();
   });
 
-  it('says so and locks the selection and the confirm, but not Cancel, once the change is no longer offered', () => {
-    renderDialog({ isOffered: false, error: 'Cannot update route: payout already in progress or completed' });
+  it('names the API reason and offers nothing to confirm, but Cancel, once the change is no longer offered', () => {
+    renderDialog({
+      isOffered: false,
+      refusal: 'PayoutStarted',
+      resetsMail: true,
+      error: 'Cannot update route: payout already in progress or completed',
+    });
 
-    expect(screen.getByText(/Die Route kann nicht mehr geändert werden/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Die Route kann nicht mehr geändert werden: die Auszahlung läuft oder ist abgeschlossen.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
-    expect(screen.getByLabelText('Neue Kaufroute')).toBeDisabled();
+    expect(screen.queryByLabelText('Neue Kaufroute')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Keine andere aktive Kaufroute vorhanden.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('says that the change is no longer offered without a reason while the API names none', () => {
+    renderDialog({ isOffered: false });
+
+    expect(screen.getByText('Die Route kann nicht mehr geändert werden.')).toBeInTheDocument();
   });
 
   it('drops a chosen route that the reloaded routes no longer list', () => {
@@ -162,17 +199,7 @@ describe('ChangeRouteDialog', () => {
     fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '22' } });
     expect(screen.getByRole('button', { name: 'Change route' })).toBeEnabled();
 
-    rerender(
-      <ChangeRouteDialog
-        buyCryptoId={11}
-        resetsMailSendDate={false}
-        routes={routes.filter((route) => route.id !== 22)}
-        isLoading={false}
-        isOffered
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />,
-    );
+    rerender(dialog({ routes: routes.filter((route) => route.id !== 22) }));
 
     expect(screen.getByLabelText('Neue Kaufroute')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
@@ -184,19 +211,9 @@ describe('ChangeRouteDialog', () => {
     const { rerender } = renderDialog();
     fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '22' } });
 
-    rerender(
-      <ChangeRouteDialog
-        buyCryptoId={11}
-        resetsMailSendDate={false}
-        routes={[]}
-        isLoading={false}
-        isOffered
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />,
-    );
+    rerender(dialog({ routes: [] }));
 
-    expect(screen.getByText('Keine aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
   });
 

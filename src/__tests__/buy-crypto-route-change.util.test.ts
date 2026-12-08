@@ -1,13 +1,11 @@
 import type { BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 import {
-  BUY_CRYPTO_ROUTE_LOCKED_STATUSES,
-  BUY_CRYPTO_STOPPED_STATUS,
-  canChangeBuyCryptoRoute,
   formatBuyRouteOption,
+  getCurrentBuyRoute,
   getRouteChangeErrorMessage,
+  getRouteChangeRefusalText,
   getRouteChangeTargets,
-  ROUTE_CHANGE_MAIL_RESET_AML_CHECKS,
-  routeChangeResetsMailSendDate,
+  isRouteChangeAllowed,
 } from 'src/util/buy-crypto-route-change.util';
 
 const pendingBuyCrypto: TransactionInfo = {
@@ -16,10 +14,10 @@ const pendingBuyCrypto: TransactionInfo = {
   type: 'BuyCrypto',
   sourceType: 'BankTx',
   buyCryptoId: 11,
-  buyCryptoIsComplete: false,
-  buyCryptoHasBatch: false,
-  buyCryptoHasChargeback: false,
-  buyCryptoStatus: 'Created',
+  buyCryptoBuyId: 21,
+  buyCryptoRouteChangeAllowed: true,
+  buyCryptoRouteChangeResetsMail: false,
+  buyCryptoRouteChangeBuyIds: [23, 22],
   isCompleted: false,
   created: '2026-01-01T00:00:00.000Z',
 };
@@ -37,84 +35,71 @@ function route(overrides: Partial<BuyRouteInfo> = {}): BuyRouteInfo {
   };
 }
 
-describe('canChangeBuyCryptoRoute', () => {
-  it('allows a BuyCrypto whose payout has not started', () => {
-    expect(canChangeBuyCryptoRoute(pendingBuyCrypto)).toBe(true);
-  });
-
-  it('refuses a stopped BuyCrypto, which the change would resume', () => {
-    expect(BUY_CRYPTO_STOPPED_STATUS).toBe('Stopped');
-    expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: 'Stopped' })).toBe(false);
-  });
-
-  it.each(['Created', 'MissingLiquidity', 'PriceInvalid', 'WaitingForLowerFee'])(
-    'allows the status %s outside a payout batch',
-    (status) => {
-      expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status })).toBe(true);
-    },
-  );
-
-  it.each(['PendingLiquidity', 'PriceSlippage', 'Created'])(
-    'refuses a BuyCrypto in a payout batch with the status %s',
-    (status) => {
-      expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status, buyCryptoHasBatch: true })).toBe(
-        false,
-      );
-    },
-  );
-
-  it('locks exactly the statuses the API refuses', () => {
-    expect(BUY_CRYPTO_ROUTE_LOCKED_STATUSES).toEqual(['Batched', 'ReadyForPayout', 'PayingOut', 'Complete']);
-  });
-
-  it.each(BUY_CRYPTO_ROUTE_LOCKED_STATUSES)('refuses the status %s', (status) => {
-    expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, buyCryptoStatus: status })).toBe(false);
+describe('isRouteChangeAllowed', () => {
+  it('follows the API when it allows the change', () => {
+    expect(isRouteChangeAllowed(pendingBuyCrypto)).toBe(true);
   });
 
   it.each<[string, Partial<TransactionInfo>]>([
-    ['another transaction type', { type: 'BuyFiat' }],
-    ['a missing BuyCrypto id', { buyCryptoId: undefined }],
-    ['a completed transaction', { isCompleted: true }],
-    ['a completed BuyCrypto', { buyCryptoIsComplete: true }],
-    ['an unknown completion state', { buyCryptoIsComplete: undefined }],
-    ['an unknown batch link', { buyCryptoHasBatch: undefined }],
-    ['a released refund', { buyCryptoHasChargeback: true }],
-    ['an unknown refund state', { buyCryptoHasChargeback: undefined }],
-    ['a missing status', { buyCryptoStatus: undefined }],
-  ])('refuses %s', (_label, overrides) => {
-    expect(canChangeBuyCryptoRoute({ ...pendingBuyCrypto, ...overrides })).toBe(false);
+    ['the API refuses it', { buyCryptoRouteChangeAllowed: false, buyCryptoRouteChangeRefusal: 'Stopped' }],
+    ['the API sends no decision (no buy route)', { buyCryptoRouteChangeAllowed: undefined }],
+    ['the transaction has no BuyCrypto', { buyCryptoId: undefined }],
+  ])('does not allow it when %s', (_label, overrides) => {
+    expect(isRouteChangeAllowed({ ...pendingBuyCrypto, ...overrides })).toBe(false);
   });
 });
 
 describe('getRouteChangeTargets', () => {
-  it('keeps only active routes, in their order', () => {
-    const active = route({ id: 1 });
-    const inactive = route({ id: 2, active: false });
-    const secondActive = route({ id: 3 });
+  it('lists exactly the routes the API offers, labelled from the dossier in its order', () => {
+    const current = route({ id: 21 });
+    const second = route({ id: 22 });
+    const third = route({ id: 23 });
+    const inactive = route({ id: 24, active: false });
 
-    expect(getRouteChangeTargets([active, inactive, secondActive])).toEqual([active, secondActive]);
+    expect(getRouteChangeTargets(pendingBuyCrypto, [current, second, third, inactive])).toEqual([second, third]);
   });
 
-  it('returns no routes when the customer data has none', () => {
-    expect(getRouteChangeTargets(undefined)).toEqual([]);
+  it('lists no route when the API offers none', () => {
+    expect(getRouteChangeTargets({ ...pendingBuyCrypto, buyCryptoRouteChangeBuyIds: undefined }, [route()])).toEqual(
+      [],
+    );
+  });
+
+  it('lists no route when the dossier carries no buy routes', () => {
+    expect(getRouteChangeTargets(pendingBuyCrypto, undefined)).toEqual([]);
   });
 });
 
-describe('routeChangeResetsMailSendDate', () => {
-  it('names exactly the AML check results the API treats as editable', () => {
-    expect(ROUTE_CHANGE_MAIL_RESET_AML_CHECKS).toEqual(['Pending', 'GSheet', 'Fail']);
+describe('getCurrentBuyRoute', () => {
+  it('finds the current route in the dossier', () => {
+    const current = route({ id: 21 });
+    expect(getCurrentBuyRoute(pendingBuyCrypto, [route({ id: 22 }), current])).toBe(current);
   });
 
-  it.each(['Pending', 'GSheet', 'Fail'])('says the mail send date is reset for the AML check %s', (amlCheck) => {
-    expect(routeChangeResetsMailSendDate({ ...pendingBuyCrypto, amlCheck })).toBe(true);
+  it('finds nothing without buy routes or without a current route', () => {
+    expect(getCurrentBuyRoute(pendingBuyCrypto, undefined)).toBeUndefined();
+    expect(getCurrentBuyRoute({ ...pendingBuyCrypto, buyCryptoBuyId: undefined }, [route()])).toBeUndefined();
+  });
+});
+
+describe('getRouteChangeRefusalText', () => {
+  it.each<[string, string]>([
+    ['PayoutStarted', 'Die Route kann nicht mehr geändert werden: die Auszahlung läuft oder ist abgeschlossen.'],
+    ['Stopped', 'Die Route kann nicht mehr geändert werden: die Transaktion ist gestoppt, zuerst fortsetzen.'],
+    ['Batched', 'Die Route kann nicht mehr geändert werden: die Transaktion ist einem Auszahlungs-Batch zugeordnet.'],
+    [
+      'RefundStarted',
+      'Die Route kann nicht mehr geändert werden: die Rückerstattung ist ausgelöst oder abgeschlossen.',
+    ],
+  ])('names the API reason %s', (refusal, text) => {
+    expect(getRouteChangeRefusalText(refusal)).toBe(text);
   });
 
   it.each<[string, string | undefined]>([
-    ['Pass', 'Pass'],
-    ['Unnecessary', 'Unnecessary'],
-    ['no AML check', undefined],
-  ])('does not say so for %s', (_label, amlCheck) => {
-    expect(routeChangeResetsMailSendDate({ ...pendingBuyCrypto, amlCheck })).toBe(false);
+    ['no reason', undefined],
+    ['a reason this screen does not know', 'SomethingNew'],
+  ])('says it without a reason for %s', (_label, refusal) => {
+    expect(getRouteChangeRefusalText(refusal)).toBe('Die Route kann nicht mehr geändert werden.');
   });
 });
 
@@ -126,8 +111,8 @@ describe('formatBuyRouteOption', () => {
 
 describe('getRouteChangeErrorMessage', () => {
   it('reads the message of an Error', () => {
-    expect(getRouteChangeErrorMessage(new Error('Cannot update route: UserData mismatch'))).toBe(
-      'Cannot update route: UserData mismatch',
+    expect(getRouteChangeErrorMessage(new Error('Cannot update route: route is not active'))).toBe(
+      'Cannot update route: route is not active',
     );
   });
 

@@ -31,10 +31,11 @@ const TEST_TRANSACTION_WITHOUT_CUSTOMER_ID = '300';
 // (see canResume in transactions-tab.tsx). The standard test data has no stopped transaction, so
 // seed one before regenerating these baselines.
 const TEST_STOPPED_TX_UID = 'T2AC46F80RESUME01';
-// Requires a local BuyCrypto on this transaction uid, owned by TEST_USER_DATA_ID, not completed and with a
-// status before the payout (for example Created or MissingLiquidity) — that is what renders the change route
-// button (see canChangeBuyCryptoRoute). The customer needs at least two active buy routes so the dialog
-// shows a choice. Seed both before regenerating these baselines.
+// Requires a local BuyCrypto on this transaction uid, owned by TEST_USER_DATA_ID, on a buy route, not completed,
+// not stopped, in no payout batch, without a refund and with a status before the payout (for example Created or
+// MissingLiquidity) — then the local API (with DFXswiss/backend#6675) allows the route change, and that renders the
+// change route button. The customer needs a second active buy route so the dialog shows a choice. Seed both before
+// regenerating these baselines.
 const TEST_PENDING_TX_UID = 'T2AC46F80ROUTE001';
 
 const API_URL = process.env.REACT_APP_API_URL! + '/v1';
@@ -882,14 +883,18 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await expect(page.getByText('Route ändern')).not.toBeVisible();
     });
 
-    test('shows the change route dialog without an active buy route', async ({ page }) => {
+    test('shows the change route dialog without another active buy route', async ({ page }) => {
+      // The dossier offers no target for the pending transaction, as the API does when the customer has no other
+      // active buy route
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
         const response = await route.fetch();
         const data = await response.json();
-        const buyRoutes = Array.isArray(data.buyRoutes)
-          ? data.buyRoutes.map((buyRoute: Record<string, unknown>) => ({ ...buyRoute, active: false }))
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoRouteChangeBuyIds: [] } : tx,
+            )
           : [];
-        await route.fulfill({ response, json: { ...data, buyRoutes } });
+        await route.fulfill({ response, json: { ...data, transactions } });
       });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
@@ -900,7 +905,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await transactionsTab.click();
       await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
       await page.getByRole('button', { name: 'Change route', exact: true }).click();
-      await expect(page.getByText('Keine aktive Kaufroute vorhanden.')).toBeVisible();
+      await expect(page.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeVisible();
       await page.waitForTimeout(300);
 
       await expect(page).toHaveScreenshot('compliance-user-29-change-route-no-route.png', {
@@ -914,8 +919,8 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
     test('shows the change route dialog once the reload after a refusal no longer allows the change', async ({
       page,
     }) => {
-      // The refusal is a stub; after it, every reloaded dossier reports the pending transaction as batched, the state
-      // a payout that started meanwhile leaves behind. Nothing on the server changes.
+      // The refusal is a stub; after it, every reloaded dossier reports the API's refusal for a payout that started
+      // meanwhile. Nothing on the server changes.
       let refused = false;
       await page.route('**/v1/buyCrypto/*', async (route) => {
         if (route.request().method() !== 'PUT') return route.continue();
@@ -931,7 +936,14 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         if (!refused) return route.fulfill({ response, json: data });
         const transactions = Array.isArray(data.transactions)
           ? data.transactions.map((tx: Record<string, unknown>) =>
-              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoStatus: 'Batched' } : tx,
+              tx.uid === TEST_PENDING_TX_UID
+                ? {
+                    ...tx,
+                    buyCryptoRouteChangeAllowed: false,
+                    buyCryptoRouteChangeRefusal: 'PayoutStarted',
+                    buyCryptoRouteChangeBuyIds: undefined,
+                  }
+                : tx,
             )
           : [];
         await route.fulfill({ response, json: { ...data, transactions } });
@@ -950,7 +962,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await routeSelect.selectOption(firstRouteValue ?? '');
       await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
       await expect(page.getByText(/Die Route kann nicht mehr geändert werden/)).toBeVisible({ timeout: 10000 });
-      await expect(routeSelect).toBeDisabled();
+      await expect(routeSelect).toHaveCount(0);
       await page.waitForTimeout(300);
 
       await expect(page).toHaveScreenshot('compliance-user-35-change-route-not-offered.png', {
@@ -962,13 +974,13 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
     });
 
     test('shows the mail reset note and the running route change', async ({ page }) => {
-      // The pending transaction gets AML check Pending, the state in which the change resets the mail send date
+      // The dossier says that the change resets the mail send date of the pending transaction
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
         const response = await route.fetch();
         const data = await response.json();
         const transactions = Array.isArray(data.transactions)
           ? data.transactions.map((tx: Record<string, unknown>) =>
-              tx.uid === TEST_PENDING_TX_UID ? { ...tx, amlCheck: 'Pending' } : tx,
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoRouteChangeResetsMail: true } : tx,
             )
           : [];
         await route.fulfill({ response, json: { ...data, transactions } });

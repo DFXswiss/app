@@ -629,18 +629,17 @@ test.describe('Compliance area (cases)', () => {
     await page.getByText(tx.uid, { exact: true }).click();
     await page.getByRole('button', { name: 'Change route', exact: true }).click();
     await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
-    await expect(
-      page.getByText(/Die aktuelle Route ist hier nicht bekannt und kann in der Liste erscheinen/),
-    ).toBeVisible();
 
-    // The seeded buy's AML check is Pending, so the API resets the mail send date and the dialog says so.
-    await expect(page.getByText(/die Änderung setzt das Mail-Versanddatum zurück/)).toBeVisible();
+    // The API names the current route of the transaction.
+    await expect(page.getByText(`Aktuelle Route: #${from.buyId} · `)).toContainText(`${from.assetName} (Ethereum)`);
 
-    // Both active routes of the customer are offered, the current one included (it is not identifiable);
-    // the route the customer deactivated is not.
+    // The seeded buy's AML check is Pending, so the API says the change resets the mail send date.
+    await expect(page.getByText(/Die Änderung setzt das Mail-Versanddatum zurück/)).toBeVisible();
+
+    // The API offers the other active route of the customer only: not the current one, not the deactivated one.
     const select = page.getByLabel('Neue Kaufroute');
-    await expect(select.locator('option', { hasText: `#${from.buyId} · ` })).toHaveCount(1);
     await expect(select.locator('option', { hasText: `#${to.buyId} · ` })).toContainText(`${to.assetName} (Ethereum)`);
+    await expect(select.locator('option', { hasText: `#${from.buyId} · ` })).toHaveCount(0);
     await expect(select.locator('option', { hasText: `#${inactive?.buyId} · ` })).toHaveCount(0);
 
     const confirm = page.getByRole('button', { name: 'Change route', exact: true }).last();
@@ -698,7 +697,8 @@ test.describe('Compliance area (cases)', () => {
     await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
     await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Stopped'`, [tx.buyCryptoId], 15000);
 
-    // A route change would resume the stopped transaction, so the action is gone right after Stop ...
+    // The API refuses a route change for a stopped transaction (it would resume it), so the action is gone right
+    // after Stop ...
     await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
 
     // ... and after a reload of the customer.
@@ -722,7 +722,7 @@ test.describe('Compliance area (cases)', () => {
     const { customer, from, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-batch');
 
     // Starting state the disabled batch cron would write: the buy belongs to a payout batch whose
-    // liquidity is ordered, a status the API's route change itself does not refuse.
+    // liquidity is ordered; the API refuses the change for the batch link, not for that status.
     const batch = await queryOne<{ id: number }>(
       `INSERT INTO buy_crypto_batch (status, blockchain) VALUES ('PendingLiquidity', 'Ethereum') RETURNING id`,
     );
@@ -780,9 +780,14 @@ test.describe('Compliance area (cases)', () => {
     ).toBeVisible();
     await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
 
-    // The reloaded row is batched: the open dialog no longer offers the change and cannot be confirmed again.
-    await expect(page.getByText(/Die Route kann nicht mehr geändert werden/)).toBeVisible({ timeout: 15000 });
-    await expect(page.getByLabel('Neue Kaufroute')).toBeDisabled();
+    // The reloaded row carries the API's refusal: the open dialog names it, no longer offers the change and cannot
+    // be confirmed again.
+    await expect(
+      page.getByText('Die Route kann nicht mehr geändert werden: die Auszahlung läuft oder ist abgeschlossen.', {
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByLabel('Neue Kaufroute')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
 
     const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
@@ -819,7 +824,7 @@ test.describe('Compliance area (cases)', () => {
     await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
   });
 
-  test('/compliance/user/:id offers no route change target when the customer has no active buy route', async ({
+  test('/compliance/user/:id offers no route change target when the customer has no other active buy route', async ({
     page,
   }) => {
     test.setTimeout(120000);
@@ -827,17 +832,15 @@ test.describe('Compliance area (cases)', () => {
     await ensureStaffReady(userId);
 
     const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-none');
-    // The customer deactivates both routes through its own API.
-    for (const route of [from, to]) {
-      await apiPut(`buy/${route.buyId}`, { active: false }, { jwt: customer.jwt });
-      await waitForRow(`SELECT id FROM buy WHERE id = $1 AND active = false`, [route.buyId], 15000);
-    }
+    // The customer deactivates its second route through its own API; only the current route stays active.
+    await apiPut(`buy/${to.buyId}`, { active: false }, { jwt: customer.jwt });
+    await waitForRow(`SELECT id FROM buy WHERE id = $1 AND active = false`, [to.buyId], 15000);
 
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
     await page.getByText(tx.uid, { exact: true }).click();
     await page.getByRole('button', { name: 'Change route', exact: true }).click();
 
-    await expect(page.getByText('Keine aktive Kaufroute vorhanden.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Keine andere aktive Kaufroute vorhanden.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Neue Kaufroute')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
 
@@ -947,7 +950,7 @@ test.describe('Compliance area (cases)', () => {
     await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0, { timeout: 15000 });
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
     await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Created'`, [tx.buyCryptoId], 15000);
-    // While stopped there was no route change; resumed, it is offered again.
+    // While stopped the API refused a route change; resumed, it allows it again.
     await expect(page.getByRole('button', { name: 'Change route', exact: true })).toBeVisible({ timeout: 15000 });
   });
 
@@ -991,8 +994,8 @@ test.describe('Compliance area (cases)', () => {
     // The modal closes and the reloaded details no longer offer a chargeback.
     await expect(page.getByText('Transaction refund', { exact: true })).not.toBeVisible();
     await expect(page.getByRole('button', { name: 'Chargeback', exact: true })).toHaveCount(0, { timeout: 15000 });
-    // With the refund released, the route change is no longer offered either (it would move the refund):
-    // at once on the same screen, and after opening it again.
+    // With the refund released, the API refuses the route change (it would move the refund): the screen shows no
+    // change while it reloads and none after the reload, and none after opening it again.
     await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
     await page.getByText(tx.uid, { exact: true }).click();

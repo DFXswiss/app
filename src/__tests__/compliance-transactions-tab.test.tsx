@@ -1015,6 +1015,21 @@ describe('TransactionsTable chargeback and recall', () => {
     expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
   });
 
+  it('reloads the list after a chargeback whose transaction left the list', async () => {
+    mockGetTransactionByUid.mockResolvedValue(detail('Failed'));
+    const onStatusChanged = jest.fn();
+    const { dropRows } = renderTable({ transactions: [tx()], onStatusChanged });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: 'Chargeback' }));
+    dropRows();
+    await click(screen.getByRole('button', { name: 'chargeback done' }));
+
+    expect(screen.queryByText(/chargeback modal/)).not.toBeInTheDocument();
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+  });
+
   it('opens and closes a recall for the bank tx and after its success', async () => {
     renderTable({ transactions: [tx()], bankTxs: [bankTx] });
 

@@ -1,65 +1,39 @@
 import type { BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 
-/**
- * BuyCrypto statuses in which the API refuses a route change ("payout already in progress or completed").
- * Mirrors the status check of the API's route change; the API stays the source of truth.
- */
-export const BUY_CRYPTO_ROUTE_LOCKED_STATUSES: readonly string[] = [
-  'Batched',
-  'ReadyForPayout',
-  'PayingOut',
-  'Complete',
-];
-
-/**
- * The API accepts a route change for a stopped BuyCrypto, but the change sets its status back to Created and so
- * resumes it without the Resume confirmation. The screen therefore does not offer it: resume first, then change.
- */
-export const BUY_CRYPTO_STOPPED_STATUS = 'Stopped';
-
 export type RouteChangeableTransaction = TransactionInfo & { buyCryptoId: number };
 
-/**
- * A BuyCrypto whose payout has not started yet, that is not completed and that is not stopped.
- *
- * Not in a payout batch either: once batched, the API's statuses move on (for example PendingLiquidity or
- * PriceSlippage) while the batch link stays, and a route change would then not be refused although the batch
- * pays out the amount bought for its own asset.
- *
- * Not with a released refund either: a refund leaves status and batch as they are, so the API would accept the
- * change and move the refund to the new route, reset the fees and send the refund mail again.
- */
-export function canChangeBuyCryptoRoute(tx: TransactionInfo): tx is RouteChangeableTransaction {
-  return (
-    tx.type === 'BuyCrypto' &&
-    tx.buyCryptoId != null &&
-    !tx.isCompleted &&
-    tx.buyCryptoIsComplete === false &&
-    tx.buyCryptoHasBatch === false &&
-    tx.buyCryptoHasChargeback === false &&
-    tx.buyCryptoStatus != null &&
-    tx.buyCryptoStatus !== BUY_CRYPTO_STOPPED_STATUS &&
-    !BUY_CRYPTO_ROUTE_LOCKED_STATUSES.includes(tx.buyCryptoStatus)
-  );
+/** The API allows moving this BuyCrypto to another buy route (buyCryptoRouteChangeAllowed of the dossier). */
+export function isRouteChangeAllowed(tx: TransactionInfo): tx is RouteChangeableTransaction {
+  return tx.buyCryptoId != null && tx.buyCryptoRouteChangeAllowed === true;
 }
 
-/**
- * The customer's active buy routes a BuyCrypto can be moved to. The customer data does not name the
- * BuyCrypto's current route, so it is not excluded and may appear in the list.
- */
-export function getRouteChangeTargets(buyRoutes: BuyRouteInfo[] | undefined): BuyRouteInfo[] {
-  return (buyRoutes ?? []).filter((route) => route.active);
+/** The buy routes the API offers as targets (buyCryptoRouteChangeBuyIds), labelled from the dossier's buy routes. */
+export function getRouteChangeTargets(tx: TransactionInfo, buyRoutes: BuyRouteInfo[] | undefined): BuyRouteInfo[] {
+  const targetIds = tx.buyCryptoRouteChangeBuyIds ?? [];
+  return (buyRoutes ?? []).filter((route) => targetIds.includes(route.id));
 }
 
-/**
- * AML check results with which the API's update also clears the BuyCrypto's mail send date (the API's editable AML
- * check results). Whether a mail then goes out again depends on the API's notification jobs, which also look at the
- * AML reason; the dialog says so instead of promising a mail.
- */
-export const ROUTE_CHANGE_MAIL_RESET_AML_CHECKS: readonly string[] = ['Pending', 'GSheet', 'Fail'];
+/** The BuyCrypto's current buy route as the dossier lists it. */
+export function getCurrentBuyRoute(
+  tx: TransactionInfo,
+  buyRoutes: BuyRouteInfo[] | undefined,
+): BuyRouteInfo | undefined {
+  return buyRoutes?.find((route) => route.id === tx.buyCryptoBuyId);
+}
 
-export function routeChangeResetsMailSendDate(tx: TransactionInfo): boolean {
-  return tx.amlCheck != null && ROUTE_CHANGE_MAIL_RESET_AML_CHECKS.includes(tx.amlCheck);
+/** The wording of the API's reasons (buyCryptoRouteChangeRefusal) why a route change is not allowed. */
+const ROUTE_CHANGE_REFUSAL_TEXTS: Record<string, string> = {
+  PayoutStarted: 'die Auszahlung läuft oder ist abgeschlossen',
+  Stopped: 'die Transaktion ist gestoppt, zuerst fortsetzen',
+  Batched: 'die Transaktion ist einem Auszahlungs-Batch zugeordnet',
+  RefundStarted: 'die Rückerstattung ist ausgelöst oder abgeschlossen',
+};
+
+export function getRouteChangeRefusalText(refusal: string | undefined): string {
+  const reason = refusal ? ROUTE_CHANGE_REFUSAL_TEXTS[refusal] : undefined;
+  return reason
+    ? `Die Route kann nicht mehr geändert werden: ${reason}.`
+    : 'Die Route kann nicht mehr geändert werden.';
 }
 
 export function formatBuyRouteOption(route: BuyRouteInfo): string {

@@ -18,10 +18,10 @@ import {
   UserDataDetail,
 } from 'src/hooks/compliance.hook';
 import {
-  canChangeBuyCryptoRoute,
+  getCurrentBuyRoute,
   getRouteChangeErrorMessage,
   getRouteChangeTargets,
-  routeChangeResetsMailSendDate,
+  isRouteChangeAllowed,
   RouteChangeableTransaction,
 } from 'src/util/buy-crypto-route-change.util';
 import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } from 'src/util/compliance-helpers';
@@ -90,10 +90,11 @@ export function TransactionsTable({
   const [routeChangeTxId, setRouteChangeTxId] = useState<number>();
   // The newest detail reload per transaction uid: an older answer that arrives later is dropped.
   const detailRequestsRef = useRef<Map<string, number>>(new Map());
-  // Every transaction whose stop is still running or reloading; stopping a second row must not release the first.
+  // Every transaction whose stop is still running or whose list and detail still reload; stopping a second row must
+  // not release the first.
   const [stopsInFlight, setStopsInFlight] = useState<ReadonlySet<number>>(new Set());
-  // Every transaction refunded on this screen; a refund is final, so the set is never cleared.
-  const [refundedTxIds, setRefundedTxIds] = useState<ReadonlySet<number>>(new Set());
+  // Every transaction refunded on this screen whose list and detail still reload.
+  const [refundsInFlight, setRefundsInFlight] = useState<ReadonlySet<number>>(new Set());
   const [isChangingRoute, setIsChangingRoute] = useState(false);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
@@ -129,10 +130,10 @@ export function TransactionsTable({
     }
   }
 
-  // After a stop or resume call, also a refused one: the API may know a newer status than this screen.
+  // After a stop, resume or refund, also a refused one: the API may know a newer status than this screen. Settles once
+  // both the list and the detail have reloaded.
   async function reloadAfterStatusCall(tx?: TransactionInfo): Promise<void> {
-    onStatusChanged?.();
-    if (tx) await refreshTxDetail(tx.uid);
+    await Promise.all([onStatusChanged?.(), tx && refreshTxDetail(tx.uid)]);
   }
 
   async function confirmStop(txId: number): Promise<void> {
@@ -181,21 +182,27 @@ export function TransactionsTable({
     }
   }
 
-  // A stopped transaction is never offered: the loaded detail (which drives Stop/Resume) can say Stopped before the
-  // reloaded list does, and while a stop of this row runs or its reloads are pending neither says it yet. The same
-  // holds for a refund: the list says so only after its reload, so the loaded detail and the refunds of this screen
-  // count as well. The open dialog follows the same rule, so a change that is no longer offered cannot be confirmed.
+  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list). While a stop or a refund of
+  // this row runs or its reloads are pending, the list does not know it yet: the screen waits for the reload. The open
+  // dialog follows the same decision, so a change that is no longer offered cannot be confirmed.
   function isRouteChangeOffered(tx: TransactionInfo): tx is RouteChangeableTransaction {
-    const detail = txDetailCache.get(tx.uid);
-    return (
-      canPerformActions &&
-      detail != null &&
-      (detail.state as string) !== 'Stopped' &&
-      !stopsInFlight.has(tx.id) &&
-      !detail.chargebackAmount &&
-      !refundedTxIds.has(tx.id) &&
-      canChangeBuyCryptoRoute(tx)
-    );
+    return canPerformActions && !stopsInFlight.has(tx.id) && !refundsInFlight.has(tx.id) && isRouteChangeAllowed(tx);
+  }
+
+  async function handleRefunded(tx: TransactionInfo | undefined): Promise<void> {
+    setChargebackTxId(undefined);
+    if (!tx) {
+      onStatusChanged?.();
+      return;
+    }
+
+    setRefundsInFlight((prev) => new Set(prev).add(tx.id));
+    await reloadAfterStatusCall(tx);
+    setRefundsInFlight((prev) => {
+      const next = new Set(prev);
+      next.delete(tx.id);
+      return next;
+    });
   }
 
   function openRouteChange(tx: RouteChangeableTransaction): void {
@@ -210,10 +217,9 @@ export function TransactionsTable({
       await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
     } catch (e) {
       // A refused change keeps the dialog, locked until both the list and the detail have reloaded: the API may know
-      // a newer status than this screen, for example a stop (in the detail) or a payout that started meanwhile (in the
-      // list). Only then the dialog shows the API's message and offers the change again, if the reloaded transaction
-      // still allows it.
-      await Promise.all([onStatusChanged?.(), refreshTxDetail(tx.uid)]);
+      // a newer status than this screen, for example a stop or a payout that started meanwhile. Only then the dialog
+      // shows the API's message and offers the change again, if the reloaded list still allows it.
+      await reloadAfterStatusCall(tx);
       setRouteChangeError(getRouteChangeErrorMessage(e));
       setIsChangingRoute(false);
       return;
@@ -803,10 +809,12 @@ export function TransactionsTable({
       {routeChangeTx && (
         <ChangeRouteDialog
           buyCryptoId={routeChangeTx.buyCryptoId}
-          resetsMailSendDate={routeChangeResetsMailSendDate(routeChangeTx)}
-          routes={getRouteChangeTargets(buyRoutes)}
+          currentRoute={getCurrentBuyRoute(routeChangeTx, buyRoutes)}
+          routes={getRouteChangeTargets(routeChangeTx, buyRoutes)}
+          resetsMail={routeChangeTx.buyCryptoRouteChangeResetsMail === true}
           isLoading={isChangingRoute}
           isOffered={isRouteChangeOffered(routeChangeTx)}
+          refusal={routeChangeTx.buyCryptoRouteChangeRefusal}
           error={routeChangeError}
           onConfirm={(buyId) => confirmRouteChange(routeChangeTx, buyId)}
           onCancel={() => setRouteChangeTxId(undefined)}
@@ -818,14 +826,7 @@ export function TransactionsTable({
         transactionType={chargebackTx?.type}
         sourceType={chargebackTx?.sourceType}
         onClose={() => setChargebackTxId(undefined)}
-        onSuccess={() => {
-          if (chargebackTx) {
-            setRefundedTxIds((ids) => new Set(ids).add(chargebackTx.id));
-            void refreshTxDetail(chargebackTx.uid);
-          }
-          setChargebackTxId(undefined);
-          onStatusChanged?.();
-        }}
+        onSuccess={() => void handleRefunded(chargebackTx)}
       />
       <RecallModal
         isOpen={recallBankTxId != null}
