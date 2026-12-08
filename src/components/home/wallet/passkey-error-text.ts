@@ -163,7 +163,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
 // subclasses): the installed 0.2.0-beta.1, the released 0.2.0 and the branches develop and main of the packages
-// repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
+// repository as of 2026-12-07, before `last-credential` (M-05) and `invalid-descriptor`, which the app gets with the
+// package that throws them. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
 export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
@@ -269,8 +270,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
 // all the same.
 const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused'];
 
-// Where an SDK error may carry the wallet-api body or the error it wraps (the keys passkeyUnknownCredential searches,
-// and `refusal` of the wallet package's PasskeyRefusedError), and how deep: a self-referencing error cannot loop.
+// Where an SDK error may carry the wallet-api body or the error it wraps (and `refusal` of the wallet package's
+// PasskeyRefusedError), and how deep: a self-referencing error cannot loop. passkeyUnknownCredential and
+// passkeyPrfUnsupported (passkey-host.ts) decide by the code found here too.
 const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response', 'refusal'];
 const MAX_WRAP_DEPTH = 3;
 

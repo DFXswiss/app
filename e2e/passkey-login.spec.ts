@@ -108,7 +108,9 @@ test.describe('Passkey login', () => {
     await expect(sentence).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true }),
+    ).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-login-prf.png', { fullPage: true });
   });
 
@@ -310,10 +312,15 @@ test.describe('Passkey login', () => {
       const method = route.request().method();
       if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
       if (method === 'POST' && path.endsWith('/authenticate/finish')) {
+        // wallet-api's answer for a passkey it never registered.
         return route.fulfill({
-          status: 400,
+          status: 404,
           contentType: 'application/json',
-          body: JSON.stringify({ statusCode: 400, message: 'Unknown credential', code: 'UnknownCredential' }),
+          body: JSON.stringify({
+            statusCode: 404,
+            message: 'PasskeyCredentialNotFound',
+            code: 'PasskeyCredentialNotFound',
+          }),
         });
       }
       return fulfillJson(route, []);

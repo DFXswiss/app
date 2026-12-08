@@ -113,6 +113,11 @@ import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/
 const READY = { available: true, prf: 'yes' };
 const GENERIC = 'Something went wrong. Your bitcoin is safe. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
+// The shape @dfx.swiss/wallet raises when wallet-api does not know the passkey (PasskeyRefusedError).
+const UNKNOWN_PASSKEY_REFUSAL = Object.assign(new Error('PasskeyCredentialNotFound'), {
+  code: 'passkey-refused',
+  refusal: { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+});
 const SEED_MISMATCH = 'This passkey does not match the addresses of this wallet. The wallet was not opened.';
 const UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
@@ -734,7 +739,7 @@ describe('ConnectPasskey', () => {
   });
 
   it('goes back from the welcome step to the unknown card it was opened from', async () => {
-    mockLogin.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await renderReady();
     await click('Log in');
     await click('Create a new wallet');
@@ -743,7 +748,7 @@ describe('ConnectPasskey', () => {
   });
 
   it('shows the unknown card and keeps it after a later dismissed login', async () => {
-    mockLogin.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await renderReady();
     await click('Log in');
     const notice = screen.getByTestId('passkey-login-notice');
@@ -775,9 +780,7 @@ describe('ConnectPasskey', () => {
   });
 
   it('opens the unknown card from the existing-account login', async () => {
-    mockLogin
-      .mockRejectedValueOnce(namedError('NotAllowedError'))
-      .mockRejectedValueOnce({ message: 'Unknown credential' });
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError')).mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await renderReady();
     await click('Log in');
     await click('Log in with existing wallet');
@@ -826,7 +829,7 @@ describe('ConnectPasskey', () => {
 
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await click('Try again');
-    mockRegister.mockRejectedValueOnce({ code: 'UnknownCredential' });
+    mockRegister.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
     await createWallet();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
   });
@@ -908,15 +911,24 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyDismissed({ code: 'ceremony-cancelled' })).toBe(true);
 
     expect(passkeyUnknownCredential(null)).toBe(false);
-    expect(passkeyUnknownCredential({ message: 'Unknown credential' })).toBe(true);
-    expect(passkeyUnknownCredential({ code: 'UNKNOWN CREDENTIAL' })).toBe(true);
-    expect(passkeyUnknownCredential({ code: 'UnknownCredential', message: 'nope' })).toBe(true);
+    expect(passkeyUnknownCredential({ code: 'PasskeyCredentialNotFound', message: 'nope' })).toBe(true);
+    // Decided by the code only, never by the message (CONTRIBUTING: handle each error by its code).
+    expect(passkeyUnknownCredential({ message: 'Unknown credential' })).toBe(false);
+    expect(passkeyUnknownCredential({ message: 'PasskeyCredentialNotFound' })).toBe(false);
+    expect(passkeyUnknownCredential({ code: 'passkeycredentialnotfound' })).toBe(false);
     expect(passkeyUnknownCredential({ code: 'unknown' })).toBe(false);
     expect(passkeyUnknownCredential({ message: 1 })).toBe(false);
 
     expect(passkeyPrfUnsupported(null)).toBe(false);
-    expect(passkeyPrfUnsupported({ message: 'no PRF' })).toBe(true);
     expect(passkeyPrfUnsupported({ code: 'prf-unavailable' })).toBe(true);
+    expect(
+      passkeyPrfUnsupported({
+        code: 'prf-unavailable',
+        message: 'This passkey cannot derive a wallet seed (no PRF extension)',
+      }),
+    ).toBe(true);
+    expect(passkeyPrfUnsupported(Object.assign(new Error('boom'), { cause: { code: 'prf-unavailable' } }))).toBe(true);
+    expect(passkeyPrfUnsupported({ message: 'no PRF' })).toBe(false);
     expect(passkeyPrfUnsupported({ message: 1 })).toBe(false);
 
     expect(passkeyOsTooOld(undefined)).toEqual({ key: 'This operating system cannot sign in with a passkey.' });
@@ -965,10 +977,24 @@ describe('passkey ceremony helpers', () => {
   it("treats wallet-api's PasskeyCredentialNotFound as an unknown credential", () => {
     const body = { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' };
     expect(passkeyUnknownCredential(body)).toBe(true);
-    expect(passkeyUnknownCredential({ code: 'passkeycredentialnotfound' })).toBe(true);
-    expect(passkeyUnknownCredential({ code: 404, message: 'PASSKEYCREDENTIALNOTFOUND' })).toBe(true);
-    expect(passkeyUnknownCredential(new Error('HTTP 404: {"code":"PasskeyCredentialNotFound"}'))).toBe(true);
+    expect(passkeyUnknownCredential({ code: 404, message: 'PASSKEYCREDENTIALNOTFOUND' })).toBe(false);
+    expect(passkeyUnknownCredential(new Error('HTTP 404: {"code":"PasskeyCredentialNotFound"}'))).toBe(false);
     expect(passkeyUnknownCredential({ statusCode: 404, code: 'NotFound', message: 'Not found' })).toBe(false);
+  });
+
+  it("finds PasskeyCredentialNotFound in the wallet package's passkey-refused error", () => {
+    // @dfx.swiss/wallet: PasskeyRefusedError has the code passkey-refused, the answer's code as its message and the
+    // answer under `refusal`.
+    const refused = Object.assign(new Error('PasskeyCredentialNotFound'), {
+      code: 'passkey-refused',
+      refusal: { statusCode: 404, code: 'PasskeyCredentialNotFound', message: 'PasskeyCredentialNotFound' },
+    });
+    expect(passkeyUnknownCredential(refused)).toBe(true);
+    const revoked = Object.assign(new Error('PasskeyCredentialRevoked'), {
+      code: 'passkey-refused',
+      refusal: { statusCode: 401, code: 'PasskeyCredentialRevoked', message: 'PasskeyCredentialRevoked' },
+    });
+    expect(passkeyUnknownCredential(revoked)).toBe(false);
   });
 
   it('finds PasskeyCredentialNotFound in an error the SDK wraps', () => {
@@ -979,7 +1005,7 @@ describe('passkey ceremony helpers', () => {
     expect(passkeyUnknownCredential({ message: 'Request failed', data: body })).toBe(true);
     expect(passkeyUnknownCredential({ message: 'Request failed', error: body })).toBe(true);
     expect(passkeyUnknownCredential({ message: 'Request failed', response: { status: 404, data: body } })).toBe(true);
-    expect(passkeyUnknownCredential({ cause: { cause: { cause: { code: 'UnknownCredential' } } } })).toBe(true);
+    expect(passkeyUnknownCredential({ cause: { cause: { cause: { code: 'PasskeyCredentialNotFound' } } } })).toBe(true);
 
     expect(passkeyUnknownCredential({ message: 'Request failed', cause: 'PasskeyCredentialNotFound' })).toBe(false);
     expect(passkeyUnknownCredential({ message: 'Request failed', cause: { code: 'NotFound' } })).toBe(false);
