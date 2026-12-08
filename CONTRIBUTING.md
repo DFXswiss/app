@@ -174,16 +174,25 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for its switches:
-the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
-`src/__tests__/service-notice-banner.test.tsx` tests both positions; the Emails section of `/settings`
-(`optionalMails`) is not rendered when it is off, so nothing calls `/v1/mailPreference`, and
-`src/__tests__/settings-danger-zone.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
-and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
-different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
-not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
-The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
-needs the owner's order.
+sets them), and point 5 as follows:
+
+- `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
+  its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
+- `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
+  unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
+  password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
+  the app has it on and wallet-api has its own switch `passwordWallet` off (for example a local run against Staging),
+  wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
+  is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
+  login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
+  `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
+
+Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
+release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
+the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5 and 6, the page
+host points 4, 5, 6 and 7. The deviations below keep their behaviour; each needs a pull request of its own, and
+changing what a person can see needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
@@ -475,7 +484,8 @@ the review. It allows the wallet files only a fixed list of named imports from `
 `@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
-`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `walletApiBitcoinNetwork`),
+the device store of a password wallet (`createDefaultKeyValueStore`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
 `useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
@@ -1170,6 +1180,27 @@ npm run e2e:stack
 ```
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
+
+### The passkey wallet in the harness
+
+The harness also runs the passkey wallet's backend: [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api)
+with its own Postgres, its migrations and its sync service. The sync service reads a Bitcoin regtest chain
+(bitcoind and electrs, as in wallet-api's regtest profile) and takes its prices from a mock of the price
+source. A gateway forwards `<api>/v1/wallet/*` to wallet-api and every other path to the DFX API, as
+front-api does in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
+extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
+therefore gets its real test in this harness like any other website function
+(`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
+`wallet-api.ts` and `regtest.ts`).
+
+wallet-api is built from the commit pinned in `e2e-stack/wallet-api.ref`. A pull request that needs a
+wallet-api change pins the head commit of its wallet-api pull request there, so a full run of its branch
+(see [Starting the long runs by hand](#starting-the-long-runs-by-hand)) tests both together.
+Before that app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`. A full
+run of `develop` or `main` (the nightly run, and the run a release needs) and a run with `base_ref=main` fail
+while the pin is not on wallet-api's `develop`. A manual run of the Full-stack
+E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/<n>/head` (not in a run of
+`develop` or `main` or with `base_ref=main`).
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`

@@ -9,9 +9,14 @@ COPY . .
 # just the container running nginx. "http://api:3000" only resolves from inside the sandbox
 # network; a host browser (manual exploration) cannot resolve "api" at all.
 # "http://localhost:3000" works from both places instead: inside the `tests` container it
-# hits the socat forwarder (images/playwright/entrypoint.sh) relaying to the real API
-# service; on the host it hits the published proxy port that forwards to the same API. See
+# hits the socat forwarder (images/playwright/entrypoint.sh) relaying to the gateway; on the
+# host it hits the published proxy port that forwards to the same gateway. The gateway sends
+# /v1/wallet/* to wallet-api and every other path to the real API service. See
 # e2e-stack/README.md ("Manual exploration") for the full explanation.
+# Keep it a plain-http local address: on localhost the passkey wallet takes its environment from this
+# URL (walletEnvForHost in src/components/home/wallet/passkey-host.ts), and an https STG, DEV or
+# production API URL here would move the wallet off `loc`, away from the harness's wallet-api
+# (relying party `localhost` on http://localhost:3001).
 ARG REACT_APP_API_URL=http://localhost:3000
 # Browser origin. Needs a top-level domain: @IsUrl() rejects http://frontend/...
 ARG REACT_APP_PUBLIC_URL=http://frontend.e2e.test
