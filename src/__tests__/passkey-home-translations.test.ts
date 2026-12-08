@@ -234,6 +234,13 @@ const addedHomeKeys = [
   'Change password',
   'Your browser then asks for your passkey to confirm the change.',
   'The password was changed.',
+  // Stay unlocked on this device, the switch to unlock, and the words of a password wallet.
+  'Keep the wallet unlocked on this device for {{days}} days. Signing in with your passkey is still required.',
+  'Unlocked on this device until {{date}}.',
+  'Ask for the password on this device',
+  'This device now asks for the password at the next sign-in.',
+  'Another device has just set the password of this wallet. Enter that password to open it.',
+  'Next, enter the password of this wallet. The words then appear on this screen.',
 ];
 
 // Network names and the fee unit read the same in every language.

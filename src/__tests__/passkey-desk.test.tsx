@@ -18,6 +18,7 @@ const mockClient = {
   changePassword: jest.fn(),
   deviceUnlockUntil: jest.fn(),
   forgetOnDevice: jest.fn(),
+  passwordWords: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -2261,6 +2262,42 @@ describe('PasskeyDesk', () => {
     await click('Settings');
     await click('Use another passkey');
     expect(lock).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the words of a password wallet with its password, and names a wrong one', async () => {
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    mockClient.passwordWords
+      .mockRejectedValueOnce({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(['alpha', 'beta']);
+    await renderDesk();
+    await click('Settings');
+    await click(/Export recovery phrase/);
+    const dialog = wordsDialog();
+    within(dialog)
+      .getAllByRole('checkbox')
+      .forEach((box) => fireEvent.click(box));
+    const reveal = async () => {
+      fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+      await click('Show recovery phrase', dialog);
+    };
+
+    await reveal();
+    expect(mockClient.passwordWords).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+      'correct horse battery',
+    );
+    expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This password is not correct.');
+
+    await reveal();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+
+    await reveal();
+    expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
   });
 
   it('asks the passkey for the words only after every warning is confirmed', async () => {

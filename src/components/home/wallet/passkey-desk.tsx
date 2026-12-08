@@ -26,7 +26,7 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
-import { passkeyMessage, walletEnvForHost } from './passkey-host';
+import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
   fiatKey,
@@ -51,7 +51,7 @@ import {
   withDeskRevocation,
   type OpenPasskey,
 } from './passkey-session';
-import { PasskeyPasswordSheet } from './passkey-password';
+import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
 import {
   PasskeyReceivePanel,
@@ -660,14 +660,20 @@ export default function PasskeyDesk({
   };
 
   // Runs only from the words sheet once every warning there is confirmed: the passkey is asked for
-  // the words after the confirmations, never before. The words stay in this tab's memory.
-  async function showWords(): Promise<void> {
+  // the words after the confirmations, never before. The words stay in this tab's memory. A password wallet (no PRF)
+  // opens its words with the password entered on the sheet instead; a failure there names the password's message.
+  async function showWords(password?: string): Promise<void> {
     await run(async (client, session) => {
       if (!canUseKeys(session)) return;
       const generation = ++wordsGeneration.current;
       wordsKeys.current = session.keys;
       setWords(undefined);
-      const exported = await client.exportMnemonic(session);
+      const exported = session.password
+        ? // The sheet hands the password over for a password wallet (askPassword).
+          await client.passwordWords(session, password as string).catch((caught: unknown) => {
+            throw new Error(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+          })
+        : await client.exportMnemonic(session);
       const current = getOpenPasskey();
       if (generation === wordsGeneration.current && current?.keys === session.keys) setWords(exported);
     });
@@ -1010,7 +1016,8 @@ export default function PasskeyDesk({
           note={note}
           busy={busy}
           returnFocus={sheetOrigin.current}
-          onReveal={() => void showWords()}
+          askPassword={open.password !== undefined}
+          onReveal={(password) => void showWords(password)}
           onClose={requestCloseSheet}
           onDone={closeSheet}
         />

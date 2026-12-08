@@ -163,6 +163,18 @@
       "description": "A password account with a stored seed and no key on this device: enter the password"
     },
     {
+      "id": "password-unlock-elsewhere",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-elsewhere",
+      "description": "Another device stored the seed during the set step: the unlock step says why, with the customer's choice of the checkbox"
+    },
+    {
+      "id": "words-password",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words",
+      "description": "Recovery words of a password wallet: every warning confirmed, the password field before the reveal"
+    },
+    {
       "id": "password-unlock-failed",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-failed",

@@ -36,6 +36,8 @@ export const PASSKEY_PASSWORD_REMEMBER =
 export const PASSKEY_PASSWORD_DEVICE_UNTIL = 'Unlocked on this device until {{date}}.';
 export const PASSKEY_PASSWORD_DEVICE_FORGET = 'Ask for the password on this device';
 export const PASSKEY_PASSWORD_DEVICE_FORGOTTEN = 'This device now asks for the password at the next sign-in.';
+export const PASSKEY_PASSWORD_SET_ELSEWHERE =
+  'Another device has just set the password of this wallet. Enter that password to open it.';
 
 export type PasskeyPasswordMode = 'set' | 'unlock' | 'change';
 
@@ -53,6 +55,13 @@ export function passkeyPasswordWrong(error: unknown): boolean {
 export function passkeyPasswordRateLimited(error: unknown): boolean {
   const record = errorRecord(error);
   return record?.code === 'WalletSeedRateLimited' || record?.statusCode === 429;
+}
+
+// wallet-api without the password wallet: its switch passwordWallet is off (403 WalletFeatureDisabled), or the route
+// does not exist yet (404). Such an account keeps its seed with the passkey.
+export function passkeyPasswordFeatureOff(error: unknown): boolean {
+  const record = errorRecord(error);
+  return record?.code === 'WalletFeatureDisabled' || record?.statusCode === 404;
 }
 
 // The translation key of a failed password action, shown on the screen; undefined for any other error.
@@ -147,6 +156,9 @@ export interface PasskeyPasswordFormProps {
   onSubmit: (password: string, current?: string) => void;
   onCancel: () => void;
   cancelLabel?: string;
+  // The cancel button does nothing while busy (the settings sheet: a running change must show its outcome). The login
+  // step leaves it on, because Cancel there gives the running step up.
+  cancelDisabled?: boolean;
 }
 
 // The fields and checks of one password step. Only what the user typed is checked here: the package's length rule
@@ -159,6 +171,7 @@ export function PasskeyPasswordForm({
   onSubmit,
   onCancel,
   cancelLabel,
+  cancelDisabled = false,
 }: PasskeyPasswordFormProps): JSX.Element {
   const { translate } = useSettingsContext();
   const min = String(PASSWORD_MIN_LENGTH);
@@ -253,6 +266,7 @@ export function PasskeyPasswordForm({
           tone="secondary"
           label={cancelLabel ?? translate('general/actions', 'Cancel')}
           onClick={onCancel}
+          disabled={cancelDisabled}
         />
       </div>
     </div>
@@ -378,32 +392,39 @@ export function PasskeyPasswordSheet({
         onSubmit={submit}
         onCancel={onClose}
         cancelLabel={translate('screens/home', 'Close')}
+        cancelDisabled={busy}
       />
     </PasskeySheet>
   );
 }
 
 // The full screen of the login flow: set the password of a new password account, or unlock an existing one. The
-// checkbox (on by default) keeps the wallet unlocked on this device for `rememberDays` days after the password: the
-// next passkey sign-in on this device then opens it without the password. Off, the device keeps nothing.
+// checkbox keeps the wallet unlocked on this device for `rememberDays` days after the password: the next passkey
+// sign-in on this device then opens it without the password. Off, the device keeps nothing. Its value lives with the
+// caller, so it survives a switch from one step to the other. `notice` says why a step shows (translation key).
 export default function PasskeyPassword({
   mode,
   busy,
   error,
+  notice,
   rememberDays,
+  remember,
+  onRememberChange,
   onSubmit,
   onCancel,
 }: {
   mode: 'set' | 'unlock';
   busy: boolean;
   error?: string;
+  notice?: string;
   rememberDays: number;
-  onSubmit: (password: string, remember: boolean) => void;
+  remember: boolean;
+  onRememberChange: (remember: boolean) => void;
+  onSubmit: (password: string) => void;
   onCancel: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const [remember, setRemember] = useState(true);
 
   return (
     <PasskeyFlowFrame variant={mode === 'set' ? 'signup' : 'start'} actions={null}>
@@ -415,6 +436,7 @@ export default function PasskeyPassword({
         {t(mode === 'set' ? PASSKEY_PASSWORD_SET_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO)}
       </p>
       {mode === 'set' ? <PasskeyFlowNotice tone="info" body={t(PASSKEY_PASSWORD_NO_RECOVERY)} /> : null}
+      {notice !== undefined ? <PasskeyFlowNotice tone="info" body={t(notice)} /> : null}
       <label
         htmlFor="passkey-password-remember"
         className="flex items-start gap-3 text-left text-sm leading-[1.43] text-dfxBlue-800"
@@ -425,7 +447,7 @@ export default function PasskeyPassword({
           className="mt-0.5 h-4 w-4 shrink-0 accent-dfxBlue-800"
           checked={remember}
           disabled={busy}
-          onChange={(event) => setRemember(event.target.checked)}
+          onChange={(event) => onRememberChange(event.target.checked)}
         />
         <span>{translate('screens/home', PASSKEY_PASSWORD_REMEMBER, { days: String(rememberDays) })}</span>
       </label>
@@ -433,7 +455,7 @@ export default function PasskeyPassword({
         mode={mode}
         busy={busy}
         error={error}
-        onSubmit={(password) => onSubmit(password, remember)}
+        onSubmit={(password) => onSubmit(password)}
         onCancel={onCancel}
       />
     </PasskeyFlowFrame>

@@ -157,14 +157,13 @@ const { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } = require('../componen
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const wallet = require('@dfx.swiss/wallet');
 
-function seedHexOf(mnemonic: string): string | undefined {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { mnemonicToSeedSync } = require('@scure/bip39');
-    return Buffer.from(mnemonicToSeedSync(mnemonic)).toString('hex');
-  } catch {
-    return undefined;
-  }
+// The BIP-39 seed of the words, so the leak check also looks for it; a missing module fails the test.
+function seedHexOf(mnemonic: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { mnemonicToSeedSync } = require('@scure/bip39');
+  const seed = Buffer.from(mnemonicToSeedSync(mnemonic)).toString('hex');
+  expect(seed).toMatch(/^[0-9a-f]{128}$/);
+  return seed;
 }
 
 describe('password wallet: wallet-api never receives the password, the words or the seed', () => {
@@ -220,6 +219,12 @@ describe('password wallet: wallet-api never receives the password, the words or 
     expect((fromDevice?.keys as unknown as { mnemonic(): string }).mnemonic()).toBe(mnemonic);
     expect(api.requests.slice(before).every((request) => request.method !== 'POST')).toBe(true);
     await expect(client.deviceUnlockUntil(fromDevice as OpenPasskey)).resolves.toBeInstanceOf(Date);
+
+    // The recovery words of a password wallet open with the password on this device; wallet-api only gives the
+    // ciphertext again.
+    const wordsFrom = api.requests.length;
+    await expect(client.passwordWords(session(), PASSWORD)).resolves.toEqual(mnemonic.split(' '));
+    expect(api.requests.slice(wordsFrom).map((request) => request.method)).toEqual(['GET']);
 
     expect(api.requests.length).toBeGreaterThan(5);
     expect(leaks(api.requests, secrets)).toEqual([]);

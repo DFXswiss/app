@@ -1054,13 +1054,112 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     type('Password', GOOD);
     await click('Unlock');
     await click('Cancel');
-    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 
     const late = unlocked();
     await act(async () => finish(late));
     expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
     expect(late.password?.lock).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the switch is off on wallet-api', { statusCode: 403, code: 'WalletFeatureDisabled' }],
+    ['wallet-api has no seed route', { statusCode: 404, code: 'NotFound' }],
+  ])('keeps the old answer when %s', async (_case, refusal) => {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockRejectedValue(refusal);
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByText(DID_NOT_UNLOCK)).toBeInTheDocument();
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+  });
+
+  it('shows the rate limit of the seed read, and the generic error for any other failure of it', async () => {
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockRejectedValueOnce({ statusCode: 429, code: 'WalletSeedRateLimited' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many attempts. Please wait a while and try again.');
+
+    mockSeedState.mockRejectedValueOnce(new Error('offline'));
+    await click('Try again');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it('asks for the password when the device store fails', async () => {
+    mockUnlockFromDevice.mockRejectedValueOnce(new Error('IndexedDB blocked'));
+    await loginLocked({ id: 'seed' });
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+  });
+
+  it('refuses a passkey without PRF as such while wallet-api has the password wallet off', async () => {
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(PRF);
+  });
+
+  it('registers without a password account while the switch is off', async () => {
+    FeatureFlags.passwordWallet = false;
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockResolvedValue(session());
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(mockRegisterAllowsPassword).toHaveBeenCalledWith(false);
+    expect(mockSeedState).not.toHaveBeenCalled();
+  });
+
+  it.each(['seed state', 'device'])(
+    'drops the locked session when another session opened while the %s answer was out',
+    async (step) => {
+      let answer: (value: unknown) => void = () => undefined;
+      const held = new Promise((resolve) => {
+        answer = resolve;
+      });
+      mockLogin.mockResolvedValue(locked());
+      if (step === 'seed state') {
+        mockSeedState.mockReturnValueOnce(held);
+      } else {
+        mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+        mockUnlockFromDevice.mockReturnValueOnce(held);
+      }
+      await renderReady();
+      await click('Log in');
+      const other = unlocked();
+      act(() => setOpenPasskey(other));
+      await act(async () =>
+        answer(step === 'seed state' ? { seedProtection: 'password', walletSeed: { id: 'seed' } } : undefined),
+      );
+      expect(getOpenPasskey()).toBe(other);
+      // "Use another passkey" brings the start screen, not the old account's password step.
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it('keeps the choice of the checkbox and says why when another device set the password meanwhile', async () => {
+    await loginLocked(null);
+    fireEvent.click(screen.getByLabelText(REMEMBER));
+    mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
+    type('Password', GOOD);
+    type('Confirm password', GOOD);
+    await click('Set password');
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(REMEMBER)).not.toBeChecked();
+
+    mockUnlockWithPassword.mockResolvedValueOnce(unlocked());
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD, false);
   });
 
   it('shows no failure of a step that was cancelled and blocks a login until its answer is in', async () => {
@@ -1074,9 +1173,10 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     type('Password', GOOD);
     await click('Unlock');
     await click('Cancel');
+    // The screen waits for the cancelled step instead of showing a Log in button that would do nothing.
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     mockLogin.mockClear();
-    await click('Log in');
-    expect(mockLogin).not.toHaveBeenCalled();
 
     await act(async () => fail({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

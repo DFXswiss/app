@@ -16,16 +16,43 @@ jest.mock('@dfx.swiss/wallet', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import PasskeyPassword, {
   PasskeyPasswordForm,
   PasskeyPasswordSheet,
   passkeyNewPasswordError,
   passkeyPasswordError,
+  passkeyPasswordFeatureOff,
   passkeyPasswordRateLimited,
   passkeyPasswordWrong,
 } from '../components/home/wallet/passkey-password';
 
 const GOOD = 'correct horse battery';
+
+// The login step as ConnectPasskey holds it: the checkbox's value lives with the caller, and the submit hands the
+// password on together with that value.
+function Screen({
+  onSubmit,
+  ...props
+}: {
+  mode: 'set' | 'unlock';
+  busy: boolean;
+  error?: string;
+  notice?: string;
+  rememberDays: number;
+  onSubmit: (password: string, remember: boolean) => void;
+  onCancel: () => void;
+}): JSX.Element {
+  const [remember, setRemember] = useState(true);
+  return (
+    <PasskeyPassword
+      {...props}
+      remember={remember}
+      onRememberChange={setRemember}
+      onSubmit={(password) => onSubmit(password, remember)}
+    />
+  );
+}
 const WRONG = { code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' };
 
 function type(label: string, value: string): void {
@@ -59,6 +86,13 @@ describe('password errors', () => {
     expect(passkeyPasswordError(new Error('offline'))).toBeUndefined();
   });
 
+  it('recognises wallet-api without the password wallet by its code or a missing route', () => {
+    expect(passkeyPasswordFeatureOff({ statusCode: 403, code: 'WalletFeatureDisabled' })).toBe(true);
+    expect(passkeyPasswordFeatureOff({ statusCode: 404 })).toBe(true);
+    expect(passkeyPasswordFeatureOff({ statusCode: 403, code: 'Forbidden' })).toBe(false);
+    expect(passkeyPasswordFeatureOff(undefined)).toBe(false);
+  });
+
   it('checks a new password with the rule of the wallet package', () => {
     expect(passkeyNewPasswordError('short')).toBe('The password needs at least {{min}} characters.');
     expect(passkeyNewPasswordError(GOOD)).toBeUndefined();
@@ -68,7 +102,7 @@ describe('password errors', () => {
 describe('PasskeyPassword', () => {
   it('sets a new password only when it follows the rule and the confirmation matches', () => {
     const onSubmit = jest.fn();
-    render(<PasskeyPassword mode="set" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    render(<Screen mode="set" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
     expect(screen.getByText(/Nobody can reset a lost password/)).toBeInTheDocument();
@@ -94,7 +128,7 @@ describe('PasskeyPassword', () => {
 
   it('keeps the wallet unlocked on this device unless the customer unticks it', () => {
     const onSubmit = jest.fn();
-    render(<PasskeyPassword mode="unlock" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    render(<Screen mode="unlock" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />);
     const box = screen.getByLabelText(
       'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.',
     );
@@ -109,15 +143,31 @@ describe('PasskeyPassword', () => {
     expect(onSubmit).toHaveBeenLastCalledWith(GOOD, false);
   });
 
+  it('shows why the step shows when the caller names it', () => {
+    render(
+      <Screen
+        mode="unlock"
+        busy={false}
+        notice="Another device has just set the password of this wallet. Enter that password to open it."
+        rememberDays={7}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    expect(
+      screen.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+    ).toBeInTheDocument();
+  });
+
   it('cannot change the choice while the password step runs', () => {
-    render(<PasskeyPassword mode="set" busy={true} rememberDays={7} onSubmit={jest.fn()} onCancel={jest.fn()} />);
+    render(<Screen mode="set" busy={true} rememberDays={7} onSubmit={jest.fn()} onCancel={jest.fn()} />);
     expect(screen.getByRole('checkbox')).toBeDisabled();
   });
 
   it('unlocks with any non-empty password and leaves the check to the wallet package', () => {
     const onSubmit = jest.fn();
     const onCancel = jest.fn();
-    render(<PasskeyPassword mode="unlock" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={onCancel} />);
+    render(<Screen mode="unlock" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={onCancel} />);
 
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Confirm password')).not.toBeInTheDocument();
@@ -137,7 +187,7 @@ describe('PasskeyPassword', () => {
   it('shows the work in progress, ignores a second submit and clears a wrong password', () => {
     const onSubmit = jest.fn();
     const { rerender } = render(
-      <PasskeyPassword mode="unlock" busy={true} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />,
+      <Screen mode="unlock" busy={true} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />,
     );
     expect(screen.getByRole('status')).toHaveTextContent('Securing your wallet. This can take a few seconds…');
     type('Password', GOOD);
@@ -145,7 +195,7 @@ describe('PasskeyPassword', () => {
     expect(onSubmit).not.toHaveBeenCalled();
 
     rerender(
-      <PasskeyPassword
+      <Screen
         mode="unlock"
         busy={false}
         error="This password is not correct."
@@ -270,11 +320,12 @@ describe('PasskeyPasswordSheet', () => {
     await act(async () => press('Change password'));
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    // The header button waits while the change runs; the button under the form closes the sheet.
+    // Both Close buttons wait while the change runs, so the sheet shows which password is valid afterwards.
     const [header, bottom] = screen.getAllByRole('button', { name: 'Close' });
     expect(header).toBeDisabled();
+    expect(bottom).toBeDisabled();
     fireEvent.click(bottom);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
     unmount();
     await act(async () => finish());
   });

@@ -186,6 +186,19 @@ export function createWalletClient() {
     // Removes the data key this device kept for the session's password wallet: the next sign-in asks for the password.
     forgetOnDevice: (session: OpenPasskey): Promise<void> =>
       session.password ? session.password.forgetOnDevice(passwordDeviceStore()) : Promise.resolve(),
+    // The recovery words of a password wallet, after its password is entered again (as the passkey confirms the words of
+    // a PRF wallet). A wallet of its own opens the seed on this device, gives the words and is wiped and locked at once,
+    // so the open session's wallet and ring are not touched. A wrong password fails like the unlock (`slot-auth-failed`).
+    passwordWords: async (session: OpenPasskey, password: string): Promise<string[]> => {
+      const wallet = passwordWallet(session);
+      const ring = await wallet.unlock(password);
+      try {
+        return ring.mnemonic().split(' ');
+      } finally {
+        ring.wipe();
+        wallet.lock();
+      }
+    },
     // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
     changePassword: (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');

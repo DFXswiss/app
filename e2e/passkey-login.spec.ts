@@ -433,6 +433,48 @@ test.describe('Passkey login', () => {
     await sheet.getByRole('button', { name: 'Ask for the password on this device' }).click();
     await expect(sheet.getByText('This device now asks for the password at the next sign-in.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-password-device-forgotten.png', { fullPage: true });
+
+    // The recovery words of a password wallet open with its password instead of the passkey. The words themselves
+    // are random and not photographed.
+    await sheet.getByRole('button', { name: 'Close' }).last().click();
+    await openSettings(page);
+    await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+    const words = page.getByRole('dialog', { name: 'Export recovery phrase' });
+    for (const box of await words.getByRole('checkbox').all()) await box.check();
+    await expect(words.getByLabel('Password', { exact: true })).toBeVisible();
+    await expect(words.getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
+    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('passkey-login-password-words.png', { fullPage: true });
+    await words.getByLabel('Password', { exact: true }).fill('correct horse battery');
+    await words.getByRole('button', { name: 'Show recovery phrase' }).click();
+    await expect(words.getByTestId('passkey-recovery-words').locator('li')).toHaveCount(12, { timeout: 30000 });
+  });
+
+  test('switches to the unlock step when another device set the password meanwhile', async ({ page }) => {
+    await openPasswordAccount(page, 'none');
+    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible();
+    // wallet-api stores one seed per account: this device lost the race.
+    await page.route('**/v1/wallet/seed', (route) =>
+      route.request().method() === 'POST'
+        ? fulfillJson(route, { statusCode: 409, code: 'WalletSeedExists', message: 'exists' }, 409)
+        : route.fallback(),
+    );
+    await page
+      .getByLabel('Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.')
+      .uncheck();
+    await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
+    await page.getByLabel('Confirm password').fill('correct horse battery');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
+    await expect(
+      page.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel(
+        'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.',
+      ),
+    ).not.toBeChecked();
+    await expect(page).toHaveScreenshot('passkey-login-password-elsewhere.png', { fullPage: true });
   });
 
   test('asks the password of a password account and shows what the unlock answered', async ({ page }) => {

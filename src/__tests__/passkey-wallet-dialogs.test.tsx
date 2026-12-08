@@ -181,6 +181,34 @@ describe('Passkey wallet dialogs', () => {
       expect(props.onClose).toHaveBeenCalledTimes(2);
     });
 
+    it('asks the password of a password wallet before the words and does not keep it', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} askPassword words={['one']} />);
+      expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
+        'Next, enter the password of this wallet. The words then appear on this screen.',
+      );
+      const field = screen.getByLabelText('Password');
+      expect(field).toHaveAttribute('type', 'password');
+      expect(field).toHaveAttribute('autocomplete', 'current-password');
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      // Every warning confirmed, but no password yet.
+      expect(revealButton()).toBeDisabled();
+      fireEvent.change(field, { target: { value: 'correct horse battery' } });
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledWith('correct horse battery');
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+
+      // A wrong password: the desk drops the words and names it; the field is empty for the next try.
+      view.rerender(
+        <PasskeyWordsSheet {...props} askPassword words={undefined} note="This password is not correct." />,
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(revealButton()).toBeDisabled();
+      view.rerender(<PasskeyWordsSheet {...props} askPassword busy words={undefined} />);
+      expect(screen.getByLabelText('Password')).toBeDisabled();
+    });
+
     it('starts again with no confirmation after the sheet was closed', () => {
       const props = sheetProps();
       const first = render(<PasskeyWordsSheet {...props} />);

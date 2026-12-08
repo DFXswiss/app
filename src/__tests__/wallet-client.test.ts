@@ -461,6 +461,22 @@ describe('createWalletClient', () => {
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
     });
 
+    it('gives the words of a password wallet after its password and wipes and locks what it opened', async () => {
+      const opened = Object.assign(ring(), { mnemonic: () => 'alpha beta gamma' });
+      mockPasswordWallet.unlock.mockResolvedValueOnce(opened);
+      const client = createWalletClient();
+
+      await expect(client.passwordWords(locked, 'correct horse battery')).resolves.toEqual(['alpha', 'beta', 'gamma']);
+      expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
+      expect(opened.wipe).toHaveBeenCalledTimes(1);
+      expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
+      expect(mockAuth.syncAddresses).not.toHaveBeenCalled();
+
+      const wrong = Object.assign(new Error('unreadable'), { code: 'encrypted-secret-unreadable' });
+      mockPasswordWallet.unlock.mockRejectedValueOnce(wrong);
+      await expect(client.passwordWords(locked, 'wrong password')).rejects.toBe(wrong);
+    });
+
     it('reads and forgets the device unlock only of a password wallet', async () => {
       const until = new Date('2026-12-15T10:00:00Z');
       mockPasswordWallet.deviceUnlockUntil.mockResolvedValueOnce(until);
