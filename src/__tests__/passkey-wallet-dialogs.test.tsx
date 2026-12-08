@@ -302,6 +302,34 @@ describe('Passkey wallet dialogs', () => {
     screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
   });
 
+  it('offers DFX Ultra in the settings only with its handler', () => {
+    const onUltra = jest.fn();
+    const props = {
+      busy: false,
+      currency: 'CHF' as const,
+      onCurrencyChange: jest.fn(),
+      onWords: jest.fn(),
+      onRefresh: jest.fn(),
+      onStatus: jest.fn(),
+      onDiagnostics: jest.fn(),
+      onAnotherPasskey: jest.fn(),
+      onRevoke: jest.fn(),
+      onCancel: jest.fn(),
+      onClose: jest.fn(),
+    };
+    const view = render(<PasskeySettingsSheet {...props} />);
+    expect(screen.queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
+
+    view.rerender(<PasskeySettingsSheet {...props} onUltra={onUltra} />);
+    const ultra = screen.getByRole('button', { name: 'DFX Ultra' });
+    expect(ultra).toHaveTextContent('High-security wallet with 2 of 3 keys');
+    fireEvent.click(ultra);
+    expect(onUltra).toHaveBeenCalledTimes(1);
+
+    view.rerender(<PasskeySettingsSheet {...props} onUltra={onUltra} busy />);
+    expect(screen.getByRole('button', { name: 'DFX Ultra' })).toBeDisabled();
+  });
+
   it('chooses the wallet currency and the app language in the settings', () => {
     const onCurrencyChange = jest.fn();
     const props = {

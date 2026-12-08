@@ -1116,11 +1116,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The shots render the idle, preparing, choice, welcome, creating, invalid-name welcome, unknown, in-app, iPhone in-app, old-system, blocked, error and PRF cards and the desk against fixtures; a green run does not prove a real API.
 - **The `/wallet/*` full-stack cases stop at the unlock form.**
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
-  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
+  `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`, `/wallet/ultra`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run does not
   prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
-  stack does not start wallet-api.
+  stack does not start wallet-api. For `/wallet/ultra` it also does not prove the DFX Ultra explanation and
+  setup choice behind the unlock, nor that the route answers 404 with the switch `ultra` off: the stack builds
+  with `loc.json`, where it is on.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**

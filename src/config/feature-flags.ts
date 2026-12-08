@@ -14,6 +14,7 @@ import stg from './features/stg.json';
 // through FeatureFlags below, never a file directly.
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
+  'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

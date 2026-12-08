@@ -4,6 +4,7 @@ import { Router } from '@remix-run/router';
 import { ComponentType, Suspense, lazy, useRef } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import { FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -143,6 +144,12 @@ const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardwar
 
 setupLanguages();
 
+// A switched-off feature has no route: its path ends on the error screen like a path nobody declared.
+export function ultraLoader(): null {
+  if (!FeatureFlags.ultra) throw new Response('Not Found', { status: 404, statusText: 'Not Found' });
+  return null;
+}
+
 export const Routes = [
   {
     path: '/',
@@ -212,6 +219,12 @@ export const Routes = [
       },
       {
         path: 'wallet/sell',
+        element: <HomeScreen />,
+      },
+      {
+        // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
+        path: 'wallet/ultra',
+        loader: ultraLoader,
         element: <HomeScreen />,
       },
       {

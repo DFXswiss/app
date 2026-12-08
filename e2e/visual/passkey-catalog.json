@@ -9,6 +9,7 @@
     "/wallet/send": "send-camera",
     "/wallet/send/address": "send-camera",
     "/wallet/sell": "desk-send-bank-pending",
+    "/wallet/ultra": "ultra-intro",
     "/wallet/tx/:txid": "tx-received"
   },
   "states": [
@@ -371,6 +372,36 @@
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",
       "description": "Settings sheet"
+    },
+    {
+      "id": "ultra-intro",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-intro",
+      "description": "DFX Ultra: the 2-of-3 model and who signs what"
+    },
+    {
+      "id": "ultra-setup",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-setup",
+      "description": "DFX Ultra: the setup choice before a choice"
+    },
+    {
+      "id": "ultra-setup-alternative",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-setup-alternative",
+      "description": "DFX Ultra: the passkey setup chosen, below the recommended standard"
+    },
+    {
+      "id": "ultra-summary",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-summary",
+      "description": "DFX Ultra: summary of the recommended setup, activation not available yet"
+    },
+    {
+      "id": "ultra-summary-alternative",
+      "source": "src/components/home/wallet/passkey-ultra.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-ultra-summary-alternative",
+      "description": "DFX Ultra: summary of the passkey setup with its warning"
     },
     {
       "id": "settings-display",

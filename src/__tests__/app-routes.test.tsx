@@ -89,7 +89,7 @@ for (const { path } of lazyScreenLoads) {
 
 // App is required after the screen stubs above are registered.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Routes, lazyScreenImports } = require('../App') as AppModule;
+const { Routes, lazyScreenImports, ultraLoader } = require('../App') as AppModule;
 
 function searchRoute(routes: RouteObject[], path: string): RouteObject | undefined {
   for (const route of routes) {
@@ -178,6 +178,37 @@ describe('App routes', () => {
       );
     }
     expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
+  });
+
+  describe('DFX Ultra route', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { FeatureFlags } = require('../config/feature-flags');
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    it('opens /wallet/ultra on the wallet home screen while the switch is on', () => {
+      FeatureFlags.ultra = true;
+      const route = findRoute(Routes as RouteObject[], 'wallet/ultra');
+
+      expect(route.loader).toBe(ultraLoader);
+      expect(ultraLoader()).toBeNull();
+    });
+
+    it('answers /wallet/ultra like an unknown path while the switch is off', () => {
+      FeatureFlags.ultra = false;
+      let thrown: unknown;
+      try {
+        ultraLoader();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
   });
 
   describe('hardware-key gate', () => {
