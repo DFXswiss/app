@@ -47,8 +47,8 @@ tests:
 
 - A **real backend API** and a **real database** run inside the end-to-end test.
 - The tests are **self-contained**. They have no dependency on any server,
-  hosted API or other running service. Never call `dev.api.dfx.swiss`,
-  `api.dfx.swiss` or any other deployed environment; everything runs locally.
+  hosted API or other running service. Never call `api.dfx.swiss`, the DEV or
+  STG API or any other deployed environment; everything runs locally.
 - **All external providers are fully mocked**: banks, KYC providers such as
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.
@@ -82,16 +82,23 @@ binds in this repository; a change of the rule comes into this section through a
   configuration; they differ only for a while during an explicitly ordered release, to test the coming change on
   Staging.
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
-- An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges `develop`
-  into `staging` and tests on Staging that the feature is really off and that the existing functions still work. It
-  goes to the next stage only after successful tests and then reports to a person that the change is ready for
-  Production. Only a person merges into Production.
+- Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
+  only Develop, `staging` deploys only Staging, and `main` is Production. Every deployment runs automatically after the
+  merge, with no manual step and no manual approval between the merge and the rollout.
+- The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
+  this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
+  pull request opened on the GitHub page).
+- An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
+  pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
+  functions still work. It goes to the next stage only after successful tests and then reports to a person that the
+  change is ready for Production. Only a person merges into Production.
 - Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
   files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
   value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
   prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
-  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop` and `staging`,
-  tested on Staging, and a person merges it into Production, which switches the feature on there.
+  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
+  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`,
+  which switches the feature on in Production.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -99,10 +106,11 @@ binds in this repository; a change of the rule comes into this section through a
 
 ### Who merges
 
-An agent merges a pull request into `develop`, and `develop` into `staging`, itself once every condition of this
-repository is met on the final head of that pull request. `develop` reaches `staging` only through a pull request with
-base `staging` and head `develop`, which the agent opens as long as no workflow does; a direct push or a local merge
-into `staging` is not allowed. The conditions are:
+An agent merges a pull request into `develop`, and the release pull request `develop` -> `staging`, itself once every
+condition of this repository is met on the final head of that pull request. `develop` reaches `staging` only through
+that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
+or a local merge into `staging` is not allowed. While no automation opens it, `develop` does not reach `staging`, and
+the agent reports that instead. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
 - the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect; an agent's
@@ -115,8 +123,8 @@ into `staging` is not allowed. The conditions are:
 The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
 the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
 approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
-`main` is Production here, and only a person merges into it, including the release pull request
-`Release: develop -> main` (see [Releases into main](#releases-into-main)).
+`main` is Production here, and only a person merges into it, including the release pull request `staging` -> `main`
+(see [Releases into main](#releases-into-main)).
 
 Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
 for a deactivation.
@@ -202,7 +210,7 @@ needs the owner's order.
   switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
   into these files, off in `stg.json` and `prd.json`.
 
-### Branches and environments today
+### Branches and environments
 
 | Environment | Branch    | Workflow                    | Feature configuration          |
 | ----------- | --------- | --------------------------- | ------------------------------ |
@@ -210,26 +218,27 @@ needs the owner's order.
 | Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
-A push to each branch builds and deploys its environment. Target state of the rule: a change goes `develop` ->
-`staging` -> `main`; Staging deploys the `staging` branch with the feature configuration of Production, and Production
-deploys `main`. An agent merges into `develop` and from `develop` into `staging` (see [Who merges](#who-merges)); a
-person merges into `main`.
+A change goes from its feature branch into `develop`, then through the release pull request `develop` -> `staging`,
+then through the release pull request `staging` -> `main`. A push to each branch builds and deploys only its own
+environment, automatically, with no manual step and no manual approval between the merge and the rollout: `develop`
+deploys Develop, `staging` deploys Staging with the feature configuration of Production, and `main` deploys Production.
+Only the release automation of this repository opens the two release pull requests; no person and no agent opens one
+by hand. An agent merges into `develop` and merges the release pull request into `staging` (see
+[Who merges](#who-merges)); a person merges into `main`.
 
-Today's state differs from that target. These deviations stay until their own pull requests change them; this section
-changes no workflow and no branch protection:
+Where today's workflows and settings differ from this rule, they stay until a pull request or a setting of their own
+changes them; this section changes no workflow and no branch protection:
 
-- A release goes from `develop` to `main` directly, through the automatic release pull request
-  `Release: develop -> main` (opened by `.github/workflows/auto-release-pr.yaml` after a push to `develop`), which asks
-  a person to approve and merge it. The check `Main only from develop` (`.github/workflows/main-from-develop.yml`)
-  refuses a pull request into `main` whose head is not `develop`, so a release cannot come from `staging` yet.
-- `staging` is therefore not on the path to Production: what was tested on Staging is not by itself what goes to
-  Production. `.github/workflows/stg.yml` already deploys the `staging` branch, built with `build:stg` against the
-  Staging API and with `stg.json`, which equals `prd.json`.
-- `staging` has no branch protection, and no workflow opens a release pull request `develop` -> `staging`.
+- `.github/workflows/auto-release-pr.yaml` opens only the release pull request `Release: develop -> main` after a push
+  to `develop`, and the check `Main only from develop` (`.github/workflows/main-from-develop.yml`) refuses a pull
+  request into `main` whose head is not `develop`. No automation opens `develop` -> `staging` or `staging` -> `main`
+  yet, so `develop` does not reach `staging` under this rule, and a release cannot come from `staging`.
+- `staging` has no branch protection.
 
-Follow-up work, each a pull request or a setting of its own: a release pull request `develop` -> `staging`; releases
-into `main` only from `staging` (`main-from-develop.yml` and `auto-release-pr.yaml`); branch protection for `staging`
-without force pushes; and the technical enforcement of who may merge into which branch.
+Follow-up work, each a pull request or a setting of its own: the release automation for both release pull requests
+and a check that a pull request into `staging` comes from `develop` and one into `main` from `staging` (replacing
+`main-from-develop.yml`); branch protection for `staging` without force pushes; and the technical enforcement of who
+may merge into which branch.
 
 ## Pull requests
 
@@ -245,10 +254,12 @@ next reviewer then finds the same points again and the work is done twice.
 
 ### Releases into main
 
-Open feature pull requests against `develop`. CI rejects a pull request into
-`main` unless its head is this repository's `develop` (check name `Main only
-from develop`). Only a person merges into `main`; an agent never does (see
-[Who merges](#who-merges)).
+Open feature pull requests against `develop`. `main` receives only the release
+pull request `staging` -> `main` that the release automation opens (see
+[Branches and environments](#branches-and-environments)). Today CI still rejects
+a pull request into `main` unless its head is this repository's `develop` (check
+name `Main only from develop`), a deviation listed there. Only a person merges
+into `main`; an agent never does (see [Who merges](#who-merges)).
 
 ### Staging
 
@@ -256,12 +267,13 @@ The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 Feature pull requests target `develop`, never `staging`. Under the
 [Development and release workflow](#development-and-release-workflow), `staging`
 receives `develop`: once the change passed its tests on Develop, an agent merges
-a pull request with base `staging` and head `develop` when the conditions of
-[Who merges](#who-merges) are met on its head, and then tests on Staging. Do not merge other branches into `staging`, and
-do not rebase or force-push it: Staging shows the state of `develop` that is
-being tested for Production. `staging` has no branch protection yet, so nothing
-but this rule stops a force push (see
-[Branches and environments today](#branches-and-environments-today)).
+the release pull request `develop` -> `staging` that the release automation
+opened, when the conditions of [Who merges](#who-merges) are met on its head, and
+then tests on Staging. Nobody opens that pull request by hand. Do not merge other
+branches into `staging`, and do not rebase or force-push it: Staging shows the
+state of `develop` that is being tested for Production. `staging` has no branch
+protection yet, so nothing but this rule stops a force push (see
+[Branches and environments](#branches-and-environments)).
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
@@ -291,7 +303,9 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
 `dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
-`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps:
+`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps (the
+fallback for an outage of GitHub Actions only, not a step of a release: normally `prd.yml` deploys every push to `main`
+automatically):
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
