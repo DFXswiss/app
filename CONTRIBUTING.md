@@ -174,9 +174,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for its one switch:
+sets them), and point 5 for its two switches:
 the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
-`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
+`src/__tests__/service-notice-banner.test.tsx` tests both positions. With `pwaAppShell` off, a page registers no
+service worker and leaves the viewport as it is, and the worker that build serves removes its caches and itself; see
+[Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
+`src/__tests__/app-shell-worker.test.ts` test both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
 different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
 not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
@@ -559,6 +562,51 @@ the session.
   (#1700).
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
+
+## Installable app
+
+The wallet is installable as an app (Add to Home Screen, Install app). `/wallet` and its subpages are served from
+`wallet.html` with `public/wallet-manifest.json` (start URL `/wallet`, `display: standalone`, white theme and
+background like the wallet page, icons of 192 and 512 pixels and a maskable one), and with the tags Safari on iOS
+reads when the page is added to the home screen (`scripts/wallet-html.js`: open without the browser bar, default status
+bar, name "DFX Wallet"). Every page uses the opaque `public/icons/apple-touch-icon.png`, because iOS fills a transparent
+home screen icon with black. `bash scripts/pwa-icons/render.sh` renders the icons from the DFX mark. These are static
+files that the browser reads before any script runs, so they are the same in every environment.
+
+The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) turns on the rest:
+
+- **The app-shell service worker** (`src/service-worker.ts`, built into `/service-worker.js`; the logic is in
+  `src/pwa/app-shell-worker.ts`). It keeps only the static app shell of its build: the documents `/` and `/wallet`, the
+  main script and style, the two web app manifests and the icons, loaded on install past the HTTP cache. Further
+  content-hashed files under `/static/` that the same build produced are kept when a page first loads them. It never
+  keeps wallet data, an API answer or any other response, and it does not answer them: a request to another origin
+  (the DFX API and wallet-api have hosts of their own), a request that is not `GET`, `/v1/*` and every other path go to
+  the network as if there were no worker. An answer under `/static/` is kept only when it is a complete same-origin
+  answer that is not HTML, so the app shell that answers a missing file is never kept as a script.
+- **Updates.** A page is always loaded from the network first; the kept `/` and `/wallet` answer only when the network
+  fails (an offline start). The next start after a deploy therefore runs the new version. A new worker waits until no
+  page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
+  longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
+  when it is missing.
+- **Registration.** `src/pwa/installable-app.ts`, called from `src/index.tsx`, registers the worker on a top-level
+  page of a production build. A page in a frame (a partner site that embeds the app) and the widget never register
+  it; the widget build drops the worker (`config-overrides.js`).
+- **No zoom into form fields on iOS.** On an iPhone or iPad the same file adds `maximum-scale=1` to the viewport, so
+  focusing a field with text below 16 pixels does not zoom the page; iOS still lets a person zoom with two fingers.
+  Other browsers keep the viewport as it is, because there the limit would also stop zooming with two fingers.
+
+With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
+of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
+earlier build installed. A page that such a worker still controls unregisters it as well.
+
+The worker and the wallet client rule: the worker is not a wallet file, no wallet file imports it or its
+registration, and it carries no wallet datum, because it never keeps or answers a request to wallet-api or the DFX
+API (see [Wallet client rule](#wallet-client-rule)). A change that lets it keep or answer such a request breaks that
+rule.
+
+The browser offers the installation itself (the install button of Chrome and Edge, the menu of Safari and Firefox);
+the app shows no install button of its own. The safe areas of a phone with a notch stay with the browser: the viewport
+does not use `viewport-fit=cover`, so the page does not extend into them and the browser lays it out as before.
 
 ## Compliance AML UI
 

@@ -1,0 +1,244 @@
+import { FeatureFlags } from '../config/feature-flags';
+import {
+  APP_SHELL_WORKER_URL,
+  isIos,
+  preventInputZoomOnIos,
+  registerAppShellWorker,
+  startInstallableApp,
+} from '../pwa/installable-app';
+
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+const IPAD_OLD = 'Mozilla/5.0 (iPad; CPU OS 12_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+const MAC =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+const ANDROID =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+interface FakeContainer {
+  controller: object | null;
+  register: jest.Mock;
+  getRegistrations: jest.Mock;
+}
+
+function container(controller: object | null = null): FakeContainer {
+  return {
+    controller,
+    register: jest.fn().mockResolvedValue({}),
+    getRegistrations: jest.fn().mockResolvedValue([]),
+  };
+}
+
+function fakeWindow({
+  serviceWorker = container() as FakeContainer | undefined,
+  framed = false,
+  readyState = 'complete',
+  userAgent = ANDROID,
+  platform = 'Linux armv8l',
+  maxTouchPoints = 5,
+}: {
+  serviceWorker?: FakeContainer | undefined;
+  framed?: boolean;
+  readyState?: string;
+  userAgent?: string;
+  platform?: string;
+  maxTouchPoints?: number;
+} = {}) {
+  const self = {};
+  const viewport = document.createElement('meta');
+  viewport.setAttribute('name', 'viewport');
+  viewport.setAttribute('content', 'width=device-width, initial-scale=1');
+  const win = {
+    navigator: { serviceWorker, userAgent, platform, maxTouchPoints },
+    self,
+    top: framed ? {} : self,
+    document: {
+      readyState,
+      querySelector: (selector: string) => (selector === 'meta[name="viewport"]' ? viewport : null),
+    },
+    addEventListener: jest.fn(),
+  };
+  return { win: win as unknown as Window, fake: win, viewport };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('startInstallableApp', () => {
+  it('reads the switch and the build of the running app when given nothing (Jest: no production build)', () => {
+    const viewport = document.createElement('meta');
+    viewport.setAttribute('name', 'viewport');
+    viewport.setAttribute('content', 'width=device-width');
+    document.head.appendChild(viewport);
+    try {
+      expect(process.env.NODE_ENV).toBe('test');
+      expect(() => startInstallableApp()).not.toThrow();
+      // The DOM of Jest is no iPhone, and Jest is no production build, so nothing changes and nothing registers.
+      expect(viewport.getAttribute('content')).toBe('width=device-width');
+      expect(typeof FeatureFlags.pwaAppShell).toBe('boolean');
+    } finally {
+      viewport.remove();
+    }
+  });
+
+  it('registers the worker in a production build and keeps form fields from zooming on iOS with the switch on', () => {
+    const { win, fake, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
+
+    startInstallableApp({ enabled: true, production: true, win });
+
+    expect(fake.navigator.serviceWorker?.register).toHaveBeenCalledWith(APP_SHELL_WORKER_URL, { scope: '/' });
+    expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1, maximum-scale=1');
+  });
+
+  it('keeps form fields from zooming on iOS outside a production build too, without a worker', () => {
+    const { win, fake, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
+
+    startInstallableApp({ enabled: true, production: false, win });
+
+    expect(fake.navigator.serviceWorker?.register).not.toHaveBeenCalled();
+    expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1, maximum-scale=1');
+  });
+
+  it('changes nothing on iOS and registers nothing with the switch off', () => {
+    const { win, fake, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
+
+    startInstallableApp({ enabled: false, production: true, win });
+
+    expect(fake.navigator.serviceWorker?.register).not.toHaveBeenCalled();
+    expect(fake.navigator.serviceWorker?.getRegistrations).not.toHaveBeenCalled();
+    expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1');
+  });
+});
+
+describe('registerAppShellWorker', () => {
+  it('registers at once when the page has loaded', () => {
+    const { win, fake } = fakeWindow();
+
+    registerAppShellWorker(true, win);
+
+    expect(fake.navigator.serviceWorker?.register).toHaveBeenCalledTimes(1);
+    expect(fake.addEventListener).not.toHaveBeenCalled();
+  });
+
+  it('registers once the page has loaded', () => {
+    const { win, fake } = fakeWindow({ readyState: 'interactive' });
+
+    registerAppShellWorker(true, win);
+
+    expect(fake.navigator.serviceWorker?.register).not.toHaveBeenCalled();
+    expect(fake.addEventListener).toHaveBeenCalledWith('load', expect.any(Function), { once: true });
+    fake.addEventListener.mock.calls[0][1]();
+    expect(fake.navigator.serviceWorker?.register).toHaveBeenCalledWith(APP_SHELL_WORKER_URL, { scope: '/' });
+  });
+
+  it('leaves the app as it is when the registration fails', async () => {
+    const serviceWorker = container();
+    serviceWorker.register.mockRejectedValue(new Error('SecurityError'));
+    const { win } = fakeWindow({ serviceWorker });
+
+    registerAppShellWorker(true, win);
+    await flush();
+
+    expect(serviceWorker.register).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('does nothing in a frame (switch %s)', (enabled) => {
+    const serviceWorker = container({});
+    const { win } = fakeWindow({ serviceWorker, framed: true });
+
+    registerAppShellWorker(enabled, win);
+
+    expect(serviceWorker.register).not.toHaveBeenCalled();
+    expect(serviceWorker.getRegistrations).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('does nothing in a browser without service workers (switch %s)', (enabled) => {
+    const { win, fake } = fakeWindow({ serviceWorker: undefined });
+
+    expect(() => registerAppShellWorker(enabled, win)).not.toThrow();
+    expect(fake.addEventListener).not.toHaveBeenCalled();
+  });
+
+  it('touches no registration with the switch off when no worker controls the page', () => {
+    const serviceWorker = container(null);
+    const { win } = fakeWindow({ serviceWorker });
+
+    registerAppShellWorker(false, win);
+
+    expect(serviceWorker.register).not.toHaveBeenCalled();
+    expect(serviceWorker.getRegistrations).not.toHaveBeenCalled();
+  });
+
+  it('unregisters the worker of an earlier build with the switch off', async () => {
+    const serviceWorker = container({});
+    const registrations = [{ unregister: jest.fn().mockResolvedValue(true) }, { unregister: jest.fn() }];
+    serviceWorker.getRegistrations.mockResolvedValue(registrations);
+    const { win } = fakeWindow({ serviceWorker });
+
+    registerAppShellWorker(false, win);
+    await flush();
+
+    expect(serviceWorker.register).not.toHaveBeenCalled();
+    for (const registration of registrations) expect(registration.unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the app as it is when the registrations cannot be read', async () => {
+    const serviceWorker = container({});
+    serviceWorker.getRegistrations.mockRejectedValue(new Error('InvalidStateError'));
+    const { win } = fakeWindow({ serviceWorker });
+
+    registerAppShellWorker(false, win);
+    await flush();
+
+    expect(serviceWorker.getRegistrations).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('preventInputZoomOnIos', () => {
+  it('adds maximum-scale=1 on iOS', () => {
+    const { win, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
+
+    preventInputZoomOnIos(win);
+
+    expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1, maximum-scale=1');
+  });
+
+  it('adds it only once', () => {
+    const { win, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
+
+    preventInputZoomOnIos(win);
+    preventInputZoomOnIos(win);
+
+    expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1, maximum-scale=1');
+  });
+
+  it('changes nothing elsewhere', () => {
+    const { win, viewport } = fakeWindow();
+
+    preventInputZoomOnIos(win);
+
+    expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1');
+  });
+
+  it('changes nothing without a viewport tag or without its content', () => {
+    const { win, fake, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
+    viewport.removeAttribute('content');
+
+    preventInputZoomOnIos(win);
+    expect(viewport.hasAttribute('content')).toBe(false);
+
+    fake.document.querySelector = () => null;
+    expect(() => preventInputZoomOnIos(win)).not.toThrow();
+  });
+});
+
+describe('isIos', () => {
+  it.each([
+    [IPHONE, 'iPhone', 5, true],
+    [IPAD_OLD, 'iPad', 5, true],
+    [MAC, 'MacIntel', 5, true],
+    [MAC, 'MacIntel', 0, false],
+    [ANDROID, 'Linux armv8l', 5, false],
+  ])('%s on %s with %d touch points: %s', (userAgent, platform, maxTouchPoints, expected) => {
+    expect(isIos({ userAgent, platform, maxTouchPoints } as Navigator)).toBe(expected);
+  });
+});

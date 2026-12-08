@@ -162,6 +162,16 @@
 /version.json
   Cache-Control: no-cache, must-revalidate
 
+# The app-shell service worker (src/service-worker.ts) and the wallet manifest change with every deploy that changes
+# them and must reach the browser on its next check, the same way as /manifest.json above. A browser checks the
+# worker script itself past its HTTP cache at least once a day; no-cache makes every check reach this host. Both are
+# listed in public/_routes.json include, so a missing one is answered 404 instead of the app shell: the browser then
+# refuses the registration instead of running HTML as a worker.
+/service-worker.js
+  Cache-Control: no-cache, must-revalidate
+/wallet-manifest.json
+  Cache-Control: no-cache, must-revalidate
+
 # Crawler directives in robots.txt must always revalidate so they take effect on the next
 # request — and, per the file-top note, this specific rule is also one the CDN edge raises
 # to max-age=14400 in practice, so a missing robots.txt served as the SPA fallback would sit
@@ -176,11 +186,13 @@
 /deploy-id.txt
   Cache-Control: no-store
 
-# Non-fingerprinted root assets — a day of cache is enough. Both paths are also listed in
-# public/_routes.json include so functions/[[path]].js content-checks them: a missing
-# favicon.ico/logo.png is answered 404 instead of landing as SPA-fallback HTML under the
+# Non-fingerprinted root assets and the app icons — a day of cache is enough. These paths are also
+# listed in public/_routes.json include so functions/[[path]].js content-checks them: a missing
+# favicon.ico/logo.png/icon is answered 404 instead of landing as SPA-fallback HTML under the
 # image URL for 24h — same failure mode as /static/*, only with a shorter cache lifetime.
 /favicon.ico
   Cache-Control: public, max-age=86400
 /logo.png
+  Cache-Control: public, max-age=86400
+/icons/*
   Cache-Control: public, max-age=86400
