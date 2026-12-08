@@ -102,14 +102,22 @@ function balanceRow(sheet: Locator, label: string): Locator {
 async function reopenUntilShown(sheet: Locator, name: string, shown: Locator, timeoutMs = 120_000): Promise<void> {
   const started = Date.now();
   for (;;) {
-    if (await shown.isVisible()) return;
-    if (Date.now() - started > timeoutMs) {
-      await expect(shown, `still not shown after reopening for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
+    // Balance and history load after the screen opened. Each round waits up to 10 s for them; every reopen reads
+    // the list again (120 reads an hour per account) and the four balances.
+    const remaining = timeoutMs - (Date.now() - started);
+    if (remaining <= 10_000) {
+      await expect(shown, `still not shown after reopening for ${timeoutMs} ms`).toBeVisible({
+        timeout: Math.max(remaining, 1),
+      });
+      return;
     }
-    // Every reopen reads the list again (120 reads an hour per account) and the four balances.
-    await sheet.page().waitForTimeout(10_000);
-    await sheet.getByRole('button', { name: 'Back' }).click();
-    await openImport(sheet, name);
+    try {
+      await expect(shown).toBeVisible({ timeout: 10_000 });
+      return;
+    } catch {
+      await sheet.getByRole('button', { name: 'Back' }).click();
+      await openImport(sheet, name);
+    }
   }
 }
 
@@ -145,6 +153,28 @@ async function rowsOfImport(importId: string): Promise<{ slots: number; descript
     [importId],
   );
   return row;
+}
+
+/**
+ * Waits until the sync service watches the addresses of the import's descriptors and has read each of them. Until then
+ * wallet-api answers the import as still being read, and the screen says so instead of a receive address (a visitor
+ * opens it again a moment later); a test that is not about that state waits here first.
+ */
+async function waitForImportSynced(importId: string, timeoutMs = 120_000): Promise<void> {
+  await waitFor(
+    'the sync service to read the addresses of the import',
+    async () => {
+      const [row] = await walletDb<{ watched: number; unread: number }>(
+        `SELECT count(*)::int AS watched, count(*) FILTER (WHERE w.synced_at IS NULL)::int AS unread
+           FROM btc_watched_address w JOIN btc_wallet_descriptor d ON d.id = w.descriptor_id
+          WHERE d.encrypted_secret_id = $1`,
+        [importId],
+      );
+      return row;
+    },
+    (row) => row.watched > 0 && row.unread === 0,
+    timeoutMs,
+  );
 }
 
 /** The account of the only passkey of `device`. */
@@ -208,6 +238,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
       (count) => count === 4,
     );
     expect(descriptors).toBe(4);
+    await waitForImportSynced(stored.id);
 
     // A reload ends the session; a new login with the same passkey opens the import with its name and addresses.
     await page.keyboard.press('Escape');
@@ -230,9 +261,10 @@ test.describe('Imported wallets of the passkey wallet', () => {
 
   test('a BIP39 passphrase opens its own wallet', async ({ page }) => {
     test.setTimeout(300_000);
-    await installPrfAuthenticator(page);
+    const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E passphrase wallet');
+    const account = await accountOf(device);
 
     const words = randomMnemonic();
     const passphrase = 'E2E passphrase 25th word';
@@ -241,6 +273,8 @@ test.describe('Imported wallets of the passkey wallet', () => {
     expect(firstAddress).toBe(regtestReceiveAddress(words, 0, passphrase));
     expect(firstAddress).not.toBe(regtestReceiveAddress(words, 0));
 
+    const [stored] = await importsOfAccount(account);
+    await waitForImportSynced(stored.id);
     await openImport(sheet, 'E2E with passphrase');
     expect(await importReceiveAddress(sheet)).toBe(regtestReceiveAddress(words, 0, passphrase));
     await sheet.getByLabel('Anyone who sees these words can take the coins. Show them only where nobody watches.').check();
@@ -294,7 +328,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
-    await expect(page.getByRole('note')).toHaveText(
+    await expect(page.getByRole('dialog').getByRole('note').filter({ hasText: 'imported wallets' })).toHaveText(
       'After this, DFX can no longer open these imported wallets: E2E only this passkey. Do you have their recovery words?',
       { timeout: 30_000 },
     );
@@ -372,6 +406,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     const sheet = await openImports(page);
     await addImport(sheet, { words, name });
     const [stored] = await importsOfAccount(account);
+    await waitForImportSynced(stored.id);
     await openImport(sheet, name);
     const address = await importReceiveAddress(sheet);
     expect(address).toBe(regtestReceiveAddress(words, 0));
