@@ -1135,6 +1135,12 @@
       "description": "A kept payment from an import that was refused"
     },
     {
+      "id": "imports-kept-unknown-reason",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-kept-unknown-reason",
+      "description": "A kept payment from an import whose outcome is unknown, with wallet-api's reason"
+    },
+    {
       "id": "imports-list-failed",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-list-failed",

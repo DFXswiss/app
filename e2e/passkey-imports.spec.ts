@@ -86,7 +86,7 @@ interface ImportRouteState {
   // The import's account: with coins, without any coins or history, or its addresses still being read.
   account: 'ok' | 'empty' | 'syncing';
   prepare: 'ok' | 'insufficient';
-  submit: 'ok' | 'hold' | 'unknown' | 'refused';
+  submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
   remove: 'ok' | 'payment-pending';
 }
 
@@ -262,6 +262,15 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       if (state.submit === 'hold') return;
       // An answer with another txid leaves the outcome unknown at once (a network error is retried first).
       if (state.submit === 'unknown') return fulfillJson(route, { txid: 'f'.repeat(64) });
+      // A retryable refusal after an attempt with an unknown outcome: the SDK keeps the outcome unknown, with the reason.
+      if (state.submit === 'unresolved') {
+        const unresolved = {
+          ...refusal(409, 'PaymentUnresolved'),
+          userMessage: 'Another payment of this wallet is still being sent.',
+          retryable: true,
+        };
+        return fulfillJson(route, unresolved, 409);
+      }
       if (state.submit === 'refused') {
         const final = {
           ...refusal(422, 'BroadcastRejected'),
@@ -466,6 +475,11 @@ test.describe('imported wallets (M-03 part B)', () => {
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('The payment may have been sent.')).toBeVisible();
     await shot(page, 'passkey-imports-kept-unknown.png');
+    state.submit = 'unresolved';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('Another payment of this wallet is still being sent.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await shot(page, 'passkey-imports-kept-unknown-reason.png');
     state.submit = 'refused';
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('The payment was refused.')).toBeVisible();
