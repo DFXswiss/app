@@ -346,18 +346,9 @@ export function PasskeyPasswordSheet({
       busy={busy}
       returnFocus={returnFocus}
     >
-      <PasskeyPasswordForm
-        key={attempt}
-        mode="change"
-        busy={busy}
-        error={error}
-        done={done}
-        onSubmit={submit}
-        onCancel={onClose}
-        cancelLabel={translate('screens/home', 'Close')}
-      />
+      {/* The device unlock first, so its state and its button stay in view above the longer form. */}
       {deviceUntil !== undefined ? (
-        <div className="mt-4 grid gap-3" data-testid="passkey-password-device">
+        <div className="mb-4 grid gap-3" data-testid="passkey-password-device">
           <p className="text-sm leading-[1.43] text-dfxGray-800">
             {translate('screens/home', PASSKEY_PASSWORD_DEVICE_UNTIL, {
               date: deviceUntil.toLocaleString(locale, {
@@ -374,10 +365,20 @@ export function PasskeyPasswordSheet({
         </div>
       ) : null}
       {deviceNote !== undefined ? (
-        <p role="status" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
+        <p role="status" className="mb-4 text-sm leading-[1.43] text-dfxGray-800">
           {translate('screens/home', deviceNote)}
         </p>
       ) : null}
+      <PasskeyPasswordForm
+        key={attempt}
+        mode="change"
+        busy={busy}
+        error={error}
+        done={done}
+        onSubmit={submit}
+        onCancel={onClose}
+        cancelLabel={translate('screens/home', 'Close')}
+      />
     </PasskeySheet>
   );
 }
