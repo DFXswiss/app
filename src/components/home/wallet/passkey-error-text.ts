@@ -168,6 +168,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
   PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
   PaymentUnresolved: PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+  // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can
+  // send it, so the general sentence shows and the code goes to the diagnostic.
+  AddressesOfSeveralWallets: null,
   // Imported seeds, key slots and the last passkey (M-03, M-05): the app does not offer these yet; their own texts
   // come with those changes. Until then the general sentence shows and the code goes to the diagnostic.
   CredentialNotOwned: null,
