@@ -141,13 +141,24 @@ describe('wallet package codes', () => {
       }
     };
     walk(root);
-    // WalletError and its subclasses with a code argument, and the factories that build one (signerError of the
-    // Spark device signer); SparkSendMismatchError takes a reason, not a code.
-    const pattern = /(?:new (?:Wallet|Passkey|BitcoinSubmit)Error|super|signerError)\(\s*'([a-z0-9-]+)'/g;
+    // WalletError and every subclass with a code argument (for example ImportMnemonicError, which passes its code on),
+    // and the factories that build one (signerError of the Spark device signer); the built-in errors and the
+    // subclasses that take a reason under a fixed code (SparkSendMismatchError, EncryptedSecretUnreadableError with
+    // `encrypted-secret-unreadable`) are left out.
+    const pattern = /(?:new (\w*)Error|super|signerError)\(\s*'([a-z0-9-]+)'/g;
+    const notCodes = ['', 'Type', 'Range', 'Syntax', 'Reference', 'SparkSendMismatch', 'EncryptedSecretUnreadable'];
     const codes = new Set<string>();
     for (const file of files) {
-      for (const match of readFileSync(file, 'utf8').matchAll(pattern)) codes.add(match[1]);
+      for (const match of readFileSync(file, 'utf8').matchAll(pattern)) {
+        if (match[1] === undefined || !notCodes.includes(match[1])) codes.add(match[2]);
+      }
     }
+    // The codes ImportMnemonicError names in its type.
+    const mnemonic = readFileSync(join(root, 'imported-seed/bip39.d.ts'), 'utf8');
+    const union = /type ImportMnemonicErrorCode\s*=([^;]+);/.exec(mnemonic)?.[1] ?? '';
+    const mnemonicCodes = [...union.matchAll(/'([a-z0-9-]+)'/g)].map((match) => match[1]);
+    expect(mnemonicCodes.length).toBeGreaterThan(3);
+    for (const code of mnemonicCodes) codes.add(code);
     expect(codes.size).toBeGreaterThan(40);
     const missing = [...codes].filter((code) => !(code in WALLET_PACKAGE_ERROR_TEXTS));
     expect(missing).toEqual([]);

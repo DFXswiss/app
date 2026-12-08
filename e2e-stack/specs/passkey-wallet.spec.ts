@@ -14,9 +14,11 @@
  * Settings, the recovery phrase checked against the shown address, blocking the passkey, wallet-api unreachable at
  * login, and a passkey wallet-api never registered. The texts are those of M-14: the entry wording of the choice,
  * and for wallet-api's answers the sentence of their code (unreachable, blocked passkey, unknown passkey, another
- * network), never the raw message.
+ * network, a failure without a sentence of its own), never the raw message, and the code of such a failure in the
+ * next diagnostic.
  *
- * What the tests plant: nothing in wallet-api. The starting state of a payment test is a payment from the
+ * What the tests plant: nothing in wallet-api; one test lets wallet-api's diagnostic table refuse new rows for a
+ * moment (a constraint it drops again) to get a real 500 from wallet-api. The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -116,11 +118,16 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const txid = await payTo(address, 100_000);
     const history = page.getByRole('region', { name: 'History' });
-    const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).filter({ hasText: '+0.001 BTC' });
+    const received = history
+      .getByRole('button')
+      .filter({ hasText: 'Received Bitcoin' })
+      .filter({ hasText: '+0.001 BTC' });
     await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
     // The total is valued at the price mock's BTC price: 100 000 sats at 72 514.31 CHF/BTC = 72.51 CHF, marked as
     // the test value of a regtest coin.
-    await expect(page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
+    ).toBeVisible();
 
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
@@ -312,6 +319,67 @@ test.describe('Passkey wallet with wallet-api', () => {
       [account!.wallet_account_id],
     );
     expect(diagnostics[0].n).toBe(1);
+  });
+
+  // M-14: a failure whose code has no sentence of its own shows the general sentence, never the code; the next
+  // diagnostic sends that code once as a failure record of its own.
+  test('a failure without a sentence of its own shows the general sentence and its code goes to the next diagnostic', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E failure record wallet');
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await page.getByRole('button', { name: 'Settings' }).click();
+
+    // For a moment wallet-api cannot store a diagnostic: a constraint that every new row breaks makes its insert fail,
+    // and wallet-api answers 500 InternalServerError, a code without a sentence of its own.
+    await walletDb(`ALTER TABLE passkey_diagnostic ADD CONSTRAINT e2e_refuse_diagnostic CHECK (false) NOT VALID`);
+    try {
+      await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+      await expect(
+        page.getByText('Something went wrong. Your bitcoin is safe. Please try again.', { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/InternalServerError|statusCode/)).toHaveCount(0);
+    } finally {
+      await walletDb(`ALTER TABLE passkey_diagnostic DROP CONSTRAINT IF EXISTS e2e_refuse_diagnostic`);
+    }
+
+    // wallet-api stores again: the diagnostic and, once, the failure record with the code.
+    await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+    await expect(page.getByText('Diagnostic recorded.')).toBeVisible({ timeout: 30_000 });
+    const failures = await walletDb<{ stage: string; outcome: string; error_name: string }>(
+      `SELECT payload->>'stage' AS stage, payload->>'outcome' AS outcome, payload->>'errorName' AS error_name
+         FROM passkey_diagnostic WHERE wallet_account_id = $1 AND payload->>'stage' = 'Error'`,
+      [account!.wallet_account_id],
+    );
+    expect(failures).toEqual([{ stage: 'Error', outcome: 'failed', error_name: 'InternalServerError' }]);
+    const all = await walletDb<{ n: number }>(
+      `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1`,
+      [account!.wallet_account_id],
+    );
+    expect(all[0].n).toBe(2);
+
+    // Sent once: the next diagnostic carries no failure record.
+    await page.getByRole('button', { name: 'Record a diagnostic' }).click();
+    await expect
+      .poll(
+        async () =>
+          (
+            await walletDb<{ n: number }>(
+              `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1`,
+              [account!.wallet_account_id],
+            )
+          )[0].n,
+        { timeout: 30_000 },
+      )
+      .toBe(3);
+    const after = await walletDb<{ n: number }>(
+      `SELECT count(*)::int AS n FROM passkey_diagnostic WHERE wallet_account_id = $1 AND payload->>'stage' = 'Error'`,
+      [account!.wallet_account_id],
+    );
+    expect(after[0].n).toBe(1);
   });
 
   test('the recovery phrase is the seed of the wallet the passkey opens', async ({ page }) => {

@@ -371,6 +371,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-seed-exists': null,
   'wallet-seed-missing': null,
   'weak-password': null,
+  // ImportMnemonicError of the seed import (M-03, imported-seed/bip39), which the app does not offer yet.
+  'mnemonic-checksum': null,
+  'mnemonic-electrum': null,
+  'mnemonic-empty': null,
+  'mnemonic-unknown-word': null,
+  'mnemonic-word-count': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
