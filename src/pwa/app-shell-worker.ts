@@ -5,8 +5,9 @@
 // produced are kept once a page has loaded them. It never keeps an API answer, wallet data or any other response:
 // a request to another origin (the DFX API and wallet-api have hosts of their own), a request that is not GET, and
 // every same-origin path that is not one of these files, /v1/* included, is not answered by the worker at all, so
-// the browser sends it to the network as if there were no worker. A page is always loaded from the network first,
-// so the next start after a deploy runs the new version; the kept documents answer only when the network fails.
+// the browser sends it to the network as if there were no worker. A page and a public file of the shell are always
+// loaded from the network first, so the next start after a deploy runs the new version; their kept copies answer only
+// when the network fails. Content-hashed files never change, so a kept one answers first.
 //
 // Built with the switch off (stg.json and prd.json today), the worker keeps nothing, answers nothing, deletes the
 // caches below and unregisters itself, so turning the switch off also removes a worker an earlier build installed.
@@ -77,7 +78,9 @@ export function installAppShellWorker(scope: AppShellWorkerScope, manifest: Prec
   scope.addEventListener('activate', (event) => event.waitUntil(activate(scope, shellCache, staticPaths)));
   scope.addEventListener('fetch', (event) => {
     const route = routeOf(event.request, origin, staticPaths);
-    if (route === 'document') event.respondWith(networkFirst(scope, event.request, shellCache));
+    const path = new URL(event.request.url).pathname;
+    if (route === 'document') event.respondWith(networkFirst(scope, event.request, shellCache, shellDocumentFor(path)));
+    if (route === 'file') event.respondWith(networkFirst(scope, event.request, shellCache, path));
     if (route === 'static') event.respondWith(cacheFirst(scope, event, shellCache));
   });
 }
@@ -109,14 +112,18 @@ export function shellUrls(staticPaths: Set<string>): string[] {
   return [...SHELL_DOCUMENTS, ...entries.sort(), ...SHELL_FILES];
 }
 
-export type Route = 'document' | 'static' | 'network';
+export type Route = 'document' | 'file' | 'static' | 'network';
 
+// 'document' and 'file' (a public file of the shell) come from the network first and from the shell cache when the
+// network fails; 'static' (a content-hashed file of this build) comes from the cache first; 'network' is not answered.
 export function routeOf(request: Request, origin: string, staticPaths: Set<string>): Route {
   if (request.method !== 'GET') return 'network';
   const url = new URL(request.url);
   if (url.origin !== origin) return 'network';
   if (request.mode === 'navigate') return isAppPage(url.pathname) ? 'document' : 'network';
-  if (url.search === '' && staticPaths.has(url.pathname)) return 'static';
+  if (url.search !== '') return 'network';
+  if (SHELL_FILES.includes(url.pathname)) return 'file';
+  if (staticPaths.has(url.pathname)) return 'static';
   return 'network';
 }
 
@@ -156,9 +163,8 @@ export function isAssetResponse(response: Response): boolean {
 }
 
 function isCompleteResponse(response: Response): boolean {
-  return (
-    response.status === 200 && !response.redirected && response.type === 'basic' && contentType(response) !== ''
-  );
+  const complete = response.status === 200 && !response.redirected && response.type === 'basic';
+  return complete && contentType(response) !== '';
 }
 
 function contentType(response: Response): string {
@@ -183,12 +189,18 @@ async function activate(scope: AppShellWorkerScope, shellCache: string, staticPa
   await scope.clients.claim();
 }
 
-async function networkFirst(scope: AppShellWorkerScope, request: Request, shellCache: string): Promise<Response> {
+// The copy of the shell answers under the URL it was kept at (keptUrl) only when the network fails.
+async function networkFirst(
+  scope: AppShellWorkerScope,
+  request: Request,
+  shellCache: string,
+  keptUrl: string,
+): Promise<Response> {
   try {
     return await scope.fetch(request);
   } catch (error) {
     const cache = await scope.caches.open(shellCache);
-    const kept = await cache.match(shellDocumentFor(new URL(request.url).pathname));
+    const kept = await cache.match(keptUrl);
     if (kept) return kept;
     throw error;
   }

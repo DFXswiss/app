@@ -207,7 +207,8 @@ describe('installAppShellWorker with the switch on', () => {
     ['a file opened as a page', request('/version.json', { mode: 'navigate' })],
     ['a static file with a query', request(`${MAIN_JS}?v=1`)],
     ['a static file of no build', request('/static/js/999.00000000.chunk.js')],
-    ['a file outside /static/', request('/wallet-manifest.json')],
+    ['a file outside /static/ and the shell', request('/version.json')],
+    ['a public file of the shell with a query', request('/wallet-manifest.json?v=1')],
   ])('does not answer %s', (_case, req) => {
     const { listeners } = setup();
 
@@ -248,6 +249,42 @@ describe('installAppShellWorker with the switch on', () => {
     fetch.mockRejectedValue(offline);
 
     const { answer } = dispatchFetch(listeners.fetch, request('/wallet', { mode: 'navigate' }));
+
+    await expect(answer).rejects.toBe(offline);
+  });
+
+  it('answers a public file of the shell from the network first', async () => {
+    const { listeners, fetch } = setup();
+    const manifest = response('fresh', 'application/json');
+    fetch.mockResolvedValue(manifest);
+    const req = request('/wallet-manifest.json');
+
+    const { answer, waits } = dispatchFetch(listeners.fetch, req);
+
+    await expect(answer).resolves.toBe(manifest);
+    expect(fetch).toHaveBeenCalledWith(req);
+    expect(waits).toHaveLength(0);
+  });
+
+  it.each(SHELL_FILES)(
+    'answers the public file %s with the copy kept on install when the network fails',
+    async (path) => {
+      const { listeners, fetch, storage, shellCache } = setup();
+      await (await storage.open(shellCache)).put(`${ORIGIN}${path}`, response(`kept ${path}`, 'image/png'));
+      fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      const { answer } = dispatchFetch(listeners.fetch, request(path));
+
+      expect(((await answer) as unknown as FakeResponse).name).toBe(`kept ${path}`);
+    },
+  );
+
+  it('fails a public file like the network when no copy is kept', async () => {
+    const { listeners, fetch } = setup();
+    const offline = new TypeError('Failed to fetch');
+    fetch.mockRejectedValue(offline);
+
+    const { answer } = dispatchFetch(listeners.fetch, request('/icons/icon-192.png'));
 
     await expect(answer).rejects.toBe(offline);
   });
@@ -360,7 +397,12 @@ describe('buildStaticPaths and shellUrls', () => {
   });
 
   it('keeps the documents, the main script and style and the public files as the shell', () => {
-    expect(shellUrls(buildStaticPaths(MANIFEST, ORIGIN))).toEqual([...SHELL_DOCUMENTS, MAIN_CSS, MAIN_JS, ...SHELL_FILES]);
+    expect(shellUrls(buildStaticPaths(MANIFEST, ORIGIN))).toEqual([
+      ...SHELL_DOCUMENTS,
+      MAIN_CSS,
+      MAIN_JS,
+      ...SHELL_FILES,
+    ]);
     expect(shellUrls(new Set())).toEqual([...SHELL_DOCUMENTS, ...SHELL_FILES]);
   });
 });
@@ -372,6 +414,10 @@ describe('routeOf', () => {
     [request('/', { mode: 'navigate' }), 'document'],
     [request('/wallet/tx/abc', { mode: 'navigate' }), 'document'],
     [request(CHUNK), 'static'],
+    [request(`${CHUNK}?v=1`), 'network'],
+    [request('/manifest.json'), 'file'],
+    [request('/icons/apple-touch-icon.png'), 'file'],
+    [request('/manifest.json', { mode: 'navigate' }), 'network'],
     [request(CHUNK, { method: 'HEAD' }), 'network'],
     [request('/v1/auth'), 'network'],
     [request(`https://dev.api.dfx.swiss${CHUNK}`), 'network'],

@@ -3,9 +3,10 @@ import { isOwnCache } from './app-shell-worker';
 
 // The page side of the installable app, switched by pwaAppShell of the environment's feature file. With the switch
 // on, a top-level page of a production build registers the app-shell service worker (src/service-worker.ts) and an
-// iPhone or iPad keeps form fields from zooming in. With the switch off, a page registers nothing and changes
-// nothing; only a page that a worker of an earlier build still controls unregisters it and deletes its caches. The widget build never runs
-// this file, and a page in a frame (a partner site that embeds the app) leaves workers alone.
+// iPhone or iPad keeps form fields from zooming in. With the switch off, a page registers nothing and keeps its
+// viewport, and every start of a top-level page of a production build unregisters a worker an earlier build left and
+// deletes the caches it kept, whether that worker still controls the page or not. The widget build never runs this
+// file, and a page in a frame (a partner site that embeds the app) leaves workers alone.
 export const APP_SHELL_WORKER_URL = '/service-worker.js';
 
 export interface InstallableAppOptions {
@@ -28,8 +29,10 @@ export function registerAppShellWorker(enabled: boolean, win: Window): void {
   const container: ServiceWorkerContainer | undefined = win.navigator.serviceWorker;
   if (!container || win.self !== win.top) return;
 
+  // Not only when a worker controls the page: an old worker that controlled the previous start may have kept files
+  // again after that start unregistered it, and then no worker controls the next start.
   if (!enabled) {
-    if (container.controller) removeWorkers(container, win.caches);
+    removeWorkers(container, win.caches);
     return;
   }
 

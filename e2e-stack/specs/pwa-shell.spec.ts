@@ -21,8 +21,12 @@ async function openWallet(page: Page): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
 }
 
-/** Opens the wallet, waits for the worker the page registered, and opens the wallet again under it. */
-async function startUnderWorker(page: Page): Promise<void> {
+/**
+ * Opens the wallet, waits for the worker the page registered, and opens the wallet again under it. Returns a moment
+ * after the install and before the second start: the worker kept the shell before it, and no answer the browser got
+ * on the second start or later can carry a `Date` (whole seconds) before it.
+ */
+async function startUnderWorker(page: Page): Promise<number> {
   await ensurePasskeyPage();
   await installVirtualPasskey(page);
   await openWallet(page);
@@ -31,9 +35,22 @@ async function startUnderWorker(page: Page): Promise<void> {
       timeout: 20000,
     })
     .toBe(WORKER_URL);
+  await page.waitForTimeout(2000);
+  const installed = Date.now() - 1000;
   await page.reload();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBe(WORKER_URL);
+  return installed;
+}
+
+/** The `Date` of the copy of /wallet that the worker kept in its shell cache on install. */
+async function keptWalletDate(page: Page): Promise<string | null> {
+  return page.evaluate(async () => {
+    const shell = (await caches.keys()).find((name) => name.startsWith('dfx-app-shell-'));
+    if (!shell) return null;
+    const kept = await (await caches.open(shell)).match('/wallet');
+    return kept?.headers.get('date') ?? null;
+  });
 }
 
 async function keptUrls(page: Page): Promise<Record<string, string[]>> {
@@ -83,9 +100,13 @@ test.describe('Installable wallet', () => {
   // the document and the main script came from the worker, and the app replaced the static loader of index.html.
   test('the wallet starts offline from the kept shell and loads from the network again online', async ({ page }) => {
     test.setTimeout(120000);
-    await startUnderWorker(page);
-    // The kept document carries the Date of the install. Two seconds later, an answer of the network cannot carry a
-    // date more than a second before this moment, so the date tells the kept copy from a fresh one.
+    const installed = await startUnderWorker(page);
+    // The kept document carries the Date of the install, before `installed`; a copy of the second start that the HTTP
+    // cache may hold carries a later one. Two seconds later, an answer of the network cannot carry a date more than a
+    // second before `afterInstall`, so the date tells the kept copy from a fresh one.
+    const keptDate = await keptWalletDate(page);
+    expect(keptDate).not.toBeNull();
+    expect(Date.parse(keptDate as string)).toBeLessThan(installed);
     await page.waitForTimeout(2000);
     const afterInstall = Date.now() - 1000;
 
@@ -100,7 +121,8 @@ test.describe('Installable wallet', () => {
       const offline = await page.goto(WALLET_URL);
       expect(offline?.status()).toBe(200);
       expect(offline?.fromServiceWorker()).toBe(true);
-      expect(Date.parse(offline?.headers()['date'] ?? '')).toBeLessThan(afterInstall);
+      expect(offline?.headers()['date']).toBe(keptDate);
+      expect(Date.parse(offline?.headers()['date'] ?? '')).toBeLessThan(installed);
       expect(await offline?.text()).toContain('href="/wallet-manifest.json"');
       // The page itself has no network: a file the worker does not answer fails.
       expect(
@@ -124,7 +146,10 @@ test.describe('Installable wallet', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
 
-  test('an iPhone keeps form fields from zooming in, a desktop browser keeps its viewport', async ({ page, browser }) => {
+  test('an iPhone keeps form fields from zooming in, a desktop browser keeps its viewport', async ({
+    page,
+    browser,
+  }) => {
     test.setTimeout(120000);
     await ensurePasskeyPage();
     await installVirtualPasskey(page);

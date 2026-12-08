@@ -98,14 +98,22 @@ describe('startInstallableApp', () => {
     expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1, maximum-scale=1');
   });
 
-  it('changes nothing on iOS and registers nothing with the switch off', () => {
+  it('changes nothing on iOS and registers nothing with the switch off, only looks for workers to remove', () => {
     const { win, fake, viewport } = fakeWindow({ userAgent: IPHONE, platform: 'iPhone' });
 
     startInstallableApp({ enabled: false, production: true, win });
 
     expect(fake.navigator.serviceWorker?.register).not.toHaveBeenCalled();
-    expect(fake.navigator.serviceWorker?.getRegistrations).not.toHaveBeenCalled();
+    expect(fake.navigator.serviceWorker?.getRegistrations).toHaveBeenCalledTimes(1);
     expect(viewport.getAttribute('content')).toBe('width=device-width, initial-scale=1');
+  });
+
+  it('touches no worker outside a production build with the switch off', () => {
+    const { win, fake } = fakeWindow();
+
+    startInstallableApp({ enabled: false, production: false, win });
+
+    expect(fake.navigator.serviceWorker?.getRegistrations).not.toHaveBeenCalled();
   });
 });
 
@@ -158,14 +166,33 @@ describe('registerAppShellWorker', () => {
     expect(fake.addEventListener).not.toHaveBeenCalled();
   });
 
-  it('touches no registration with the switch off when no worker controls the page', () => {
+  it('deletes caches an old worker kept again with the switch off, also when no worker controls the page', async () => {
     const serviceWorker = container(null);
+    const storage = {
+      keys: jest.fn().mockResolvedValue(['dfx-app-static', 'another-cache']),
+      delete: jest.fn().mockResolvedValue(true),
+    };
+    const { win, fake } = fakeWindow({ serviceWorker });
+    (fake as unknown as { caches: unknown }).caches = storage;
+
+    registerAppShellWorker(false, win);
+    await flush();
+
+    expect(serviceWorker.register).not.toHaveBeenCalled();
+    expect(serviceWorker.getRegistrations).toHaveBeenCalledTimes(1);
+    expect(storage.delete.mock.calls).toEqual([['dfx-app-static']]);
+  });
+
+  it('unregisters a worker that no longer controls the page with the switch off', async () => {
+    const serviceWorker = container(null);
+    const registration = { unregister: jest.fn().mockResolvedValue(true) };
+    serviceWorker.getRegistrations.mockResolvedValue([registration]);
     const { win } = fakeWindow({ serviceWorker });
 
     registerAppShellWorker(false, win);
+    await flush();
 
-    expect(serviceWorker.register).not.toHaveBeenCalled();
-    expect(serviceWorker.getRegistrations).not.toHaveBeenCalled();
+    expect(registration.unregister).toHaveBeenCalledTimes(1);
   });
 
   it('unregisters the worker of an earlier build and deletes its caches with the switch off', async () => {

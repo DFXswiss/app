@@ -1821,6 +1821,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
   `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
   network behaves.
+- **`e2e-stack/specs/pwa-shell.spec.ts` starts offline only the login screen it loaded under the worker before.** The
+  worker keeps the main script and style on install and the other files of the build only once a page loads them
+  under it. A green run does not prove that a screen whose split file no page loaded under the worker opens offline;
+  it does not (see the Installable app section of CONTRIBUTING.md).
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs in Chromium only.** The iPhone case gives Chromium the user agent, screen
   and touch of an iPhone. A green run does not prove how Safari on iOS or iPadOS installs the wallet, keeps its worker
   or treats `maximum-scale=1`.

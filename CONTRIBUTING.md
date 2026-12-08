@@ -177,7 +177,8 @@ This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in th
 sets them), and point 5 for its two switches:
 the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
 `src/__tests__/service-notice-banner.test.tsx` tests both positions. With `pwaAppShell` off, a page registers no
-service worker and leaves the viewport as it is, and the worker that build serves removes its caches and itself; see
+service worker and leaves the viewport as it is, it and the worker that build serves remove the caches and a worker an
+earlier build left; see
 [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
 `src/__tests__/app-shell-worker.test.ts` test both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
@@ -586,9 +587,13 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   (the DFX API and wallet-api have hosts of their own), a request that is not `GET`, `/v1/*` and every other path go to
   the network as if there were no worker. An answer under `/static/` is kept only when it is a complete same-origin
   answer that is not HTML, so the app shell that answers a missing file is never kept as a script.
-- **Updates.** A page is always loaded from the network first; the kept `/` and `/wallet` answer only when the network
-  fails (an offline start: the app starts, and the wallet shows its data once wallet-api answers again). The next start
-  after a deploy therefore runs the new version. A new worker waits until no
+- **Updates.** A page and a public file of the shell (the manifests and the icons) are always loaded from the network
+  first; the kept `/` and `/wallet` and the kept public files answer only when the network fails (an offline start:
+  the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
+  kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
+  An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
+  split file no page loaded yet fails to open until the network is back. The next start
+  after a deploy runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
   when it is missing.
@@ -601,7 +606,9 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
 
 With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
 of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
-earlier build installed. A page that such a worker still controls unregisters it and deletes its caches as well.
+earlier build installed. Every start of a top-level page of that build also unregisters any worker of the app and
+deletes the caches above, whether a worker still controls the page or not: an old worker that still controls an open
+page can keep files again after it was unregistered, and the next start removes them.
 
 The worker and the wallet client rule: the worker is not a wallet file, no wallet file imports it or its
 registration, and it carries no wallet datum, because it never keeps or answers a request to wallet-api or the DFX
