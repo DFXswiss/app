@@ -45,8 +45,8 @@ export interface PartnerCustomer {
   transactionCount: number;
   // Referral commission from the customer's buys and sells, credited to the partner's referral credit.
   commissionEur: number;
-  // Bonus rewards from the customer's transactions.
-  bonusChf: number;
+  // Bonus rewards from the customer's transactions; absent when one of them has no CHF amount.
+  bonusChf?: number;
 }
 
 export interface PartnerCustomerList {
@@ -87,11 +87,12 @@ export interface PartnerCustomerDetail {
   commissions: PartnerCommission[];
 }
 
+// A sum is absent when one of the commissions it covers has no CHF amount.
 export interface PartnerCommissionSummary {
-  totalChf: number;
-  completeChf: number;
-  openChf: number;
-  failedChf: number;
+  totalChf?: number;
+  completeChf?: number;
+  openChf?: number;
+  failedChf?: number;
   openCreditEur: number;
   commissions: PartnerCommission[];
 }

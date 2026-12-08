@@ -230,6 +230,60 @@ describe('PartnerCustomerOverview', () => {
     expect(within(customerItem('0xlegacy')).getByText('Onboarding fee: Charged')).toBeInTheDocument();
   });
 
+  it('shows a commission sum the API leaves out as unknown and the other sums normally', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 0, customers: [] });
+    mockGetCommission.mockResolvedValue({ ...summary, totalChf: undefined, openChf: undefined });
+
+    renderOverview();
+
+    expect(await screen.findByText('CHF 103.12', { selector: 'dd' })).toBeInTheDocument();
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent(/^-$/);
+    expect(screen.getByText('Paid out', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^CHF 103\.12$/);
+    expect(screen.getByText('Open').nextElementSibling).toHaveTextContent(/^-$/);
+    expect(screen.getByText('Failed', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^CHF 0\.00$/);
+    expect(screen.getAllByText('-', { selector: 'dd' })).toHaveLength(2);
+    expect(screen.getByText('EUR 21.00')).toBeInTheDocument();
+  });
+
+  it('shows the bonus of a customer the API leaves out as unknown', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [{ ...none, bonusChf: undefined }] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xnone'));
+    expect(within(item).getByText('Buys: 0, commission: EUR 0.00, bonus: -')).toBeInTheDocument();
+  });
+
+  it('shows a fee assigned after an earlier fee was charged together with that earlier charge', async () => {
+    const reassigned: PartnerCustomer = {
+      ...assigned,
+      address: '0xreassigned',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.ASSIGNED,
+        amount: 800,
+        chargeCount: 1,
+        charges: [{ transactionId: 210, date: DATE, amount: 400 }],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 2, customers: [reassigned, assigned] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xreassigned'));
+    // The assigned fee B is not yet charged; the earlier fee A was, on its transaction.
+    expect(within(item).getByText('Onboarding fee: Assigned, not yet charged: CHF 800')).toBeInTheDocument();
+    expect(
+      within(item).getByText('Onboarding fee: Charged: CHF 400 on transaction 210 (01.12.2026)'),
+    ).toBeInTheDocument();
+    // One charge is no repeated charge.
+    expect(within(item).queryByText(/was charged/)).toBeNull();
+    // A fee assigned without any earlier charge shows no charge.
+    expect(within(customerItem('0xassigned')).queryByText(/Charged:/)).toBeNull();
+    expect(
+      within(customerItem('0xassigned')).getByText('Onboarding fee: Assigned, not yet charged: CHF 800'),
+    ).toBeInTheDocument();
+  });
+
   it('hands the address to the screen for setting and removing the fee, and offers neither while saving', async () => {
     mockGetCustomers.mockResolvedValue({ total: 1, customers: [assigned] });
 
