@@ -1058,7 +1058,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-desk.test.tsx`: fiat balance substitute.**
   `getFiatBalances` of the replaced wallet-api hook resolves fixed EUR and CHF balances, rejects with an error or with
-  the code `FIAT_BALANCES_DISABLED`, or stays pending, and the test sets the `fiatBalances` switch itself. A green run
+  403 `WalletFeatureDisabled`, or stays pending, and the test sets the `fiatBalances` switch itself. A green run
   proves that the desk asks only while the switch is on, shows the section, hides it for the switched-off code, keeps a
   failure in the section, reloads it and opens the order page after the replaced DFX sign-in; it does not prove what
   the real wallet-api answers, its sync, or a real DFX login.
@@ -1076,8 +1076,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   prove the DFX API's answer.
 - **`e2e/passkey-wallet-states.spec.ts`: fiat balance fixtures.**
   `GET /v1/wallet/fiat` answers hand-written balances in each state, a 500, or never; every other desk baseline
-  (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers 404
-  `FIAT_BALANCES_DISABLED`, so those baselines show no balance section. A green run does not prove a wallet-api answer.
+  (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers 403
+  `WalletFeatureDisabled`, so those baselines show no balance section. A green run does not prove a wallet-api answer.
 - **`e2e/fiat-balance.spec.ts`: offline order fixtures.**
   The session is an unsigned token and every API answer of `/fiat-balance` is a fixture. A green run does not prove a
   login, an order, a refusal of the DFX API or a payment.

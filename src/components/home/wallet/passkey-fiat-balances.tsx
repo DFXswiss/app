@@ -45,8 +45,9 @@ const STATE_NOTES: Record<Exclude<FiatBalanceState, 'ok'>, string> = {
   notSynced: 'Your balances are being loaded.',
 };
 
-// wallet-api answers 404 with this code while its own fiatBalances switch is off; the section then shows nothing.
-export const FIAT_BALANCES_DISABLED = 'FIAT_BALANCES_DISABLED';
+// wallet-api answers 403 with this code while its own fiatBalances switch is off (WalletFeatureGuard of
+// DFXswiss/wallet-api, like every switched-off feature); the section then shows nothing.
+export const WALLET_FEATURE_DISABLED = 'WalletFeatureDisabled';
 
 // undefined: still loading; 'failed': wallet-api did not answer with balances; 'off': wallet-api has them switched off.
 export type ShownFiatBalances = FiatBalances | 'failed' | 'off' | undefined;
@@ -65,7 +66,7 @@ export async function loadFiatBalances(api: object): Promise<FiatBalances | 'off
   try {
     answer = await reader.call(api);
   } catch (caught) {
-    if ((caught as { code?: unknown } | undefined)?.code === FIAT_BALANCES_DISABLED) return 'off';
+    if ((caught as { code?: unknown } | undefined)?.code === WALLET_FEATURE_DISABLED) return 'off';
     throw caught;
   }
   if (!Array.isArray((answer as Partial<FiatBalances> | null)?.balances)) {

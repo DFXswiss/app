@@ -271,9 +271,9 @@ export interface DeskRouteOptions {
 
 // wallet-api's answer while its fiatBalances switch is off.
 export const FIAT_BALANCES_OFF = {
-  statusCode: 404,
-  code: 'FIAT_BALANCES_DISABLED',
-  message: 'Fiat balances are not available.',
+  statusCode: 403,
+  code: 'WalletFeatureDisabled',
+  message: 'WalletFeatureDisabled',
 };
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
@@ -336,7 +336,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       if (options.fiat === 'fail') {
         return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
       }
-      return options.fiat ? fulfillJson(route, options.fiat) : fulfillJson(route, FIAT_BALANCES_OFF, 404);
+      return options.fiat ? fulfillJson(route, options.fiat) : fulfillJson(route, FIAT_BALANCES_OFF, 403);
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);

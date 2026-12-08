@@ -284,8 +284,8 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path.endsWith('/wallet/fiat')) {
       return fulfillJson(
         route,
-        { statusCode: 404, code: 'FIAT_BALANCES_DISABLED', message: 'Fiat balances are not available.' },
-        404,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' },
+        403,
       );
     }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);

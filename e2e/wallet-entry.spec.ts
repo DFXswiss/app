@@ -44,9 +44,9 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     // wallet-api with its fiatBalances switch off: the desk shows no balance section in these baselines.
     if (request.method() === 'GET' && path === '/v1/wallet/fiat') {
       return route.fulfill({
-        status: 404,
+        status: 403,
         contentType: 'application/json',
-        body: JSON.stringify({ statusCode: 404, code: 'FIAT_BALANCES_DISABLED', message: 'Not available' }),
+        body: JSON.stringify({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
       });
     }
     if (request.method() === 'GET' && path === '/v1/fiat') {

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyFiatBalances, {
-  FIAT_BALANCES_DISABLED,
+  WALLET_FEATURE_DISABLED,
   fiatOrderPath,
   loadFiatBalances,
   type FiatBalances,
@@ -115,7 +115,7 @@ describe('loadFiatBalances', () => {
   });
 
   it('reads the switched-off code as off', async () => {
-    const off = Object.assign(new Error('Not Found'), { statusCode: 404, code: FIAT_BALANCES_DISABLED });
+    const off = Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403, code: WALLET_FEATURE_DISABLED });
 
     await expect(loadFiatBalances({ getFiatBalances: () => Promise.reject(off) })).resolves.toBe('off');
   });

@@ -346,7 +346,7 @@ describe('PasskeyDesk', () => {
     }));
     // wallet-api has the fiat balances switched off unless a case says otherwise, so the section stays away.
     mockGetFiatBalances.mockReset();
-    mockGetFiatBalances.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 'FIAT_BALANCES_DISABLED' }));
+    mockGetFiatBalances.mockRejectedValue(Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403, code: 'WalletFeatureDisabled' }));
     FeatureFlags.fiatBalances = SHIPPED_FIAT_BALANCES;
     mockGetBalanceHistory.mockReset();
     mockGetBalanceHistory.mockImplementation(balanceHistory);
