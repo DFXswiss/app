@@ -26,7 +26,13 @@ import {
   registerWallet,
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
-import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  walletAccountOfCredential,
+  walletDb,
+} from './fixtures/wallet-api';
 
 const WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 
@@ -63,7 +69,12 @@ const live = (rows: SessionRow[]): SessionRow[] => rows.filter((row) => row.revo
 
 /** Waits until the account has exactly `count` live sessions (the app ends a session without waiting for it). */
 async function waitForLiveSessions(accountId: string, count: number): Promise<SessionRow[]> {
-  return waitFor(`${count} live wallet-api session(s)`, () => sessionsOf(accountId), (rows) => live(rows).length === count, 30_000);
+  return waitFor(
+    `${count} live wallet-api session(s)`,
+    () => sessionsOf(accountId),
+    (rows) => live(rows).length === count,
+    30_000,
+  );
 }
 
 /** The account the device's only passkey opens. */
@@ -119,7 +130,10 @@ test.describe('Passkey wallet lock and sign-out with wallet-api (M-07)', () => {
   test.afterEach(async ({ context }, testInfo) => {
     if (testInfo.status === testInfo.expectedStatus) return;
     for (const [index, open] of context.pages().entries()) {
-      const text = await open.locator('body').innerText().catch(() => '(closed)');
+      const text = await open
+        .locator('body')
+        .innerText()
+        .catch(() => '(closed)');
       console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
     }
   });
