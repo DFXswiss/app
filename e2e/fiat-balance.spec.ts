@@ -174,7 +174,7 @@ test.describe('Fiat balance orders', () => {
 
   test('buys a partial amount from the balance', async ({ page }) => {
     const unexpected = await open(page, 'buy', 'EUR');
-    await page.getByLabel('Asset').selectOption(String(BTC.id));
+    await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC.id));
     await page.getByLabel('Amount in EUR').fill('250');
     await expect(page.getByRole('button', { name: 'Buy', exact: true })).toBeEnabled();
     await shot(page, 'fiat-balance-buy.png');
@@ -186,7 +186,7 @@ test.describe('Fiat balance orders', () => {
 
   test('sells into the balance and shows the payment', async ({ page }) => {
     const unexpected = await open(page, 'sell', 'CHF');
-    await page.getByLabel('Asset').selectOption(String(BTC.id));
+    await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC.id));
     await page.getByLabel('Amount of the asset').fill('0.001');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'fiat-balance-sell.png');

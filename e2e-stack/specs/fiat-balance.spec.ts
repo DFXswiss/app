@@ -67,7 +67,7 @@ test.describe('Fiat balance orders', () => {
     const user = await verifiedUser('fiat-buy-empty');
     await gotoWithSession(page, '/fiat-balance?action=buy&currency=CHF', user.jwt);
 
-    const asset = page.getByLabel('Asset');
+    const asset = page.getByLabel('Asset', { exact: true });
     await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });
     await asset.selectOption({ index: 1 });
     await page.getByLabel('Amount in CHF').fill('25');
@@ -98,7 +98,7 @@ test.describe('Fiat balance orders', () => {
     const user = await verifiedUser('fiat-sell');
     await gotoWithSession(page, '/fiat-balance?action=sell&currency=EUR', user.jwt);
 
-    const asset = page.getByLabel('Asset');
+    const asset = page.getByLabel('Asset', { exact: true });
     await expect(asset.locator('option')).not.toHaveCount(1, { timeout: 15000 });
     await asset.selectOption({ index: 1 });
     await page.getByLabel('Amount of the asset').fill('0.1');

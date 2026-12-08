@@ -7,7 +7,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -154,7 +154,7 @@ function Row({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <div className="flex justify-between gap-4 border-b border-dfxGray-400 py-2 last:border-b-0">
       <span className="text-dfxGray-800">{label}</span>
-      <span className="break-all text-right font-semibold text-dfxBlue-800">{value}</span>
+      <span className="text-right font-semibold text-dfxBlue-800 [overflow-wrap:anywhere]">{value}</span>
     </div>
   );
 }
@@ -231,17 +231,58 @@ function AmountField({
   value: string;
   onChange: (value: string) => void;
 }): JSX.Element {
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-dfxBlue-800">
-      <span className="font-semibold">{label}</span>
+    <div className="flex flex-col gap-1 text-dfxBlue-800">
+      <label htmlFor={id} className="font-semibold">
+        {label}
+      </label>
       <input
+        id={id}
         className="rounded-md border border-dfxGray-500 px-3 py-2"
         inputMode="decimal"
         autoComplete="off"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-    </label>
+    </div>
+  );
+}
+
+// A labelled native select: the label names the field alone, not its options.
+function SelectField({
+  label,
+  placeholder,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1 text-dfxBlue-800">
+      <label htmlFor={id} className="font-semibold">
+        {label}
+      </label>
+      <select
+        id={id}
+        className="rounded-md border border-dfxGray-500 bg-white px-3 py-2"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">{placeholder}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -256,21 +297,13 @@ function AssetField({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   return (
-    <label className="flex flex-col gap-1 text-dfxBlue-800">
-      <span className="font-semibold">{translate(SCREEN, 'Asset')}</span>
-      <select
-        className="rounded-md border border-dfxGray-500 bg-white px-3 py-2"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">{translate(SCREEN, 'Choose an asset')}</option>
-        {assets.map((asset) => (
-          <option key={asset.id} value={String(asset.id)}>
-            {asset.name} ({asset.blockchain})
-          </option>
-        ))}
-      </select>
-    </label>
+    <SelectField
+      label={translate(SCREEN, 'Asset')}
+      placeholder={translate(SCREEN, 'Choose an asset')}
+      options={assets.map((asset) => ({ value: String(asset.id), label: `${asset.name} (${asset.blockchain})` }))}
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 
@@ -450,21 +483,16 @@ function PayoutPanel({ currency }: PanelProps): JSX.Element {
       {accounts.length === 0 ? (
         <ErrorHint message={translate(SCREEN, 'Add your own bank account first.')} />
       ) : (
-        <label className="flex flex-col gap-1 text-dfxBlue-800">
-          <span className="font-semibold">{translate(SCREEN, 'Bank account')}</span>
-          <select
-            className="rounded-md border border-dfxGray-500 bg-white px-3 py-2"
-            value={accountId}
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="">{translate(SCREEN, 'Choose a bank account')}</option>
-            {accounts.map((account) => (
-              <option key={account.id} value={String(account.id)}>
-                {account.label ? `${account.label} – ${account.iban}` : account.iban}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          label={translate(SCREEN, 'Bank account')}
+          placeholder={translate(SCREEN, 'Choose a bank account')}
+          options={accounts.map((account) => ({
+            value: String(account.id),
+            label: account.label ? `${account.label} – ${account.iban}` : account.iban,
+          }))}
+          value={accountId}
+          onChange={setAccountId}
+        />
       )}
       <AmountField
         label={translate(SCREEN, 'Amount in {{currency}}', { currency })}
