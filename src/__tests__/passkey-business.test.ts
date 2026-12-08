@@ -1,0 +1,231 @@
+import {
+  assetSymbol,
+  businessHistoryClient,
+  businessRefusal,
+  businessRow,
+  fiatLegsText,
+  fileName,
+  formatTime,
+  legsText,
+  receiptLanguage,
+  saveFile,
+  signedAmount,
+  type BusinessEntry,
+} from '../components/home/wallet/passkey-business';
+
+const t = (key: string) => `t:${key}`;
+const TIME = '2026-12-01T10:30:00.000Z';
+const shown = (iso: string) => new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+
+function entry(patch: Partial<BusinessEntry> = {}): BusinessEntry {
+  return {
+    id: 'h1',
+    kind: 'swap',
+    state: 'completed',
+    time: TIME,
+    legs: [
+      { assetId: 'bitcoin:BTC', amount: '1', direction: 'out' },
+      { assetId: 'ethereum:ETH', amount: '22', direction: 'in' },
+    ],
+    fiatLegs: [],
+    chainTxIds: [],
+    dfxReference: null,
+    ...patch,
+  };
+}
+
+describe('businessHistoryClient', () => {
+  const calls = {
+    getHistory: jest.fn(),
+    getHistoryEntry: jest.fn(),
+    getHistoryReceipt: jest.fn(),
+    getCoinTrackingExport: jest.fn(),
+  };
+
+  it('takes a client that offers every call', () => {
+    expect(businessHistoryClient(calls)).toBe(calls);
+  });
+
+  it('refuses a client that lacks a call, and no client', () => {
+    expect(businessHistoryClient({ ...calls, getCoinTrackingExport: undefined })).toBeUndefined();
+    expect(businessHistoryClient({ getConfig: jest.fn() })).toBeUndefined();
+    expect(businessHistoryClient(undefined)).toBeUndefined();
+  });
+});
+
+describe('businessRefusal', () => {
+  it.each(['feature_disabled', 'not_found', 'not_completed', 'rate_unavailable', 'invalid_range'])(
+    'reads the documented code %s',
+    (code) => {
+      expect(businessRefusal({ statusCode: 400, code })).toBe(code);
+    },
+  );
+
+  it('reads nothing else', () => {
+    expect(businessRefusal({ code: 'other' })).toBeUndefined();
+    expect(businessRefusal(new Error('x'))).toBeUndefined();
+    expect(businessRefusal('not_found')).toBeUndefined();
+    expect(businessRefusal(null)).toBeUndefined();
+  });
+});
+
+describe('amount texts', () => {
+  it('names the asset by its symbol', () => {
+    expect(assetSymbol('bitcoin:BTC')).toBe('BTC');
+    expect(assetSymbol('BTC')).toBe('BTC');
+  });
+
+  it('signs an amount by its direction', () => {
+    expect(signedAmount('1', 'in', 'BTC')).toBe('+1 BTC');
+    expect(signedAmount('1', 'out', 'CHF')).toBe('−1 CHF');
+  });
+
+  it('joins the legs in the order wallet-api gave them', () => {
+    expect(legsText(entry().legs)).toBe('−1 BTC / +22 ETH');
+    expect(legsText(undefined)).toBe('');
+    expect(fiatLegsText([{ currency: 'CHF', amount: '100', direction: 'out' }])).toBe('−100 CHF');
+    expect(fiatLegsText(undefined)).toBe('');
+  });
+
+  it('formats a time and leaves out a missing or broken one', () => {
+    expect(formatTime(TIME, 'en-US')).toBe(shown(TIME));
+    expect(formatTime(undefined, 'en-US')).toBeUndefined();
+    expect(formatTime('not a time', 'en-US')).toBeUndefined();
+  });
+});
+
+describe('businessRow', () => {
+  it('shows a swap as one completed row with both legs', () => {
+    expect(businessRow(entry(), t, 'en-US')).toEqual({
+      txid: 'h1',
+      type: 'swap',
+      title: 't:Swapped',
+      date: shown(TIME),
+      amount: '−1 BTC / +22 ETH',
+      direction: 'out',
+      fiatValue: '',
+      pending: false,
+      pendingLabel: 'Completed',
+    });
+  });
+
+  it('shows a pending buy with its fiat leg under the crypto leg', () => {
+    const row = businessRow(
+      entry({
+        kind: 'buy',
+        state: 'pending',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.01', direction: 'in' }],
+        fiatLegs: [{ currency: 'CHF', amount: '1000', direction: 'out' }],
+      }),
+      t,
+      'en-US',
+    );
+    expect(row).toMatchObject({
+      type: 'buy',
+      title: 't:Bought',
+      amount: '+0.01 BTC',
+      direction: 'in',
+      fiatValue: '−1000 CHF',
+      pending: true,
+      pendingLabel: 'Pending',
+    });
+  });
+
+  it('shows an unassigned bank deposit by its fiat amount, and an entry without lists', () => {
+    const deposit = businessRow(
+      entry({
+        kind: 'deposit',
+        state: 'unassigned',
+        legs: [],
+        fiatLegs: [{ currency: 'EUR', amount: '50', direction: 'in' }],
+      }),
+      t,
+      'en-US',
+    );
+    expect(deposit).toMatchObject({
+      type: 'receive',
+      title: 't:Unassigned bank deposit',
+      amount: '+50 EUR',
+      direction: 'in',
+      fiatValue: '',
+      pendingLabel: 'Not yet assigned',
+    });
+    const bare = businessRow({ id: 'h2', kind: 'referral', state: 'failed', time: 'broken' }, t, 'en-US');
+    expect(bare).toMatchObject({ type: 'receive', title: 't:Referral reward', date: '', amount: '', fiatValue: '' });
+  });
+
+  it.each([
+    ['sell', 'sell', 't:Sold'],
+    ['payout', 'send', 't:Bank payout'],
+    ['send', 'send', 't:Sent'],
+    ['receive', 'receive', 't:Received'],
+    ['self', 'send', 't:Sent to yourself'],
+  ] as const)('shows a %s with its icon and title', (kind, type, title) => {
+    expect(businessRow(entry({ kind }), t, 'en-US')).toMatchObject({ type, title });
+  });
+});
+
+describe('receiptLanguage', () => {
+  it('takes the app language when the receipt has it, else English', () => {
+    expect(receiptLanguage('DE')).toBe('de');
+    expect(receiptLanguage('fr')).toBe('fr');
+    expect(receiptLanguage('IT')).toBe('it');
+    expect(receiptLanguage('ES')).toBe('en');
+    expect(receiptLanguage(undefined)).toBe('en');
+  });
+});
+
+describe('fileName', () => {
+  const data = new Blob(['x']);
+
+  it('takes the name wallet-api sends', () => {
+    expect(
+      fileName({ data, headers: { 'Content-Disposition': 'attachment; filename="receipt-1.pdf"' } }, 'f.pdf'),
+    ).toBe('receipt-1.pdf');
+    expect(fileName({ data, headers: { 'content-disposition': 'attachment; filename=plain.csv' } }, 'f.csv')).toBe(
+      'plain.csv',
+    );
+  });
+
+  it('uses its own name without one', () => {
+    expect(fileName({ data, headers: { 'content-disposition': 'inline' } }, 'f.pdf')).toBe('f.pdf');
+    expect(fileName({ data, headers: {} }, 'f.pdf')).toBe('f.pdf');
+    expect(fileName({ data }, 'f.pdf')).toBe('f.pdf');
+  });
+});
+
+describe('saveFile', () => {
+  const urlApi = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+  const original = { create: urlApi.createObjectURL, revoke: urlApi.revokeObjectURL };
+
+  afterEach(() => {
+    urlApi.createObjectURL = original.create;
+    urlApi.revokeObjectURL = original.revoke;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('downloads the blob through a blob: link and frees it again', () => {
+    jest.useFakeTimers();
+    const create = jest.fn(() => 'blob:http://localhost/1');
+    const revoke = jest.fn();
+    urlApi.createObjectURL = create;
+    urlApi.revokeObjectURL = revoke;
+    const clicked: HTMLAnchorElement[] = [];
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this);
+    });
+    const data = new Blob(['%PDF']);
+
+    saveFile({ data }, 'receipt.pdf');
+
+    expect(create).toHaveBeenCalledWith(data);
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].href).toBe('blob:http://localhost/1');
+    expect(clicked[0].download).toBe('receipt.pdf');
+    expect(clicked[0].isConnected).toBe(false);
+    expect(revoke).not.toHaveBeenCalled();
+    jest.runAllTimers();
+    expect(revoke).toHaveBeenCalledWith('blob:http://localhost/1');
+  });
+});

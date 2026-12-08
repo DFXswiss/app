@@ -1,0 +1,256 @@
+import type { PasskeyTx } from './passkey-wallet-history';
+import type { WalletCurrency } from './passkey-price';
+
+// The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
+// GET wallet/history/:id) with its receipts and the CoinTracking export (DFXswiss/wallet-api#97).
+// wallet-api merges buys, sells, swaps, bank deposits and payouts with their chain transactions and
+// answers every value shown here; the app only renders the answer and sends the user's choice.
+
+export type BusinessKind = 'buy' | 'sell' | 'swap' | 'deposit' | 'payout' | 'send' | 'receive' | 'self' | 'referral';
+export type BusinessState = 'pending' | 'processing' | 'completed' | 'failed' | 'returned' | 'unassigned';
+export type BusinessDirection = 'in' | 'out';
+
+export interface BusinessLeg {
+  // '<network id>:<symbol>', for example 'bitcoin:BTC'.
+  assetId: string;
+  // Positive decimal string; the direction carries the sign.
+  amount: string;
+  direction: BusinessDirection;
+}
+
+export interface BusinessFiatLeg {
+  currency: string;
+  amount: string;
+  direction: BusinessDirection;
+}
+
+export interface BusinessChainRef {
+  networkId: string;
+  txId: string;
+}
+
+export interface BusinessEntry {
+  id: string;
+  kind: BusinessKind;
+  state: BusinessState;
+  time: string;
+  // wallet-api may leave a list out; the app reads a missing list as empty.
+  legs?: BusinessLeg[];
+  fiatLegs?: BusinessFiatLeg[];
+  chainTxIds?: BusinessChainRef[];
+  dfxReference?: string | null;
+}
+
+export interface BusinessHistoryPage {
+  entries: BusinessEntry[];
+  nextCursor?: string | null;
+}
+
+export interface BusinessFee {
+  kind: 'network' | 'dfx' | 'bank';
+  assetId?: string;
+  currency?: string;
+  amount: string;
+}
+
+export interface BusinessRate {
+  from: string;
+  to: string;
+  rate: string | number;
+}
+
+export interface BusinessChainTransaction {
+  networkId: string;
+  txId: string;
+  direction: BusinessDirection;
+  amount: string;
+  assetId: string;
+  blockTime?: string;
+}
+
+export interface BusinessDetail extends BusinessEntry {
+  fees?: BusinessFee[];
+  rates?: BusinessRate[];
+  paymentMethod?: 'bank' | 'card' | 'instant' | 'crypto' | null;
+  times?: { created?: string; updated?: string; completed?: string };
+  chainTransactions?: BusinessChainTransaction[];
+}
+
+export type ReceiptLanguage = 'de' | 'en' | 'fr' | 'it';
+
+// A file answer of the wallet-api client (CustomFile of @dfx.swiss/core).
+export interface BusinessFile {
+  data: Blob;
+  headers?: Record<string, string>;
+}
+
+// The calls this screen needs from useWalletApi. @dfx.swiss/react does not offer them yet; the pull
+// request names them as the package work it waits for. Until the package has all four, the history
+// says it is not available, the same as while wallet-api keeps the switch off.
+export interface BusinessHistoryClient {
+  getHistory: (query: { limit?: number; cursor?: string }) => Promise<BusinessHistoryPage>;
+  getHistoryEntry: (id: string) => Promise<BusinessDetail>;
+  getHistoryReceipt: (
+    id: string,
+    query: { currency: WalletCurrency; language: ReceiptLanguage },
+  ) => Promise<BusinessFile>;
+  getCoinTrackingExport: (query: { from?: string; to?: string }) => Promise<BusinessFile>;
+}
+
+const CLIENT_CALLS: (keyof BusinessHistoryClient)[] = [
+  'getHistory',
+  'getHistoryEntry',
+  'getHistoryReceipt',
+  'getCoinTrackingExport',
+];
+
+export function businessHistoryClient(api: object | undefined): BusinessHistoryClient | undefined {
+  if (!api) return undefined;
+  const calls = api as Partial<Record<keyof BusinessHistoryClient, unknown>>;
+  return CLIENT_CALLS.every((call) => typeof calls[call] === 'function') ? (api as BusinessHistoryClient) : undefined;
+}
+
+export const HISTORY_PAGE_SIZE = 20;
+
+// wallet-api's documented refusals of these routes, by their code.
+export type BusinessRefusal = 'feature_disabled' | 'not_found' | 'not_completed' | 'rate_unavailable' | 'invalid_range';
+
+const REFUSALS: BusinessRefusal[] = [
+  'feature_disabled',
+  'not_found',
+  'not_completed',
+  'rate_unavailable',
+  'invalid_range',
+];
+
+export function businessRefusal(error: unknown): BusinessRefusal | undefined {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  return REFUSALS.find((refusal) => refusal === code);
+}
+
+export const RECEIPT_ERRORS: Record<'not_completed' | 'rate_unavailable' | 'other', string> = {
+  not_completed: 'A receipt is available once the transaction is completed.',
+  rate_unavailable: 'No exchange rate is stored for this receipt yet. Try again later.',
+  other: 'The receipt could not be downloaded. Try again.',
+};
+
+export const BUSINESS_TITLES: Record<BusinessKind, string> = {
+  buy: 'Bought',
+  sell: 'Sold',
+  swap: 'Swapped',
+  deposit: 'Bank deposit',
+  payout: 'Bank payout',
+  send: 'Sent',
+  receive: 'Received',
+  self: 'Sent to yourself',
+  referral: 'Referral reward',
+};
+
+export const BUSINESS_STATES: Record<BusinessState, string> = {
+  pending: 'Pending',
+  processing: 'Processing',
+  completed: 'Completed',
+  failed: 'Failed',
+  returned: 'Returned',
+  unassigned: 'Not yet assigned',
+};
+
+export const PAYMENT_METHODS: Record<NonNullable<BusinessDetail['paymentMethod']>, string> = {
+  bank: 'Bank transfer',
+  card: 'Card',
+  instant: 'Instant bank transfer',
+  crypto: 'Crypto',
+};
+
+export const FEE_KINDS: Record<BusinessFee['kind'], string> = {
+  network: 'Network fee',
+  dfx: 'DFX fee',
+  bank: 'Bank fee',
+};
+
+const ICONS: Record<BusinessKind, PasskeyTx['type']> = {
+  buy: 'buy',
+  sell: 'sell',
+  swap: 'swap',
+  deposit: 'receive',
+  payout: 'send',
+  send: 'send',
+  receive: 'receive',
+  self: 'send',
+  referral: 'receive',
+};
+
+// The symbol of an asset id ('bitcoin:BTC' -> 'BTC'); an id without a network is shown as it is.
+export function assetSymbol(assetId: string): string {
+  const index = assetId.lastIndexOf(':');
+  return index < 0 ? assetId : assetId.slice(index + 1);
+}
+
+export function signedAmount(amount: string, direction: BusinessDirection, unit: string): string {
+  return `${direction === 'in' ? '+' : '−'}${amount} ${unit}`;
+}
+
+// "−1 BTC / +22 ETH": the legs in the order wallet-api gave them.
+export function legsText(legs: BusinessLeg[] | undefined): string {
+  return (legs ?? []).map((leg) => signedAmount(leg.amount, leg.direction, assetSymbol(leg.assetId))).join(' / ');
+}
+
+export function fiatLegsText(legs: BusinessFiatLeg[] | undefined): string {
+  return (legs ?? []).map((leg) => signedAmount(leg.amount, leg.direction, leg.currency)).join(' / ');
+}
+
+export function formatTime(iso: string | undefined, locale: string): string | undefined {
+  if (!iso) return undefined;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? undefined
+    : date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// One row of the history list. The row's key is the wallet-api entry id; it opens /wallet/tx/:id.
+export function businessRow(entry: BusinessEntry, t: Translate, locale: string): PasskeyTx {
+  const legs = entry.legs ?? [];
+  const crypto = legsText(legs);
+  const fiat = fiatLegsText(entry.fiatLegs);
+  // The shown amount is the crypto legs, or the fiat legs of an entry without crypto; it is green when all come in.
+  const shown: { direction: BusinessDirection }[] = legs.length > 0 ? legs : (entry.fiatLegs ?? []);
+  const incoming = shown.length > 0 && shown.every((leg) => leg.direction === 'in');
+  return {
+    txid: entry.id,
+    type: ICONS[entry.kind],
+    title: t(entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[entry.kind]),
+    date: formatTime(entry.time, locale) ?? '',
+    amount: crypto || fiat,
+    direction: incoming ? 'in' : 'out',
+    fiatValue: crypto ? fiat : '',
+    pending: entry.state !== 'completed',
+    pendingLabel: BUSINESS_STATES[entry.state],
+  };
+}
+
+export function receiptLanguage(symbol: string | undefined): ReceiptLanguage {
+  const value = symbol?.toLowerCase();
+  return value === 'de' || value === 'fr' || value === 'it' ? value : 'en';
+}
+
+// The file name wallet-api sends (Content-Disposition), else one of our own.
+export function fileName(file: BusinessFile, fallback: string): string {
+  const header = Object.entries(file.headers ?? {}).find(([name]) => name.toLowerCase() === 'content-disposition')?.[1];
+  const match = header && /filename="?([^";]+)"?/i.exec(header);
+  return match ? match[1] : fallback;
+}
+
+// Saves a file wallet-api answered on this device: a blob: link the browser downloads, no request.
+export function saveFile(file: BusinessFile, name: string): void {
+  const url = URL.createObjectURL(file.data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}

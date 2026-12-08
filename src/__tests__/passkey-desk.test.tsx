@@ -429,6 +429,28 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/t1');
   });
 
+  it('shows the merged business history when it is available and opens an entry by its history id', async () => {
+    window.__dfxHandbookBusinessHistory = {
+      getHistory: jest.fn().mockResolvedValue({
+        entries: [{ id: 'h7', kind: 'buy', state: 'completed', time: '2026-12-01T10:30:00.000Z', legs: [] }],
+        nextCursor: null,
+      }),
+      getHistoryEntry: jest.fn(),
+      getHistoryReceipt: jest.fn(),
+      getCoinTrackingExport: jest.fn(),
+    };
+    try {
+      open();
+      await renderDesk();
+      mockNavigate.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /Bought/ }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/h7');
+      expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
+    } finally {
+      delete window.__dfxHandbookBusinessHistory;
+    }
+  });
+
   it('keeps the keyless handbook history static', async () => {
     open();
     await renderDesk({

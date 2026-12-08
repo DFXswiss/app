@@ -1,0 +1,303 @@
+import { useEffect, useRef, useState } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  assetSymbol,
+  BUSINESS_STATES,
+  BUSINESS_TITLES,
+  businessRefusal,
+  FEE_KINDS,
+  fiatLegsText,
+  fileName,
+  formatTime,
+  legsText,
+  PAYMENT_METHODS,
+  RECEIPT_ERRORS,
+  receiptLanguage,
+  saveFile,
+  signedAmount,
+  type BusinessDetail,
+  type BusinessHistoryClient,
+} from './passkey-business';
+import { useBusinessClient } from './passkey-business-history';
+import { readWalletCurrency } from './passkey-price';
+
+export const ENTRY_NOT_FOUND = 'Transaction not found';
+export const ENTRY_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
+export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
+
+type View =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'missing' }
+  | { status: 'unavailable' }
+  | { status: 'found'; entry: BusinessDetail };
+
+interface Fact {
+  label: string;
+  value: string;
+  pending?: boolean;
+}
+
+// One entry of the merged history (GET wallet/history/:id): amounts, times, status, fees, rates, the
+// payment method and the chain transactions, as wallet-api answers them, with its PDF receipt.
+// Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`.
+export default function PasskeyBusinessDetail({
+  id,
+  onBack,
+  fallback,
+}: {
+  id: string;
+  onBack: () => void;
+  fallback: JSX.Element;
+}): JSX.Element {
+  const { translate, locale, language } = useSettingsContext();
+  const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  const { client, token } = useBusinessClient();
+  const clientRef = useRef(client);
+  clientRef.current = client;
+  const available = client !== undefined;
+  const [view, setView] = useState<View>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [receipt, setReceipt] = useState<'idle' | 'busy'>('idle');
+  const [receiptError, setReceiptError] = useState<string>();
+  const [copied, setCopied] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const api = clientRef.current;
+    if (!api) return;
+    // A new session, entry or attempt re-runs this effect, which cancels the answer of the old one.
+    let cancelled = false;
+    setView({ status: 'loading' });
+    api
+      .getHistoryEntry(id)
+      .then((entry) => {
+        if (!cancelled) setView({ status: 'found', entry });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const refusal = businessRefusal(error);
+        setView({
+          status: refusal === 'not_found' ? 'missing' : refusal === 'feature_disabled' ? 'unavailable' : 'error',
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, available, id, attempt]);
+
+  // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
+  useEffect(() => {
+    if (view.status !== 'loading') heading.current?.focus();
+  }, [view.status]);
+
+  async function downloadReceipt(entry: BusinessDetail): Promise<void> {
+    // A found entry came through this client; the page shows nothing to download without one.
+    const api = clientRef.current as BusinessHistoryClient;
+    setReceipt('busy');
+    setReceiptError(undefined);
+    try {
+      const file = await api.getHistoryReceipt(entry.id, {
+        currency: readWalletCurrency(),
+        language: receiptLanguage(language?.symbol),
+      });
+      saveFile(file, fileName(file, `dfx-receipt-${entry.id}.pdf`));
+    } catch (error) {
+      const refusal = businessRefusal(error);
+      setReceiptError(
+        RECEIPT_ERRORS[refusal === 'not_completed' || refusal === 'rate_unavailable' ? refusal : 'other'],
+      );
+    } finally {
+      setReceipt('idle');
+    }
+  }
+
+  async function copy(value: string): Promise<void> {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(value);
+      setCopied('Transaction ID copied');
+    } catch {
+      setCopied('Clipboard is not available.');
+    }
+  }
+
+  if (!available || view.status === 'unavailable') return fallback;
+
+  const button =
+    'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  const title =
+    view.status === 'found'
+      ? t(view.entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[view.entry.kind])
+      : view.status === 'missing'
+        ? t(ENTRY_NOT_FOUND)
+        : t('Transaction');
+
+  return (
+    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+      <div className="flex items-center gap-2 pt-2">
+        <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
+          <span aria-hidden="true">←</span>
+          {t('Back')}
+        </button>
+      </div>
+      <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
+        {title}
+      </h1>
+      {view.status === 'loading' && (
+        <p role="status" className="py-5 text-dfxGray-700">
+          {t('Loading transaction…')}
+        </p>
+      )}
+      {view.status === 'error' && (
+        <div className="py-5 text-dfxRed-150">
+          <p role="alert">{t(ENTRY_LOAD_ERROR)}</p>
+          <button type="button" className={`${button} -ml-4 underline`} onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      )}
+      {view.status === 'missing' && (
+        <div className="py-5">
+          <p className="text-dfxGray-700">{t(ENTRY_NOT_FOUND_BODY)}</p>
+          <button type="button" className={`${button} mt-4 w-full border border-dfxGray-500`} onClick={onBack}>
+            {t('Back to wallet')}
+          </button>
+        </div>
+      )}
+      {view.status === 'found' && (
+        <EntryFacts
+          entry={view.entry}
+          locale={locale}
+          t={t}
+          button={button}
+          copied={copied}
+          onCopy={(value) => void copy(value)}
+          receiptBusy={receipt === 'busy'}
+          receiptError={receiptError}
+          onReceipt={() => void downloadReceipt(view.entry)}
+        />
+      )}
+    </main>
+  );
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+function EntryFacts({
+  entry,
+  locale,
+  t,
+  button,
+  copied,
+  onCopy,
+  receiptBusy,
+  receiptError,
+  onReceipt,
+}: {
+  entry: BusinessDetail;
+  locale: string;
+  t: Translate;
+  button: string;
+  copied?: string;
+  onCopy: (value: string) => void;
+  receiptBusy: boolean;
+  receiptError?: string;
+  onReceipt: () => void;
+}): JSX.Element {
+  const crypto = legsText(entry.legs);
+  const fiat = fiatLegsText(entry.fiatLegs);
+  const pending = entry.state !== 'completed';
+  const chains = entry.chainTransactions ?? [];
+  const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), pending }];
+  const times: [string, string | undefined][] = [
+    ['Created', entry.times?.created ?? entry.time],
+    ['Updated', entry.times?.updated],
+    ['Completed', entry.times?.completed],
+  ];
+  for (const [label, time] of times) {
+    const shown = formatTime(time, locale);
+    if (shown) facts.push({ label: t(label), value: shown });
+  }
+  if (crypto && fiat) facts.push({ label: t('Fiat amount'), value: fiat });
+  for (const fee of entry.fees ?? []) {
+    const unit = fee.currency ?? (fee.assetId ? assetSymbol(fee.assetId) : '');
+    facts.push({ label: t(FEE_KINDS[fee.kind]), value: `${fee.amount} ${unit}`.trim() });
+  }
+  for (const rate of entry.rates ?? []) {
+    facts.push({
+      label: t('Exchange rate'),
+      value: `1 ${assetSymbol(rate.from)} = ${rate.rate} ${assetSymbol(rate.to)}`,
+    });
+  }
+  if (entry.paymentMethod) facts.push({ label: t('Payment method'), value: t(PAYMENT_METHODS[entry.paymentMethod]) });
+  if (entry.dfxReference) facts.push({ label: t('DFX reference'), value: entry.dfxReference });
+
+  return (
+    <>
+      <p className={`mt-4 break-words text-3xl font-bold ${pending ? 'text-[#8A5A00]' : ''}`}>{crypto || fiat}</p>
+      <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
+        {facts.map((fact, index) => (
+          <div
+            key={`${fact.label}:${index}`}
+            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
+          >
+            <dt className="text-dfxGray-800">{fact.label}</dt>
+            <dd className={`break-all text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>
+              {fact.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {chains.length > 0 && (
+        <section className="mt-6" aria-label={t('Chain transactions')}>
+          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Chain transactions')}</h2>
+          <ul className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+            {chains.map((chain) => (
+              <li key={`${chain.networkId}:${chain.txId}`} className="border-b border-white px-4 py-3">
+                <div className="flex justify-between gap-3">
+                  <span className="text-dfxGray-800">{chain.networkId}</span>
+                  <span className="font-semibold">
+                    {signedAmount(chain.amount, chain.direction, assetSymbol(chain.assetId))}
+                  </span>
+                </div>
+                {formatTime(chain.blockTime, locale) && (
+                  <p className="text-sm text-dfxGray-800">{formatTime(chain.blockTime, locale)}</p>
+                )}
+                <div className="mt-1 flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">
+                    {chain.txId}
+                  </span>
+                  <button
+                    type="button"
+                    className={button}
+                    aria-label={t('Copy transaction ID')}
+                    onClick={() => onCopy(chain.txId)}
+                  >
+                    ⧉
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p role="status" className="min-h-[1.5rem] pt-2 text-sm text-dfxGray-800">
+        {copied ? t(copied) : ''}
+      </p>
+      <button
+        type="button"
+        className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+        disabled={receiptBusy}
+        onClick={onReceipt}
+      >
+        {t(receiptBusy ? 'Preparing the receipt…' : 'Download receipt (PDF)')}
+      </button>
+      {receiptError && (
+        <p role="alert" className="pt-2 text-sm text-dfxRed-150">
+          {t(receiptError)}
+        </p>
+      )}
+    </>
+  );
+}

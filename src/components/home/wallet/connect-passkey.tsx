@@ -7,6 +7,7 @@ import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
+import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -333,11 +334,16 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     );
   }
 
-  // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry.
+  // /wallet/tx/:txid: after a reload the login above runs first, then the same URL shows the entry. With the
+  // merged history (walletBusinessHistory) the id is wallet-api's history entry id, else a Bitcoin txid.
   if (open && txid) {
     return (
       <StyledVerticalStack gap={2} center full>
-        <PasskeyTxDetail txid={txid} onBack={() => navigate('/wallet')} />
+        <PasskeyBusinessDetail
+          id={txid}
+          onBack={() => navigate('/wallet')}
+          fallback={<PasskeyTxDetail txid={txid} onBack={() => navigate('/wallet')} />}
+        />
       </StyledVerticalStack>
     );
   }

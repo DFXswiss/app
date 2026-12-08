@@ -35,6 +35,19 @@ jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   ),
 }));
 
+// The merged-history page shows its fallback (the Bitcoin transaction page) until wallet-api answers it.
+jest.mock('../components/home/wallet/passkey-business-detail', () => ({
+  __esModule: true,
+  default: ({ id, onBack, fallback }: { id: string; onBack: () => void; fallback: JSX.Element }) => (
+    <div data-testid="business-detail" data-id={id}>
+      <button type="button" onClick={onBack}>
+        business-back
+      </button>
+      {fallback}
+    </div>
+  ),
+}));
+
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
   checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
@@ -191,6 +204,11 @@ describe('ConnectPasskey', () => {
     expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
     expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'tx-back' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+    // The same URL is the merged-history entry page, which keeps the Bitcoin page as its fallback.
+    expect(screen.getByTestId('business-detail')).toHaveAttribute('data-id', 'abc');
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'business-back' }));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
   });
 

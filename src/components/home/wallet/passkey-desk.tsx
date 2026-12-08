@@ -61,6 +61,7 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
+import PasskeyBusinessHistory from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
@@ -937,7 +938,10 @@ export default function PasskeyDesk({
           </div>
         </section>
       )}
-      <PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />
+      <PasskeyBusinessHistory
+        onOpen={(id) => navigate(walletTxPath(id))}
+        fallback={<PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />}
+      />
       {toastView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
