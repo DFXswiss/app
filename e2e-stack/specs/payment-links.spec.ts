@@ -144,10 +144,6 @@ async function waitForPublicPath(page: Page, expectedPath: string, timeout = 200
  * buy id and a sell id can collide on a fresh stack (both may legitimately be "1"). Scope the
  * "Route <id>" text lookup to its section heading ("Buy" / "Sell" / "Swap") to disambiguate.
  */
-function sellCard(page: Page, idText: string) {
-  return page.locator('h2', { hasText: 'Sell' }).locator('xpath=following-sibling::div').filter({ hasText: idText }).first();
-}
-
 async function routeVisibleInSection(page: Page, heading: string, idText: string): Promise<void> {
   const card = page
     .locator('h2', { hasText: heading })
@@ -155,6 +151,15 @@ async function routeVisibleInSection(page: Page, heading: string, idText: string
     .filter({ hasText: idText })
     .first();
   await expect(card).toBeVisible();
+}
+
+/** The card "Route <id>" of the Sell section, scoped to its heading like routeVisibleInSection. */
+function sellCard(page: Page, idText: string) {
+  return page
+    .locator('h2', { hasText: 'Sell' })
+    .locator('xpath=following-sibling::div')
+    .filter({ hasText: idText })
+    .first();
 }
 
 /** Fetch the PaymentLinkDto (with real server-computed lnurl) for a factory-created link. */
