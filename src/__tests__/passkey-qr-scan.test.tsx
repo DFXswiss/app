@@ -9,7 +9,12 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import PasskeyQrScan, { qrDecoder } from '../components/home/wallet/passkey-qr-scan';
+import PasskeyQrScan, {
+  JSQR_INTERVAL_MS,
+  jsqrDecoder,
+  qrDecoder,
+  type QrDecoder,
+} from '../components/home/wallet/passkey-qr-scan';
 
 type Scope = { BarcodeDetector?: unknown };
 const scope = globalThis as Scope;
@@ -22,11 +27,19 @@ function canvas(context: unknown) {
   return () => ({ width: 0, height: 0, getContext: jest.fn(() => context) }) as unknown as HTMLCanvasElement;
 }
 
-function detector(detect: jest.Mock) {
-  return jest.fn(function BarcodeDetector(this: unknown, options: unknown) {
+// A BarcodeDetector as the Shape Detection API describes it: the formats it reads come from getSupportedFormats.
+function detector(detect: jest.Mock, formats: string[] | (() => Promise<string[]>) = ['qr_code', 'ean_13']) {
+  const Detector = jest.fn(function BarcodeDetector(this: unknown, options: unknown) {
     expect(options).toEqual({ formats: ['qr_code'] });
     return { detect };
   });
+  return Object.assign(Detector, {
+    getSupportedFormats: typeof formats === 'function' ? formats : () => Promise.resolve(formats),
+  });
+}
+
+function fallback(result = 'from-jsqr') {
+  return jest.fn<ReturnType<QrDecoder>, Parameters<QrDecoder>>().mockResolvedValue(result);
 }
 
 describe('qrDecoder', () => {
@@ -35,24 +48,82 @@ describe('qrDecoder', () => {
     mockJsQR.mockReset();
   });
 
-  it('reads with the browser BarcodeDetector where it exists', async () => {
+  it('reads with the browser BarcodeDetector where it reports QR codes', async () => {
     const detect = jest
       .fn()
       .mockResolvedValueOnce([{ rawValue: '  ' }, { rawValue: 'bc1qcode' }])
       .mockResolvedValueOnce([]);
     scope.BarcodeDetector = detector(detect);
-    const decode = qrDecoder();
+    const jsqr = fallback();
+    const decode = await qrDecoder(jsqr);
     const source = video();
     await expect(decode(source)).resolves.toBe('bc1qcode');
     expect(detect).toHaveBeenCalledWith(source);
     await expect(decode(source)).resolves.toBeUndefined();
-    expect(mockJsQR).not.toHaveBeenCalled();
+    expect(jsqr).not.toHaveBeenCalled();
   });
 
-  it('reads the pixels of the frame with jsQR without a BarcodeDetector', async () => {
+  it.each([
+    ['there is no BarcodeDetector', undefined],
+    ['the detector reports no qr_code', detector(jest.fn(), ['ean_13'])],
+    ['the detector cannot list its formats', Object.assign(jest.fn(), { getSupportedFormats: undefined })],
+    ['listing the formats fails', detector(jest.fn(), () => Promise.reject(new Error('no list')))],
+    [
+      'the detector cannot be built',
+      // A plain class: the table is built before each test resets its mocks.
+      class {
+        static getSupportedFormats() {
+          return Promise.resolve(['qr_code']);
+        }
+
+        constructor() {
+          throw new TypeError('qr_code is not supported');
+        }
+      },
+    ],
+  ])('reads with jsQR when %s', async (_case, Detector) => {
+    scope.BarcodeDetector = Detector;
+    const jsqr = fallback();
+    const decode = await qrDecoder(jsqr);
+    await expect(decode(video())).resolves.toBe('from-jsqr');
+    expect(jsqr).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands over to jsQR for good when the detector refuses QR codes while reading', async () => {
+    const detect = jest.fn().mockRejectedValue(new DOMException('no qr', 'NotSupportedError'));
+    scope.BarcodeDetector = detector(detect);
+    const jsqr = fallback();
+    const decode = await qrDecoder(jsqr);
+    await expect(decode(video())).resolves.toBe('from-jsqr');
+    await expect(decode(video())).resolves.toBe('from-jsqr');
+    expect(detect).toHaveBeenCalledTimes(1);
+    expect(jsqr).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes on any other failure of a frame', async () => {
+    scope.BarcodeDetector = detector(jest.fn().mockRejectedValue(new Error('frame failed')));
+    const jsqr = fallback();
+    const decode = await qrDecoder(jsqr);
+    await expect(decode(video())).rejects.toThrow('frame failed');
+    expect(jsqr).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a jsQR decoder of its own by default', async () => {
+    const createElement = jest.spyOn(document, 'createElement');
+    await qrDecoder();
+    expect(createElement).toHaveBeenCalledWith('canvas');
+    createElement.mockRestore();
+  });
+});
+
+describe('jsqrDecoder', () => {
+  afterEach(() => mockJsQR.mockReset());
+
+  it('reads the pixels of a frame, at most once per interval', async () => {
     const pixels = new Uint8ClampedArray(4);
     const context = { drawImage: jest.fn(), getImageData: jest.fn(() => ({ data: pixels })) };
-    const decode = qrDecoder(canvas(context));
+    let time = 1000;
+    const decode = jsqrDecoder(canvas(context), () => time);
     const source = video(2, 1);
     mockJsQR.mockReturnValueOnce({ data: 'xpub-text' }).mockReturnValueOnce(null).mockReturnValueOnce({ data: ' ' });
 
@@ -60,33 +131,44 @@ describe('qrDecoder', () => {
     expect(context.drawImage).toHaveBeenCalledWith(source, 0, 0, 2, 1);
     expect(context.getImageData).toHaveBeenCalledWith(0, 0, 2, 1);
     expect(mockJsQR).toHaveBeenCalledWith(pixels, 2, 1);
+
+    // Within the interval the frame is skipped.
+    time += JSQR_INTERVAL_MS - 1;
     await expect(decode(source)).resolves.toBeUndefined();
+    expect(mockJsQR).toHaveBeenCalledTimes(1);
+    time += 1;
     await expect(decode(source)).resolves.toBeUndefined();
+    time += JSQR_INTERVAL_MS;
+    await expect(decode(source)).resolves.toBeUndefined();
+    expect(mockJsQR).toHaveBeenCalledTimes(3);
   });
 
-  it('falls back to jsQR when the BarcodeDetector cannot read QR codes', async () => {
-    scope.BarcodeDetector = jest.fn(() => {
-      throw new Error('qr_code is not supported');
-    });
+  it('scales a large frame down to 640 pixels on its longer side', async () => {
     const context = { drawImage: jest.fn(), getImageData: jest.fn(() => ({ data: new Uint8ClampedArray(4) })) };
-    mockJsQR.mockReturnValue({ data: 'from-jsqr' });
-    await expect(qrDecoder(canvas(context))(video())).resolves.toBe('from-jsqr');
+    mockJsQR.mockReturnValue(null);
+    const source = video(1920, 1080);
+    await jsqrDecoder(canvas(context))(source);
+    expect(context.drawImage).toHaveBeenCalledWith(source, 0, 0, 640, 360);
+    expect(mockJsQR).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 640, 360);
   });
 
   it('reads nothing before the video has a frame or without a 2d context', async () => {
     const context = { drawImage: jest.fn(), getImageData: jest.fn() };
-    await expect(qrDecoder(canvas(context))(video(0, 0))).resolves.toBeUndefined();
-    await expect(qrDecoder(canvas(context))(video(10, 0))).resolves.toBeUndefined();
-    await expect(qrDecoder(canvas(null))(video())).resolves.toBeUndefined();
+    await expect(jsqrDecoder(canvas(context))(video(0, 0))).resolves.toBeUndefined();
+    await expect(jsqrDecoder(canvas(context))(video(10, 0))).resolves.toBeUndefined();
+    await expect(jsqrDecoder(canvas(null))(video())).resolves.toBeUndefined();
     expect(context.drawImage).not.toHaveBeenCalled();
     expect(mockJsQR).not.toHaveBeenCalled();
   });
 
-  it('builds its canvas in the document by default', async () => {
+  it('builds its canvas in the document and reads the clock by default', async () => {
     const createElement = jest.spyOn(document, 'createElement');
-    qrDecoder();
+    const now = jest.spyOn(Date, 'now');
+    await jsqrDecoder()(video(0, 0));
     expect(createElement).toHaveBeenCalledWith('canvas');
+    expect(now).toHaveBeenCalled();
     createElement.mockRestore();
+    now.mockRestore();
   });
 });
 
@@ -138,8 +220,8 @@ describe('PasskeyQrScan', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['NotAllowedError', 'SecurityError'])('says when the camera is not allowed (%s)', async (name) => {
-    setMediaDevices({ getUserMedia: jest.fn().mockRejectedValue(new DOMException('refused', name)) });
+  it('says when the camera is not allowed', async () => {
+    setMediaDevices({ getUserMedia: jest.fn().mockRejectedValue(new DOMException('refused', 'NotAllowedError')) });
     render(<PasskeyQrScan onResult={jest.fn()} onCancel={jest.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent('Starting the camera…');
     expect(await screen.findByRole('alert')).toHaveTextContent('The camera is not allowed.');
@@ -148,6 +230,7 @@ describe('PasskeyQrScan', () => {
   it.each([
     ['a missing camera', new DOMException('none', 'NotFoundError')],
     ['a busy camera', new DOMException('busy', 'NotReadableError')],
+    ['an insecure page or a permissions policy', new DOMException('policy', 'SecurityError')],
     ['no error object', undefined],
   ])('says the camera cannot be used for %s', async (_case, error) => {
     setMediaDevices({ getUserMedia: jest.fn().mockRejectedValue(error) });
@@ -175,6 +258,7 @@ describe('PasskeyQrScan', () => {
     expect(element.srcObject).toBe(media);
     expect(element).not.toHaveClass('invisible');
 
+    await waitFor(() => expect(frames).toHaveLength(1));
     await nextFrame();
     await nextFrame();
     expect(onResult).toHaveBeenCalledWith('bc1qscanned');
@@ -214,6 +298,21 @@ describe('PasskeyQrScan', () => {
     expect(track.stop).toHaveBeenCalledTimes(1);
   });
 
+  it('reads no frame when the stage closed while the decoder was chosen', async () => {
+    const { track, media } = stream();
+    setMediaDevices({ getUserMedia: jest.fn().mockResolvedValue(media) });
+    let list: (formats: string[]) => void = () => undefined;
+    const detect = jest.fn();
+    scope.BarcodeDetector = detector(detect, () => new Promise((resolve) => (list = resolve)));
+    const view = render(<PasskeyQrScan onResult={jest.fn()} onCancel={jest.fn()} />);
+    await screen.findByText('Hold the QR code in front of the camera.');
+    view.unmount();
+    await act(async () => list(['qr_code']));
+    expect(detect).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(0);
+    expect(track.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a refusal that arrives after the stage closed', async () => {
     let refuse: (reason: unknown) => void = () => undefined;
     setMediaDevices({ getUserMedia: () => new Promise((_resolve, reject) => (refuse = reject)) });
@@ -227,10 +326,12 @@ describe('PasskeyQrScan', () => {
     const { track, media } = stream();
     setMediaDevices({ getUserMedia: jest.fn().mockResolvedValue(media) });
     let read: (value: unknown) => void = () => undefined;
-    scope.BarcodeDetector = detector(jest.fn(() => new Promise((resolve) => (read = resolve))));
+    const detect = jest.fn(() => new Promise((resolve) => (read = resolve)));
+    scope.BarcodeDetector = detector(detect);
     const onResult = jest.fn();
     const view = render(<PasskeyQrScan onResult={onResult} onCancel={jest.fn()} />);
     await screen.findByText('Hold the QR code in front of the camera.');
+    await waitFor(() => expect(detect).toHaveBeenCalled());
     view.unmount();
     expect(track.stop).toHaveBeenCalledTimes(1);
     await act(async () => read([{ rawValue: 'late' }]));

@@ -125,6 +125,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // A pure check of a text on this device (is it a key or recovery words?): no data, no connection.
+    'looksLikePlaintextSecret',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   'hooks/navigation.hook': new Set(['useNavigation']),

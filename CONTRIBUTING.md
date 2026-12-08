@@ -174,9 +174,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for its one switch:
-the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
-`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
+sets them), and point 5 for its two switches. The service notice renders nothing when it is off, it has no route, menu
+entry or backend request of its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
+`walletManagement` (the wallet list and the import of addresses, extended public keys and private keys) builds no
+`WalletManagement` when it is off, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no
+request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts` tests both positions
+of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
 different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
 not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.

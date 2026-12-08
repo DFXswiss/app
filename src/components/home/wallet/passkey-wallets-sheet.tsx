@@ -1,4 +1,4 @@
-import type { ManagedWallet, WalletManagement } from '@dfx.swiss/wallet';
+import { looksLikePlaintextSecret, type ManagedWallet, type WalletManagement } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
@@ -20,7 +20,8 @@ type View =
   | { name: 'input'; kind: AddKind }
   | { name: 'scan'; kind: AddKind };
 
-type Balance = { state: 'loading' } | { state: 'ok'; total: number; complete: boolean } | { state: 'error'; message: string };
+type Balance =
+  { state: 'loading' } | { state: 'ok'; total: number; complete: boolean } | { state: 'error'; message: string };
 
 export const KIND_LABELS: Record<WalletKind, string> = {
   passkey: 'Passkey wallet',
@@ -46,11 +47,14 @@ const VALUE_LABELS: Record<AddKind, string> = {
   'private-key': 'Private key (WIF)',
 };
 
+const RATE_LIMITED = 'Too many attempts. Please wait a moment and try again.';
+
 // wallet-api's codes (WalletApi) and the wallet package's codes (WalletManagement), each with what the user can do.
 const MESSAGES: Record<string, string> = {
   'invalid-address': 'Enter 1 to 50 valid Bitcoin addresses.',
   AddressInvalid: 'Enter 1 to 50 valid Bitcoin addresses.',
-  'plaintext-secret-refused': 'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
+  'plaintext-secret-refused':
+    'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
   PlaintextSecretRefused: 'This is a secret, not a public key or address. It was not sent. Add it as a private key.',
   'extended-private-key': 'This is a private extended key. It was not sent. Enter the extended public key instead.',
   'invalid-extended-key': 'This is not an account extended public key.',
@@ -81,7 +85,23 @@ const MESSAGES: Record<string, string> = {
   EncryptedSecretInvalid: 'The wallet could not be added. Please try again.',
   EncryptedSecretIdTaken: 'The wallet could not be added. Please try again.',
   BadRequest: 'The wallet could not be added. Please try again.',
+  // The balance of one wallet (`POST account` with `importId`).
+  AccountRateLimited: RATE_LIMITED,
+  DescriptorNotRegistered: 'This wallet no longer exists.',
+  ImportIdInvalid: 'This wallet no longer exists.',
+  WalletSelectorInvalid: 'The balance could not be loaded. Please try again.',
+  HistoryLimitInvalid: 'The balance could not be loaded. Please try again.',
+  // Every session route.
+  SessionInvalid: 'Your wallet session has ended. Lock the wallet and open it again.',
+  SessionRequired: 'Your wallet session has ended. Lock the wallet and open it again.',
+  // The package's encryption on this device (addPrivateKey).
+  'webcrypto-unavailable': 'This browser cannot encrypt keys. Please use a current browser.',
+  'invalid-prf-output': 'This passkey cannot encrypt keys on this device.',
+  'invalid-encrypted-secret': 'This passkey cannot encrypt keys on this device.',
 };
+
+// The name of a watch-only wallet is kept on this device in plaintext, so it must not be a key or recovery words.
+export const NAME_IS_SECRET = 'The name looks like a key or recovery words. It was not saved. Choose another name.';
 
 // A code this table does not know (or none) shows the general message, never an untranslated text of the service.
 export function walletMessage(error: unknown): string {
@@ -92,6 +112,11 @@ export function walletMessage(error: unknown): string {
 }
 
 export const SYNC_RETRY_MS = 15000;
+
+// The addresses of the field: separated by line breaks, spaces, commas or semicolons, as lists are pasted.
+export function addressLines(text: string): string[] {
+  return text.split(/[\s,;]+/).filter((line) => line !== '');
+}
 
 // A scanned payment request (`bitcoin:<address>?amount=…`) carries its address before the query.
 export function scannedValue(text: string): string {
@@ -116,10 +141,10 @@ export default function PasskeyWalletsSheet({
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const mounted = useRef(true);
-  // Only the newest list and the newest balance of each wallet are shown; an older answer that arrives later is dropped.
+  // Only the newest list and the balances of the newest round are shown; an older answer that arrives later is dropped.
   const listAttempt = useRef(0);
-  const balanceAttempts = useRef<Record<string, number>>({});
-  const retries = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const balanceRound = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout>>();
   const content = useRef<HTMLDivElement>(null);
   const [client] = useState(() => createWalletClient());
   const [view, setView] = useState<View>({ name: 'list' });
@@ -131,24 +156,42 @@ export default function PasskeyWalletsSheet({
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
 
-  // wallet-api answers `complete: false` while it still syncs the wallet's addresses and asks the client to ask again.
-  async function loadBalance(id: string): Promise<void> {
-    clearTimeout(retries.current[id]);
-    const attempt = (balanceAttempts.current[id] ?? 0) + 1;
-    balanceAttempts.current[id] = attempt;
-    setBalances((current) => (current[id]?.state === 'ok' ? current : { ...current, [id]: { state: 'loading' } }));
-    let next: Balance;
-    try {
-      const account = await client.walletAccount(session, id);
-      next = { state: 'ok', total: account.balance.total, complete: account.complete !== false };
-    } catch (caught) {
-      next = { state: 'error', message: walletMessage(caught) };
+  // The balances of `ids`, one request at a time: wallet-api counts every request of the account against one budget
+  // (`AccountRateLimited`), shared with the wallet home. It answers `complete: false` while it still syncs a wallet and
+  // asks the client to ask again; the wallets still syncing are asked again together after SYNC_RETRY_MS. A new round
+  // (a new list, or that repeat) replaces the running one, so a removed wallet is not asked again. Over the budget the
+  // round stops, the remaining wallets show the refusal and nothing is repeated.
+  async function loadBalances(ids: string[]): Promise<void> {
+    const round = ++balanceRound.current;
+    clearTimeout(retry.current);
+    // The last known balance stays while it is asked again.
+    setBalances((current) => ({
+      ...current,
+      ...Object.fromEntries(
+        ids.map((id) => [id, current[id]?.state === 'ok' ? current[id] : ({ state: 'loading' } as Balance)]),
+      ),
+    }));
+    const syncing: string[] = [];
+    for (const [index, id] of ids.entries()) {
+      let next: Balance;
+      let limited = false;
+      try {
+        const account = await client.walletAccount(session, id);
+        next = { state: 'ok', total: account.balance.total, complete: account.complete !== false };
+        if (!next.complete) syncing.push(id);
+      } catch (caught) {
+        next = { state: 'error', message: walletMessage(caught) };
+        limited = (caught as { code?: unknown } | undefined)?.code === 'AccountRateLimited';
+      }
+      if (round !== balanceRound.current || !mounted.current) return;
+      if (limited) {
+        const refused = Object.fromEntries(ids.slice(index).map((rest) => [rest, next]));
+        setBalances((current) => ({ ...current, ...refused }));
+        return;
+      }
+      setBalances((current) => ({ ...current, [id]: next }));
     }
-    if (attempt !== balanceAttempts.current[id]) return;
-    setBalances((current) => ({ ...current, [id]: next }));
-    if (next.state === 'ok' && !next.complete && mounted.current) {
-      retries.current[id] = setTimeout(() => void loadBalance(id), SYNC_RETRY_MS);
-    }
+    if (syncing.length > 0) retry.current = setTimeout(() => void loadBalances(syncing), SYNC_RETRY_MS);
   }
 
   // A list that arrives after the sheet closed starts no balance request.
@@ -161,7 +204,7 @@ export default function PasskeyWalletsSheet({
       if (attempt !== listAttempt.current) return;
       setItems(list);
       if (!mounted.current) return;
-      list.filter((item) => item.wallet.kind !== 'passkey').forEach((item) => void loadBalance(item.wallet.id));
+      void loadBalances(list.filter((item) => item.wallet.kind !== 'passkey').map((item) => item.wallet.id));
     } catch (caught) {
       if (attempt === listAttempt.current) setError(walletMessage(caught));
     }
@@ -172,7 +215,7 @@ export default function PasskeyWalletsSheet({
     void load();
     return () => {
       mounted.current = false;
-      Object.values(retries.current).forEach((timer) => clearTimeout(timer));
+      clearTimeout(retry.current);
     };
   }, []);
 
@@ -224,16 +267,27 @@ export default function PasskeyWalletsSheet({
   }
 
   async function add(kind: AddKind): Promise<void> {
+    const label = name.trim();
+    // Checked on this device before anything is sent: a watch-only wallet's name stays here in plaintext, and a secret
+    // pasted into the extended public key field gets the secret's message, not "not an extended public key".
+    if (kind !== 'private-key' && label !== '' && looksLikePlaintextSecret(label)) {
+      setError(NAME_IS_SECRET);
+      return;
+    }
+    if (kind === 'xpub' && looksLikePlaintextSecret(value)) {
+      setError(walletMessage({ code: 'plaintext-secret-refused' }));
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
       const created =
         kind === 'address'
-          ? await wallets.addAddresses(value.split(/\s+/).filter((line) => line !== ''))
+          ? await wallets.addAddresses(addressLines(value))
           : kind === 'xpub'
             ? await wallets.addExtendedKey(value)
             : await wallets.addPrivateKey({ wif: value, name });
-      if (kind !== 'private-key' && name.trim() !== '') storeWalletLabel(created.id, name.trim());
+      if (kind !== 'private-key' && label !== '') storeWalletLabel(created.id, label);
       setLabels(walletLabels());
       setValue('');
       setName('');
@@ -289,7 +343,9 @@ export default function PasskeyWalletsSheet({
           onCancel={() => show({ name: 'input', kind })}
           onResult={(text) => {
             const scanned = scannedValue(text);
-            setValue((current) => (kind === 'address' && current.trim() !== '' ? `${current.trim()}\n${scanned}` : scanned));
+            setValue((current) =>
+              kind === 'address' && current.trim() !== '' ? `${current.trim()}\n${scanned}` : scanned,
+            );
             show({ name: 'input', kind });
           }}
         />
@@ -334,6 +390,8 @@ export default function PasskeyWalletsSheet({
               value={name}
               maxLength={64}
               autoComplete="off"
+              required={secret}
+              aria-required={secret}
               disabled={busy}
               onChange={(event) => setName(event.target.value)}
             />
@@ -341,12 +399,19 @@ export default function PasskeyWalletsSheet({
           <label className="mt-4 block text-sm font-semibold">
             {t(VALUE_LABELS[kind])}
             {secret ? (
+              // Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer
+              // to save the name and the key as a login in their (synced) password manager.
               <input
-                className={field}
-                type="password"
+                className={`${field} [-webkit-text-security:disc]`}
+                type="text"
                 value={value}
                 autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
                 spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-form-type="other"
                 disabled={busy}
                 onChange={(event) => setValue(event.target.value)}
               />
@@ -373,7 +438,7 @@ export default function PasskeyWalletsSheet({
           <button
             type="button"
             className={`${primary} mt-5`}
-            disabled={busy || value.trim() === ''}
+            disabled={busy || value.trim() === '' || (secret && name.trim() === '')}
             onClick={() => void add(kind)}
           >
             {busy ? t('Adding…') : t('Add wallet')}
@@ -410,11 +475,7 @@ export default function PasskeyWalletsSheet({
               )}
             </p>
             {alert}
-            <button
-              className={danger}
-              disabled={busy}
-              onClick={() => void remove(wallet.id)}
-            >
+            <button className={danger} disabled={busy} onClick={() => void remove(wallet.id)}>
               {busy ? t('Removing…') : t('Remove')}
             </button>
             <button className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'detail', item })}>
@@ -441,7 +502,9 @@ export default function PasskeyWalletsSheet({
               {t('Some coins of this wallet are shown but cannot be sent from here yet.')}
             </p>
           )}
-          {wallet.descriptor && <p className="mt-4 break-all font-mono text-sm">{shortMiddle(wallet.descriptor, 24, 12)}</p>}
+          {wallet.descriptor && (
+            <p className="mt-4 break-all font-mono text-sm">{shortMiddle(wallet.descriptor, 24, 12)}</p>
+          )}
           {addresses.length > 0 && (
             <ul className="mt-4 space-y-1 font-mono text-sm" aria-label={t('Addresses')}>
               {addresses.map((entry) => (
@@ -450,10 +513,7 @@ export default function PasskeyWalletsSheet({
             </ul>
           )}
           {wallet.kind !== 'passkey' && (
-            <button
-              className={`${secondary} mt-6 text-dfxRedBlue-400`}
-              onClick={() => show({ name: 'remove', item })}
-            >
+            <button className={`${secondary} mt-6 text-dfxRedBlue-400`} onClick={() => show({ name: 'remove', item })}>
               {t('Remove wallet')}
             </button>
           )}

@@ -10,27 +10,31 @@ interface BarcodeDetectorLike {
   detect: (source: CanvasImageSource) => Promise<DetectedBarcode[]>;
 }
 
-type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
+type BarcodeDetectorCtor = (new (options?: { formats?: string[] }) => BarcodeDetectorLike) & {
+  getSupportedFormats?: () => Promise<string[]>;
+};
 
 export type QrDecoder = (video: HTMLVideoElement) => Promise<string | undefined>;
 
-// Reads a QR code from the current frame of `video`: with the browser's BarcodeDetector where it reads QR codes
-// (Chromium), else with jsQR over the pixels of the frame (Safari, Firefox). Both decode on this device only; jsQR is a
-// pure function over an array of pixels and opens no connection. What a code holds, also a private key, stays in memory.
-export function qrDecoder(createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas')): QrDecoder {
-  const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-  if (Detector !== undefined) {
-    try {
-      const detector = new Detector({ formats: ['qr_code'] });
-      return async (video) => (await detector.detect(video)).find((code) => code.rawValue.trim() !== '')?.rawValue;
-    } catch {
-      // A partial implementation without qr_code: jsQR reads the frame instead.
-    }
-  }
+// jsQR reads at most one frame per interval, scaled down to this many pixels on its longer side: enough for a QR code
+// held in front of the camera, and light enough for a phone.
+export const JSQR_INTERVAL_MS = 200;
+export const JSQR_MAX_SIDE = 640;
+
+// jsQR over the pixels of a frame. A pure function over an array of pixels; it opens no connection.
+export function jsqrDecoder(
+  createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
+  now: () => number = () => Date.now(),
+): QrDecoder {
   const canvas = createCanvas();
+  let last: number | undefined;
   return async (video) => {
-    const width = video.videoWidth;
-    const height = video.videoHeight;
+    const time = now();
+    if (last !== undefined && time - last < JSQR_INTERVAL_MS) return undefined;
+    last = time;
+    const scale = Math.min(1, JSQR_MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
+    const width = Math.round(video.videoWidth * scale);
+    const height = Math.round(video.videoHeight * scale);
     if (!width || !height) return undefined;
     canvas.width = width;
     canvas.height = height;
@@ -39,6 +43,34 @@ export function qrDecoder(createCanvas: () => HTMLCanvasElement = () => document
     context.drawImage(video, 0, 0, width, height);
     const code = jsQR(context.getImageData(0, 0, width, height).data, width, height);
     return code && code.data.trim() !== '' ? code.data : undefined;
+  };
+}
+
+// Reads a QR code from the current frame of `video`: with the browser's BarcodeDetector where it reports `qr_code`
+// among its supported formats (Chromium), else with jsQR (Safari, Firefox, and a detector without QR codes). A detector
+// that still refuses QR codes while reading (`NotSupportedError`) hands over to jsQR for good. Both decode on this
+// device only. What a code holds, also a private key, stays in memory.
+export async function qrDecoder(fallback: QrDecoder = jsqrDecoder()): Promise<QrDecoder> {
+  const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  let detector: BarcodeDetectorLike | undefined;
+  try {
+    const formats = (await Detector?.getSupportedFormats?.()) ?? [];
+    if (Detector !== undefined && formats.includes('qr_code')) detector = new Detector({ formats: ['qr_code'] });
+  } catch {
+    // A detector that cannot say or build what it reads: jsQR reads the frame instead.
+  }
+  if (detector === undefined) return fallback;
+  const reader = detector;
+  let unsupported = false;
+  return async (video) => {
+    if (unsupported) return fallback(video);
+    try {
+      return (await reader.detect(video)).find((code) => code.rawValue.trim() !== '')?.rawValue;
+    } catch (error) {
+      if ((error as { name?: unknown } | undefined)?.name !== 'NotSupportedError') throw error;
+      unsupported = true;
+      return fallback(video);
+    }
   };
 }
 
@@ -95,28 +127,30 @@ export default function PasskeyQrScan({
         }
         void Promise.resolve(element.play()).catch(() => undefined);
         setState('live');
-        const decode = qrDecoder();
-        const frame = async (): Promise<void> => {
-          let found: string | undefined;
-          try {
-            found = await decode(element);
-          } catch {
-            // A failed frame does not close a camera that can read the next one.
-          }
-          if (!alive) return;
-          if (found !== undefined) {
-            stop();
-            result.current(found);
-            return;
-          }
-          frameId = requestAnimationFrame(() => void frame());
-        };
-        void frame();
+        void qrDecoder().then((decode) => {
+          const frame = async (): Promise<void> => {
+            let found: string | undefined;
+            try {
+              found = await decode(element);
+            } catch {
+              // A failed frame does not close a camera that can read the next one.
+            }
+            if (!alive) return;
+            if (found !== undefined) {
+              stop();
+              result.current(found);
+              return;
+            }
+            frameId = requestAnimationFrame(() => void frame());
+          };
+          if (alive) void frame();
+        });
       },
       (error: unknown) => {
-        // A refused permission can be allowed in the browser; a missing or busy camera cannot.
+        // A refused permission can be allowed in the browser settings. A missing or busy camera, an insecure page or a
+        // permissions policy of the page (SecurityError) cannot: the user can only paste instead.
         const name = (error as { name?: unknown } | undefined)?.name;
-        if (alive) setState(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable');
+        if (alive) setState(name === 'NotAllowedError' ? 'denied' : 'unavailable');
       },
     );
     return stop;

@@ -950,7 +950,11 @@
     "Add addresses, extended public keys and private keys": "Aggiungi indirizzi, chiavi pubbliche estese e chiavi private",
     "Further Bitcoin wallets are not available yet.": "Altri wallet Bitcoin non sono ancora disponibili.",
     "The wallet of your passkey cannot be removed.": "Il wallet della tua passkey non può essere rimosso.",
-    "The wallet could not be added. Please try again.": "Non è stato possibile aggiungere il wallet. Riprova."
+    "The wallet could not be added. Please try again.": "Non è stato possibile aggiungere il wallet. Riprova.",
+    "The balance could not be loaded. Please try again.": "Non è stato possibile caricare il saldo. Riprova.",
+    "Your wallet session has ended. Lock the wallet and open it again.": "La sessione del wallet è scaduta. Blocca il wallet e aprilo di nuovo.",
+    "This browser cannot encrypt keys. Please use a current browser.": "Questo browser non può cifrare le chiavi. Usa un browser aggiornato.",
+    "The name looks like a key or recovery words. It was not saved. Choose another name.": "Il nome sembra una chiave o parole di recupero. Non è stato salvato. Scegli un altro nome."
   },
   "screens/buy": {
     "You spend": "Si spende",

@@ -1033,6 +1033,12 @@
       "description": "The confirmation to remove a watch-only wallet"
     },
     {
+      "id": "wallets-remove-refused",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove-refused",
+      "description": "wallet-api refused the removal: a payment of the wallet is not final (WalletPaymentPending)"
+    },
+    {
       "id": "wallets-add",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add",
@@ -1067,6 +1073,12 @@
       "source": "src/components/home/wallet/passkey-qr-scan.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-denied",
       "description": "The camera stage when the camera is not allowed"
+    },
+    {
+      "id": "qr-scan-unavailable",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-unavailable",
+      "description": "The camera stage when this device has no camera or the page may not use it"
     }
   ]
 }

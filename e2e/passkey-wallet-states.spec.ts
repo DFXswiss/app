@@ -441,7 +441,8 @@ test.describe('Passkey wallet list', () => {
       walletEntry('3f0c1c5e-2d1b-4e0a-9a51-6d5c4c3b2a10', 'xpub', {
         watchOnly: true,
         readOnlyReason: 'WatchOnly',
-        descriptor: "wpkh([00000000/84'/1'/0']tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XBWsVF9ZVg8M6A1B2C3/0/*)",
+        descriptor:
+          "wpkh([00000000/84'/1'/0']tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XBWsVF9ZVg8M6A1B2C3/0/*)",
         addresses: [
           {
             blockchain: 'BitcoinRegtest',
@@ -463,8 +464,12 @@ test.describe('Passkey wallet list', () => {
     '5b8e2f40-7c1d-4b9e-8f0a-1e2d3c4b5a69': { total: 120000, complete: false },
   };
 
-  async function openWallets(page: Page, list: (route: Route) => Promise<void> = (route) => fulfillJson(route, WALLETS)) {
-    await openLoadedWallet(page);
+  async function openWallets(
+    page: Page,
+    list: (route: Route) => Promise<void> = (route) => fulfillJson(route, WALLETS),
+    options: DeskRouteOptions = {},
+  ) {
+    await openLoadedWallet(page, options);
     await page.route('**/v1/wallet/wallets', (route) =>
       route.request().method() === 'GET' ? list(route) : route.fallback(),
     );
@@ -521,6 +526,22 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-remove.png');
   });
 
+  test('shows a removal wallet-api refuses while a payment of the wallet is not final', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await page.route('**/v1/wallet/wallets/*/delete', (route) =>
+      fulfillJson(route, { statusCode: 409, code: 'WalletPaymentPending', message: 'WalletPaymentPending' }, 409),
+    );
+    await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
+    await page.getByRole('button', { name: 'Remove wallet' }).click();
+    const remove = page.getByRole('dialog', { name: 'Remove wallet' });
+    await remove.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(remove.getByRole('alert')).toHaveText(
+      'A payment of this wallet is not final yet. Please try again later.',
+    );
+    await expect(remove.getByRole('button', { name: 'Remove', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-wallets-remove-refused.png');
+  });
+
   test('shows the kinds of a new wallet and their forms', async ({ page }) => {
     const dialog = await openWallets(page);
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
@@ -546,13 +567,18 @@ test.describe('Passkey wallet list', () => {
     await add.getByRole('button', { name: 'Back' }).click();
     await add.getByRole('button', { name: /Add a private key \(WIF\)/ }).click();
     await add.getByLabel('Name').fill('Paper key');
-    await expect(add.getByLabel('Private key (WIF)')).toHaveAttribute('type', 'password');
+    // Masked by style, not a password field a password manager would offer to save.
+    await expect(add.getByLabel('Private key (WIF)')).toHaveAttribute('type', 'text');
     await shot(page, 'passkey-wallets-input-private-key.png');
   });
 
   test('shows the camera stage of the import', async ({ page }) => {
     await page.addInitScript(() => {
       class BarcodeDetectorStub {
+        static getSupportedFormats() {
+          return Promise.resolve(['qr_code']);
+        }
+
         detect() {
           return Promise.resolve([]);
         }
@@ -586,5 +612,116 @@ test.describe('Passkey wallet list', () => {
     await add.getByRole('button', { name: 'Scan QR code' }).click();
     await expect(page.getByRole('alert')).toContainText('The camera is not allowed.');
     await shot(page, 'passkey-wallets-scan-denied.png');
+  });
+
+  test('shows the camera stage when this device has no camera', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: () => Promise.reject(new DOMException('No camera', 'NotFoundError')) },
+      });
+    });
+    const dialog = await openWallets(page);
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await add.getByRole('button', { name: /Add a private key \(WIF\)/ }).click();
+    await add.getByRole('button', { name: 'Scan QR code' }).click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'This browser cannot use the camera here. Paste the text instead.',
+    );
+    await shot(page, 'passkey-wallets-scan-unavailable.png');
+  });
+
+  // The security boundary in the app as it runs, with the real @dfx.swiss/wallet: every request the page sends is
+  // recorded. A secret in a watch-only field (or as a watch-only wallet's name) sends nothing, and a private key leaves
+  // the device only encrypted, with its public key. What wallet-api stores is not part of this check.
+  test.describe('no secret leaves the device in plaintext', () => {
+    // A regtest private key (bitcoinjs test vector) with its raw bytes and public key, an extended private key
+    // (BIP-32 test vector 1, testnet), the BIP-39 test mnemonic and a raw private key in hex.
+    const WIF = 'cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy';
+    const WIF_RAW = 'f7a1d6cd23bc345dd57abe045d6026f4acf69a637c9e5840e232832bcf4ce58d';
+    const WIF_PUBLIC = '039b6347398505f5ec93826dc61c19f47c66c0283ee9be980e29ce325a0f4679ef';
+    const TPRV =
+      'tprv8ZgxMBicQKsPd7Uf69XL1XwhmjHopUGep8GuEiJDZmbQz6o58LninorQAfcKZWARbtRtfnLcJ5MQ2AtHcQJCCRUcMRvmDUjyEmNUWwx8UbK';
+    const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const RAW_KEY = 'e8f32e723decf4051aefac8e2c93c9c5b214313817cdb01a1494b917c8436b35';
+    const SECRETS = [WIF, TPRV, `[00000000/84h/1h/0h]${TPRV}`, MNEMONIC, MNEMONIC.replace(/ /g, '\n'), RAW_KEY];
+
+    type Sent = { url: string; method: string; body: string };
+
+    function record(page: Page): Sent[] {
+      const sent: Sent[] = [];
+      page.on('request', (request) =>
+        sent.push({ url: request.url(), method: request.method(), body: request.postData() ?? '' }),
+      );
+      return sent;
+    }
+
+    function leaks(sent: Sent[], secret: string): Sent[] {
+      const words = secret.split(/\s+/).join(' ');
+      return sent.filter(
+        (request) =>
+          [secret, words].some((text) => request.url.includes(text) || request.body.includes(text)) ||
+          request.body.toLowerCase().includes(secret.toLowerCase()),
+      );
+    }
+
+    const created = (sent: Sent[]) =>
+      sent.filter((request) => request.method !== 'GET' && /\/wallet\/wallets/.test(request.url));
+
+    for (const [field, choice, label] of [
+      ['address', /Watch up to 50 Bitcoin addresses/, 'Addresses, one per line'],
+      ['extended public key', /Watch a whole account/, 'Extended public key'],
+    ] as const) {
+      test(`sends nothing for a secret typed into the ${field} field or its name`, async ({ page }) => {
+        const sent = record(page);
+        const dialog = await openWallets(page);
+        await dialog.getByRole('button', { name: 'Add wallet' }).click();
+        const add = page.getByRole('dialog', { name: 'Add wallet' });
+        for (const secret of SECRETS) {
+          await add.getByRole('button', { name: choice }).click();
+          await add.getByLabel(label).fill(secret);
+          await add.getByRole('button', { name: 'Add wallet' }).click();
+          await expect(add.getByRole('alert')).toContainText('It was not sent.');
+          await add.getByRole('button', { name: 'Back' }).click();
+        }
+        // A secret as the name of a watch-only wallet is refused before anything is sent or kept on the device (the
+        // name field takes 64 characters: a key fits, twelve recovery words do not).
+        await add.getByRole('button', { name: choice }).click();
+        await add.getByLabel(label).fill(field === 'address' ? SEND_DESTINATION : 'tpub-text');
+        await add.getByLabel('Name').fill(WIF);
+        await add.getByRole('button', { name: 'Add wallet' }).click();
+        await expect(add.getByRole('alert')).toHaveText(
+          'The name looks like a key or recovery words. It was not saved. Choose another name.',
+        );
+        expect(created(sent)).toEqual([]);
+        for (const secret of SECRETS) expect(leaks(sent, secret)).toEqual([]);
+        expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+      });
+    }
+
+    test('sends a private key only encrypted, with its public key', async ({ page }) => {
+      const sent = record(page);
+      const dialog = await openWallets(page, undefined, { slotKey: true });
+      let body: Record<string, unknown> = {};
+      await page.route('**/v1/wallet/wallets/private-key', (route) => {
+        body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+        return fulfillJson(route, walletEntry(String(body.id), 'private-key'));
+      });
+      await dialog.getByRole('button', { name: 'Add wallet' }).click();
+      const add = page.getByRole('dialog', { name: 'Add wallet' });
+      await add.getByRole('button', { name: /Add a private key \(WIF\)/ }).click();
+      await add.getByLabel('Name').fill('Paper key');
+      await add.getByLabel('Private key (WIF)').fill(WIF);
+      await add.getByRole('button', { name: 'Add wallet' }).click();
+      await expect(page.getByRole('dialog', { name: 'Wallets' })).toBeVisible();
+
+      expect(created(sent).map((request) => new URL(request.url).pathname)).toEqual(['/v1/wallet/wallets/private-key']);
+      expect(Object.keys(body).sort()).toEqual(['blockchain', 'id', 'payload', 'publicKey', 'slots']);
+      expect(body.blockchain).toBe('BitcoinRegtest');
+      expect(body.publicKey).toBe(WIF_PUBLIC);
+      // Neither the key, its raw bytes nor its name are in any request: the name is inside the ciphertext only.
+      for (const secret of [WIF, WIF_RAW, 'Paper key']) expect(leaks(sent, secret)).toEqual([]);
+    });
   });
 });
