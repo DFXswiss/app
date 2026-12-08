@@ -140,12 +140,13 @@ export default function PasskeyUltra(): JSX.Element {
           {SETUPS.map((option) => {
             const selected = setup === option;
             const recommended = option === 'two-devices';
+            // An unchosen card's border has the card's own colour: the theme has no `transparent`.
             return (
               <button
                 key={option}
                 aria-pressed={selected}
                 className={`${card} border-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 ${
-                  selected ? 'border-dfxBlue-800' : 'border-transparent'
+                  selected ? 'border-dfxBlue-800' : 'border-dfxGray-300'
                 }`}
                 onClick={() => setStep({ name: 'setup', setup: option })}
               >
