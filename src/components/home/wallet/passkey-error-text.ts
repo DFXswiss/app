@@ -51,6 +51,7 @@ export const PASSKEY_ERROR_FRAMED =
   'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.';
 export const PASSKEY_ERROR_WALLET_NAME = 'This wallet name cannot be used. Please choose another name.';
 export const PASSKEY_ERROR_PAYMENT_MISMATCH = 'The prepared payment does not match your request. Nothing was signed.';
+export const PASSKEY_ERROR_PAYMENT_IN_FLIGHT = 'Another payment from this wallet is still being sent.';
 export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not match this wallet. Nothing was signed.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
@@ -60,7 +61,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_LOGIN_MISMATCH,
   'The DFX session does not belong to this wallet. Nothing was signed.',
   'Open your passkey wallet first.',
-  'Another payment from this wallet is still being sent.',
+  PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
@@ -163,12 +164,34 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletDataNotFound: null,
   WalletFamilyDisabled: PASSKEY_ERROR_UNAVAILABLE,
   WalletListNotFound: null,
+  // Listed by @dfx.swiss/core 1.0.0-beta.2. prepare answers PaymentUnresolved while an earlier payment of the account
+  // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
+  PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
+  PaymentUnresolved: PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+  // Imported seeds, key slots and the last passkey (M-03, M-05): the app does not offer these yet; their own texts
+  // come with those changes. Until then the general sentence shows and the code goes to the diagnostic.
+  CredentialNotOwned: null,
+  DescriptorRegisteredInAccount: null,
+  DescriptorTypeRegistered: null,
+  EncryptedSecretIdTaken: null,
+  EncryptedSecretInvalid: null,
+  ImportIdInvalid: null,
+  ImportedSeedNotFound: null,
+  ImportedSeedPaymentPending: null,
+  ImportedSeedRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  LastCredential: null,
+  LastSlot: null,
+  SlotExists: null,
+  SlotKindNotSupported: null,
+  SlotNotFound: null,
+  TooManyImportedSeeds: null,
+  TooManySlots: null,
+  WalletSelectorInvalid: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 0.2.0-beta.1, the released 0.2.0 and the branches develop and main of the packages
-// repository as of 2026-12-07, before `last-credential` (M-05) and `invalid-descriptor`, which the app gets with the
-// package that throws them. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
+// subclasses): the installed 1.0.0-beta.5 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
 export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
@@ -260,6 +283,22 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'unsupported-sighash': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'user-activation-missing': PASSKEY_ERROR_NOT_CONFIRMED,
   'wrong-origin': PASSKEY_ERROR_WRONG_HOST,
+  // Added in @dfx.swiss/wallet 1.0. Imported seeds, encrypted secrets and the last passkey (M-03, M-05) are not
+  // offered by the app yet; their own texts come with those changes.
+  'encrypted-secret-unreadable': null,
+  'import-duplicate': null,
+  'import-limit-reached': null,
+  'import-not-found': null,
+  'import-payment-pending': null,
+  'import-registered-elsewhere': null,
+  'import-syncing': PASSKEY_ERROR_SYNCING,
+  'import-unavailable-no-prf': PASSKEY_ERROR_PRF,
+  'invalid-descriptor': null,
+  'invalid-encrypted-secret': null,
+  'invalid-import-name': null,
+  'invalid-imported-seed': null,
+  'last-credential': null,
+  'webcrypto-unavailable': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
