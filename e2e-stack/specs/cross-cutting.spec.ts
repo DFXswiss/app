@@ -8,14 +8,18 @@
 import type { Page, Route } from '@playwright/test';
 import { ethers } from 'ethers';
 import {
+  authToken,
   decodeJwtPayload,
   expect,
   gotoWithSession,
+  headerBackButton,
   normPath,
   openScreen,
+  PARTNER_RETURN_URI,
   queryOne,
   test,
   testWallet,
+  UNKNOWN_RETURN_URI,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
@@ -37,10 +41,6 @@ async function expectParamStripped(page: Page, param: string, timeoutMs = 15000)
       timeout: timeoutMs,
     })
     .toBe(false);
-}
-
-async function authToken(page: Page): Promise<string | null> {
-  return page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
 }
 
 /** Open the top-right nav menu (hamburger / close icon in Navigation). */
@@ -326,6 +326,64 @@ test.describe('Cross-cutting', () => {
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
     });
 
+    // A redirect target stored by an earlier visit must not be inherited by a separate session launch;
+    // a launch that carries its own redirect-uri must still be able to close back to it.
+    test('session launch does not inherit a redirect-uri stored by an earlier visit', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-stale-redirect', language: 'EN' });
+
+      // A real earlier visit stores a redirect target of its own; prove the starting state is real.
+      await page.goto('/?redirect-uri=' + encodeURIComponent(PARTNER_RETURN_URI));
+      await page.waitForFunction(
+        (expected) => window.sessionStorage.getItem('dfx.srv.redirectUri') === expected,
+        PARTNER_RETURN_URI,
+        { timeout: 15000 },
+      );
+      // With the target stored, the home screen offers the way back to it.
+      await expect(headerBackButton(page)).toBeVisible({ timeout: 15000 });
+
+      // This launch carries a session but no redirect-uri, so the stored target must be gone.
+      await gotoWithSession(page, '/', user.jwt);
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
+      await expect(page.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
+      await expect(headerBackButton(page)).toHaveCount(0);
+    });
+
+    test('session launch with its own redirect-uri closes back to it', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-own-redirect', language: 'EN' });
+
+      await gotoWithSession(page, '/?redirect-uri=' + encodeURIComponent(PARTNER_RETURN_URI), user.jwt);
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      // The launch's own redirect target is stored after the boot-time clear.
+      await page.waitForFunction(
+        (expected) => window.sessionStorage.getItem('dfx.srv.redirectUri') === expected,
+        PARTNER_RETURN_URI,
+        { timeout: 15000 },
+      );
+      await expectParamStripped(page, 'redirect-uri');
+
+      const back = headerBackButton(page);
+      await expect(back).toBeVisible({ timeout: 15000 });
+      await back.click();
+
+      // Closing navigates about 2 s later (setTimeout in closeServices); assert the URL only, because
+      // the page then lives on the partner origin with storage of its own.
+      await page.waitForURL((url) => url.href === PARTNER_RETURN_URI, { timeout: 15000 });
+    });
+
+    test('session launch ignores a redirect-uri that is not a known return target', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-unknown-redirect', language: 'EN' });
+
+      await gotoWithSession(page, '/?redirect-uri=' + encodeURIComponent(UNKNOWN_RETURN_URI), user.jwt);
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      await expectParamStripped(page, 'redirect-uri');
+
+      // The flow goes on as without a redirect-uri: nothing stored, no way back to it.
+      await expect(page.locator('img[alt="logo"]')).toBeVisible({ timeout: 15000 });
+      expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
+      await expect(headerBackButton(page)).toHaveCount(0);
+    });
+
     test('lang param changes UI language and is stripped', async ({ page }) => {
       const user = await createUser({ tag: 'cc-lang-param', language: 'EN' });
 
@@ -408,8 +466,9 @@ test.describe('Cross-cutting', () => {
       expect(hits.length, 'route handler must intercept at least one transaction GET').toBeGreaterThan(0);
 
       await expect(page.locator('body')).not.toBeEmpty();
-      // ErrorHint: generic line + raw message — verify injected body surfaces in UI.
+      // ErrorHint shows the generic red line and the ApiException message under it.
       await expect(page.locator('.text-dfxRed-100').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('E2E injected 500', { exact: true })).toBeVisible({ timeout: 15000 });
       expect(pageErrors, `uncaught pageerror on 500: ${pageErrors.join('; ')}`).toEqual([]);
     });
 
@@ -439,6 +498,7 @@ test.describe('Cross-cutting', () => {
 
       await expect(page.locator('body')).not.toBeEmpty();
       await expect(page.locator('.text-dfxRed-100').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('E2E injected 400', { exact: true })).toBeVisible({ timeout: 15000 });
       expect(pageErrors, `uncaught pageerror on 400: ${pageErrors.join('; ')}`).toEqual([]);
     });
 
@@ -468,6 +528,7 @@ test.describe('Cross-cutting', () => {
 
       await expect(page.locator('body')).not.toBeEmpty();
       await expect(page.locator('.text-dfxRed-100').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('E2E injected 403', { exact: true })).toBeVisible({ timeout: 15000 });
       expect(pageErrors, `uncaught pageerror on 403: ${pageErrors.join('; ')}`).toEqual([]);
     });
 
@@ -557,6 +618,7 @@ test.describe('Cross-cutting', () => {
       // Clean logged-out (or clearly not-authenticated) state.
       await page.waitForTimeout(1000);
       const token = await authToken(page);
+      expect(token, 'after 401 the authentication token must be removed').toBeFalsy();
       const path = normPath(new URL(page.url()).pathname);
       const loginBtn = await page
         .getByRole('button', { name: 'Login' })
@@ -567,9 +629,8 @@ test.describe('Cross-cutting', () => {
         .first()
         .isVisible()
         .catch(() => false);
-      const loggedOutUi =
-        !token || path === '/login' || path === '/' || path.startsWith('/login') || loginBtn || loginText;
-      expect(loggedOutUi, `after 401 expected logged-out UI; token=${token} path=${path}`).toBe(true);
+      const loggedOutUi = path === '/login' || path === '/' || path.startsWith('/login') || loginBtn || loginText;
+      expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
     });
   });
 

@@ -1,0 +1,837 @@
+# Trusted coordinator for one app PR plus one backend PR.
+#
+# Every trigger runs this default-branch definition. Privileged jobs resolve
+# and publish with a dedicated GitHub App token; the run job executes the two
+# exact PR heads with no write token and no App credential. A status is
+# therefore attributable to the App, while a pull request cannot alter the
+# workflow that posts it.
+#
+# Matching uses only the exact-pair App status on the current heads. The run
+# name is informational. Equal pull-request numbers on the two repositories
+# cannot collide because every status names both sides and both heads.
+#
+# No run started by a pull request, a comment or a push may take 10 minutes or
+# more. A shared run (run, publish) therefore starts only by workflow_dispatch
+# or by the backend notifier's repository_dispatch, and reconcile only on the
+# schedule. An app pull-request event only invalidates a previous attestation
+# (resolve job, at most 8 minutes); it never starts a run.
+#
+# Pull-request events arrive without pull_request_target (GitHub restricts it
+# on public repositories) through two permission-less signals whose completion
+# starts this workflow on workflow_run. `cli.mjs resolve-event` resolves the
+# pull request through the API from the signal run's head branch and head
+# commit; the run's pull_requests list and artifacts are never used.
+# - The pull_request signal (e2e-paired-pr-event.yml: opened, synchronize,
+#   reopened, closed) takes its definition from the merge commit with the base,
+#   so it covers every pull request that merges cleanly, also a branch opened
+#   before the push signal existed.
+# - The push signal (e2e-paired-push-event.yml: a push to any branch but
+#   develop and main) takes its definition from the pushed commit, so it covers
+#   a push to a branch that carries it, also during a merge conflict.
+# GitHub runs no pull_request workflow while a pull request has a merge
+# conflict. A push that both signals report invalidates twice. That never
+# produces a false green: the second invalidation posts the same pending
+# statuses again, and at most it cancels a companion's local run that the first
+# one restarted, so that check ends cancelled until the next run or the
+# reconcile repairs it. A push to a head branch the push signal ignores (main) is reported by the
+# pull_request signal alone. Every push or event GitHub starts no workflow for,
+# for example a pull request with a merge conflict whose branch lacks the push
+# signal, a commit with a skip instruction such as [skip ci], or a push made
+# with GITHUB_TOKEN, waits for the 30-minute reconcile, which then repairs the
+# companion's statuses; until then a companion's green Full-stack E2E (paired)
+# status can stay.
+
+name: Paired full-stack E2E
+run-name: Paired full-stack E2E
+
+on:
+  workflow_run:
+    # e2e-paired-pr-event.yml: pull_request into develop (opened, synchronize,
+    # reopened, closed); e2e-paired-push-event.yml: push to any branch but
+    # develop and main. Never list this workflow itself.
+    workflows:
+      - e2e paired pr event
+      - e2e paired push event
+    types: [completed]
+  schedule:
+    - cron: '*/30 * * * *'
+  repository_dispatch:
+    types: [e2e-pair-backend]
+  workflow_dispatch:
+    inputs:
+      app_pr:
+        description: App pull request number (exactly one side is required)
+        required: false
+        type: string
+      backend_pr:
+        description: Backend pull request number (exactly one side is required)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Resolve pair
+    # A pull-request event of a fork pull request never reaches this job, so no run of a fork
+    # pull request mints the App token from E2E_PAIR_APP_PRIVATE_KEY. A fork app head cannot be
+    # paired anyway (the run job refuses it), so it has no attestation to invalidate.
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    # A workflow_run (pull-request or push event) run only invalidates and must end
+    # within 8 minutes, so that together with the 1-minute signal run it stays
+    # under 10: it never polls, reruns completed local runs and cancels a
+    # companion's local run still in progress. Reruns and cancels use the
+    # pairing App token (Actions read/write is an App permission); the job's
+    # GITHUB_TOKEN keeps contents: read. A dispatched resolution
+    # (workflow_dispatch, repository_dispatch; neither a pull-request nor a push
+    # run) also installs and runs both review gates and may wait up to the
+    # 60-minute poll deadline per side for local runs before rerunning them, so
+    # it gets more than twice that deadline, like publish.
+    timeout-minutes: ${{ github.event_name == 'workflow_run' && 8 || 130 }}
+    environment: e2e-pairing
+    permissions:
+      contents: read
+    # Every event resolves in its own run and is superseded by the publish-time
+    # pair check.
+    concurrency:
+      group: ${{ format('e2e-paired-resolve-{0}', github.run_id) }}
+      cancel-in-progress: false
+    outputs:
+      app_pr: ${{ steps.resolve.outputs.app_pr }}
+      app_sha: ${{ steps.resolve.outputs.app_sha }}
+      backend_pr: ${{ steps.resolve.outputs.backend_pr }}
+      backend_sha: ${{ steps.resolve.outputs.backend_sha }}
+      backend_merged: ${{ steps.resolve.outputs.backend_merged }}
+      app_merged: ${{ steps.resolve.outputs.app_merged }}
+      mutual: ${{ steps.resolve.outputs.mutual }}
+      valid: ${{ steps.resolve.outputs.valid }}
+      reason: ${{ steps.resolve.outputs.reason }}
+      start_repo: ${{ steps.side.outputs.start_repo }}
+      start_pr: ${{ steps.side.outputs.start_pr }}
+    steps:
+      - name: Check out trusted pairing tooling
+        uses: actions/checkout@v4
+        with:
+          # Trusted: github.workflow_sha is the develop commit of this workflow definition, never fork code.
+          allow-unsafe-pr-checkout: true
+          ref: ${{ github.workflow_sha }}
+          path: trusted-e2e-pairing
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Mint pairing App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.E2E_PAIR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.E2E_PAIR_APP_PRIVATE_KEY }}
+          owner: DFXswiss
+          repositories: app,backend
+
+      - name: Decide the starting side
+        id: side
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DISPATCH_BACKEND_PR: ${{ github.event.client_payload.backend_pr }}
+          DISPATCH_SENDER: ${{ github.event.sender.login }}
+          APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
+          INPUT_APP_PR: ${{ inputs.app_pr }}
+          INPUT_BACKEND_PR: ${{ inputs.backend_pr }}
+        run: |
+          set -euo pipefail
+          close() {
+            echo "invalidate=false" >> "$GITHUB_OUTPUT"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          # A pull-request event never starts a shared run (no run started by a
+          # pull request may take 10 minutes or more); it only invalidates.
+          # A merge with an open companion needs a new shared run at the merge
+          # commit, which a maintainer starts by workflow_dispatch.
+          if [ "$EVENT_NAME" = 'workflow_run' ]; then
+            # The trusted tooling resolves the signal run (refuses fork and other
+            # runs, reads the pull request from the API by head branch and head
+            # commit) and writes start_repo, start_pr, action, closed, merged,
+            # previous_sha, run=false and invalidate (cli.mjs resolve-event).
+            node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs resolve-event
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = 'repository_dispatch' ]; then
+            if [ "$DISPATCH_SENDER" != "${APP_SLUG}[bot]" ]; then
+              echo '::error::repository_dispatch sender is not the pairing App.'
+              exit 1
+            fi
+            if ! [[ "${DISPATCH_BACKEND_PR:-}" =~ ^[1-9][0-9]*$ ]]; then
+              echo '::error::repository_dispatch payload has no valid backend_pr hint.'
+              exit 1
+            fi
+            echo "start_repo=DFXswiss/backend" >> "$GITHUB_OUTPUT"
+            echo "start_pr=$DISPATCH_BACKEND_PR" >> "$GITHUB_OUTPUT"
+            # The pull-request state is read from the API during resolution; a
+            # closed-unmerged companion is handled there, never by guessing.
+            echo "action=dispatch" >> "$GITHUB_OUTPUT"
+            echo "invalidate=false" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            if { [ -n "${INPUT_APP_PR:-}" ] && [ -n "${INPUT_BACKEND_PR:-}" ]; } ||
+              { [ -z "${INPUT_APP_PR:-}" ] && [ -z "${INPUT_BACKEND_PR:-}" ]; }; then
+              echo '::error::workflow_dispatch needs exactly one of app_pr or backend_pr.'
+              exit 1
+            fi
+            if [ -n "${INPUT_APP_PR:-}" ]; then
+              if ! [[ "$INPUT_APP_PR" =~ ^[1-9][0-9]*$ ]]; then
+                echo '::error::app_pr is not a positive integer.'
+                exit 1
+              fi
+              echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
+              echo "start_pr=$INPUT_APP_PR" >> "$GITHUB_OUTPUT"
+            else
+              # The number is a hint only; resolution re-reads the backend PR
+              # and its companion from the API.
+              if ! [[ "$INPUT_BACKEND_PR" =~ ^[1-9][0-9]*$ ]]; then
+                echo '::error::backend_pr is not a positive integer.'
+                exit 1
+              fi
+              echo "start_repo=DFXswiss/backend" >> "$GITHUB_OUTPUT"
+              echo "start_pr=$INPUT_BACKEND_PR" >> "$GITHUB_OUTPUT"
+            fi
+            echo "action=dispatch" >> "$GITHUB_OUTPUT"
+            echo "invalidate=false" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          close
+
+      - name: Invalidate stale attestations
+        id: invalidate
+        if: steps.side.outputs.invalidate == 'true'
+        env:
+          START_REPO: ${{ steps.side.outputs.start_repo }}
+          START_PR: ${{ steps.side.outputs.start_pr }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
+          CLOSED: ${{ steps.side.outputs.closed == 'true' }}
+          MERGED: ${{ steps.side.outputs.merged == 'true' }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
+        run: |
+          set -euo pipefail
+          if [ "${RUN_URL:-}" = '' ]; then
+            echo '::error::status target URL unavailable.'
+            exit 1
+          fi
+          # Only app pull-request events invalidate a previous result. Pairing
+          # dispatches may complete a gate or retry, but do not erase an
+          # existing attestation first.
+          node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs invalidate
+
+      # Each repository's A38 review gate is pinned by that repository's own
+      # default branch. Read the pin with the App token (contents API, never a
+      # PR checkout), then install it in a dedicated venv with the token
+      # not passed to the install steps at all.
+      - name: Read the app A38 pin
+        id: app-pin
+        if: steps.side.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pin="$(
+            gh api "repos/DFXswiss/app/contents/.github/workflows/a38-guard.yml?ref=develop" \
+              --jq '.content' | base64 -d \
+              | sed -n 's/.*DFXswiss\/agent\/\.github\/actions\/a38-guard@\([0-9a-f]\{40\}\).*/\1/p' \
+              | head -n 1
+          )"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::DFXswiss/app develop:.github/workflows/a38-guard.yml has no 40-hex A38 pin.'
+            exit 1
+          fi
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Read the backend A38 pin
+        id: backend-pin
+        if: steps.side.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pin="$(
+            gh api "repos/DFXswiss/backend/contents/.github/workflows/a38-guard.yml?ref=develop" \
+              --jq '.content' | base64 -d \
+              | sed -n 's/.*DFXswiss\/agent\/\.github\/actions\/a38-guard@\([0-9a-f]\{40\}\).*/\1/p' \
+              | head -n 1
+          )"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::DFXswiss/backend develop:.github/workflows/a38-guard.yml has no 40-hex A38 pin.'
+            exit 1
+          fi
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Install app A38 validator
+        if: steps.side.outputs.run == 'true'
+        env:
+          PIN: ${{ steps.app-pin.outputs.pin }}
+        run: |
+          set -euo pipefail
+          python -m venv .a38-venv-app
+          GIT_TERMINAL_PROMPT=0 .a38-venv-app/bin/python -m pip install --quiet --disable-pip-version-check --no-input "git+https://github.com/DFXswiss/agent@${PIN}"
+
+      - name: Install backend A38 validator
+        if: steps.side.outputs.run == 'true'
+        env:
+          PIN: ${{ steps.backend-pin.outputs.pin }}
+        run: |
+          set -euo pipefail
+          python -m venv .a38-venv-backend
+          GIT_TERMINAL_PROMPT=0 .a38-venv-backend/bin/python -m pip install --quiet --disable-pip-version-check --no-input "git+https://github.com/DFXswiss/agent@${PIN}"
+
+      - name: Resolve pair and review gates
+        id: resolve
+        if: steps.side.outputs.run == 'true'
+        env:
+          START_REPO: ${{ steps.side.outputs.start_repo }}
+          START_PR: ${{ steps.side.outputs.start_pr }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ steps.side.outputs.action }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
+          REVIEW_GATE_PYTHON_APP: ${{ github.workspace }}/.a38-venv-app/bin/python
+          REVIEW_GATE_PYTHON_BACKEND: ${{ github.workspace }}/.a38-venv-backend/bin/python
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs resolve
+
+      - name: Report invalid pair
+        if: steps.side.outputs.run == 'true' && steps.resolve.outputs.valid != 'true'
+        env:
+          REASON: ${{ steps.resolve.outputs.reason }}
+        run: |
+          set -euo pipefail
+          reason="${REASON:-pair invalid}"
+          if [ "${#reason}" -gt 140 ]; then
+            reason="${reason:0:139}…"
+          fi
+          echo "::warning::${reason}"
+
+      - name: Reject an event that cannot identify a side
+        if: steps.side.outputs.run != 'true' && steps.side.outputs.invalidate != 'true'
+        run: |
+          set -euo pipefail
+          if [ '${{ github.event_name }}' = 'workflow_dispatch' ] || [ '${{ github.event_name }}' = 'repository_dispatch' ]; then
+            echo '::error::the event did not identify a pull request to pair.'
+            exit 1
+          fi
+          echo 'Ignored: a pull-request event starts no shared run; a maintainer starts one with workflow_dispatch.'
+
+      - name: Fail closed after an earlier step failed
+        if: failure() && steps.app-token.outcome == 'success' && steps.side.outputs.start_pr != '' && steps.resolve.outcome != 'failure' && steps.invalidate.outcome != 'failure'
+        env:
+          START_REPO: ${{ steps.side.outputs.start_repo }}
+          START_PR: ${{ steps.side.outputs.start_pr }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
+          E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs fail-closed
+
+  run:
+    name: Run paired stack
+    needs: resolve
+    # Never on a pull-request event: only workflow_dispatch and repository_dispatch start it.
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
+    runs-on: ubuntu-latest
+    # The same budget as a full run of the Full-stack E2E job of e2e-stack.yml, which runs the same stack and suite.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    # One shared run per pair. The resolve job cancels a run only after it has
+    # proved from the previous head's exact running marker that a head moved.
+    # GitHub's automatic cancellation cannot make that proof, so it stays off.
+    concurrency:
+      group: e2e-paired-run-app${{ needs.resolve.outputs.app_pr }}-backend${{ needs.resolve.outputs.backend_pr }}
+      cancel-in-progress: false
+    outputs:
+      result: ${{ steps.result.outputs.result }}
+    steps:
+      # This job holds the backend deploy key (the fetch step below). No secret may reach code of
+      # a pull request from a fork, so an open app head must live in this repository; a fork head
+      # fails here, before anything of it is checked out, and publish records the failure.
+      - name: Refuse an app head from a fork
+        if: needs.resolve.outputs.app_merged != 'true'
+        env:
+          APP_PR: ${{ needs.resolve.outputs.app_pr }}
+          APP_SHA: ${{ needs.resolve.outputs.app_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$APP_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::app pull-request number is invalid.'
+            exit 1
+          fi
+          fields="$(gh api "repos/DFXswiss/app/pulls/${APP_PR}" --jq '[.head.repo.full_name // "", .head.sha] | @tsv')"
+          IFS=$'\t' read -r head_repo head_sha <<< "$fields"
+          if [ "$head_repo" != 'DFXswiss/app' ]; then
+            echo "::error::app#${APP_PR} comes from a fork (${head_repo:-deleted repository}); paired runs execute only heads of DFXswiss/app, because this job holds the backend deploy key."
+            exit 1
+          fi
+          if [ "$head_sha" != "$APP_SHA" ]; then
+            echo '::error::the app pull-request head moved after the pair was resolved.'
+            exit 1
+          fi
+
+      - name: Check out app head
+        uses: actions/checkout@v4
+        with:
+          repository: DFXswiss/app
+          # An open PR is fetched through its pull ref; the step above has
+          # already refused a head from a fork.
+          ref: ${{ needs.resolve.outputs.app_merged == 'true' && needs.resolve.outputs.app_sha || format('refs/pull/{0}/head', needs.resolve.outputs.app_pr) }}
+          # Deliberate: the run job executes the reviewed exact head without a write token; it starts only after both review gates pass.
+          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+
+      - name: Verify app pull-request head
+        if: needs.resolve.outputs.app_merged != 'true'
+        env:
+          APP_PR: ${{ needs.resolve.outputs.app_pr }}
+          APP_SHA: ${{ needs.resolve.outputs.app_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin "refs/pull/${APP_PR}/head:refs/remotes/origin/e2e-pair-app-head"
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          test "$(git rev-parse refs/remotes/origin/e2e-pair-app-head)" = "$APP_SHA"
+
+      # The backend deploy key must never be reachable through a checkout's
+      # git configuration that PR code could later read. Fetch into a fresh git
+      # repository outside GITHUB_WORKSPACE so a PR-planted .git, hook, or
+      # config cannot influence it. This single step runs before any
+      # PR-controlled file executes, uses an explicit per-command
+      # GIT_SSH_COMMAND, verifies the fetched commit, removes the key and host
+      # keys on every exit path, and only then moves a .git-free tree into the
+      # workspace.
+      - name: Fetch backend pull-request head without a checkout credential
+        env:
+          KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
+          BACKEND_PR: ${{ needs.resolve.outputs.backend_pr }}
+          BACKEND_SHA: ${{ needs.resolve.outputs.backend_sha }}
+          BACKEND_MERGED: ${{ needs.resolve.outputs.backend_merged }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/backend-key"
+          known_hosts="$RUNNER_TEMP/known_hosts"
+          backend_dir="$(mktemp -d "$RUNNER_TEMP/backend.XXXXXX")"
+          git_ssh_command=""
+          run_git() {
+            GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+              git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+              "$@"
+          }
+          cleanup() {
+            rm -f -- "$key" "$known_hosts"
+            rm -rf -- "$backend_dir"
+          }
+          trap cleanup EXIT
+          if [ -z "${KEY:-}" ]; then
+            echo '::error::E2E_API_CHECKOUT_KEY is not available to this run.'
+            exit 1
+          fi
+          if ! [[ "$BACKEND_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::backend head is not a 40-hex commit.'
+            exit 1
+          fi
+          case "$backend_dir" in
+            "$GITHUB_WORKSPACE"/*)
+              echo '::error::backend checkout was created inside the pull-request workspace.'
+              exit 1
+              ;;
+          esac
+          umask 077
+          printf '%s\n' "$KEY" > "$key"
+          chmod 600 "$key"
+          # Host keys come from GitHub's published meta, not from ssh-keyscan.
+          # No token is sent there: the endpoint is public.
+          (
+            unset GH_TOKEN
+            curl --silent --show-error --fail https://api.github.com/meta
+          ) | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          if [ ! -s "$known_hosts" ]; then
+            echo '::error::could not read GitHub SSH host keys.'
+            exit 1
+          fi
+          if [ "$BACKEND_MERGED" = 'true' ]; then
+            ref="$BACKEND_SHA"
+          else
+            if ! [[ "$BACKEND_PR" =~ ^[1-9][0-9]*$ ]]; then
+              echo '::error::backend pull-request number is invalid.'
+              exit 1
+            fi
+            ref="refs/pull/${BACKEND_PR}/head"
+          fi
+          run_git init --quiet --template= "$backend_dir"
+          if [ -d "$backend_dir/.git/hooks" ] && [ -n "$(find "$backend_dir/.git/hooks" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+            echo '::error::backend checkout has unexpected git hooks before checkout.'
+            exit 1
+          fi
+          git_ssh_command="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+          export GIT_SSH_COMMAND="$git_ssh_command"
+          run_git -C "$backend_dir" fetch --quiet --depth=1 git@github.com:DFXswiss/backend.git "$ref"
+          run_git -C "$backend_dir" checkout --quiet --detach --no-recurse-submodules FETCH_HEAD
+          if [ "$(run_git -C "$backend_dir" rev-parse HEAD)" != "$BACKEND_SHA" ]; then
+            echo '::error::fetched backend commit does not match the resolved head.'
+            exit 1
+          fi
+          rm -f -- "$key" "$known_hosts"
+          test ! -e "$key"
+          test ! -e "$known_hosts"
+          # Remove a planted api-repo path without following a symlink. Only
+          # the already verified tree is then moved into the workspace.
+          if [ -L "$GITHUB_WORKSPACE/api-repo" ]; then
+            rm -f -- "$GITHUB_WORKSPACE/api-repo"
+          fi
+          rm -rf -- "$GITHUB_WORKSPACE/api-repo"
+          rm -rf -- "$backend_dir/.git"
+          mv -- "$backend_dir" "$GITHUB_WORKSPACE/api-repo"
+
+      # Paired mode has no bootstrap fallback: the companion backend must carry
+      # the guarded process error handling itself.
+      - name: Require the backend guarded error handling
+        run: |
+          set -euo pipefail
+          if [ ! -f api-repo/src/shared/utils/safe-log.ts ]; then
+            echo '::error::The paired backend head does not carry src/shared/utils/safe-log.ts.'
+            echo '::error::Paired mode does not bootstrap the API from another revision; fix the companion backend head.'
+            exit 1
+          fi
+
+      # wallet-api at the commit the app head pins (e2e-stack/wallet-api.ref), the same images the local
+      # Full-stack E2E job builds. This job runs pull-request code on the default branch's cache scope, so it
+      # only reads the Actions cache (warmed by the E2E images workflow on develop) and never writes it.
+      # DFXswiss/wallet-api is public: a plain fetch without any credential, verified against the pin. Not an
+      # actions/checkout step, so the checkouts of this workflow stay the four opted-in ones.
+      - name: Fetch wallet-api at the pin
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
+          if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
+            exit 1
+          fi
+          rm -rf -- wallet-api-repo
+          git init --quiet --template= wallet-api-repo
+          git -C wallet-api-repo -c core.hooksPath=/dev/null fetch --quiet --depth=1 https://github.com/DFXswiss/wallet-api.git "$pinned"
+          git -C wallet-api-repo -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git -C wallet-api-repo rev-parse HEAD)" = "$pinned"
+
+      - name: Set up Docker Buildx for the wallet-api images
+        id: buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          use: false
+
+      - name: Build electrs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo/docker/electrs
+          tags: dfx-wallet-api-electrs:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+
+      - name: Build wallet-api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo
+          tags: dfx-wallet-api:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: e2e-stack/package-lock.json
+
+      - name: Type-check the harness
+        working-directory: e2e-stack
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      - name: Bring stack up
+        id: stack-up
+        env:
+          E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+          E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
+        run: E2E_API_REPO=$GITHUB_WORKSPACE/api-repo bash e2e-stack/scripts/up.sh
+
+      - name: Run Playwright tests
+        id: playwright
+        run: |
+          E2E_FULL_RUN=1 docker compose \
+            -p dfx-e2e-stack \
+            --env-file e2e-stack/.env.generated \
+            -f e2e-stack/compose.yml \
+            -f e2e-stack/compose.tests.yml \
+            run --name dfx-e2e-stack-tests tests
+
+      - name: Collect test artifacts
+        if: always()
+        run: |
+          mkdir -p e2e-stack-artifacts
+          docker cp dfx-e2e-stack-tests:/work/test-results e2e-stack-artifacts/test-results \
+            || docker compose -p dfx-e2e-stack cp dfx-e2e-stack-tests:/work/test-results e2e-stack-artifacts/test-results \
+            || true
+          docker cp dfx-e2e-stack-tests:/work/playwright-report e2e-stack-artifacts/playwright-report \
+            || docker compose -p dfx-e2e-stack cp dfx-e2e-stack-tests:/work/playwright-report e2e-stack-artifacts/playwright-report \
+            || true
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-stack-report
+          path: e2e-stack-artifacts
+          retention-days: 7
+          if-no-files-found: warn
+
+      # The teardown script comes from the workspace, so it runs only after
+      # `Bring stack up` ran, which requires the verified head; when
+      # verification failed, nothing was started and no workspace script runs.
+      - name: Tear down stack
+        if: always() && (steps.stack-up.outcome == 'success' || steps.stack-up.outcome == 'failure')
+        run: bash e2e-stack/scripts/down.sh
+
+      # A red Playwright test fails the job. The outcome step still runs with
+      # `always()` and records `failure`, so `publish` receives `failure` and
+      # attestationStateForRun posts a failing status. Only a Playwright
+      # outcome of `success` is published as success; cancelled/skipped map
+      # to error, never to success.
+      - name: Record Playwright outcome
+        if: always()
+        env:
+          OUTCOME: ${{ steps.playwright.outcome }}
+        run: echo "result=$OUTCOME" >> "$GITHUB_OUTPUT"
+        id: result
+
+  publish:
+    name: Publish pair attestation
+    needs: [resolve, run]
+    if: always() && github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    environment: e2e-pairing
+    permissions:
+      contents: read
+    # Same pair key as the run, but a publish never cancels anything.
+    concurrency:
+      group: e2e-paired-run-app${{ needs.resolve.outputs.app_pr }}-backend${{ needs.resolve.outputs.backend_pr }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out trusted pairing tooling
+        uses: actions/checkout@v4
+        with:
+          # Trusted: github.workflow_sha is the develop commit of this workflow definition, never fork code.
+          allow-unsafe-pr-checkout: true
+          ref: ${{ github.workflow_sha }}
+          path: trusted-e2e-pairing
+          persist-credentials: false
+
+      - name: Mint pairing App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.E2E_PAIR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.E2E_PAIR_APP_PRIVATE_KEY }}
+          owner: DFXswiss
+          repositories: app,backend
+
+      # Same per-repository pins as the resolve job, each in its own venv.
+      - name: Read the app A38 pin
+        id: app-pin
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pin="$(
+            gh api "repos/DFXswiss/app/contents/.github/workflows/a38-guard.yml?ref=develop" \
+              --jq '.content' | base64 -d \
+              | sed -n 's/.*DFXswiss\/agent\/\.github\/actions\/a38-guard@\([0-9a-f]\{40\}\).*/\1/p' \
+              | head -n 1
+          )"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::DFXswiss/app develop:.github/workflows/a38-guard.yml has no 40-hex A38 pin.'
+            exit 1
+          fi
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Read the backend A38 pin
+        id: backend-pin
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pin="$(
+            gh api "repos/DFXswiss/backend/contents/.github/workflows/a38-guard.yml?ref=develop" \
+              --jq '.content' | base64 -d \
+              | sed -n 's/.*DFXswiss\/agent\/\.github\/actions\/a38-guard@\([0-9a-f]\{40\}\).*/\1/p' \
+              | head -n 1
+          )"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::DFXswiss/backend develop:.github/workflows/a38-guard.yml has no 40-hex A38 pin.'
+            exit 1
+          fi
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Install app A38 validator
+        env:
+          PIN: ${{ steps.app-pin.outputs.pin }}
+        run: |
+          set -euo pipefail
+          python -m venv .a38-venv-app
+          GIT_TERMINAL_PROMPT=0 .a38-venv-app/bin/python -m pip install --quiet --disable-pip-version-check --no-input "git+https://github.com/DFXswiss/agent@${PIN}"
+
+      - name: Install backend A38 validator
+        env:
+          PIN: ${{ steps.backend-pin.outputs.pin }}
+        run: |
+          set -euo pipefail
+          python -m venv .a38-venv-backend
+          GIT_TERMINAL_PROMPT=0 .a38-venv-backend/bin/python -m pip install --quiet --disable-pip-version-check --no-input "git+https://github.com/DFXswiss/agent@${PIN}"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Publish or supersede
+        env:
+          APP_PR: ${{ needs.resolve.outputs.app_pr }}
+          APP_SHA: ${{ needs.resolve.outputs.app_sha }}
+          BACKEND_PR: ${{ needs.resolve.outputs.backend_pr }}
+          BACKEND_SHA: ${{ needs.resolve.outputs.backend_sha }}
+          APP_MERGED: ${{ needs.resolve.outputs.app_merged }}
+          BACKEND_MERGED: ${{ needs.resolve.outputs.backend_merged }}
+          MUTUAL: ${{ needs.resolve.outputs.mutual }}
+          START_REPO: ${{ needs.resolve.outputs.start_repo }}
+          START_PR: ${{ needs.resolve.outputs.start_pr }}
+          RUN_RESULT: ${{ needs.run.outputs.result }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
+          REVIEW_GATE_PYTHON_APP: ${{ github.workspace }}/.a38-venv-app/bin/python
+          REVIEW_GATE_PYTHON_BACKEND: ${{ github.workspace }}/.a38-venv-backend/bin/python
+        run: node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs publish
+
+  reconcile:
+    name: Reconcile paired pull requests
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    environment: e2e-pairing
+    permissions:
+      contents: read
+    timeout-minutes: 130
+    steps:
+      - name: Check out trusted pairing tooling
+        uses: actions/checkout@v4
+        with:
+          # Trusted: github.workflow_sha is the develop commit of this workflow definition, never fork code.
+          allow-unsafe-pr-checkout: true
+          ref: ${{ github.workflow_sha }}
+          path: trusted-e2e-pairing
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Mint pairing App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.E2E_PAIR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.E2E_PAIR_APP_PRIVATE_KEY }}
+          owner: DFXswiss
+          repositories: app,backend
+
+      # Reconciliation runs the same review gate as resolve, against the same
+      # per-repository pins. The tooling is installed from the default branch,
+      # never from a pull-request checkout.
+      - name: Read the app A38 pin
+        id: app-pin
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pin="$(
+            gh api "repos/DFXswiss/app/contents/.github/workflows/a38-guard.yml?ref=develop" \
+              --jq '.content' | base64 -d \
+              | sed -n 's/.*DFXswiss\/agent\/\.github\/actions\/a38-guard@\([0-9a-f]\{40\}\).*/\1/p' \
+              | head -n 1
+          )"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::DFXswiss/app develop:.github/workflows/a38-guard.yml has no 40-hex A38 pin.'
+            exit 1
+          fi
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Read the backend A38 pin
+        id: backend-pin
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pin="$(
+            gh api "repos/DFXswiss/backend/contents/.github/workflows/a38-guard.yml?ref=develop" \
+              --jq '.content' | base64 -d \
+              | sed -n 's/.*DFXswiss\/agent\/\.github\/actions\/a38-guard@\([0-9a-f]\{40\}\).*/\1/p' \
+              | head -n 1
+          )"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::DFXswiss/backend develop:.github/workflows/a38-guard.yml has no 40-hex A38 pin.'
+            exit 1
+          fi
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Install app A38 validator
+        env:
+          PIN: ${{ steps.app-pin.outputs.pin }}
+        run: |
+          set -euo pipefail
+          python -m venv .a38-venv-app
+          GIT_TERMINAL_PROMPT=0 .a38-venv-app/bin/python -m pip install --quiet --disable-pip-version-check --no-input "git+https://github.com/DFXswiss/agent@${PIN}"
+
+      - name: Install backend A38 validator
+        env:
+          PIN: ${{ steps.backend-pin.outputs.pin }}
+        run: |
+          set -euo pipefail
+          python -m venv .a38-venv-backend
+          GIT_TERMINAL_PROMPT=0 .a38-venv-backend/bin/python -m pip install --quiet --disable-pip-version-check --no-input "git+https://github.com/DFXswiss/agent@${PIN}"
+
+      - name: Reconcile open paired pull requests
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REVIEW_GATE_PYTHON_APP: ${{ github.workspace }}/.a38-venv-app/bin/python
+          REVIEW_GATE_PYTHON_BACKEND: ${{ github.workspace }}/.a38-venv-backend/bin/python
+        run: node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs reconcile

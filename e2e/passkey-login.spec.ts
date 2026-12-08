@@ -1,0 +1,358 @@
+import { expect, test } from './visual/fixtures';
+import { installDeskAuthenticator } from './passkey-desk-authenticator';
+import {
+  DESK_CHALLENGE,
+  expectButtonsFollowContent,
+  fulfillJson,
+  holdPasskeyPlatform,
+  installLoginRoutes,
+  installPasskeySpecHooks,
+  installRegisterErrorRoutes,
+  openDesk,
+  openLogin,
+  openRevoke,
+  openSettings,
+  repaintVisibleStage,
+  registerThroughGuidance,
+  registerUnlockedDesk,
+  shoot,
+  stubPasskeyPlatform,
+  waitForPlatform,
+} from './helpers/passkey-spec';
+
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
+
+installPasskeySpecHooks();
+
+test.describe('Passkey login', () => {
+  test('shows the passkey tile when the feature flag is set', async ({ page }) => {
+    await openLogin(page);
+    const passkeyTile = page.locator('img[src$="login-passkey.jpg"]');
+    await expect(passkeyTile).toBeVisible();
+    await expect.poll(async () => passkeyTile.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await shoot(page, 'passkey-login-tiles.png', [passkeyTile]);
+  });
+
+  test('opens registration and login when this browser can use passkeys', async ({ page }) => {
+    await stubPasskeyPlatform(page, true);
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await waitForPlatform(page);
+    await expect(page.getByText('This browser has no passkey support')).toHaveCount(0);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeEnabled();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-available.png', { fullPage: true });
+  });
+
+  test('opens the passkey placeholder when this browser has no passkeys', async ({ page }) => {
+    await stubPasskeyPlatform(page, false);
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await expect(page.getByText('This browser has no passkey support')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-blocked.png', { fullPage: true });
+  });
+
+  test('shows the preparing card while the platform check is open', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await holdPasskeyPlatform(page);
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    const originalViewport = page.viewportSize();
+    if (originalViewport === null) throw new Error('passkey visual test requires a viewport');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeInViewport();
+    await expect(page.locator('.dfx-wallet-auth-content')).toBeInViewport();
+    await page.setViewportSize(originalViewport);
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
+  });
+
+  test('shows the register error on the form', async ({ page }) => {
+    await installDeskAuthenticator(page, true, true);
+    await installLoginRoutes(page);
+    await installRegisterErrorRoutes(page);
+    await page.goto('/login?feature=Passkey&lang=en');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await waitForPlatform(page);
+    await registerThroughGuidance(page);
+    const sentence = page.getByText('Something went wrong. Please try again.', { exact: true });
+    await expect(sentence).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-error.png', { fullPage: true });
+  });
+
+  test('shows the sentence when the passkey cannot hold a wallet', async ({ page }) => {
+    await installDeskAuthenticator(page, false, true);
+    await installLoginRoutes(page);
+    await installRegisterErrorRoutes(page);
+    await page.goto('/login?feature=Passkey&lang=en');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await waitForPlatform(page);
+    await registerThroughGuidance(page);
+    const sentence = page.getByText('This passkey cannot hold a wallet on this device.', { exact: true });
+    await expect(sentence).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByText('Something went wrong. Please try again.', { exact: true })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-prf.png', { fullPage: true });
+  });
+
+  test('returns to the form when starting another ceremony', async ({ page }) => {
+    await registerUnlockedDesk(page);
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Use another passkey' }).click();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-another.png', { fullPage: true });
+  });
+
+  test('shows the revoked sentence after revoking with the passkey', async ({ page }) => {
+    await registerUnlockedDesk(page);
+    await openRevoke(page);
+    await page.getByLabel('I understand that this cannot be undone.').check();
+    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    const sentence = page.getByText('The passkey wallet was revoked.', { exact: true });
+    await expect(sentence).toBeVisible();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-revoked.png', { fullPage: true });
+  });
+
+  test('shows the failed sign-in', async ({ page }) => {
+    await openDesk(page, 'locked');
+    await page.getByRole('button', { name: 'Log in' }).click();
+    const sentence = page.getByText(
+      'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.',
+      { exact: true },
+    );
+    const heading = page.getByText('Log in with your passkey');
+    const login = page.getByRole('button', { name: 'Log in' });
+    await expect(sentence).toBeVisible();
+    await expect(heading).toBeVisible();
+    await expect(login).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-failed.png', { fullPage: true });
+  });
+
+  test('shows the account choice after a dismissed login', async ({ page }) => {
+    await openDesk(page, 'unlocked', true);
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
+  });
+
+  test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {
+    await openDesk(page, 'unlocked', true);
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-welcome.png', { fullPage: true });
+
+    await page.getByLabel('Wallet name').fill('   ');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Please enter a wallet name.');
+    await expect(page).toHaveScreenshot('passkey-login-welcome-invalid.png', { fullPage: true });
+
+    await page.getByLabel('Wallet name').fill('a'.repeat(65));
+    await expect(page.getByRole('alert')).toHaveText('The wallet name can have at most 64 characters.');
+    await expect(page).toHaveScreenshot('passkey-login-welcome-too-long.png', { fullPage: true });
+
+    await page.getByLabel('Wallet name').fill('🔑'.repeat(22));
+    await expect(page.getByRole('alert')).toHaveText(
+      'The wallet name is too long. Use fewer special characters or emoji.',
+    );
+    await expect(page).toHaveScreenshot('passkey-login-welcome-bytes.png', { fullPage: true });
+
+    await page.getByLabel('Wallet name').fill('DFX\u0007Wallet');
+    await expect(page.getByRole('alert')).toHaveText('The wallet name cannot contain control characters.');
+    await expect(page).toHaveScreenshot('passkey-login-welcome-control.png', { fullPage: true });
+  });
+
+  test('shows the account choice and the welcome step on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDesk(page, 'unlocked', true);
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have an account?')).toBeVisible();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await expectButtonsFollowContent(page);
+    await expect(page).toHaveScreenshot('passkey-login-choice-phone.png');
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByLabel('Wallet name')).toHaveValue('DFX Wallet 2026-11-28 09:05');
+    await expectButtonsFollowContent(page);
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-welcome-phone.png');
+  });
+
+  test('shows the create screen while the new passkey is being saved', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openDesk(page, 'unlocked', true);
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await page.evaluate(() => {
+      const credentials = navigator.credentials;
+      if (!credentials) throw new Error('navigator.credentials is missing');
+      credentials.create = (() => new Promise(() => undefined)) as CredentialsContainer['create'];
+    });
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Creating your wallet' })).toBeVisible();
+    await expect(page.getByTestId('passkey-creating-card')).toContainText('DFX Wallet 2026-11-28 09:05');
+    await expect(page.getByRole('status')).toHaveText(
+      'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
+    );
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-creating.png', { fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-creating-phone.png');
+  });
+
+  test('shows the unknown passkey card when authenticate finish is unknown', async ({ page }) => {
+    await stubPasskeyPlatform(page, true);
+    await page.addInitScript(() => {
+      const get = () =>
+        Promise.resolve({
+          id: 'cred',
+          rawId: new Uint8Array(8).buffer,
+          type: 'public-key',
+          response: {
+            clientDataJSON: new Uint8Array([1]).buffer,
+            authenticatorData: new Uint8Array(37).buffer,
+            signature: new Uint8Array([1]).buffer,
+            userHandle: new Uint8Array([1]).buffer,
+          },
+          getClientExtensionResults: () => ({}),
+        });
+      const credentials = navigator.credentials;
+      if (credentials) credentials.get = get as unknown as CredentialsContainer['get'];
+    });
+    await installLoginRoutes(page);
+    await page.route('**/v1/wallet/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const method = route.request().method();
+      if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
+      if (method === 'POST' && path.endsWith('/authenticate/finish')) {
+        return route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 400, message: 'Unknown credential', code: 'UnknownCredential' }),
+        });
+      }
+      return fulfillJson(route, []);
+    });
+    await page.goto('/login?feature=Passkey&lang=en');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await page.waitForFunction(
+      () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
+    );
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('This passkey is not an account')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-unknown.png', { fullPage: true });
+  });
+
+  test('shows the in-app browser card when the user agent contains Telegram', async ({ page }) => {
+    await stubPasskeyPlatform(page, true);
+    await page.addInitScript(() => {
+      const ua = `${navigator.userAgent} Telegram`;
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: ua });
+    });
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await expect(page.getByText('Open this page in your browser')).toBeVisible();
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot('passkey-login-inapp.png', { fullPage: true });
+  });
+
+  test('shows the iPhone in-app card', async ({ page }) => {
+    await stubPasskeyPlatform(page, true);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1 Telegram',
+      });
+    });
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await expect(page.getByText('Open this page in your browser', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("On iPhone, you'll find the compass or Safari icon at the top right.", { exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-login-inapp-ios.png', { fullPage: true });
+  });
+
+  test('shows the operating system hint when the OS is too old', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
+      });
+      const flag = '__passkeyPlatformReady';
+      class PublicKeyCredential {
+        static getClientCapabilities(): Promise<Record<string, boolean>> {
+          Object.defineProperty(window, flag, { configurable: true, value: true });
+          return Promise.resolve({ 'extension:prf': true });
+        }
+      }
+      try {
+        Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: PublicKeyCredential });
+      } catch {
+        const existing = window.PublicKeyCredential as {
+          getClientCapabilities?: () => Promise<Record<string, boolean>>;
+        };
+        if (existing) existing.getClientCapabilities = PublicKeyCredential.getClientCapabilities;
+      }
+      const create = () => Promise.resolve(null);
+      const get = () => Promise.resolve(null);
+      const credentials = navigator.credentials;
+      if (credentials) {
+        credentials.create = create as unknown as CredentialsContainer['create'];
+        credentials.get = get as unknown as CredentialsContainer['get'];
+      } else {
+        Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create, get } });
+      }
+    });
+    await openLogin(page);
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await expect(page.getByText('This operating system (16.0) cannot sign in with a passkey.')).toBeVisible();
+    await expect(page.getByText('Open this page in your browser')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-login-os.png', { fullPage: true });
+  });
+});

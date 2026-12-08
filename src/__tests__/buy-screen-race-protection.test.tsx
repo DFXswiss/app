@@ -12,11 +12,12 @@ const mockSetParams = jest.fn();
 const mockLogout = jest.fn();
 const mockNavigate = jest.fn();
 const mockSwitchBlockchain = jest.fn();
+const mockQuoteErrorProps = jest.fn();
 const mockEmptyPersonalIbans: never[] = [];
 const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 let mockSession: { address: string } | undefined;
-let mockUser: { kyc: { level: number }; accountId: number } = { kyc: { level: 0 }, accountId: 1 };
+let mockUser: { kyc: { level: number }; accountId: number } | undefined = { kyc: { level: 0 }, accountId: 1 };
 let mockIsUserLoading = false;
 let mockIsInitialized = true;
 let mockPersonalIbanRows = {
@@ -44,6 +45,8 @@ let mockCurrencies = [
   { name: 'USD', sellable: true },
 ];
 const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+let mockRejectAsset = false;
+const mockAssetRules = { asset: { validate: () => (mockRejectAsset ? 'required' : true) } };
 // Stable reference: buy.screen currency-selection effect depends on prefCurrency by identity.
 let mockPrefCurrency: { name: string } | undefined = { name: 'CHF' };
 
@@ -59,6 +62,7 @@ jest.mock('@dfx.swiss/react', () => {
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
+    KycLevel: { Completed: 50 },
     PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
     TransactionError: {
       AMOUNT_TOO_LOW: 'AmountTooLow',
@@ -78,8 +82,11 @@ jest.mock('@dfx.swiss/react', () => {
       EMAIL_REQUIRED: 'EmailRequired',
     },
     TransactionType: { BUY: 'Buy' },
-    Utils: { formatAmount: (n: number) => String(n), createRules: () => ({}) },
-    Validations: { Required: undefined },
+    Utils: {
+      formatAmount: (n: number) => String(n),
+      createRules: () => mockAssetRules,
+    },
+    Validations: { Required: { required: { value: true, message: 'required' } } },
     useAsset: () => ({
       getAsset: mockGetAsset,
       isSameAsset: mockIsSameAsset,
@@ -114,15 +121,20 @@ jest.mock('@dfx.swiss/react-components', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Controller } = require('react-hook-form');
 
-  // Mirror the real Form: inject `control` into descendants that declare `name`.
-  function enrich(elements: any, control: any): any {
+  // Mirror the real Form provider for named descendants.
+  function enrich(elements: any, control: any, rules: any, errors: any): any {
     if (!elements) return elements;
     return React.Children.map(elements, (element: any) => {
       if (!React.isValidElement(element)) return element;
       const props: any = element.props;
-      const newChildren = enrich(props.children, control);
+      const newChildren = enrich(props.children, control, rules, errors);
       if (props.name) {
-        return React.cloneElement(element, { control, children: newChildren });
+        return React.cloneElement(element, {
+          control,
+          rules: rules?.[props.name],
+          error: errors?.[props.name],
+          children: newChildren,
+        });
       }
       return React.cloneElement(element, { children: newChildren });
     });
@@ -130,9 +142,9 @@ jest.mock('@dfx.swiss/react-components', () => {
 
   return {
     AssetIconVariant: {},
-    Form: ({ children, control, onSubmit }: any) => (
+    Form: ({ children, control, errors, onSubmit, rules }: any) => (
       <div>
-        {enrich(children, control)}
+        {enrich(children, control, rules, errors)}
         <button
           type="button"
           data-testid="form-submit"
@@ -144,17 +156,18 @@ jest.mock('@dfx.swiss/react-components', () => {
     ),
     IconColor: { BLUE: 'blue' },
     SpinnerSize: { SM: 'sm', LG: 'lg' },
-    StyledButton: ({ label, onClick }: any) => (
-      <button type="button" onClick={onClick}>
+    StyledButton: ({ label, onClick, color }: any) => (
+      <button type="button" onClick={onClick} data-color={color}>
         {label}
       </button>
     ),
-    StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+    StyledButtonColor: { BLUE: 'blue', STURDY_WHITE: 'sturdy-white' },
     StyledButtonWidth: { MIN: 'min', FULL: 'full' },
-    StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control }: any) => (
+    StyledDropdown: ({ name, items, labelFunc, descriptionFunc, control, rules }: any) => (
       <Controller
         name={name}
         control={control}
+        rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
             {(items ?? []).map((item: any, index: number) => (
@@ -175,11 +188,12 @@ jest.mock('@dfx.swiss/react-components', () => {
     StyledHorizontalStack: ({ children }: any) => <div>{children}</div>,
     StyledInfoText: ({ children }: any) => <div>{children}</div>,
     // Interactive so the clear/retype protection can drive the amount fields like a user would.
-    StyledInput: ({ name, control, forceErrorMessage, loading, disabled }: any) =>
+    StyledInput: ({ name, control, rules, error, forceErrorMessage, loading, disabled }: any) =>
       name ? (
         <Controller
           name={name}
           control={control}
+          rules={rules}
           render={({ field }: any) => (
             <>
               <input
@@ -188,6 +202,7 @@ jest.mock('@dfx.swiss/react-components', () => {
                 disabled={Boolean(loading || disabled)}
                 onChange={(e: any) => field.onChange(e.target.value)}
               />
+              {error && <div data-testid={`field-error-${name}`}>{error.message}</div>}
               {forceErrorMessage && <div data-testid={`input-${name}-error`}>{forceErrorMessage}</div>}
             </>
           )}
@@ -195,10 +210,21 @@ jest.mock('@dfx.swiss/react-components', () => {
       ) : null,
     StyledLink: ({ children, label }: any) => <div>{label ?? children}</div>,
     StyledLoadingSpinner: () => <div data-testid="loading-spinner" />,
-    StyledSearchDropdown: ({ name, items, labelFunc, control, filterFunc, descriptionFunc, assetIconFunc }: any) => (
+    StyledSearchDropdown: ({
+      name,
+      items,
+      labelFunc,
+      control,
+      rules,
+      error,
+      filterFunc,
+      descriptionFunc,
+      assetIconFunc,
+    }: any) => (
       <Controller
         name={name}
         control={control}
+        rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
             {items?.[0] && filterFunc?.(items[0], undefined)}
@@ -215,6 +241,7 @@ jest.mock('@dfx.swiss/react-components', () => {
                 {labelFunc(item)}
               </button>
             ))}
+            {error && <div data-testid={`field-error-${name}`}>{error.message}</div>}
           </div>
         )}
       />
@@ -240,7 +267,10 @@ jest.mock('src/components/payment/payment-info-buy', () => ({
   ),
 }));
 jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
-jest.mock('../components/exchange-rate', () => ({ ExchangeRate: () => <div data-testid="exchange-rate" /> }));
+jest.mock('../components/exchange-rate', () => ({
+  ExchangeRate: () => <div data-testid="exchange-rate" />,
+  UnavailableFeeDisclosure: () => null,
+}));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
     <div data-testid="address-switch">
@@ -260,7 +290,26 @@ jest.mock('../components/private-asset-hint', () => ({
   PrivateAssetHint: () => <div data-testid="private-asset-hint" />,
 }));
 jest.mock('../components/quote-error-hint', () => ({
-  QuoteErrorHint: ({ error }: any) => <div data-testid="quote-error">{error}</div>,
+  QuoteErrorHint: (props: any) => {
+    const { error, showAlreadyVerifiedLink = true, alreadyVerifiedKycLevel } = props;
+    mockQuoteErrorProps(props);
+    const level = alreadyVerifiedKycLevel ?? mockUser?.kyc.level;
+    const showsLink = showAlreadyVerifiedLink && level === 0;
+
+    return (
+      <div data-testid="quote-error">
+        {error}
+        {showsLink && (
+          <button
+            type="button"
+            onClick={() => mockNavigate('/link', { setRedirect: true })}
+          >
+            I am already verified with DFX
+          </button>
+        )}
+      </div>
+    );
+  },
 }));
 jest.mock('../components/sanction-hint', () => ({ SanctionHint: () => null }));
 
@@ -284,6 +333,8 @@ jest.mock('../contexts/settings.context', () => ({
     currency: mockPrefCurrency,
   }),
 }));
+jest.mock('../contexts/wallet-design.context', () => ({ useWalletDesign: () => true }));
+
 jest.mock('../contexts/wallet.context', () => ({
   useWalletContext: () => ({
     blockchain: undefined,
@@ -365,6 +416,7 @@ function baseAppParams(overrides: Record<string, unknown> = {}) {
 
 describe('BuyScreen quote race protection', () => {
   beforeEach(() => {
+    mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
     mockPrefCurrency = { name: 'CHF' };
@@ -506,6 +558,7 @@ describe('BuyScreen quote race protection', () => {
 // the 300 default) into the field mid-typing, making custom amounts nearly impossible to enter.
 describe('BuyScreen cleared amount protection', () => {
   beforeEach(() => {
+    mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
     mockUser = { kyc: { level: 0 }, accountId: 1 };
@@ -553,6 +606,76 @@ describe('BuyScreen cleared amount protection', () => {
       name: 'DFX AG',
     };
   }
+
+  it('does not render a detached existing-customer action when an offer is shown', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    const { container } = render(<BuyScreen />);
+
+    await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
+      screen.getByTestId('exchange-rate'),
+    );
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transfer' })).toHaveAttribute(
+      'data-color',
+      'blue',
+    );
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+  });
+
+  it('does not show the existing-customer action for a matched customer at KYC level 20', async () => {
+    mockUser = { kyc: { level: 20 }, accountId: 1 };
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+    render(<BuyScreen />);
+
+    await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ showAlreadyVerifiedLink: false }),
+    );
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  it('hides the existing-customer action for a completed active customer', async () => {
+    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+    render(<BuyScreen />);
+
+    await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+  });
+
+  it('hides the existing-customer action while identity is loading and when no active identity is available', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
+    const { rerender } = render(<BuyScreen />);
+
+    await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ showAlreadyVerifiedLink: true, alreadyVerifiedKycLevel: 0 }),
+    );
+    expect(screen.getByRole('button', { name: 'I am already verified with DFX' })).toBeVisible();
+
+    mockIsUserLoading = true;
+    rerender(<BuyScreen />);
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+
+    mockIsUserLoading = false;
+    mockUser = undefined;
+    rerender(<BuyScreen />);
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+
+    mockUser = { kyc: { level: 0 }, accountId: 99 };
+    rerender(<BuyScreen />);
+    expect(screen.queryByRole('button', { name: 'I am already verified with DFX' })).not.toBeInTheDocument();
+  });
 
   it('does not write exact-price into a spend field cleared while a spend-side quote is in flight', async () => {
     mockPersonalIban.mockReturnValue(undefined);
@@ -1064,6 +1187,7 @@ describe('BuyScreen cleared amount protection', () => {
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired'));
+    expect(screen.getAllByRole('button', { name: 'I am already verified with DFX' })).toHaveLength(1);
   });
 
   it.each(['LimitExceeded', 'EmailRequired', 'BankTransactionMissing', 'BankTransactionOrVideoMissing'])(
@@ -1417,6 +1541,22 @@ describe('BuyScreen cleared amount protection', () => {
     expect(mockConfirmFor).toHaveBeenCalled();
   });
 
+  it('validates required controls before a native form submit reaches confirmation', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    mockConfirmFor.mockResolvedValue(undefined);
+    render(<BuyScreen />);
+    await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    mockRejectAsset = true;
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('field-error-asset')).toHaveTextContent('required');
+    expect(mockConfirmFor).not.toHaveBeenCalled();
+  });
+
   it('does not confirm from form submit after spend is cleared', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
@@ -1434,6 +1574,7 @@ describe('BuyScreen cleared amount protection', () => {
     expect(mockConfirmFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
     expect(screen.getByTestId('input-amount')).toHaveValue('');
+    expect(screen.queryByTestId('field-error-amount')).not.toBeInTheDocument();
   });
 
   it('does not confirm from form submit after target is cleared', async () => {
@@ -1452,6 +1593,7 @@ describe('BuyScreen cleared amount protection', () => {
     });
     expect(mockConfirmFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('field-error-targetAmount')).not.toBeInTheDocument();
   });
 
   it('does not confirm from form submit when a quote error is showing', async () => {
@@ -1563,6 +1705,8 @@ describe('BuyScreen cleared amount protection', () => {
     await settle(() =>
       expect(screen.getByRole('button', { name: 'Continue without personal IBAN' })).toBeInTheDocument(),
     );
+    expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+    expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
     await act(async () => {
       fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
       await Promise.resolve();

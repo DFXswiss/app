@@ -66,7 +66,9 @@ export default defineConfig({
     {
       name: 'coverage-gate',
       // Depends on chromium because the gate is no longer purely static: it also reads back which
-      // routes the browser actually navigated to during the run, so it has to go last.
+      // routes the browser actually navigated to during the run, so it has to go last. The lint job
+      // of the PR workflow runs this project alone with `--no-deps` (route ownership only, no stack
+      // and no browser), so its tests must not need a page, the database or the API.
       dependencies: ['chromium'],
       testMatch: /route-coverage\.spec\.ts/,
     },

@@ -13,18 +13,28 @@ factories, auth, db, and the other helpers) or from a specific module such as
 | Frontend | `http://frontend.e2e.test`                                              |
 | Postgres | `sql-dfx-api-loc:5432`, db `dfx`, user `sa`                             |
 
-A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
+A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) also relays to the gateway (`E2E_LOOPBACK_UPSTREAM`), which sends `/v1/wallet/*` to wallet-api and every other path to the real API. That is why `http://localhost:3000` works from inside the container even though no API process runs there — code paths that hit `localhost` directly (e.g. server-built KYC-step URLs under `Environment.LOC`) need it.
+
+The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
+`TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the
+non-bank clearing number `00000`; the fixture module rejects missing, malformed or equal values
+before a test can write them, and the entrypoint does not log them.
+
+The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
-`ENVIRONMENT=loc` mocks outbound HTTP, disables mail, and sets `DISABLED_PROCESSES=*` (no crons).
+`ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
+`env/api.env` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell`. `Scorechain`, `UserDataRiskStatus`,
+`Buy` and `Sell` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
+API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
 Elevated API endpoints (Admin / Compliance / Support / RealUnit) also require staff KYC
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
-`global.setup.ts` seeds the `staffKycClearance` setting for all six harness roles once per
-test run and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+`global.setup.ts` seeds the `staffKycClearance` setting for the six roles User, Admin, Compliance,
+Support, Marketing and RealUnit once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
@@ -51,7 +61,7 @@ without this workaround `PUT /v1/buy/paymentInfos` hangs or fails.
 
 **Wallet indices**
 
-- Sibling `auth.ts` reserves indices `0–6` for `loginAs` / default `testWallet`.
+- Sibling `auth.ts` reserves indices `0–7` for `loginAs` / default `testWallet`.
 - Factories use indices `100 + counter` so they never collide with role wallets.
 - The factory counter no longer starts at `0` in every process: once per process it is raised
   to a value derived from the DB (highest already-used `FACTORY_WALLET_INDEX_BASE`-relative
@@ -103,7 +113,7 @@ the "level 50 but no limit granted" case instead.
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Path**            | API `POST /v1/bankAccount`                                                                                                                                                                                                                                          |
 | **Returns**         | `{ bankAccountId, iban }` (ids are `bank_data` rows)                                                                                                                                                                                                                |
-| **Options**         | `iban` (default `CH9300762011623852957`), `label`                                                                                                                                                                                                                   |
+| **Options**         | `iban` (default `TEST_IBAN`, generated at container start), `label`                                                                                                                                                                                                 |
 | **Preconditions**   | Authenticated JWT; IBAN must pass `IsDfxIban`                                                                                                                                                                                                                       |
 | **IBAN validation** | `IsDfxIban` is **async**: format (`ibantools`) + blacklist from DB + BIC lookup via `BankAccountService` (may call external IBAN service). CH/LI domestic IBANs do not fail solely on missing BIC. Under `loc`, mocked HTTP can still break bank-detail enrichment. |
 
@@ -138,12 +148,12 @@ the "level 50 but no limit granted" case instead.
 
 ### `createTransaction(options?)`
 
-|             |                                                                                                                                                                                                                                                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Path**    | **SQL** for process rows (creates user/routes via other factories as needed). `waiting_for_payment_buy` is **API**: `PUT /buy/paymentInfos` + confirm.                                                                                                                                                            |
-| **Returns** | `{ transactionId?, uid, buyCryptoId?, buyFiatId?, bankTxId?, cryptoInputId?, buyId?, sellId?, userId?, userDataId?, remittanceInfo? }` (`transactionId` absent for `waiting_for_payment_buy`; `remittanceInfo` only for that state)                                                                               |
-| **Options** | `state`: `completed_buy` (default) \| `pending_buy` \| `waiting_for_payment_buy` \| `completed_sell` \| `pending_sell` \| `bank_tx_only`; `userId` / `userDataId` / `jwt`; `buyId` / `sellId`; amounts / AML fields                                                                                               |
-| **Why SQL** | In production, `buy_crypto` / `buy_fiat` are created by crons reacting to bank txs / crypto deposits. Here `DISABLED_PROCESSES=*` disables those jobs. There is no customer API to force a completed process row. `waiting_for_payment_buy` is reachable through the public confirm path, so it does not use SQL. |
+|             |                                                                                                                                                                                                                                                                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Path**    | **SQL** for process rows (creates user/routes via other factories as needed). `waiting_for_payment_buy` is **API**: `PUT /buy/paymentInfos` + confirm.                                                                                                                                                                           |
+| **Returns** | `{ transactionId?, uid, buyCryptoId?, buyFiatId?, bankTxId?, cryptoInputId?, buyId?, sellId?, userId?, userDataId?, remittanceInfo? }` (`transactionId` absent for `waiting_for_payment_buy`; `remittanceInfo` only for that state)                                                                                              |
+| **Options** | `state`: `completed_buy` (default) \| `pending_buy` \| `waiting_for_payment_buy` \| `completed_sell` \| `pending_sell` \| `bank_tx_only`; `userId` / `userDataId` / `jwt`; `buyId` / `sellId`; amounts / AML fields                                                                                                              |
+| **Why SQL** | In production, `buy_crypto` / `buy_fiat` are created by crons reacting to bank txs / crypto deposits. Here `DISABLED_PROCESSES` lists those jobs, so they do not run. There is no customer API to force a completed process row. `waiting_for_payment_buy` is reachable through the public confirm path, so it does not use SQL. |
 
 **Tables involved (completed buy)**
 
@@ -230,7 +240,7 @@ The self-reference check is deliberately conservative for a key spanning several
   was never written.
 - `requireUnusedDeposit(blockchain)` — throws if no free deposit.
 - `ensurePersonalDataComplete(userDataId)` — SQL fill for `isDataComplete`.
-- `e2eMail(tag?)`, `TEST_IBAN`, `resetFactoryCounter()`.
+- `e2eMail(tag?)`, `TEST_IBAN`, `TEST_COUNTERPARTY_IBAN`, `resetFactoryCounter()`.
 
 ---
 

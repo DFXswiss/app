@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const webpack = require('webpack');
+const { toWalletHtml } = require('./scripts/wallet-html');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
 
@@ -73,6 +74,34 @@ module.exports = function override(config, env) {
   config.experiments = {
     asyncWebAssembly: true,
   };
+
+  // Some dependencies (e.g. @dfx.swiss/core) ship source maps that point at src/*.ts files they do
+  // not publish. source-map-loader then warns for every file, and with CI=true react-scripts turns
+  // those warnings into a failed build. Only these dependency source-map warnings are ignored.
+  config.ignoreWarnings = [
+    ...(config.ignoreWarnings || []),
+    { module: /node_modules/, message: /Failed to parse source map/ },
+  ];
+
+  // Production app documents under /wallet are served from wallet.html (see public/_redirects).
+  // The widget build and the dev server do not need it.
+  if (env === 'production' && !(process.env.REACT_APP_PUBLIC_URL && process.env.CUSTOM_CHUNK_PATH)) {
+    const htmlPlugin = config.plugins.find((plugin) => plugin.constructor.name === 'HtmlWebpackPlugin');
+    if (!htmlPlugin) throw new Error('HtmlWebpackPlugin is missing from the app build');
+    const HtmlWebpackPlugin = htmlPlugin.constructor;
+    config.plugins.push({
+      apply(compiler) {
+        compiler.hooks.compilation.tap('WalletHtmlPlugin', (compilation) => {
+          HtmlWebpackPlugin.getHooks(compilation).beforeEmit.tap('WalletHtmlPlugin', (data) => {
+            if (data.outputName === 'index.html') {
+              compilation.emitAsset('wallet.html', new webpack.sources.RawSource(toWalletHtml(data.html)));
+            }
+            return data;
+          });
+        });
+      },
+    });
+  }
 
   return config;
 };

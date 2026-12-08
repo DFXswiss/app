@@ -7,13 +7,19 @@
  *   /compliance/kyc-files, /compliance/kyc-files/details, /compliance/kyc-stats,
  *   /compliance/transactions, /compliance/custody-orders,
  *   /compliance/mros, /compliance/mros/:id, /compliance/recalls,
- *   /compliance/pending-chargebacks, /compliance/call-queues, /compliance/*, /sitemap
+ *   /compliance/pending-chargebacks, /compliance/pending-merges, /compliance/call-queues,
+ *   /compliance/*, /sitemap
  *
  * Write/decision routes live in compliance-cases.spec.ts.
  */
 
+import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { ethers } from 'ethers';
 import {
   apiGet,
+  decryptPii,
   expect,
   extractAppRoutes,
   gotoWithSession,
@@ -23,7 +29,11 @@ import {
   queryOne,
   queryRows,
   resolveAppSourcePath,
+  required,
+  ROLE_WALLET_INDEX,
   test,
+  testWallet,
+  waitForMatchingRow,
   waitForRow,
   withDb,
 } from './fixtures';
@@ -35,9 +45,90 @@ import {
   createSupportIssue,
   createTransaction,
   createUser,
+  trackRow,
 } from './fixtures/factories';
+import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
 
 test.describe.configure({ mode: 'serial' });
+
+// 1x1 transparent PNG, the same file kyc.spec.ts uploads through the real KYC upload path
+const E2E_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const SVG_WITH_SCRIPT_BASE64 = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg"><script>window.__sec073 = document.domain</script></svg>',
+).toString('base64');
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * SEC-073: uploads a real PNG and SVG bytes through the customer's own upload endpoint
+ * (PUT /v2/kyc/data/<path>/:stepId with the KYC code). The API only takes PNG/JPEG/JPG/PDF as the
+ * declared type, so the SVG bytes are stored under image/png. The open step the endpoint requires is
+ * SQL-inserted (reality declaration in docs/test-architecture.md).
+ */
+async function uploadPngAndSvg(
+  userDataId: number,
+  stepName: string,
+  path: string,
+  tag: string,
+): Promise<{ name: string }[]> {
+  const kycHash = (await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [userDataId]))
+    ?.kycHash;
+  expect(kycHash, 'customer must have a KYC code').toBeTruthy();
+
+  for (const [fileTag, base64] of [
+    [`${tag}-png`, E2E_PNG_BASE64],
+    [`${tag}-svg`, SVG_WITH_SCRIPT_BASE64],
+  ]) {
+    const step = await createKycStep(userDataId, { name: stepName });
+    const res = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v2/kyc/data/${path}/${step.kycStepId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-kyc-code': kycHash as string },
+      body: JSON.stringify({ file: `data:image/png;base64,${base64}`, fileName: `${fileTag}.png` }),
+    });
+    expect(res.ok, `upload ${fileTag}: ${res.status} ${await res.text()}`).toBe(true);
+  }
+  const files = await queryRows<{ name: string }>(`SELECT name FROM kyc_file WHERE "userDataId" = $1 ORDER BY id`, [
+    userDataId,
+  ]);
+  expect(files).toHaveLength(2);
+  return files;
+}
+
+/** Records every blob the page turns into a URL: an app-origin blob URL of the SVG bytes is the hole. */
+async function recordCreatedBlobs(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const created: Blob[] = [];
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    (window as unknown as { __sec073Blobs: Blob[] }).__sec073Blobs = created;
+    URL.createObjectURL = (object: Blob | MediaSource) => {
+      if (object instanceof Blob) created.push(object);
+      return createObjectURL(object);
+    };
+  });
+}
+
+async function expectSniffedPngPreview(page: Page, name: string): Promise<void> {
+  const image = page.getByRole('img', { name });
+  await expect(image).toBeVisible({ timeout: 15000 });
+  const src = (await image.getAttribute('src')) as string;
+  expect(src).toMatch(/^blob:/);
+  expect(await page.evaluate(async (url) => (await (await fetch(url)).blob()).type, src)).toBe('image/png');
+}
+
+async function expectSvgDownloadOnly(page: Page, name: string): Promise<void> {
+  await expect(page.getByText('No preview for this format, download it instead.')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('img[src^="blob:"], embed[src^="blob:"], iframe, object')).toHaveCount(0);
+  const blobHeads = await page.evaluate(() =>
+    Promise.all((window as unknown as { __sec073Blobs: Blob[] }).__sec073Blobs.map((blob) => blob.slice(0, 4).text())),
+  );
+  expect(blobHeads, 'the SVG bytes must never get an app-origin blob URL for the preview').not.toContain('<svg');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe(name);
+  expect(await page.evaluate(() => (window as unknown as { __sec073?: string }).__sec073)).toBeUndefined();
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -55,7 +146,7 @@ async function ensureStaffKycComplete(userId: number): Promise<void> {
 }
 
 /**
- * All 25 compliance routes with concrete placeholders for param segments.
+ * All 26 compliance routes with concrete placeholders for param segments.
  * `:queue` uses a non-enum placeholder — the guard runs before queue validation, so denial
  * still redirects away from the path regardless of whether the queue name is valid.
  */
@@ -79,6 +170,7 @@ const ALL_COMPLIANCE_PATHS = [
   '/compliance/mros/1',
   '/compliance/recalls',
   '/compliance/pending-chargebacks',
+  '/compliance/pending-merges',
   '/compliance/does-not-exist',
   '/compliance/user/1/kyc',
   '/compliance/call-queues',
@@ -97,10 +189,10 @@ test.describe('Compliance area (overview)', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Access control — plain User must not see any of the 25 screens
+  // Access control — plain User must not see any of the 26 screens
   // -------------------------------------------------------------------------
 
-  test('plain User role is denied all 25 compliance routes', async ({ page }) => {
+  test('plain User role is denied all 26 compliance routes', async ({ page }) => {
     const { jwt } = await loginAs('User');
 
     for (const target of ALL_COMPLIANCE_PATHS) {
@@ -347,6 +439,100 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('GenericIssue', { exact: true }).first()).toBeVisible();
   });
 
+  test('/compliance/user/:id previews a real PNG and offers uploaded SVG bytes only for download (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({ tag: 'cmp-file', kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const [png, svg] = await uploadPngAndSvg(customer.userDataId, 'AdditionalDocuments', 'additional', 'cmp-file');
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await page.getByRole('cell', { name: png.name, exact: true }).click();
+    await expectSniffedPngPreview(page, png.name);
+
+    await page.getByRole('cell', { name: svg.name, exact: true }).click();
+    await expectSvgDownloadOnly(page, svg.name);
+  });
+
+  test('/compliance/user/:id/kyc previews a real PNG and offers uploaded SVG bytes only for download (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({
+      tag: 'cmp-review-file',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    // The residence-permit upload stores the file as ResidencePermit, which the review screen lists on that tab
+    const [png, svg] = await uploadPngAndSvg(customer.userDataId, 'ResidencePermit', 'residence', 'cmp-review-file');
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /^Aufenthaltsbewilligung/ }).click();
+
+    await page.getByRole('button', { name: new RegExp(`^${escapeRegExp(png.name)}`) }).click();
+    await expectSniffedPngPreview(page, png.name);
+
+    await page.getByRole('button', { name: new RegExp(`^${escapeRegExp(svg.name)}`) }).click();
+    await expectSvgDownloadOnly(page, svg.name);
+  });
+
+  test('/compliance/user/:id/kyc saves the Freigabe and shows the generated onboarding PDF through the byte check (SEC-073)', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const customer = await createUser({
+      tag: 'cmp-freigabe',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const step = await createKycStep(customer.userDataId, { name: 'DfxApproval', status: 'InternalReview' });
+    // Completing the step gives the customer's user the next numeric ref, which the API derives from
+    // the highest existing one; a fresh stack has none, so seed one on a separate user if needed.
+    const refHolder = await createUser({ tag: 'cmp-freigabe-ref', kycLevel: 0, language: 'EN' });
+    await queryRows(
+      `UPDATE "user" SET ref = '000-000' WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM "user" WHERE ref ~ '^[0-9]{3}-[0-9]{3}$')`,
+      [refHolder.userId],
+    );
+
+    await recordCreatedBlobs(page);
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /^Freigabe/ }).click();
+    await expect(page.getByText('GwG Kunden Onboarding')).toBeVisible({ timeout: 15000 });
+
+    await page.locator('tr', { hasText: 'Finaler Entscheid:' }).locator('select').selectOption('Akzeptiert');
+    const pdfResponse = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' &&
+        new URL(res.url()).pathname.endsWith(`/support/${customer.userDataId}/onboarding-pdf`),
+    );
+    await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+    const { fileName } = (await (await pdfResponse).json()) as { fileName: string };
+
+    // The generated PDF opens in the preview through createFilePreview: an <embed> of a blob the
+    // bytes identified as a PDF, never one typed by a declared content type.
+    await expect(page.getByRole('heading', { name: fileName })).toBeVisible({ timeout: 15000 });
+    const embed = page.locator('embed[type="application/pdf"]');
+    await expect(embed).toHaveCount(1);
+    const src = ((await embed.getAttribute('src')) as string).split('#')[0];
+    expect(src).toMatch(/^blob:/);
+    const blob = await page.evaluate(async (url) => {
+      const pdf = await (await fetch(url)).blob();
+      return { type: pdf.type, head: await pdf.slice(0, 5).text() };
+    }, src);
+    expect(blob).toEqual({ type: 'application/pdf', head: '%PDF-' });
+
+    await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [step.kycStepId], 15000);
+  });
+
   test('/compliance/user/:id lets Support grant and revoke provisional approval and VIP access', async ({ page }) => {
     const { jwt, userId } = await loginAs('Support');
     await ensureStaffKycComplete(userId);
@@ -412,6 +598,386 @@ test.describe('Compliance area (overview)', () => {
     await waitForRow(`SELECT id FROM "user" WHERE id = $1 AND role = 'User'`, [customer.userId], 15000);
   });
 
+  test('/compliance/user/:id lets Admin edit personal data and the KYC status and logs the change', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Admin');
+    await ensureStaffKycComplete(userId);
+
+    const customer = await createUser({
+      tag: 'cmp-user-data-edit',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const newMail = `e2e-edit-${Date.now()}@example.com`;
+    const newStreet = 'E2E Editstrasse';
+    const reason = `e2e edit ${Date.now()}`;
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await expect(page.getByText('Personal Data', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+
+    await page.getByLabel('mail', { exact: true }).fill(newMail);
+    await page.getByLabel('street', { exact: true }).fill(newStreet);
+    await page.getByLabel('kycStatus', { exact: true }).selectOption('Rejected');
+    await page.getByLabel('Reason', { exact: true }).fill(reason);
+
+    const mutationResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/userData/${customer.userDataId}/operatorMutation`,
+    );
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    expect((await mutationResponsePromise).status()).toBe(200);
+
+    await expect(page.getByRole('button', { name: 'Edit personal data', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(newMail, { exact: true })).toBeVisible();
+
+    await waitForRow(
+      `SELECT id FROM user_data WHERE id = $1 AND mail = $2 AND street = $3 AND "kycStatus" = 'Rejected'`,
+      [customer.userDataId, newMail, newStreet],
+      15000,
+    );
+    await waitForRow(
+      `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'ManualLog'
+         AND comment LIKE $2 AND comment LIKE $3 AND comment LIKE $4 AND comment LIKE $5`,
+      [
+        customer.userDataId,
+        '%API UserData operator mutation%',
+        '%Editor: %',
+        `%comment: ${reason}%`,
+        `%"mail":"${newMail}"%`,
+      ],
+      15000,
+    );
+  });
+
+  test('/compliance/user/:id lets Compliance edit mail and address without the names and logs the change', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const customer = await createUser({
+      tag: 'cmp-user-data-edit-compliance',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const newMail = `e2e-edit-compliance-${Date.now()}@example.com`;
+    const newStreet = 'E2E Compliance Strasse';
+    const reason = `e2e compliance edit ${Date.now()}`;
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await expect(page.getByText('Personal Data', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+
+    await expect(page.getByLabel('mail', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('street', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('firstname', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('surname', { exact: true })).toHaveCount(0);
+
+    await page.getByLabel('mail', { exact: true }).fill(newMail);
+    await page.getByLabel('street', { exact: true }).fill(newStreet);
+    await page.getByLabel('Reason', { exact: true }).fill(reason);
+
+    const mutationResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/userData/${customer.userDataId}/operatorMutation`,
+    );
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    expect((await mutationResponsePromise).status()).toBe(200);
+
+    await expect(page.getByRole('button', { name: 'Edit personal data', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(newMail, { exact: true })).toBeVisible();
+
+    // The two editable fields landed, and the names the Compliance role never sent stayed as seeded.
+    await waitForRow(
+      `SELECT id FROM user_data WHERE id = $1 AND mail = $2 AND street = $3
+         AND firstname = 'E2E' AND surname = 'Tester'`,
+      [customer.userDataId, newMail, newStreet],
+      15000,
+    );
+    await waitForRow(
+      `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'ManualLog'
+         AND comment LIKE $2 AND comment LIKE $3 AND comment LIKE $4 AND comment LIKE $5
+         AND comment NOT LIKE '%"firstname"%' AND comment NOT LIKE '%"surname"%'`,
+      [
+        customer.userDataId,
+        '%API UserData operator mutation%',
+        '%Editor: E2E Test Staff%',
+        `%comment: ${reason}%`,
+        `%"mail":"${newMail}"%`,
+      ],
+      15000,
+    );
+  });
+
+  test('/compliance/user/:id refuses an invalid mail in the personal data edit form', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Admin');
+    await ensureStaffKycComplete(userId);
+
+    const customer = await createUser({
+      tag: 'cmp-user-data-edit-invalid',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+    await page.getByLabel('mail', { exact: true }).fill('not-an-email');
+    await page.getByLabel('Reason', { exact: true }).fill('Invalid mail check');
+
+    await expect(page.getByText('mail is not a valid e-mail address', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  });
+
+  test('/compliance/user/:id lets Compliance merge two accounts with a reason and logs it on both', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    // The kept account needs the higher KYC level; the form and the API both refuse the other way round.
+    const master = await createUser({
+      tag: 'cmp-merge-master',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const slave = await createUser({
+      tag: 'cmp-merge-slave',
+      kycLevel: 20,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    // The merge keeps the master's mail; only a master without one takes the other account's mail.
+    const masterMail = (
+      await queryOne<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1`, [master.userDataId])
+    )?.mail;
+    const slaveMail = (await queryOne<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1`, [slave.userDataId]))
+      ?.mail;
+    expect(masterMail, 'seeded master must have a mail').toBeTruthy();
+    expect(slaveMail, 'seeded slave must have a mail').toBeTruthy();
+    expect(masterMail).not.toBe(slaveMail);
+    const reason = `e2e merge ${Date.now()}`;
+
+    await openScreen(page, `/compliance/user/${master.userDataId}`, jwt);
+    await expect(page.getByText('UserData', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+
+    await page.getByRole('button', { name: 'Merge accounts', exact: true }).click();
+    await page.locator('#account-merge-other-id').fill(String(slave.userDataId));
+    await page.getByRole('button', { name: 'Load', exact: true }).click();
+
+    await expect(page.getByText('Other account', { exact: true })).toBeVisible({ timeout: 15000 });
+    const mergeTable = page.locator('table').filter({ has: page.getByText('This account', { exact: true }) });
+    await expect(mergeTable.getByRole('cell', { name: String(master.userDataId), exact: true })).toBeVisible();
+    await expect(mergeTable.getByRole('cell', { name: String(slave.userDataId), exact: true })).toBeVisible();
+    await expect(page.getByRole('radio', { name: `Keep this account (${master.userDataId})` })).toBeChecked();
+    await expect(page.getByRole('radio', { name: `Keep other account (${slave.userDataId})` })).not.toBeChecked();
+
+    await page.locator('#account-merge-reason').fill(reason);
+    const mergeButton = page.getByRole('button', { name: 'Merge', exact: true });
+    await expect(mergeButton).toBeEnabled({ timeout: 15000 });
+    // The account that stays keeps its own mail, so the preview shows the master's mail.
+    await expect(page.getByText(`Mail after merge: ${masterMail}`, { exact: true })).toBeVisible();
+
+    const mergeResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/userData/${master.userDataId}/operatorMerge`,
+    );
+    await mergeButton.click();
+    expect((await mergeResponsePromise).status()).toBe(200);
+
+    // The kept account is the one on screen, so the panel reloads it and the form closes.
+    await expect(page.locator('#account-merge-other-id')).toHaveCount(0, { timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Merge accounts', exact: true })).toBeVisible({ timeout: 20000 });
+
+    await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND status = 'Merged'`, [slave.userDataId], 20000);
+
+    // The merge keeps the master's mail instead of taking the merged account's one.
+    await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND mail = $2`, [master.userDataId, masterMail], 20000);
+
+    // kyc_log.comment/result and support_log.message are stored encrypted, so they are matched after decryption.
+    for (const userDataId of [master.userDataId, slave.userDataId]) {
+      const kycLog = await waitForMatchingRow<{ id: number; comment: string | null; result: string | null }>(
+        `SELECT id, comment, result FROM kyc_log WHERE "userDataId" = $1 AND type = 'MergeLog' ORDER BY id DESC`,
+        [userDataId],
+        (row) => Boolean(decryptPii(row.result)?.includes('clerk=E2E Test Staff')),
+        20000,
+      );
+      expect(decryptPii(kycLog.comment)).toContain(reason);
+      trackRow('kyc_log', kycLog.id);
+    }
+
+    for (const userDataId of [master.userDataId, slave.userDataId]) {
+      const supportLog = await waitForMatchingRow<{ id: number; message: string | null; comment: string | null }>(
+        `SELECT id, message, comment FROM support_log
+         WHERE "userDataId" = $1 AND type = 'SupportLog' AND clerk = $2 ORDER BY id DESC`,
+        [userDataId, 'E2E Test Staff'],
+        (row) => Boolean(decryptPii(row.message)?.startsWith('operatorMerge applied')),
+        20000,
+      );
+      expect(supportLog.comment).toBe(reason);
+      trackRow('support_log', supportLog.id);
+    }
+  });
+
+  test('/compliance/user/:id merges accounts with different verified names after the clerk confirms it', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const master = await createUser({
+      tag: 'cmp-merge-name-master',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const slave = await createUser({
+      tag: 'cmp-merge-name-slave',
+      kycLevel: 20,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const keptName = 'E2E Anna Maria Muster';
+    const droppedName = 'E2E A.M. Muster';
+    await queryRows('UPDATE user_data SET "verifiedName" = $1 WHERE id = $2', [keptName, master.userDataId]);
+    await queryRows('UPDATE user_data SET "verifiedName" = $1 WHERE id = $2', [droppedName, slave.userDataId]);
+    const bodies: unknown[] = [];
+    const mergePath = `/v1/userData/${master.userDataId}/operatorMerge`;
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === mergePath) {
+        bodies.push(request.postDataJSON());
+      }
+    });
+    const reason = `e2e name mismatch ${Date.now()}`;
+    await openScreen(page, `/compliance/user/${master.userDataId}`, jwt);
+    await page.getByRole('button', { name: 'Merge accounts', exact: true }).click();
+    await page.locator('#account-merge-other-id').fill(String(slave.userDataId));
+    await page.getByRole('button', { name: 'Load', exact: true }).click();
+    await expect(page.getByText(`Verified name after merge: ${keptName}`, { exact: true })).toBeVisible();
+    await page.locator('#account-merge-reason').fill(reason);
+    const mergeButton = page.getByRole('button', { name: 'Merge', exact: true });
+    const refused = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === mergePath &&
+        response.status() === 400,
+    );
+    await mergeButton.click();
+    await refused;
+    await expect(page.getByTestId('account-merge-name-mismatch')).toHaveText(
+      `The verified names differ: account ${master.userDataId} «${keptName}», account ${slave.userDataId} «${droppedName}».`,
+    );
+    await expect(mergeButton).toBeDisabled();
+    await page
+      .getByLabel(
+        `Both accounts belong to the same person. The account that stays (${master.userDataId}) keeps the verified name «${keptName}».`,
+      )
+      .check();
+    await expect(mergeButton).toBeEnabled();
+    const accepted = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === mergePath &&
+        response.status() === 200,
+    );
+    await mergeButton.click();
+    await accepted;
+    expect(bodies).toEqual([
+      { slaveId: slave.userDataId, comment: reason },
+      { slaveId: slave.userDataId, comment: reason, acceptNameMismatch: true },
+    ]);
+    await expect(page.locator('#account-merge-other-id')).toHaveCount(0, { timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Merge accounts', exact: true })).toBeVisible();
+    await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND status = 'Merged'`, [slave.userDataId], 20000);
+    await waitForRow(
+      `SELECT id FROM user_data WHERE id = $1 AND "verifiedName" = $2`,
+      [master.userDataId, keptName],
+      20000,
+    );
+    for (const userDataId of [master.userDataId, slave.userDataId]) {
+      const supportLog = await waitForMatchingRow<{ id: number; message: string | null }>(
+        `SELECT id, message FROM support_log
+         WHERE "userDataId" = $1 AND type = 'SupportLog' AND clerk = $2 ORDER BY id DESC`,
+        [userDataId, 'E2E Test Staff'],
+        (row) => {
+          const message = decryptPii(row.message);
+          return Boolean(
+            message?.startsWith('operatorMerge requested') &&
+            message.includes(`verifiedNameMismatchAccepted kept="${keptName}" dropped="${droppedName}"`),
+          );
+        },
+        20000,
+      );
+      trackRow('support_log', supportLog.id);
+    }
+  });
+
+  test('/compliance/user/:id refuses to keep the account with the lower KYC level', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const master = await createUser({
+      tag: 'cmp-merge-low-kyc',
+      kycLevel: 20,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const higher = await createUser({
+      tag: 'cmp-merge-high-kyc',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+
+    const mergeRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname.endsWith('/operatorMerge')) {
+        mergeRequests.push(request.url());
+      }
+    });
+
+    await openScreen(page, `/compliance/user/${master.userDataId}`, jwt);
+    await expect(page.getByText('UserData', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+
+    await page.getByRole('button', { name: 'Merge accounts', exact: true }).click();
+    await page.locator('#account-merge-other-id').fill(String(higher.userDataId));
+    await page.getByRole('button', { name: 'Load', exact: true }).click();
+    await expect(page.getByText('Other account', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    // The form preselects the account with the higher level; picking the lower one must be refused.
+    await expect(page.getByRole('radio', { name: `Keep other account (${higher.userDataId})` })).toBeChecked();
+    await page.getByRole('radio', { name: `Keep this account (${master.userDataId})` }).check();
+    await page.locator('#account-merge-reason').fill('Keep the lower level account');
+
+    await expect(
+      page.getByText(
+        `The account that stays (${master.userDataId}) has KYC level 20; the other account has 30. ` +
+          'Keep the account with the higher KYC level.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled();
+    expect(mergeRequests).toEqual([]);
+  });
+
   test('/compliance/user/:id hides account access toggles after onboarding is complete', async ({ page }) => {
     const { jwt, userId } = await loginAs('Support');
     await ensureStaffKycComplete(userId);
@@ -467,9 +1033,10 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByRole('button', { name: 'Reset', exact: true })).toHaveCount(0);
     await expect(page.getByText('Canceled', { exact: true }).first()).toBeVisible();
 
-    await waitForRow(
-      `SELECT id FROM kyc_step WHERE id = $1 AND status = 'Canceled' AND comment = $2`,
-      [step.kycStepId, `Reset: ${reason}`],
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_step WHERE id = $1 AND status = 'Canceled'`,
+      [step.kycStepId],
+      (row) => decryptPii(row.comment) === `Reset: ${reason}`,
       15000,
     );
     await waitForRow(
@@ -560,6 +1127,74 @@ test.describe('Compliance area (overview)', () => {
     expect(pageErrors, `uncaught pageerror on kyc-files: ${pageErrors.join('; ')}`).toEqual([]);
   });
 
+  // A customer's name reaches the compliance CSV exports. A spreadsheet must read it as text: a leading
+  // = becomes '=, embedded quotes are doubled, and a missing value stays a plain dash.
+  test('compliance CSV exports write a formula-like customer name as text', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+
+    const name = `=HYPERLINK("http://example.com","e2e-csv-${randomUUID().slice(0, 8)}")`;
+    const escaped = `"'${name.replace(/"/g, '""')}"`;
+    const customer = await createUser({ tag: 'cmp-csv', kycLevel: 30, completePersonalData: true });
+    const kycFileId = await withDb(async (client) => {
+      const { rows } = await client.query<{ id: number }>(
+        `UPDATE user_data
+         SET "kycFileId" = (SELECT COALESCE(MAX("kycFileId"), 0) + 1 FROM user_data),
+             "verifiedName" = $1, "amlListAddedDate" = NOW(), "amlListExpiredDate" = NULL
+         WHERE id = $2 RETURNING "kycFileId" AS id`,
+        [name, customer.userDataId],
+      );
+      return rows[0].id;
+    });
+    const tx = await createTransaction({
+      state: 'completed_buy',
+      tag: 'cmp-csv',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 100,
+      inputAsset: 'CHF',
+    });
+    await queryRows(`UPDATE transaction SET "eventDate" = $1 WHERE id = $2`, [
+      new Date().toISOString(),
+      tx.transactionId,
+    ]);
+
+    async function exportedCsv(path: string, rowText: string): Promise<string> {
+      await openScreen(page, path, jwt);
+      await expect(page.locator('tbody tr', { hasText: rowText }).first()).toBeVisible({ timeout: 20000 });
+      const download = page.waitForEvent('download', { timeout: 30000 });
+      await page.getByTitle('Export CSV').click();
+      return readFileSync(required(await (await download).path(), 'CSV download must be saved'), 'utf8');
+    }
+
+    const list = await exportedCsv('/compliance/kyc-files', name);
+    const listRow = required(
+      list.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file list export must hold the seeded file',
+    );
+    // Columns: KycFileId, AccountId, Type, Name — the name is the last cell.
+    expect(listRow.endsWith(`,${escaped}`)).toBe(true);
+
+    const details = await exportedCsv('/compliance/kyc-files/details', name);
+    const detailsRow = required(
+      details.split('\n').find((line) => line.startsWith(`"${kycFileId}","${customer.userDataId}",`)),
+      'the KYC file details export must hold the seeded file',
+    );
+    expect(detailsRow).toContain(`,${escaped},"open",`);
+    // The closing date is missing: a plain dash, not a neutralized '-.
+    expect(detailsRow).toContain(',"-",');
+    expect(detailsRow).not.toContain(`"'-"`);
+
+    const transactions = await exportedCsv('/compliance/transactions', String(tx.transactionId));
+    const txRow = required(
+      transactions.split('\n').find((line) => line.startsWith(`"${tx.transactionId}",`)),
+      'the transaction list export must hold the seeded transaction',
+    );
+    expect(txRow).toContain(`,"${customer.userDataId}","${kycFileId}",${escaped},`);
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/kyc-stats
   // -------------------------------------------------------------------------
@@ -593,7 +1228,7 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('UserData ID', { exact: true })).toBeVisible();
     await expect(page.getByText('User Name', { exact: true })).toBeVisible();
     await expect(page.getByText('Actions', { exact: true })).toBeVisible();
-    // Empty state is expected under DISABLED_PROCESSES=*
+    // Empty state is expected: the order jobs are listed in DISABLED_PROCESSES.
     await expect(
       page.getByText('No orders found', { exact: true }).or(page.locator('tbody tr').first()).first(),
     ).toBeVisible();
@@ -719,6 +1354,106 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('Block reasons', { exact: true })).toBeVisible({ timeout: 15000 });
 
     expect(pageErrors, `uncaught pageerror on pending-chargebacks quick link: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/pending-merges
+  // -------------------------------------------------------------------------
+
+  test('/compliance/pending-merges lists an open merge request after a real login and opens the master account', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    // Provision the compliance wallet's role and staff KYC clearance. The browser logs in itself
+    // below with the same wallet; the JWT returned here is deliberately not handed to the page.
+    const { userId, jwt: provisionedJwt } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    // While the API requires the hardware-key proof, the browser's own login gives a pending token and the gate of
+    // /compliance asks for the YubiKey: the stand-in helper answers with the account's key, which loginAs planted.
+    const account = tokenClaims(provisionedJwt).account;
+    if (account == null) throw new Error('the compliance token has no account');
+    await serveFakeHelper(page, deterministicHardwareKey(`account-${account}`));
+
+    const master = await createUser({ tag: 'cmp-pending-merge-master', kycLevel: 30, completePersonalData: true });
+    const slave = await createUser({ tag: 'cmp-pending-merge-slave', kycLevel: 30, completePersonalData: true });
+
+    const mergeId = await withDb(async (client) => {
+      const res = await client.query<{ id: number }>(
+        `INSERT INTO account_merge ("masterId", "slaveId", code, "isCompleted", expiration, reason)
+           VALUES ($1, $2, $3, false, now() + interval '30 days', 'Iban') RETURNING id`,
+        [master.userDataId, slave.userDataId, randomUUID()],
+      );
+      return res.rows[0].id;
+    });
+    trackRow('account_merge', mergeId);
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+
+    // Real command-line wallet login, exactly as auth.spec.ts — no injected session.
+    const wallet = testWallet(ROLE_WALLET_INDEX.Compliance);
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
+
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const message = await messageNode.textContent();
+    if (message == null || message.length === 0) {
+      throw new Error('command-line sign message was empty');
+    }
+    const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
+
+    const signatureInput = page.locator('input[type="password"]');
+    await signatureInput.fill(signature);
+    await signatureInput.blur();
+
+    const login = page.getByRole('button', { name: 'Login' });
+    await expect(login).toBeEnabled();
+    await login.click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/login');
+    await page.waitForTimeout(3000);
+
+    // Visitor path: compliance dashboard → quick link → pending merges.
+    await page.goto('/compliance');
+    await page.waitForLoadState('networkidle');
+    const quickLinks = page.getByText('Quick links', { exact: true });
+    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
+    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
+    if (await confirm.isVisible()) await confirm.click();
+    await expect(quickLinks).toBeVisible({ timeout: 20000 });
+    await page.getByText('Pending Merges', { exact: true }).click();
+
+    await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);
+    const masterCell = page.getByRole('button', { name: `#${master.userDataId}`, exact: true });
+    await expect(masterCell).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: `#${slave.userDataId}`, exact: true })).toBeVisible();
+
+    const mergeRow = page.getByRole('row').filter({ has: masterCell });
+    await expect(mergeRow.getByText('Iban', { exact: true })).toBeVisible();
+    await expect(mergeRow.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
+
+    await masterCell.click();
+
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${master.userDataId}(\\?|$)`));
+
+    expect(pageErrors, `uncaught pageerror on pending-merges: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  // Server-layer denial, like the other guarded compliance endpoints above: the redirect test only
+  // proves the frontend guard, so call the endpoint directly with a plain User role.
+  test('plain User role is denied GET support/pending-merges', async () => {
+    const { jwt } = await loginAs('User');
+    let status: number | undefined;
+    await apiGet('support/pending-merges', { jwt, expectOk: false, onStatus: (s) => (status = s) });
+    expect(status, 'GET /v1/support/pending-merges must reject a plain User role').toBe(403);
   });
 
   // -------------------------------------------------------------------------

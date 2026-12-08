@@ -21,9 +21,11 @@ import {
   expect,
   normPath,
   openScreen,
+  PARTNER_RETURN_URI,
   queryOne,
   queryRows,
   test,
+  TEST_IBAN,
   waitForRow,
 } from './fixtures';
 
@@ -222,7 +224,7 @@ test.describe('Payment links / routes / invoice', () => {
   }) => {
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
-    const sell = await createSell(user.jwt, { blockchain: 'Ethereum' });
+    const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
     const pl = await createPaymentLink(user.jwt, {
       tag: 'pl-routes-mixed',
       amount: 18.5,
@@ -231,7 +233,7 @@ test.describe('Payment links / routes / invoice', () => {
 
     // DB preconditions for what the list should surface.
     await waitForRow(`SELECT id FROM buy WHERE id = $1`, [buy.buyId]);
-    await waitForRow(`SELECT id FROM deposit_route WHERE id = $1 AND type = 'Sell'`, [sell.sellId]);
+    await waitForRow(`SELECT id FROM deposit_route WHERE id = $1 AND type = 'Sell'`, [sellId]);
     await waitForRow(`SELECT id, status FROM payment_link WHERE id = $1`, [pl.paymentLinkId]);
     expect(pl.paymentId, 'factory should create a pending payment_link_payment').toBeTruthy();
     const paymentRow = await waitForRow<{ id: number; amount: number; status: string }>(
@@ -245,7 +247,7 @@ test.describe('Payment links / routes / invoice', () => {
 
     // Buy + sell route cards (title is "Route <id>" — numeric id is language-stable).
     await routeVisibleInSection(page, 'Buy', `Route ${buy.buyId}`);
-    await routeVisibleInSection(page, 'Sell', `Route ${sell.sellId}`);
+    await routeVisibleInSection(page, 'Sell', `Route ${sellId}`);
     // Payment link's own Lightning sell route is also a sell card (same section).
     if (pl.routeId) {
       await routeVisibleInSection(page, 'Sell', `Route ${pl.routeId}`);
@@ -533,7 +535,7 @@ test.describe('Payment links / routes / invoice', () => {
     const bankData = await queryOne<{ id: number }>(
       `INSERT INTO bank_data (iban, type, active, "default", "userDataId", label)
        VALUES ($1, 'User', true, false, $2, $3) RETURNING id`,
-      ['CH9300762011623852957;' + tag, user.userDataId, `e2e-pl-assign-ba-${tag}`],
+      [`${TEST_IBAN};${tag}`, user.userDataId, `e2e-pl-assign-ba-${tag}`],
     );
     if (!bankData) throw new Error('failed to insert bank_data');
 
@@ -541,7 +543,7 @@ test.describe('Payment links / routes / invoice', () => {
       `INSERT INTO deposit_route
          (type, active, volume, "depositId", "userId", iban, "fiatId", "bankDataId", "annualVolume", "monthlyVolume", "routeId")
        VALUES ('Sell', true, 0, $1, $2, $3, $4, $5, 0, 0, $6) RETURNING id`,
-      [deposit.id, user.userId, 'CH9300762011623852957', fiat.id, bankData.id, baseRoute.id],
+      [deposit.id, user.userId, TEST_IBAN, fiat.id, bankData.id, baseRoute.id],
     );
     if (!route) throw new Error('failed to insert Lightning deposit_route for the unassigned link');
 
@@ -710,6 +712,30 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText(/By using this service, the outstanding claim/i)).toBeVisible();
   });
 
+  test('/pl/result: redirects to the redirect-uri once; opened again without it, it neither announces nor redirects', async ({
+    page,
+  }) => {
+    const hint = page.getByText('You will be redirected to the site shortly', { exact: true });
+
+    // The redirect follows about 2 s after the screen rendered, so nothing but the hint is waited for before it.
+    await page.goto(`/pl/result?status=Completed&redirect-uri=${encodeURIComponent(PARTNER_RETURN_URI)}`, {
+      waitUntil: 'commit',
+    });
+    await expect(hint).toBeVisible({ timeout: 15000 });
+    await page.waitForURL((url) => url.href === PARTNER_RETURN_URI, { timeout: 15000 });
+
+    // Same tab, same sessionStorage: the close gave up the redirect URI.
+    await page.goto('/pl/result');
+    await waitForPublicPath(page, '/pl/result');
+    await expect(page.getByText(/By using this service, the outstanding claim/i)).toBeVisible();
+    await expect(hint).toHaveCount(0);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBeNull();
+
+    await page.waitForTimeout(3000);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/pl/result');
+    await expect(hint).toHaveCount(0);
+  });
+
   // =========================================================================
   // /payment-link
   // =========================================================================
@@ -789,5 +815,29 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('not-a-real-recipient-e2e-xyz', { exact: false })).toBeVisible();
     // Fields re-disabled after failed validation.
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
+  });
+
+  // A shared /invoice?recipient=… link puts the name into the hint. Tags in it must stay text: no
+  // link, no bold text of the attacker's choosing.
+  test('/invoice: an unknown recipient with markup from the link is shown as text', async ({ page }) => {
+    const recipient = '<link>Pay here</link> <strong>now</strong>';
+    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(recipient, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+    await expect(page.getByRole('link', { name: 'Pay here' })).toHaveCount(0);
+  });
+
+  // i18next placeholders and nesting in the recipient must not be resolved by the hint's translation.
+  test('/invoice: an unknown recipient with i18next placeholders from the link is shown verbatim', async ({ page }) => {
+    const recipient = '{{supportLink}} $t(general/errors.invoice)';
+    await page.goto(`/invoice?recipient=${encodeURIComponent(recipient)}`);
+
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 20000 });
+    const name = page.getByText(recipient, { exact: true });
+    await expect(name).toBeVisible();
+    expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
   });
 });

@@ -1,4 +1,4 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * Visual regression: staff ticket thread tags a customer message as E-Mail or In-App.
@@ -18,7 +18,7 @@ function b64url(value: object): string {
 function staffSession(): string {
   const header = b64url({ alg: 'none', typ: 'JWT' });
   // Role is required: the staff route redirects any session outside Admin, Compliance, Support, Marketing.
-  const payload = b64url({ account: 8001, exp: 2000000000, role: 'Admin' });
+  const payload = b64url({ account: 8001, exp: 2000000000, role: 'Admin', hardwareKey: 1 });
   return `${header}.${payload}.xx`;
 }
 
@@ -144,7 +144,6 @@ test.describe('Staff ticket — message origin tag', () => {
     });
     await expect(messagesPanel).toHaveScreenshot('support-message-origin-01-tags.png', {
       animations: 'disabled',
-      maxDiffPixels: 5000,
     });
   });
 });

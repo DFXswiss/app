@@ -39,7 +39,7 @@ async function expectStaysOn(page: Page, pathname: string): Promise<void> {
   await expect(page).toHaveURL((url) => url.pathname === pathname, { timeout: 30_000 });
   await page.waitForTimeout(3_000);
   await expect(page).toHaveURL((url) => url.pathname === pathname);
-  await expect(page.locator('img[src*="cryptowallet"]').filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]').filter({ visible: true })).toHaveCount(0);
 }
 
 async function shootApp(page: Page): Promise<void> {
@@ -77,7 +77,7 @@ test.describe('real MetaMask login redirect', () => {
     recordVisitedPaths(page);
     await selectEthereumMainnet(metamask, context, extensionId);
     await page.goto('/buy');
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).not.toBe('/buy');
     const current = new URL(page.url());
     const guardPath = `${current.pathname}${current.search}`;

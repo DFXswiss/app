@@ -4,6 +4,7 @@ import { Router } from '@remix-run/router';
 import { ComponentType, Suspense, lazy, useRef } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
@@ -58,7 +59,7 @@ const SupportScreen = lazyScreen(() => import('./screens/support.screen'));
 const ChatScreen = lazyScreen(() => import('./screens/chat.screen'));
 const TfaScreen = lazyScreen(() => import('./screens/tfa.screen'));
 const TransactionScreen = lazyScreen(() => import('./screens/transaction.screen'));
-const AccountMerge = lazyScreen(() => import('./screens/account-merge.screen'));
+const AccountMergeScreen = lazyScreen(() => import('./screens/account-merge.screen'));
 const MailLoginScreen = lazyScreen(() => import('./screens/mail-login.screen'));
 const SepaScreen = lazyScreen(() => import('./screens/sepa.screen'));
 const SepaManualScreen = lazyScreen(() => import('./screens/sepa-manual.screen'));
@@ -87,6 +88,7 @@ const ComplianceMrosCreateScreen = lazyScreen(() => import('./screens/compliance
 const ComplianceMrosDetailScreen = lazyScreen(() => import('./screens/compliance-mros-detail.screen'));
 const ComplianceRecallListScreen = lazyScreen(() => import('./screens/compliance-recall-list.screen'));
 const ComplianceChargebackListScreen = lazyScreen(() => import('./screens/compliance-chargeback-list.screen'));
+const CompliancePendingMergesScreen = lazyScreen(() => import('./screens/compliance-pending-merges.screen'));
 const ComplianceReviewScreen = lazyScreen(() => import('./screens/compliance-review.screen'));
 const ComplianceCallQueuesScreen = lazyScreen(() => import('./screens/compliance-call-queues.screen'));
 const ComplianceCallQueueScreen = lazyScreen(() => import('./screens/compliance-call-queue.screen'));
@@ -135,6 +137,9 @@ const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
   })),
 );
 const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
+const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
+const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
+const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 
 setupLanguages();
 
@@ -178,6 +183,40 @@ export const Routes = [
       },
       {
         path: 'login/wallet',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet',
+        element: <HomeScreen />,
+      },
+      // Passkey wallet pages (passkey-wallet-routes.ts); HomeScreen keeps the unlocked desk across them.
+      {
+        path: 'wallet/receive',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/receive/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/buy',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/sell',
+        element: <HomeScreen />,
+      },
+      {
+        // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
+        path: 'wallet/tx/:txid',
         element: <HomeScreen />,
       },
       {
@@ -306,7 +345,7 @@ export const Routes = [
       },
       {
         path: 'file/download',
-        element: withSuspense(<DownloadScreen />),
+        element: withHardwareKey(<DownloadScreen />),
       },
       {
         path: 'file/:id',
@@ -314,11 +353,11 @@ export const Routes = [
       },
       {
         path: 'kyc/log',
-        element: withSuspense(<KycLogScreen />),
+        element: withHardwareKey(<KycLogScreen />),
       },
       {
         path: 'buyCrypto/update',
-        element: withSuspense(<BuyCryptoUpdateScreen />),
+        element: withHardwareKey(<BuyCryptoUpdateScreen />),
       },
       {
         path: 'tx',
@@ -380,15 +419,15 @@ export const Routes = [
       },
       {
         path: 'account-merge',
-        element: withSuspense(<AccountMerge />),
+        element: withSuspense(<AccountMergeScreen />),
       },
       {
         path: 'sepa',
-        element: withSuspense(<SepaScreen />),
+        element: withHardwareKey(<SepaScreen />),
       },
       {
         path: 'sepa/manual',
-        element: withSuspense(<SepaManualScreen />),
+        element: withHardwareKey(<SepaManualScreen />),
       },
       {
         path: 'stickers',
@@ -396,7 +435,7 @@ export const Routes = [
       },
       {
         path: 'blockchain/tx',
-        element: withSuspense(<BlockchainTransactionScreen />),
+        element: withHardwareKey(<BlockchainTransactionScreen />),
       },
       {
         path: 'safe',
@@ -411,144 +450,167 @@ export const Routes = [
       },
       {
         path: 'compliance',
-        element: withSuspense(<ComplianceScreen />),
+        element: withHardwareKey(<ComplianceScreen />),
       },
       {
         path: 'compliance/user/:id',
-        element: withSuspense(<ComplianceUserScreen />),
+        element: withHardwareKey(<ComplianceUserScreen />),
       },
       {
         path: 'support/user/:id',
-        element: withSuspense(<ComplianceUserScreen />),
+        element: withHardwareKey(<ComplianceUserScreen />),
       },
       {
         path: 'compliance/user/:id/kyc-step/:stepId',
-        element: withSuspense(<ComplianceKycStepScreen />),
+        element: withHardwareKey(<ComplianceKycStepScreen />),
       },
       {
         path: 'compliance/user/:id/support-issue/:issueId',
-        element: withSuspense(<ComplianceSupportIssueScreen />),
+        element: withHardwareKey(<ComplianceSupportIssueScreen />),
       },
       {
         path: 'compliance/recommendations/:id',
-        element: withSuspense(<ComplianceRecommendationGraphScreen />),
+        element: withHardwareKey(<ComplianceRecommendationGraphScreen />),
       },
       {
         path: 'compliance/scorechain/user/:id',
-        element: withSuspense(<ComplianceScorechainScreen />),
+        element: withHardwareKey(<ComplianceScorechainScreen />),
       },
       {
         path: 'compliance/bank-tx/unassigned',
-        element: withSuspense(<ComplianceBankTxUnassignedScreen />),
+        element: withHardwareKey(<ComplianceBankTxUnassignedScreen />),
       },
       {
         path: 'compliance/bank-tx/:id',
-        element: withSuspense(<ComplianceBankTxScreen />),
+        element: withHardwareKey(<ComplianceBankTxScreen />),
       },
       {
         path: 'compliance/bank-tx/:id/recall',
-        element: withSuspense(<ComplianceBankTxRecallScreen />),
+        element: withHardwareKey(<ComplianceBankTxRecallScreen />),
       },
       {
         path: 'compliance/bank-tx/:id/return',
-        element: withSuspense(<ComplianceBankTxReturnScreen />),
+        element: withHardwareKey(<ComplianceBankTxReturnScreen />),
       },
       {
         path: 'compliance/kyc-files',
-        element: withSuspense(<ComplianceKycFilesScreen />),
+        element: withHardwareKey(<ComplianceKycFilesScreen />),
       },
       {
         path: 'compliance/kyc-files/details',
-        element: withSuspense(<ComplianceKycFilesDetailsScreen />),
+        element: withHardwareKey(<ComplianceKycFilesDetailsScreen />),
       },
       {
         path: 'compliance/kyc-stats',
-        element: withSuspense(<ComplianceKycStatsScreen />),
+        element: withHardwareKey(<ComplianceKycStatsScreen />),
       },
       {
         path: 'compliance/transactions',
-        element: withSuspense(<ComplianceTransactionListScreen />),
+        element: withHardwareKey(<ComplianceTransactionListScreen />),
       },
       {
         path: 'compliance/custody-orders',
-        element: withSuspense(<ComplianceCustodyOrdersScreen />),
+        element: withHardwareKey(<ComplianceCustodyOrdersScreen />),
       },
       {
         path: 'compliance/mros',
-        element: withSuspense(<ComplianceMrosListScreen />),
+        element: withHardwareKey(<ComplianceMrosListScreen />),
       },
       {
         path: 'compliance/mros/create',
-        element: withSuspense(<ComplianceMrosCreateScreen />),
+        element: withHardwareKey(<ComplianceMrosCreateScreen />),
       },
       {
         path: 'compliance/mros/:id',
-        element: withSuspense(<ComplianceMrosDetailScreen />),
+        element: withHardwareKey(<ComplianceMrosDetailScreen />),
       },
       {
         path: 'compliance/recalls',
-        element: withSuspense(<ComplianceRecallListScreen />),
+        element: withHardwareKey(<ComplianceRecallListScreen />),
       },
       {
         path: 'compliance/pending-chargebacks',
-        element: withSuspense(<ComplianceChargebackListScreen />),
+        element: withHardwareKey(<ComplianceChargebackListScreen />),
+      },
+      {
+        path: 'compliance/pending-merges',
+        element: withHardwareKey(<CompliancePendingMergesScreen />),
       },
       {
         path: 'compliance/user/:id/kyc',
-        element: withSuspense(<ComplianceReviewScreen />),
+        element: withHardwareKey(<ComplianceReviewScreen />),
       },
       {
         path: 'compliance/call-queues',
-        element: withSuspense(<ComplianceCallQueuesScreen />),
+        element: withHardwareKey(<ComplianceCallQueuesScreen />),
       },
       {
         path: 'compliance/call-queues/:queue',
-        element: withSuspense(<ComplianceCallQueueScreen />),
+        element: withHardwareKey(<ComplianceCallQueueScreen />),
       },
       {
         path: 'compliance/call-queues/:queue/:userDataId',
-        element: withSuspense(<ComplianceCallQueueDetailScreen />),
+        element: withHardwareKey(<ComplianceCallQueueDetailScreen />),
       },
       // Must stay last among the compliance routes: React Router ranks static segments above a splat,
       // so this only matches paths none of the screens above claim.
       {
         path: 'compliance/*',
-        element: withSuspense(<ComplianceNotFoundScreen />),
+        element: withHardwareKey(<ComplianceNotFoundScreen />),
+      },
+      {
+        path: 'partner/onboarding-fee',
+        element: withSuspense(<PartnerOnboardingFeeScreen />),
+      },
+      {
+        path: 'hardware-key',
+        element: withSuspense(<HardwareKeyScreen />),
+      },
+      {
+        path: 'admin/hardware-keys',
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        element: withSuspense(
+          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+            <AdminHardwareKeysScreen />
+          </HardwareKeyGate>,
+        ),
       },
       {
         path: 'sitemap',
-        element: withSuspense(<SitemapScreen />),
+        element: withHardwareKey(<SitemapScreen />),
       },
       {
         path: 'support/dashboard',
-        element: withSuspense(<SupportDashboardOverviewScreen />),
+        element: withHardwareKey(<SupportDashboardOverviewScreen />),
       },
       {
         path: 'support/dashboard/all',
-        element: withSuspense(<SupportDashboardScreen />),
+        element: withHardwareKey(<SupportDashboardScreen />),
       },
       {
         path: 'support/dashboard/issue/:id',
-        element: withSuspense(<SupportDashboardIssueScreen />),
+        element: withHardwareKey(<SupportDashboardIssueScreen />),
       },
       {
         path: 'support/dashboard/create',
-        element: withSuspense(<SupportDashboardCreateScreen />),
+        element: withHardwareKey(<SupportDashboardCreateScreen />),
       },
       {
         path: 'notes',
-        element: withSuspense(<NotesScreen />),
+        element: withHardwareKey(<NotesScreen />),
       },
       {
         path: 'templates',
-        element: withSuspense(<TemplatesScreen />),
+        element: withHardwareKey(<TemplatesScreen />),
       },
       {
         path: 'realunit',
         element: (
-          <RealunitContextProvider>
-            <RealunitWorkspace />
-          </RealunitContextProvider>
+          <HardwareKeyGate>
+            <RealunitContextProvider>
+              <RealunitWorkspace />
+            </RealunitContextProvider>
+          </HardwareKeyGate>
         ),
         children: [
           {
@@ -623,6 +685,11 @@ export const Routes = [
       },
       {
         path: 'dashboard',
+        element: (
+          <HardwareKeyGate>
+            <Outlet />
+          </HardwareKeyGate>
+        ),
         children: [
           {
             index: true,
@@ -745,6 +812,12 @@ function App({ routerFactory, params }: AppProps) {
 
 function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
+}
+
+// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
+// the API). Customer sessions pass straight through to the screen and its own role guard.
+function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
+  return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }
 
 function SuspenseFallback(): JSX.Element {
