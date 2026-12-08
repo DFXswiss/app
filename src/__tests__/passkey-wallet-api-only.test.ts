@@ -125,8 +125,13 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // The password rule of a new wallet password (minimum length), checked on the device; no request.
+    'checkNewPassword',
+    'PASSWORD_MIN_LENGTH',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
+  // The versioned feature switches (src/config/features/*.json); a constant, no request and no DFX API data.
+  'config/feature-flags': new Set(['FeatureFlags']),
   'hooks/navigation.hook': new Set(['useNavigation']),
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
@@ -156,11 +161,13 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
     '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
-    // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache, Bitcoin sending.
+    // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache, Bitcoin sending, and the
+    // password wallet of a passkey without PRF (its seed as a ciphertext on wallet-api).
     '@dfx.swiss/wallet': new Set([
       'BitcoinSend',
       'CredentialCache',
       'PasskeyCeremonies',
+      'PasswordWallet',
       'WalletApiAuth',
       'walletApiBitcoinNetwork',
     ]),

@@ -213,6 +213,27 @@ const addedHomeKeys = [
   'Chart not available',
   'Loading chart',
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
+  // Password wallet of a passkey without PRF.
+  'Set your wallet password',
+  'Your passkey cannot hold the wallet key on this device. A personal password protects your wallet instead. DFX never sees this password.',
+  'Nobody can reset a lost password, not even DFX. Write it down and keep it in a safe place.',
+  'Unlock your wallet',
+  'Enter the password of this wallet.',
+  'Password',
+  'Confirm password',
+  'Current password',
+  'New password',
+  'At least {{min}} characters.',
+  'The password needs at least {{min}} characters.',
+  'The passwords do not match.',
+  'This password is not correct.',
+  'Too many attempts. Please wait a while and try again.',
+  'Set password',
+  'Unlock',
+  'Securing your wallet. This can take a few seconds…',
+  'Change password',
+  'Your browser then asks for your passkey to confirm the change.',
+  'The password was changed.',
 ];
 
 // Network names and the fee unit read the same in every language.
@@ -243,15 +264,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Normal',
     ...sameEverywhere,
   ],
-  it: [
-    'EVM',
-    'Bitcoin',
-    'Spark',
-    'Wallet',
-    'Lightning (Spark)',
-    'Ethereum & EVM',
-    ...sameEverywhere,
-  ],
+  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Password', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
 };
 
 const paymentSimulationKeys = [

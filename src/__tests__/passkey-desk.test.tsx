@@ -15,6 +15,7 @@ const mockClient = {
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
+  changePassword: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -35,6 +36,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
   checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
   passkeyDiagnostic: (input: Record<string, unknown>) => ({ ...input, recorded: true }),
+  PASSWORD_MIN_LENGTH: 10,
+  checkNewPassword: (password: string) => {
+    if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
+  },
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -72,9 +77,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
       return (
         <div data-testid="send-panel">
           {props.dfxUnreachable ? (
-            <div role="alert">
-              DFX could not be reached. Your wallet is fine. Try again in a moment.
-            </div>
+            <div role="alert">DFX could not be reached. Your wallet is fine. Try again in a moment.</div>
           ) : null}
           {props.onSell ? (
             <button
@@ -100,9 +103,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
       return (
         <div data-testid="receive-panel">
           {props.dfxUnreachable ? (
-            <div role="alert">
-              DFX could not be reached. Your wallet is fine. Try again in a moment.
-            </div>
+            <div role="alert">DFX could not be reached. Your wallet is fine. Try again in a moment.</div>
           ) : null}
           {props.onBuy ? (
             <button type="button" disabled={props.buyDisabled} onClick={props.onBuy}>
@@ -433,7 +434,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({
       history: {
-        items: [{ type: 'buy', title: 'Bought Bitcoin', date: 'today', amount: '1 BTC', direction: 'in', fiatValue: '' }],
+        items: [
+          { type: 'buy', title: 'Bought Bitcoin', date: 'today', amount: '1 BTC', direction: 'in', fiatValue: '' },
+        ],
         hasMore: false,
       },
     });
@@ -523,7 +526,9 @@ describe('PasskeyDesk', () => {
     await click('Show wallet');
     expect(screen.getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
     expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
-    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByText('Lightning (Spark)').parentElement).toHaveTextContent(
+      'Something went wrong. Please try again.',
+    );
   });
 
   it('does not load an account when Bitcoin is off or the ring is locked', async () => {
@@ -641,7 +646,11 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     const nav = screen.getByRole('navigation', { name: 'Actions' });
-    expect(within(nav).getAllByRole('button').map((action) => action.textContent)).toEqual(['Receive', 'Send']);
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((action) => action.textContent),
+    ).toEqual(['Receive', 'Send']);
 
     await click('Receive');
     expect(pathname()).toBe('/wallet/receive');
@@ -736,9 +745,10 @@ describe('PasskeyDesk', () => {
     // The history rows carry no fiat value: wallet-api names none per transaction.
     expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
     await click('Show wallet');
-    expect(
-      screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00.' }),
-    ).toHaveAttribute('data-kind', 'balance');
+    expect(screen.getByRole('img', { name: 'Balance over 1W: from CHF 8.00 to CHF 12.00.' })).toHaveAttribute(
+      'data-kind',
+      'balance',
+    );
     expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
 
     await click('Settings');
@@ -1438,8 +1448,9 @@ describe('PasskeyDesk', () => {
       // Paste/entry is waiting on review while the bank control is still enabled, so the confirmation
       // began before sign-in paints busy.
       expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeEnabled();
-      const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-        new Promise((resolve) => confirmations.push(resolve)),
+      const payment = send(
+        { destination: PAY, amount: '1', feeRate: 'fast' },
+        () => new Promise((resolve) => confirmations.push(resolve)),
       );
       await waitFor(() => expect(confirmations).toHaveLength(1));
       expect(within(page('Send')).getByRole('button', { name: 'Bank account' })).toBeEnabled();
@@ -1506,8 +1517,9 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
 
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -1544,8 +1556,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
 
@@ -1609,8 +1622,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const first = send({ destination: PAY, amount: '1', feeRate: 'normal' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const first = send(
+      { destination: PAY, amount: '1', feeRate: 'normal' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     confirmations[0](false);
@@ -1683,7 +1697,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       await expect(props.send(input, async () => true)).rejects.toBe(failure);
     });
-    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', input, error: 'The payment may have been sent.' } });
+    expect(getDeskSend()).toMatchObject({
+      progress: { status: 'failed', input, error: 'The payment may have been sent.' },
+    });
     const review = (getDeskSend()?.progress as { review: unknown }).review;
 
     let finish: (result: { txid: string }) => void = () => undefined;
@@ -1695,7 +1711,10 @@ describe('PasskeyDesk', () => {
       await Promise.resolve();
     });
     expect(mockPasskeyResubmit).toHaveBeenCalledWith(failure);
-    expect(getDeskSend()).toMatchObject({ operation: expect.any(Promise), progress: { status: 'submitting', input, review } });
+    expect(getDeskSend()).toMatchObject({
+      operation: expect.any(Promise),
+      progress: { status: 'submitting', input, review },
+    });
 
     // While the resubmit holds the slot, another resubmit is refused and submits nothing.
     await act(async () => {
@@ -1708,7 +1727,9 @@ describe('PasskeyDesk', () => {
     await act(async () => finish({ txid: 'resubmitted' }));
     await expect(retried).resolves.toEqual({ txid: 'resubmitted' });
     expect(getDeskSend()?.operation).toBeUndefined();
-    expect(getDeskSend()).toMatchObject({ progress: { status: 'done', input, review, result: { txid: 'resubmitted' } } });
+    expect(getDeskSend()).toMatchObject({
+      progress: { status: 'done', input, review, result: { txid: 'resubmitted' } },
+    });
     await waitFor(() => expect(mockGetAccount.mock.calls.length).toBeGreaterThan(accountCalls));
     expect(mockPasskeySend).toHaveBeenCalledTimes(1);
   });
@@ -1725,7 +1746,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       await expect(props.resubmit(refused, input, review)).rejects.toBe(refused);
     });
-    expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', input, review, error: 'The payment was refused.' } });
+    expect(getDeskSend()).toMatchObject({
+      progress: { status: 'failed', input, review, error: 'The payment was refused.' },
+    });
 
     let finish: (result: { txid: string }) => void = () => undefined;
     mockPasskeyResubmit.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
@@ -1980,8 +2003,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -2007,8 +2031,9 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk({}, '/wallet/send/address');
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -2065,8 +2090,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       open();
     });
-    const payment = send({ destination: PAY, amount: '1', feeRate: 'fast' }, () =>
-      new Promise((resolve) => confirmations.push(resolve)),
+    const payment = send(
+      { destination: PAY, amount: '1', feeRate: 'fast' },
+      () => new Promise((resolve) => confirmations.push(resolve)),
     );
     await waitFor(() => expect(confirmations).toHaveLength(1));
     await act(async () => {
@@ -2176,6 +2202,47 @@ describe('PasskeyDesk', () => {
     await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledWith(session);
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+  });
+
+  it('offers the password change only for a password wallet and runs it for the open session', async () => {
+    open();
+    const view = await renderDesk();
+    await click('Settings');
+    expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument();
+    view.unmount();
+
+    const lock = jest.fn();
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    mockClient.changePassword.mockResolvedValue(undefined);
+    await renderDesk();
+    await click('Settings');
+    await click('Change password');
+    const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old password 1' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'correct horse battery' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm password'), { target: { value: 'correct horse battery' } });
+    await click('Change password', dialog);
+    // The open session as the desk keeps it (discovery adds its receive index), with its password wallet.
+    expect(mockClient.changePassword).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, accountId: 'account-1', password: session.password }),
+      'old password 1',
+      'correct horse battery',
+    );
+    expect(within(dialog).getByRole('status')).toHaveTextContent('The password was changed.');
+
+    // The button under the form; the header button closes the same way.
+    await act(async () => {
+      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
+
+    // "Use another passkey" drops the data key of the password wallet with the ring.
+    await click('Settings');
+    await click('Use another passkey');
+    expect(lock).toHaveBeenCalledTimes(1);
   });
 
   it('asks the passkey for the words only after every warning is confirmed', async () => {

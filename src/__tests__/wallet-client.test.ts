@@ -5,7 +5,16 @@ const mockAuth = {
   revoke: jest.fn(),
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
+  seedPasswordAssertion: jest.fn(),
 };
+const mockPasswordWallet = {
+  state: jest.fn(),
+  create: jest.fn(),
+  unlock: jest.fn(),
+  changePassword: jest.fn(),
+  lock: jest.fn(),
+};
+const mockPasswordWalletCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockDiagnostics = jest.fn();
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
@@ -33,6 +42,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
   BitcoinSend: function BitcoinSend(deps: unknown) {
     mockSendCreated(deps);
     return { deps };
+  },
+  PasswordWallet: function PasswordWallet(deps: unknown, session: unknown) {
+    mockPasswordWalletCreated(deps, session);
+    return mockPasswordWallet;
   },
   walletApiBitcoinNetwork: (env: unknown) => mockNetwork(env),
 }));
@@ -219,10 +232,22 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
 
     const login = await client.login();
-    expect(login).toEqual({ token: 'login-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
+    expect(login).toEqual({
+      token: 'login-token',
+      credentialId: undefined,
+      accountId: 'account-1',
+      keys,
+      bitcoinNetwork: 'regtest',
+    });
     expect(login.credentialId).toBeUndefined();
     const register = await client.register('My wallet');
-    expect(register).toEqual({ token: 'register-token', credentialId: undefined, keys, bitcoinNetwork: 'regtest' });
+    expect(register).toEqual({
+      token: 'register-token',
+      credentialId: undefined,
+      accountId: 'account-2',
+      keys,
+      bitcoinNetwork: 'regtest',
+    });
     expect(register.credentialId).toBeUndefined();
   });
 
@@ -275,6 +300,119 @@ describe('createWalletClient', () => {
     expect(mockAuth.exportMnemonic).toHaveBeenCalledWith(credentialBytes('AQID'));
     await client.diagnostics(session, { stage: 'Capability' } as never);
     expect(mockDiagnostics).toHaveBeenCalledWith({ stage: 'Capability' }, 'wallet-token');
+  });
+
+  describe('password wallet', () => {
+    const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
+    const ring = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
+
+    it('registers a passkey without PRF as a password account only when asked to', async () => {
+      mockAuth.register.mockResolvedValue({ token: 'register-token', accountId: 'account-3', state: 'locked' });
+      const client = createWalletClient();
+
+      await expect(client.register('My wallet', true)).resolves.toEqual({
+        token: 'register-token',
+        credentialId: undefined,
+        accountId: 'account-3',
+        bitcoinNetwork: 'regtest',
+      });
+      expect(mockAuth.register).toHaveBeenCalledWith({ walletName: 'My wallet', allowPassword: true });
+      await client.register('My wallet', false);
+      expect(mockAuth.register).toHaveBeenLastCalledWith({ walletName: 'My wallet' });
+    });
+
+    it('builds the password wallet on the same wallet api, network and environment for the session account', async () => {
+      mockPasswordWallet.state.mockResolvedValue({ seedProtection: 'password', walletSeed: null });
+      const client = createWalletClient();
+
+      await expect(client.seedState(locked)).resolves.toEqual({ seedProtection: 'password', walletSeed: null });
+      expect(mockPasswordWalletCreated).toHaveBeenCalledWith(
+        { api: mockWalletApiCreated.mock.calls[0][1], bitcoinNetwork: 'regtest', env: 'stg' },
+        { token: 'wallet-token', walletAccountId: 'account-1' },
+      );
+    });
+
+    it('refuses a session without an account id', () => {
+      const client = createWalletClient();
+      expect(() => client.seedState({ token: 'wallet-token', bitcoinNetwork: 'regtest' })).toThrow(
+        'wallet-api returned no account id',
+      );
+    });
+
+    it('opens the wallet with the ring the password wallet returns and registers its addresses', async () => {
+      const created = ring();
+      const unlocked = ring();
+      mockPasswordWallet.create.mockResolvedValue(created);
+      mockPasswordWallet.unlock.mockResolvedValue(unlocked);
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await expect(client.createPasswordWallet(locked, 'correct horse battery')).resolves.toEqual({
+        ...locked,
+        keys: created,
+        password: mockPasswordWallet,
+      });
+      expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created);
+      await expect(client.unlockWithPassword(locked, 'correct horse battery')).resolves.toEqual({
+        ...locked,
+        keys: unlocked,
+        password: mockPasswordWallet,
+      });
+      expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
+      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked);
+      expect(created.wipe).not.toHaveBeenCalled();
+      expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
+    });
+
+    it('passes a failure of the password wallet on and opens nothing', async () => {
+      const wrong = Object.assign(new Error('unreadable'), { code: 'encrypted-secret-unreadable' });
+      mockPasswordWallet.unlock.mockRejectedValue(wrong);
+      const client = createWalletClient();
+
+      await expect(client.unlockWithPassword(locked, 'wrong password')).rejects.toBe(wrong);
+      expect(mockAuth.syncAddresses).not.toHaveBeenCalled();
+    });
+
+    it('wipes the ring and locks the password wallet when the addresses cannot be registered', async () => {
+      const client = createWalletClient();
+      const foreign = ring();
+      mockPasswordWallet.unlock.mockResolvedValueOnce(foreign);
+      mockAuth.syncAddresses.mockRejectedValueOnce(Object.assign(new Error('foreign'), { code: 'seed-mismatch' }));
+      await expect(client.unlockWithPassword(locked, 'correct horse battery')).rejects.toThrow('seed mismatch');
+      expect(foreign.wipe).toHaveBeenCalledTimes(1);
+      expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
+
+      const offline = ring();
+      const failure = new Error('offline');
+      mockPasswordWallet.create.mockResolvedValueOnce(offline);
+      mockAuth.syncAddresses.mockRejectedValueOnce(failure);
+      await expect(client.createPasswordWallet(locked, 'correct horse battery')).rejects.toBe(failure);
+      expect(offline.wipe).toHaveBeenCalledTimes(1);
+      expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
+    });
+
+    it('changes the password with the passkey step-up of the wallet package', async () => {
+      mockAuth.seedPasswordAssertion.mockResolvedValue({ id: 'assertion' });
+      mockPasswordWallet.changePassword.mockImplementation(
+        async ({ assert }: { assert: (options: unknown) => Promise<unknown> }) => {
+          await expect(assert({ challengeId: 'challenge' })).resolves.toEqual({ id: 'assertion' });
+        },
+      );
+      const client = createWalletClient();
+      const open: OpenPasskey = { ...locked, keys, password: mockPasswordWallet as never };
+
+      await client.changePassword(open, 'old password 1', 'new password 2');
+      expect(mockPasswordWallet.changePassword).toHaveBeenCalledWith({
+        currentPassword: 'old password 1',
+        newPassword: 'new password 2',
+        assert: expect.any(Function),
+      });
+      expect(mockAuth.seedPasswordAssertion).toHaveBeenCalledWith({ challengeId: 'challenge' });
+      expect(() => client.changePassword(session, 'old password 1', 'new password 2')).toThrow(
+        'The wallet is not a password wallet',
+      );
+    });
   });
 
   it('creates BitcoinSend on the same wallet api with the session token and ring', () => {
