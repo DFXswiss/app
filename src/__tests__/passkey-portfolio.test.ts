@@ -44,7 +44,15 @@ const BTC: RegistryAsset = {
   sortOrder: 2,
 };
 
-const ETH: RegistryAsset = { ...BTC, id: 'Ethereum:ETH', network: 'Ethereum', symbol: 'ETH', name: 'Ether', decimals: 18, sortOrder: 1 };
+const ETH: RegistryAsset = {
+  ...BTC,
+  id: 'Ethereum:ETH',
+  network: 'Ethereum',
+  symbol: 'ETH',
+  name: 'Ether',
+  decimals: 18,
+  sortOrder: 1,
+};
 const USDT: RegistryAsset = { ...ETH, id: 'Ethereum:USDT', symbol: 'USDT', name: 'Tether', decimals: 6, sortOrder: 3 };
 
 const registry: AssetRegistry = {

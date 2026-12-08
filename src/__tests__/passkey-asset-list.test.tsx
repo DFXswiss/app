@@ -22,7 +22,14 @@ const BTC: RegistryAsset = {
   receive: true,
   sortOrder: 1,
 };
-const ETH: RegistryAsset = { ...BTC, id: 'Ethereum:ETH', network: 'Ethereum', symbol: 'ETH', name: 'Ether', decimals: 18 };
+const ETH: RegistryAsset = {
+  ...BTC,
+  id: 'Ethereum:ETH',
+  network: 'Ethereum',
+  symbol: 'ETH',
+  name: 'Ether',
+  decimals: 18,
+};
 
 const rows: AssetRow[] = [
   {

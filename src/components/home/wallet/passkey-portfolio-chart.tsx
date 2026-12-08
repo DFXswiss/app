@@ -134,7 +134,11 @@ export default function PasskeyPortfolioChart({
           {notes.join(' ')}
         </p>
       )}
-      <div role="group" aria-label={t('Period')} className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1">
+      <div
+        role="group"
+        aria-label={t('Period')}
+        className="grid auto-cols-fr grid-flow-col rounded-[16px] bg-white/10 p-1"
+      >
         {WALLET_PERIODS.map((value) => (
           <button
             key={value}

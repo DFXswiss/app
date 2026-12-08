@@ -12,14 +12,20 @@ import { fiatKey, type WalletCurrency } from './passkey-price';
 // history beforehand, so the screen never waits for a chain or a price. An unknown balance or value is null
 // with the state `syncing`, never 0, and `total` is null while one asset is unknown. Nothing here sums,
 // prices or converts: this module reads the answers and keeps the last one per currency and period in tab
-// memory for an instant repaint. The types follow the contract of DFXswiss/wallet-api#87 and #89 and of
-// the client in DFXswiss/packages#310 until a released @dfx.swiss/react carries them.
+// memory for an instant repaint. The types follow the contract of DFXswiss/wallet-api#87 and #89 and the
+// types of the client in DFXswiss/packages#310 (`WalletPortfolio`, `WalletPortfolioHistory` and
+// `WalletAssetRegistry` of @dfx.swiss/core), until the app pins a release of @dfx.swiss/react that carries them.
 
 export type PortfolioState = 'synced' | 'syncing' | 'stale';
+
+type PortfolioCurrency = 'chf' | 'eur' | 'usd';
+
+type AssetFamily = 'bitcoin' | 'evm' | 'spark';
 
 export interface PortfolioAsset {
   // `<network id>:<symbol>` of the registry, for example `Bitcoin:BTC`.
   assetId: string;
+  // `chain` today.
   source: string;
   // Integer of the smallest unit as a decimal string; null while unknown.
   balance: string | null;
@@ -29,7 +35,7 @@ export interface PortfolioAsset {
 }
 
 interface PortfolioStatus {
-  currency: string;
+  currency: PortfolioCurrency;
   state: PortfolioState;
   syncedAt: string | null;
   pricesSyncedAt: string | null;
@@ -48,25 +54,26 @@ export interface PortfolioPoint {
 }
 
 export interface PortfolioHistory extends PortfolioStatus {
-  period: string;
+  period: WalletPeriod;
   points: PortfolioPoint[];
 }
 
 export interface RegistryNetwork {
   id: string;
   name: string;
-  family: string;
+  family: AssetFamily;
   testnet: boolean;
 }
 
 export interface RegistryAsset {
   id: string;
   network: string;
-  family: string;
+  family: AssetFamily;
   symbol: string;
   name: string;
   decimals: number;
-  type: string;
+  type: 'native' | 'token';
+  // Set exactly for a token.
   contractAddress: string | null;
   send: boolean;
   receive: boolean;
@@ -80,8 +87,8 @@ export interface AssetRegistry {
 }
 
 export interface PortfolioApi {
-  getPortfolio: (currency: 'chf' | 'eur' | 'usd') => Promise<Portfolio>;
-  getPortfolioHistory: (currency: 'chf' | 'eur' | 'usd', period: WalletPeriod) => Promise<PortfolioHistory>;
+  getPortfolio: (currency: PortfolioCurrency) => Promise<Portfolio>;
+  getPortfolioHistory: (currency: PortfolioCurrency, period: WalletPeriod) => Promise<PortfolioHistory>;
   getAssets: () => Promise<AssetRegistry>;
 }
 
@@ -148,7 +155,10 @@ export function historyPaths(points: PortfolioPoint[]): { line: string; area: st
   return {
     line: drawn.map((segment) => `M${join(segment)}`).join(''),
     area: drawn
-      .map((segment) => `M${segment[0][0]},${CHART_HEIGHT}L${join(segment)}L${segment[segment.length - 1][0]},${CHART_HEIGHT}Z`)
+      .map(
+        (segment) =>
+          `M${segment[0][0]},${CHART_HEIGHT}L${join(segment)}L${segment[segment.length - 1][0]},${CHART_HEIGHT}Z`,
+      )
       .join(''),
   };
 }

@@ -133,13 +133,11 @@ describe('PasskeyPortfolioChart', () => {
   it('switches the period', () => {
     const { onPeriodChange } = renderChart({ history: history(), period: 'all' });
     const group = screen.getByRole('group', { name: 'Period' });
-    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '1D',
-      '1W',
-      '1M',
-      '1Y',
-      'All',
-    ]);
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['1D', '1W', '1M', '1Y', 'All']);
     expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(group).getByRole('button', { name: '1W' })).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(within(group).getByRole('button', { name: '1D' }));

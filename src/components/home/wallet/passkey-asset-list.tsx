@@ -34,7 +34,9 @@ export default function PasskeyAssetList({ rows, failed, currency }: PasskeyAsse
             <div className="text-right">
               <div>{holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, asset)}</div>
               {holding.value !== null && (
-                <div className="text-sm leading-[1.43] text-dfxBlue-400">{formatMoney(holding.value, currency, locale)}</div>
+                <div className="text-sm leading-[1.43] text-dfxBlue-400">
+                  {formatMoney(holding.value, currency, locale)}
+                </div>
               )}
             </div>
           </li>

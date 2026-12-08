@@ -134,7 +134,9 @@ export function portfolioRoute(
   const failed = { statusCode: 503, code: 'PricesNotSynced', message: 'Prices are not synced yet' };
   if (path.endsWith('/wallet/assets')) return { body: PORTFOLIO_REGISTRY, status: 200 };
   if (path.endsWith('/wallet/portfolio/history')) {
-    return fixture === 'fail' ? { body: failed, status: 503 } : { body: portfolioHistoryAnswer(url, fixture), status: 200 };
+    return fixture === 'fail'
+      ? { body: failed, status: 503 }
+      : { body: portfolioHistoryAnswer(url, fixture), status: 200 };
   }
   if (path.endsWith('/wallet/portfolio')) {
     return fixture === 'fail' ? { body: failed, status: 503 } : { body: portfolioAnswer(url, fixture), status: 200 };
