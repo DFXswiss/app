@@ -1186,7 +1186,7 @@ wallet-api change pins the head commit of its wallet-api pull request there, so 
 (see [Starting the long runs by hand](#starting-the-long-runs-by-hand)) tests both together.
 Before that app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`. A full
 run of `develop` or `main` (the nightly run, and the run a release needs) and a run with `base_ref=main` fail
-while the pin is not on that branch. A manual run of the Full-stack
+while the pin is not on wallet-api's `develop`. A manual run of the Full-stack
 E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/<n>/head` (not in a run of
 `develop` or `main` or with `base_ref=main`).
 
