@@ -119,14 +119,21 @@ export function PasskeyFlowButton({
   label,
   onClick,
   icon,
+  disabled = false,
 }: {
   tone: 'primary' | 'secondary';
   label: string;
   onClick: () => void;
   icon?: boolean;
+  disabled?: boolean;
 }): JSX.Element {
   return (
-    <button type="button" className={tone === 'primary' ? PRIMARY_BUTTON : SECONDARY_BUTTON} onClick={onClick}>
+    <button
+      type="button"
+      className={`${tone === 'primary' ? PRIMARY_BUTTON : SECONDARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-50`}
+      onClick={onClick}
+      disabled={disabled}
+    >
       {icon ? <PasskeyGlyph className="h-5 w-5" strokeWidth={1.75} /> : null}
       {label}
     </button>
