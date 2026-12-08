@@ -20,13 +20,7 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
-import {
-  PAYMENT_MAY_HAVE_BEEN_SENT,
-  PAYMENT_REFUSED,
-  PAYMENT_RESUBMIT_HINT,
-  refusalDetail,
-  submitFailureCode,
-} from './passkey-submit';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 
@@ -73,19 +67,9 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 // Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-// wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
-const INSUFFICIENT_FUNDS = 'InsufficientFunds';
-
-// The text of a payment error: the two documented submit codes and wallet-api's InsufficientFunds by their code
-// (BitcoinSubmitError.code, ApiException.code), any other error by its message.
+// The text of a payment error: wallet-api's sentence for the user where it sent one (see paymentFailure).
 export function paymentErrorText(error: unknown): string {
-  const code = submitFailureCode(error);
-  if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
-  if (code === 'submit-refused') return PAYMENT_REFUSED;
-  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === INSUFFICIENT_FUNDS) {
-    return INSUFFICIENT_FUNDS;
-  }
-  return passkeyMessage(error);
+  return paymentFailure(error).text;
 }
 
 export type SendProgress =
@@ -109,10 +93,7 @@ const CAMERA_OFF = 'Camera access is off';
 const CAMERA_OFF_HINT = 'Allow the camera to scan a QR code, or paste or enter the address below.';
 const PASTE_INVALID = 'No Bitcoin address to paste';
 const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
-const ZERO_AMOUNT = 'Enter an amount above 0 sats.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
-const OVER_FUNDS = 'That is more than you have.';
-const OVER_FUNDS_HINT = 'Enter a smaller amount, or use Send everything.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
 
@@ -721,27 +702,19 @@ function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payme
   return { heading: 'Send', inset: true };
 }
 
-// The text paymentErrorText gives a refusal for missing funds; 'Insufficient funds' is an error without a code.
-function insufficientFunds(message: string): boolean {
-  return message === INSUFFICIENT_FUNDS || message === 'Insufficient funds';
-}
-
 function DangerNotice({
   title,
   hint,
   testId,
-  id,
   extra,
 }: {
   title: string;
   hint?: string;
   testId?: string;
-  id?: string;
   extra?: string;
 }): JSX.Element {
   return (
     <div
-      id={id}
       role="alert"
       data-testid={testId}
       className="passkey-danger-notice grid w-full grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]"
@@ -824,7 +797,7 @@ export function PasskeySendPanel({
   const [stage, setStage] = useState<SendStage>(() => {
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
-    if (progress?.status === 'failed') return insufficientFunds(progress.error) ? 'amount' : 'send-failed';
+    if (progress?.status === 'failed') return 'send-failed';
     return 'camera';
   });
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -845,7 +818,6 @@ export function PasskeySendPanel({
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const sendErrorId = useId();
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -873,7 +845,7 @@ export function PasskeySendPanel({
       setReview(progress.review);
       setResult(undefined);
       setSendError(progress.error);
-      setStage(insufficientFunds(progress.error) ? 'amount' : 'send-failed');
+      setStage('send-failed');
     }
     progressStatusRef.current = progress?.status;
   }, [progress]);
@@ -896,8 +868,6 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  const trimmedAmount = amount.trim();
-  const zeroAmount = !sendMax && /^0+$/.test(trimmedAmount);
   const satsAmount = sendMax ? 'max' : parseSats(amount);
   const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
 
@@ -997,12 +967,8 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setRefreshingReview(false);
-      const message = paymentErrorText(caught);
-      setSendError(message);
-      if (insufficientFunds(message)) {
-        confirmedRef.current = false;
-        setStage('amount');
-      } else if (confirmedRef.current) {
+      setSendError(paymentErrorText(caught));
+      if (confirmedRef.current) {
         if (submitFailureCode(caught)) setSubmitFailure(caught);
         setStage('send-failed');
       } else {
@@ -1352,7 +1318,9 @@ export function PasskeySendPanel({
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_GENERIC_ERROR ? t(sendError) : undefined;
-    const failureCode = submitFailureCode(submitFailure);
+    // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
+    // outcome is not known); a final refusal offers none.
+    const retryable = submitFailure !== undefined && paymentFailure(submitFailure).retry;
     const rows: [string, JSX.Element][] = review
       ? [
           [t('To'), <GroupedAddress key="to" address={review.destination} />],
@@ -1386,8 +1354,7 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-confirmed-error"
             title={t(sendError as string)}
-            hint={failureCode === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
-            extra={failureCode === 'submit-refused' ? refusalDetail(submitFailure) : undefined}
+            hint={retryable ? t(PAYMENT_RESUBMIT_HINT) : undefined}
           />
         ) : null}
         {review ? (
@@ -1448,7 +1415,7 @@ export function PasskeySendPanel({
               {t('Try again')}
             </button>
           ) : stage === 'send-failed' ? (
-            failureCode && resubmit ? (
+            retryable && resubmit ? (
               <button
                 type="button"
                 className={primary}
@@ -1471,10 +1438,6 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'amount' || stage === 'preparing') {
-    const overFunds = sendError !== undefined && insufficientFunds(sendError);
-    const describedBy = [zeroAmount || overFunds ? sendErrorId : undefined, feesFailed ? feeHelpId : undefined]
-      .filter((id): id is string => id !== undefined)
-      .join(' ');
     return (
       <SendStageFrame
         scrollRef={scrollRef}
@@ -1505,8 +1468,7 @@ export function PasskeySendPanel({
                 ref={amountInputRef}
                 inputMode="numeric"
                 aria-label={t('Amount (sats)')}
-                aria-invalid={zeroAmount || overFunds ? true : undefined}
-                aria-describedby={describedBy || undefined}
+                aria-describedby={feesFailed ? feeHelpId : undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -1523,14 +1485,6 @@ export function PasskeySendPanel({
           )}
           {availableSats !== undefined && availableSats !== '' ? (
             <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Available {{amount}} sats', { amount: availableSats })}</p>
-          ) : null}
-          {zeroAmount ? (
-            <p id={sendErrorId} role="alert" className="text-sm text-[#ae445f]">
-              {t(ZERO_AMOUNT)}
-            </p>
-          ) : null}
-          {overFunds ? (
-            <DangerNotice id={sendErrorId} title={t(OVER_FUNDS)} hint={t(OVER_FUNDS_HINT)} testId="passkey-send-amount-over" />
           ) : null}
         </div>
         <button

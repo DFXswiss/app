@@ -1275,20 +1275,27 @@ describe('PasskeySendPanel', () => {
     expect(enter).toHaveFocus();
   });
 
-  it('keeps Continue disabled for a fraction or a zero and enables a whole amount', async () => {
-    await renderSend(jest.fn());
+  it('keeps Continue disabled for a fraction and leaves a zero to wallet-api', async () => {
+    const send = jest.fn(async () => {
+      throw Object.assign(new Error('AmountInvalid'), {
+        statusCode: 400,
+        code: 'AmountInvalid',
+        userMessage: 'This amount is not valid.',
+        retryable: false,
+      });
+    });
+    await renderSend(send);
     enterAmount(ADDR, '1.5');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '0' } });
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount above 0 sats.');
-    expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '00' } });
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount above 0 sats.');
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
-    expect(screen.queryByText('Enter an amount above 0 sats.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Amount (sats)')).not.toHaveAttribute('aria-invalid');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('This amount is not valid.');
+    expect(alert).not.toHaveTextContent('AmountInvalid');
+    expect(send).toHaveBeenCalledWith({ ...INPUT, amount: '0' }, expect.any(Function));
   });
 
   it('fits the amount figure to the measured field and clears it when the field has no room', async () => {
@@ -1921,12 +1928,12 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
-  it('updates the mounted submitting panel when the funds are insufficient without replacing later input', async () => {
+  it('updates the mounted submitting panel with the refusal of the confirmed payment', async () => {
     const failedProgress = {
       status: 'failed' as const,
       input: INPUT,
       review: REVIEW,
-      error: 'Insufficient funds',
+      error: 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
     };
     const view = render(
       <PasskeySendPanel
@@ -1947,21 +1954,12 @@ describe('PasskeySendPanel', () => {
       />,
     );
 
-    const failed = await screen.findByTestId('passkey-send-amount-over');
-    expect(failed).toHaveTextContent('That is more than you have.');
-    expect(failed).not.toHaveTextContent('Insufficient funds');
-    const amount = screen.getByLabelText('Amount (sats)');
-    expect(amount).toHaveValue(INPUT.amount);
-    fireEvent.change(amount, { target: { value: '42' } });
-    view.rerender(
-      <PasskeySendPanel
-        loadFees={async () => FEES}
-        send={jest.fn()}
-        onDone={jest.fn()}
-        progress={{ ...failedProgress }}
-      />,
-    );
-    expect(amount).toHaveValue('42');
+    const failed = await screen.findByTestId('passkey-send-confirmed-error');
+    expect(failed).toHaveTextContent('This payment expired before it was sent.');
+    // A restored outcome carries only its text: no signed payment is held here, so there is no Try again.
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue(INPUT.amount);
   });
 
   it('shows the complete verified destination on the review screen', () => {
@@ -2046,78 +2044,58 @@ describe('PasskeySendPanel', () => {
     first.unmount();
 
     await renderSend(async () => {
-      throw new Error('Insufficient funds');
+      throw Object.assign(new Error('InsufficientFunds'), {
+        statusCode: 422,
+        code: 'InsufficientFunds',
+        userMessage: 'The balance of this wallet is too small for this payment.',
+        retryable: false,
+      });
     });
     enterAmount(ADDR, '15000');
     fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    const failedAlert = await screen.findByTestId('passkey-send-amount-over');
-    expect(failedAlert).toHaveTextContent('That is more than you have.');
-    expect(failedAlert).toHaveTextContent('Enter a smaller amount, or use Send everything.');
-    expect(failedAlert).not.toHaveTextContent('Insufficient funds');
-    expect(failedAlert.querySelector('strong')).toHaveTextContent('That is more than you have.');
+    const failedAlert = await screen.findByTestId('passkey-send-review-error');
+    expect(failedAlert).toHaveTextContent('The balance of this wallet is too small for this payment.');
+    expect(failedAlert).not.toHaveTextContent('InsufficientFunds');
     expect(failedAlert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
   });
 
-  it("keeps wallet-api's InsufficientFunds refusal on the amount step by its code, whatever its message", async () => {
-    // The shape of ApiException of @dfx.swiss/core: status, a placeholder message and the documented code.
-    const refusal = Object.assign(new Error('The confirmed balance does not cover this payment.'), {
+  it("shows wallet-api's sentence for a refused prepare, never its code", async () => {
+    // The shape of ApiException of @dfx.swiss/core with the fields of wallet-api's catalog.
+    const refusal = Object.assign(new Error('InsufficientFunds'), {
       statusCode: 422,
       code: 'InsufficientFunds',
+      userMessage: 'The balance of this wallet is too small for this payment.',
+      retryable: false,
     });
     await renderSend(async () => {
       throw refusal;
     });
     enterAmount(ADDR, '100');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    const alert = await screen.findByTestId('passkey-send-amount-over');
-    expect(alert).toHaveTextContent('That is more than you have.');
-    expect(alert).not.toHaveTextContent('The confirmed balance does not cover this payment.');
-    expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Amount (sats)')).toHaveAttribute('aria-invalid', 'true');
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('The balance of this wallet is too small for this payment.');
+    expect(alert).not.toHaveTextContent('InsufficientFunds');
   });
 
-  it('reads the payment error text by the documented codes before the message', () => {
-    expect(paymentErrorText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }))).toBe('InsufficientFunds');
+  it("reads the payment error text from wallet-api's answer, never from a code", () => {
+    expect(
+      paymentErrorText(Object.assign(new Error('x'), { statusCode: 422, code: 'InsufficientFunds', userMessage: 'Too small.', retryable: false })),
+    ).toBe('Too small.');
     expect(paymentErrorText(Object.assign(new Error('x'), { code: 'submit-unknown' }))).toBe(
       'The payment may have been sent.',
     );
     expect(paymentErrorText(Object.assign(new Error('x'), { code: 'submit-refused' }))).toBe('The payment was refused.');
-    expect(paymentErrorText(Object.assign(new Error('AmountBelowDust'), { code: 'AmountBelowDust' }))).toBe(
-      'AmountBelowDust',
+    expect(paymentErrorText(Object.assign(new Error('BadRequest'), { statusCode: 400, code: 'BadRequest' }))).toBe(
+      'Something went wrong. Please try again.',
     );
     expect(paymentErrorText(new Error('Broadcast failed'))).toBe('Broadcast failed');
     expect(paymentErrorText(null)).toBe(paymentErrorText(undefined));
-    expect(paymentErrorText('InsufficientFunds')).toBe(paymentErrorText(undefined));
   });
-
-  it.each(['InsufficientFunds', 'Insufficient funds'])(
-    'keeps %s on the amount step beside the fee-estimate notice',
-    async (code) => {
-      await renderSend(async () => {
-        throw new Error(code);
-      }, () => Promise.reject(new Error('503')));
-      enterAmount(ADDR, '100');
-      const feeHelp = screen.getByText('Fee estimates are not available.');
-      expect(feeHelp).not.toHaveAttribute('role');
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-      const alert = await screen.findByTestId('passkey-send-amount-over');
-      expect(alert).toHaveTextContent('That is more than you have.');
-      expect(alert).toHaveTextContent('Enter a smaller amount, or use Send everything.');
-      expect(alert).not.toHaveTextContent(code);
-      expect(screen.getAllByRole('alert')).toHaveLength(1);
-      const amount = screen.getByLabelText('Amount (sats)');
-      expect(amount).toHaveFocus();
-      expect(amount).toHaveAttribute('aria-invalid', 'true');
-      expect(amount).toHaveAttribute('aria-describedby', `${alert.id} ${feeHelp.id}`);
-      expect(alert.id).not.toBe(feeHelp.id);
-      expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
-    },
-  );
 
   it('shows the wallet-api message as the extra line when preparation fails before a review exists', async () => {
     await renderSend(async () => {
@@ -2382,24 +2360,18 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
-  it('does not continue an insufficient payment that has no destination', () => {
+  it('restores a failed payment as its notice without a retry', () => {
     const send = jest.fn();
     render(
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={send}
         onDone={jest.fn()}
-        progress={{
-          status: 'failed',
-          input: { ...INPUT, destination: '' },
-          review: { ...REVIEW, destination: '' },
-          error: 'InsufficientFunds',
-        }}
+        progress={{ status: 'failed', input: INPUT, review: REVIEW, error: 'The payment was refused.' }}
       />,
     );
-    expect(screen.getByTestId('passkey-send-amount-over')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('The payment was refused.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -2634,12 +2606,12 @@ describe('PasskeySendPanel', () => {
 
 describe('PasskeySendPanel after a failed submit', () => {
   // What BitcoinSend throws after signing: the documented code with the kept payment.
-  const submitError = (code: string, cause?: unknown) =>
+  const submitError = (code: string, refusal?: { userMessage: string; retryable: boolean }) =>
     Object.assign(new Error('submit failed'), {
       code,
       prepared: { prepare: { prepareId: 'prep-1' } },
       signed: { txid: 'b'.repeat(64), hex: '02ab' },
-      cause,
+      ...(refusal ? { refusal: { statusCode: 409, code: 'X', ...refusal } } : {}),
     });
   type Resubmit = jest.Mock<ReturnType<ResubmitPayment>, Parameters<ResubmitPayment>>;
 
@@ -2674,32 +2646,42 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("shows wallet-api's refusal, retries the next refusal and offers no retry once nothing is kept", async () => {
+  it("shows wallet-api's refusal and offers Try again only while wallet-api says it can succeed", async () => {
+    const unresolved = 'Another payment from this wallet is still being sent. Please wait until it is sent or has failed.';
+    const expired = 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.';
     const resubmit: Resubmit = jest
       .fn()
-      .mockRejectedValueOnce(submitError('submit-refused', new Error('PrepareExpired')))
-      .mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      .mockRejectedValueOnce(submitError('submit-refused', { userMessage: expired, retryable: false }));
     const { send, notice } = await failAfterConfirm(
-      submitError('submit-refused', new Error('InvalidTransaction')),
+      submitError('submit-refused', { userMessage: unresolved, retryable: true }),
       resubmit,
     );
-    expect(notice).toHaveTextContent('The payment was refused.');
-    expect(notice).toHaveTextContent('InvalidTransaction');
-    expect(notice).not.toHaveTextContent('Try again submits');
+    expect(notice).toHaveTextContent(unresolved);
+    expect(notice).not.toHaveTextContent('PaymentUnresolved');
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('PrepareExpired'));
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your passkey wallet first.'),
-    );
+    await waitFor(() => expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(expired));
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(resubmit).toHaveBeenCalledTimes(2);
+    expect(resubmit).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue('15000');
     expect(screen.queryByTestId('passkey-send-confirmed-error')).not.toBeInTheDocument();
+  });
+
+  it('offers no Try again for a refusal outside the catalog, or one wallet-api calls final', async () => {
+    const generic = await failAfterConfirm(submitError('submit-refused'), jest.fn());
+    expect(generic.notice).toHaveTextContent('The payment was refused.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    generic.view.unmount();
+
+    const final = await failAfterConfirm(
+      submitError('submit-refused', { userMessage: 'The Bitcoin network refused this payment.', retryable: false }),
+      jest.fn(),
+    );
+    expect(final.notice).toHaveTextContent('The Bitcoin network refused this payment.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('hands the send-everything payment to the resubmit as it was confirmed', async () => {
