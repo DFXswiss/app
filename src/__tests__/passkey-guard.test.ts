@@ -1,15 +1,8 @@
 const mockClearChartCache = jest.fn();
 const mockLogout = jest.fn();
 const mockIdleLocks: { options: { delay: number; onIdle: () => void }; stop: jest.Mock }[] = [];
-type MockLockManager = {
-  request: (
-    name: string,
-    options: { steal?: boolean; ifAvailable?: boolean },
-    callback: (lock: unknown) => Promise<void>,
-  ) => Promise<unknown>;
-};
 const mockTabLocks: {
-  locks: MockLockManager | undefined;
+  args: unknown[];
   acquire: jest.Mock;
   takeOver: jest.Mock;
   release: jest.Mock;
@@ -29,12 +22,12 @@ jest.mock('@dfx.swiss/wallet', () => ({
     mockIdleLocks.push(lock);
     return lock;
   },
-  TabLock: function TabLock(locks?: MockLockManager) {
+  TabLock: function TabLock(...args: unknown[]) {
     const lock = {
-      locks,
+      args,
       lost: [] as (() => void)[],
       acquire: jest.fn(() => mockAcquire()),
-      takeOver: jest.fn(),
+      takeOver: jest.fn(async () => undefined),
       release: jest.fn(),
       onLost(callback: () => void) {
         lock.lost.push(callback);
@@ -261,87 +254,22 @@ describe('passkey wallet guards', () => {
       expect(mockTabLocks[0].acquire).toHaveBeenCalledTimes(2);
     });
 
-    describe('the browser lock manager behind TabLock', () => {
-      type Request = { name: string; options: { steal?: boolean }; grant: () => Promise<void> };
-      let requests: Request[];
+    // TabLock takes the browser's Web Locks itself and gives back a Use here grant that arrives after the claim
+    // ended (DFXswiss/packages#309), so the guard hands it no lock manager of its own.
+    it("leaves TabLock on the browser's own Web Locks", async () => {
+      const { guard } = load();
+      await guard.claimWalletTab();
+      expect(mockTabLocks[0].args).toEqual([]);
+    });
 
-      // A fake navigator.locks: every request waits until the test grants it.
-      function installLocks(): void {
-        requests = [];
-        Object.defineProperty(navigator, 'locks', {
-          configurable: true,
-          value: {
-            request: (name: string, options: { steal?: boolean }, callback: (lock: unknown) => Promise<void>) =>
-              new Promise<void>((resolve) => {
-                requests.push({ name, options, grant: () => callback({ name }).then(resolve) });
-              }),
-          },
-        });
-      }
-
-      afterEach(() => {
-        delete (navigator as { locks?: unknown }).locks;
-      });
-
-      // What TabLock does with the manager: a callback that holds the lock until it is given back.
-      function request(options: { steal?: boolean; ifAvailable?: boolean }): {
-        held: jest.Mock;
-        done: Promise<unknown>;
-      } {
-        const held = jest.fn(async () => undefined);
-        const done = (mockTabLocks[0].locks as MockLockManager).request('dfx-wallet', options, held);
-        return { held, done };
-      }
-
-      it('hands TabLock no manager when the browser has no Web Locks', async () => {
-        const { guard } = load();
-        await guard.claimWalletTab();
-        expect(mockTabLocks[0].locks).toBeUndefined();
-      });
-
-      it('passes every request through to the browser', async () => {
-        installLocks();
-        const { guard } = load();
-        await guard.claimWalletTab();
-        const { held, done } = request({ ifAvailable: true });
-        expect(requests).toEqual([expect.objectContaining({ name: 'dfx-wallet', options: { ifAvailable: true } })]);
-        await requests[0].grant();
-        await expect(done).resolves.toBeUndefined();
-        expect(held).toHaveBeenCalledWith({ name: 'dfx-wallet' });
-      });
-
-      it('keeps a Use here lock that the browser grants while the claim runs', async () => {
-        installLocks();
-        const { guard } = load();
-        guard.takeOverWalletTab();
-        const { held } = request({ steal: true });
-        await guard.claimWalletTab();
-        await requests[0].grant();
-        expect(held).toHaveBeenCalledTimes(1);
-        guard.releaseWalletTab();
-        expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
-      });
-
-      // "Use here", then a ceremony that fails before the browser grants the lock: the late grant gives the lock
-      // back, so the next claim of this tab is not answered busy by its own lock.
-      it('gives back a Use here lock that the browser grants after the claim ended', async () => {
-        installLocks();
-        const { guard } = load();
-        guard.takeOverWalletTab();
-        const late = request({ steal: true });
-        await guard.claimWalletTab();
-        guard.releaseWalletTab();
-        expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
-        await requests[0].grant();
-        await expect(late.done).resolves.toBeUndefined();
-        expect(late.held).not.toHaveBeenCalled();
-
-        // The next Use here holds its lock again.
-        guard.takeOverWalletTab();
-        const next = request({ steal: true });
-        await requests[1].grant();
-        expect(next.held).toHaveBeenCalledTimes(1);
-      });
+    it('gives the claim back right after a Use here whose ceremony ended at once', async () => {
+      const { guard } = load();
+      guard.takeOverWalletTab();
+      await guard.claimWalletTab();
+      guard.releaseWalletTab();
+      expect(mockTabLocks[0].takeOver).toHaveBeenCalledTimes(1);
+      expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
+      expect(guard.holdsWalletTab()).toBe(false);
     });
   });
 

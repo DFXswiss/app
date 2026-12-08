@@ -1,4 +1,4 @@
-import { IdleLock, TabLock, type LockManagerLike } from '@dfx.swiss/wallet';
+import { IdleLock, TabLock } from '@dfx.swiss/wallet';
 import { lockOpenPasskey, type WalletLockReason } from './passkey-lock';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
@@ -66,37 +66,12 @@ let claimed = false;
 let ceremonies = 0;
 let pendingAcquire: Promise<'acquired' | 'busy'> | undefined;
 
-// "Use here" starts its ceremony at once (the passkey prompt needs the click), before the browser grants the
-// taken-over lock. TabLock's release() before that grant does nothing, so the grant would keep the lock in this
-// tab for good and every later claim would answer busy. The browser's lock manager is handed to TabLock through
-// this wrapper: a grant of "Use here" that arrives after this tab gave the wallet back ends at once.
-let takeOverPending = false;
-let releasedBeforeGrant = false;
-
-function walletLocks(): LockManagerLike | undefined {
-  // Browsers without Web Locks (and jsdom) have none; TabLock then treats every claim as granted.
-  const locks = navigator.locks as LockManager | undefined;
-  if (!locks) return undefined;
-  return {
-    request: async (name, options, callback) => {
-      await locks.request(name, options as LockOptions, async (lock) => {
-        if (options.steal) {
-          takeOverPending = false;
-          if (releasedBeforeGrant) {
-            releasedBeforeGrant = false;
-            return;
-          }
-        }
-        await callback(lock);
-      });
-      return undefined;
-    },
-  };
-}
-
+// TabLock uses the browser's Web Locks (none in browsers without them, where every claim counts as granted). "Use
+// here" starts its ceremony at once (the passkey prompt needs the click), before the browser grants the taken-over
+// lock; when that ceremony ends first, TabLock gives the late grant back itself (DFXswiss/packages#309).
 function walletTab(): TabLock {
   if (!tab) {
-    tab = new TabLock(walletLocks());
+    tab = new TabLock();
     tab.onLost(() => {
       claimed = false;
       lockWallet('other-tab');
@@ -131,9 +106,7 @@ export function holdsWalletTab(): boolean {
 // "Use here": takes the wallet from the other tab, which locks itself.
 export function takeOverWalletTab(): void {
   claimed = true;
-  takeOverPending = true;
-  releasedBeforeGrant = false;
-  walletTab().takeOver();
+  void walletTab().takeOver();
 }
 
 // Ends the claim of one ceremony. The lock goes back when no other ceremony runs and no wallet is open here.
@@ -145,7 +118,6 @@ export function releaseWalletTab(): void {
 function releaseUnusedWalletTab(): void {
   if (ceremonies > 0 || getOpenPasskey() || !claimed) return;
   claimed = false;
-  if (takeOverPending) releasedBeforeGrant = true;
   walletTab().release();
 }
 
