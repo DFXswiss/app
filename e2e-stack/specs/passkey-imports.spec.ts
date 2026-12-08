@@ -15,7 +15,8 @@
  *
  * What the tests plant: nothing in wallet-api. The recovery words are made in the test (fixtures/bip84.ts), and
  * every address the screen shows is checked against an address the test derives from those words itself. Outcomes
- * are checked on the screen first, then where they land: wallet-api's tables and the chain.
+ * are checked on the screen first, then where they land: wallet-api's tables and the chain. After each test its
+ * imports are deleted in wallet-api's database, so the sync service is not left with their addresses (afterEach).
  *
  * Not covered here: spending from Taproot, Nested SegWit and Legacy addresses (E-28: shown read-only by the app,
  * covered by the unit tests of the sheet), and the passphrase slot (reserved for the separate project for passkeys
@@ -177,6 +178,9 @@ async function waitForImportSynced(importId: string, timeoutMs = 120_000): Promi
   );
 }
 
+/** The accounts the running test created; their imports are cleared after it (see afterEach). */
+const accountsOfTest = new Set<string>();
+
 /** The account of the only passkey of `device`. */
 async function accountOf(device: VirtualPasskeyDevice): Promise<string> {
   const account = await waitFor(
@@ -184,6 +188,7 @@ async function accountOf(device: VirtualPasskeyDevice): Promise<string> {
     async () => walletAccountOfCredential(await device.onlyCredentialId()),
     (row) => row !== undefined,
   );
+  accountsOfTest.add(account!.wallet_account_id);
   return account!.wallet_account_id;
 }
 
@@ -203,6 +208,19 @@ test.describe('Imported wallets of the passkey wallet', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
     await setPriceMockMode('ok');
+  });
+
+  // Each import gives the sync service 160 addresses to read (four script types, receive and change, gap limit 20);
+  // the limit test alone leaves 3 200. Left behind, they would keep it busy while the later tests of the run wait for
+  // their own addresses. The outcomes are checked by then, so the test's imports are deleted here, in wallet-api's
+  // database: removal through the screen is the subject of its own test, and the limit test has used most of the
+  // account's write budget of 30 an hour. Deleting an import deletes its slots, descriptors and watched addresses.
+  test.afterEach(async () => {
+    const accounts = [...accountsOfTest];
+    accountsOfTest.clear();
+    if (accounts.length > 0) {
+      await walletDb(`DELETE FROM encrypted_secret WHERE wallet_account_id = ANY($1::uuid[])`, [accounts]);
+    }
   });
 
   test('an import is stored only as ciphertext with a passkey slot and opens again after a new login', async ({
