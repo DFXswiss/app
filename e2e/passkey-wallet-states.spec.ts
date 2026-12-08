@@ -430,7 +430,7 @@ async function installBusinessHistory(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const scope = window as unknown as BusinessWindow & { __dfxHandbookBusinessHistory?: unknown };
     scope.__businessMode = {};
-    const answer = <T,>(call: string, value: () => T): Promise<T> => {
+    const answer = <T>(call: string, value: () => T): Promise<T> => {
       const mode = scope.__businessMode?.[call];
       if (mode === 'hold') return new Promise<T>(() => undefined);
       if (mode === 'fail') return Promise.reject(new Error('wallet-api did not answer'));
@@ -541,8 +541,7 @@ async function installBusinessHistory(page: Page): Promise<void> {
           if (!details[id]) throw { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
           return details[id];
         }),
-      getHistoryReceipt: () =>
-        answer('getHistoryReceipt', () => ({ data: new Blob(['%PDF-1.7']), headers: {} })),
+      getHistoryReceipt: () => answer('getHistoryReceipt', () => ({ data: new Blob(['%PDF-1.7']), headers: {} })),
       getCoinTrackingExport: () => answer('getCoinTrackingExport', () => ({ data: new Blob(['csv']), headers: {} })),
     };
   });

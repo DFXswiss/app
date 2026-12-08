@@ -155,11 +155,7 @@ export const HISTORY_PAGE_SIZE = 20;
 // - ReceiptRateLimited (429): the per-account receipt budget, shared with the chain receipt (wallet-api#97).
 // Every other code (for example DfxHistoryRateLimited, CurrencyInvalid) is a failure the screen offers to try again.
 export type BusinessRefusal =
-  | 'WalletFeatureDisabled'
-  | 'HistoryEntryNotFound'
-  | 'TransactionDropped'
-  | 'PricesNotSynced'
-  | 'ReceiptRateLimited';
+  'WalletFeatureDisabled' | 'HistoryEntryNotFound' | 'TransactionDropped' | 'PricesNotSynced' | 'ReceiptRateLimited';
 
 const REFUSALS: BusinessRefusal[] = [
   'WalletFeatureDisabled',

@@ -160,7 +160,10 @@ export default function PasskeyBusinessHistory({
   return (
     <>
       {linkNotice && (
-        <p role="status" className="mt-[32px] rounded-[12px] bg-dfxGray-300 px-4 py-3 text-left text-sm text-dfxBlue-800">
+        <p
+          role="status"
+          className="mt-[32px] rounded-[12px] bg-dfxGray-300 px-4 py-3 text-left text-sm text-dfxBlue-800"
+        >
           {t(linkNotice)}
         </p>
       )}

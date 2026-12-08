@@ -163,7 +163,12 @@ describe('PasskeyBusinessHistory', () => {
     const api = client({
       getDfxLink: jest.fn().mockReturnValueOnce(link.promise),
       getHistory: jest.fn().mockResolvedValue({
-        entries: [entry('c-Bitcoin-ab', { kind: 'receive', legs: [{ assetId: 'Bitcoin:BTC', amount: '0.1', direction: 'in' }] })],
+        entries: [
+          entry('c-Bitcoin-ab', {
+            kind: 'receive',
+            legs: [{ assetId: 'Bitcoin:BTC', amount: '0.1', direction: 'in' }],
+          }),
+        ],
         nextCursor: null,
       }),
     });
@@ -249,7 +254,9 @@ describe('PasskeyBusinessHistory', () => {
   });
 
   it('shows the loading state again when a reload follows a failed load', async () => {
-    const api = client({ getHistory: jest.fn().mockRejectedValueOnce(new Error('down')).mockReturnValueOnce(deferred().promise) });
+    const api = client({
+      getHistory: jest.fn().mockRejectedValueOnce(new Error('down')).mockReturnValueOnce(deferred().promise),
+    });
     mockUseWalletApi.mockReturnValue(api);
 
     const view = await show();
