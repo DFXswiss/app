@@ -593,7 +593,7 @@ describe('HomeScreen', () => {
     ];
 
     const styled = setup('/login', true);
-    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
@@ -609,7 +609,7 @@ describe('HomeScreen', () => {
     ).toHaveTextContent('@');
 
     fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
-    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
     styled.unmount();
 
@@ -628,7 +628,7 @@ describe('HomeScreen', () => {
 
     setup('/', true);
 
-    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
@@ -681,7 +681,7 @@ describe('HomeScreen', () => {
 
   it('keeps mail and wallet provider states inside the shared auth surface', () => {
     const mail = setup('/login/mail', true);
-    expect(screen.getByRole('heading', { name: 'Login to DFX Services' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
     expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
     mail.unmount();
