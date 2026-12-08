@@ -207,11 +207,13 @@ export const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 export const SEND_AMOUNT = 50000;
 const SEND_FEE = 282; // 2 sat/vB × 141 vB: one P2WPKH input, two P2WPKH outputs.
 const SEND_VSIZE = 141;
-const SEND_INPUT_TXID = DESK_RECEIVED.txid;
 const REGTEST = bitcoin.networks.regtest;
 
 // A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
-// account's balance, the destination and the change to the requested change address.
+// account's balance, the destination and the change to the requested change address. Since
+// @dfx.swiss/wallet 1.0 the SDK proves every input amount by the input's previous transaction
+// (`nonWitnessUtxo`, as wallet-api's psbt-builder sends it), so the input spends output 0 of a previous
+// transaction built here, and its txid is that transaction's id.
 export function preparedPayment(raw: string | null): Record<string, unknown> {
   const request = parseBody(raw);
   const addresses = Array.isArray(request.addresses) ? (request.addresses as string[]) : [];
@@ -219,11 +221,18 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   const changeAddress = String(request.changeAddress);
   const destination = String(request.destination);
   const change = DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE;
+  const fromScript = bitcoin.address.toOutputScript(from, REGTEST);
+  const previous = new bitcoin.Transaction();
+  previous.version = 2;
+  previous.addInput(new Uint8Array(32).fill(1), 0);
+  previous.addOutput(fromScript, BigInt(DESK_BALANCE_SATS));
+  const inputTxid = previous.getId();
   const psbt = new bitcoin.Psbt({ network: REGTEST });
   psbt.addInput({
-    hash: SEND_INPUT_TXID,
+    hash: inputTxid,
     index: 0,
-    witnessUtxo: { script: bitcoin.address.toOutputScript(from, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    witnessUtxo: { script: fromScript, value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: previous.toBuffer(),
   });
   psbt.addOutput({ address: destination, value: BigInt(SEND_AMOUNT) });
   psbt.addOutput({ address: changeAddress, value: BigInt(change) });
@@ -235,7 +244,7 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
     txid,
     destination,
     amount: String(SEND_AMOUNT),
-    inputs: [{ txid: SEND_INPUT_TXID, vout: 0, value: String(DESK_BALANCE_SATS), address: from }],
+    inputs: [{ txid: inputTxid, vout: 0, value: String(DESK_BALANCE_SATS), address: from }],
     outputs: [
       { address: destination, value: String(SEND_AMOUNT), kind: 'destination' },
       { address: changeAddress, value: String(change), kind: 'change' },
