@@ -60,6 +60,7 @@ import { useAddressGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { Lnurl } from 'src/util/lnurl';
+import { depositBlockchainsText, depositItems as routeDepositItems } from 'src/util/route-deposit.util';
 import { blankedAddress, formatLocationAddress, isEmpty, removeNullFields, url } from 'src/util/utils';
 import { ErrorHint } from '../components/error-hint';
 import { StyledLinkButton } from '../components/styled-link-button';
@@ -129,7 +130,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const [showPaymentLinkForm, setShowPaymentLinkForm] = useState<PaymentLinkFormState>();
   const [updateGlobalConfig, setUpdateGlobalConfig] = useState<boolean>(false);
   const [updatePaymentLinkLabel, setUpdatePaymentLinkLabel] = useState<string>();
-  const [isLoadingPos, setIsLoadingPos] = useState<string>();
+  const [loadingPos, setLoadingPos] = useState<string[]>([]);
   const [posUrls, setPosUrls] = useState<Record<string, string>>({});
 
   useAddressGuard('/login');
@@ -198,6 +199,23 @@ export default function PaymentRoutesScreen(): JSX.Element {
     return `${type}/${id}`;
   }
 
+  // A route without a deposit (switched-off chain, see route-deposit.util) shows no deposit address.
+  function depositBlockchains(deposit?: SellRoute['deposit']): string {
+    return depositBlockchainsText(deposit, toString);
+  }
+
+  function depositItems(deposit?: SellRoute['deposit']): { label: string; text: string }[] {
+    return routeDepositItems(
+      deposit,
+      {
+        address: translate('screens/payment', 'Deposit address'),
+        blockchains: translate('screens/payment', 'Deposit blockchains'),
+      },
+      (address) => blankedAddress(address, { width: width && width * 0.8 }),
+      toString,
+    );
+  }
+
   function downloadQrCode(link: PaymentLink) {
     const qrCodeContainer = document.getElementById(`qr-code-${link.id}`);
     const qrCodeSvg = qrCodeContainer?.querySelector('svg');
@@ -235,16 +253,18 @@ export default function PaymentRoutesScreen(): JSX.Element {
   }
 
   async function fetchPosUrl(linkId: string) {
-    if (posUrls[linkId] || isLoadingPos === linkId) return; // Already fetched
+    // Already fetched or loading. The loading state is kept per link: with one shared value, every render started the
+    // links that were not the last one to load again, without end.
+    if (posUrls[linkId] || loadingPos.includes(linkId)) return;
 
-    setIsLoadingPos(linkId);
+    setLoadingPos((prev) => [...prev, linkId]);
     try {
       const { url } = await createPosLink(linkId);
       setPosUrls((prev) => ({ ...prev, [linkId]: url }));
     } catch (error) {
       console.error('Failed to fetch POS URL:', error);
     } finally {
-      setIsLoadingPos(undefined);
+      setLoadingPos((prev) => prev.filter((id) => id !== linkId));
     }
   }
 
@@ -254,28 +274,29 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const title = updateGlobalConfig
     ? 'Default configuration'
     : showPaymentLinkForm
-    ? `Payment Link: ${translate('screens/payment', PaymentLinkFormStepToTitle[showPaymentLinkForm.step])}`
-    : deleteRoute
-    ? 'Delete payment route?'
-    : 'Payment routes';
+      ? `Payment Link: ${translate('screens/payment', PaymentLinkFormStepToTitle[showPaymentLinkForm.step])}`
+      : deleteRoute
+        ? 'Delete payment route?'
+        : 'Payment routes';
 
   const onBack = updateGlobalConfig
     ? () => setUpdateGlobalConfig(false)
     : showPaymentLinkForm
-    ? () =>
-        setShowPaymentLinkForm((prev) =>
-          prev && prev.step > 0 && !prev.paymentLinkId ? { ...prev, step: prev.step - 1 } : undefined,
-        )
-    : deleteRoute
-    ? () => setDeleteRoute(undefined)
-    : undefined;
+      ? () =>
+          setShowPaymentLinkForm((prev) =>
+            prev && prev.step > 0 && !prev.paymentLinkId ? { ...prev, step: prev.step - 1 } : undefined,
+          )
+      : deleteRoute
+        ? () => setDeleteRoute(undefined)
+        : undefined;
 
   useLayoutOptions({ title: translate('screens/payment', title), onBack, textStart: true });
 
   return (
     <>
       {(apiError && apiError !== 'permission denied') || error ? (
-        <ErrorHint message={apiError ?? error ?? ''} />
+        // the condition above guarantees that one of the two is set
+        <ErrorHint message={(apiError ?? error) as string} />
       ) : userPaymentLinksConfigLoading || isUserLoading || !isInitialized ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : updateGlobalConfig ? (
@@ -366,19 +387,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                   <RouteComponent
                     title={`${translate('screens/payment', 'Route')} ${route.id}`}
                     subTitle={`${route.currency.name} / ${route.iban}`}
-                    adjacentText={route.deposit.blockchains.map(toString).join(', ')}
+                    adjacentText={depositBlockchains(route.deposit)}
                     items={[
                       { label: translate('screens/payment', 'ID'), text: route.id.toString() },
                       { label: translate('screens/payment', 'Currency'), text: route.currency.name },
                       { label: translate('screens/payment', 'IBAN'), text: route.iban },
-                      {
-                        label: translate('screens/payment', 'Deposit address'),
-                        text: blankedAddress(route.deposit.address, { width: width && width * 0.8 }),
-                      },
-                      {
-                        label: translate('screens/payment', 'Deposit blockchains'),
-                        text: route.deposit.blockchains.map(toString).join(', '),
-                      },
+                      ...depositItems(route.deposit),
                       { label: translate('screens/home', 'Volume'), text: `${route.volume} CHF` },
                       { label: translate('screens/payment', 'Annual volume'), text: `${route.annualVolume} CHF` },
                     ]}
@@ -399,19 +413,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                   <RouteComponent
                     title={`${translate('screens/payment', 'Route')} ${route.id}`}
                     subTitle={`${route.asset.blockchain} / ${route.asset.name}`}
-                    adjacentText={route.deposit.blockchains.map(toString).join(', ')}
+                    adjacentText={depositBlockchains(route.deposit)}
                     items={[
                       { label: translate('screens/payment', 'ID'), text: route.id.toString() },
                       { label: translate('screens/payment', 'Asset'), text: route.asset.name },
                       { label: translate('screens/home', 'Blockchain'), text: route.asset.blockchain },
-                      {
-                        label: translate('screens/payment', 'Deposit address'),
-                        text: blankedAddress(route.deposit.address, { width: width && width * 0.8 }),
-                      },
-                      {
-                        label: translate('screens/payment', 'Deposit blockchains'),
-                        text: route.deposit.blockchains.map(toString).join(', '),
-                      },
+                      ...depositItems(route.deposit),
                       { label: translate('screens/home', 'Volume'), text: `${route.volume} CHF` },
                       { label: translate('screens/payment', 'Annual volume'), text: `${route.annualVolume} CHF` },
                     ]}
@@ -586,18 +593,8 @@ export default function PaymentRoutesScreen(): JSX.Element {
                                   {
                                     label: translate('screens/kyc', 'Website'),
                                     text: link.recipient.website,
-                                    // open absolute URL in new tab
-                                    onClick: () => {
-                                      if (!link.recipient?.website) return;
-
-                                      const url =
-                                        link.recipient?.website?.startsWith('http://') ||
-                                        link.recipient?.website?.startsWith('https://')
-                                          ? link.recipient?.website
-                                          : `https://${link.recipient?.website}`;
-
-                                      window.open(url, '_blank');
-                                    },
+                                    // the filter below lists this item only with a website
+                                    onClick: () => openWebsite(link.recipient?.website as string),
                                   },
                                 ].filter((item) => item.text) as any
                               }
@@ -722,7 +719,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
                         <PosLinkButton
                           link={link}
                           posUrl={posUrls[link.id]}
-                          isLoading={isLoadingPos === link.id}
+                          isLoading={loadingPos.includes(link.id)}
                           onMount={fetchPosUrl}
                           translate={translate}
                         />
@@ -795,6 +792,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
       )}
     </>
   );
+}
+
+// opens the website as an absolute URL in a new tab
+function openWebsite(website: string): void {
+  const url = website.startsWith('http://') || website.startsWith('https://') ? website : `https://${website}`;
+  window.open(url, '_blank');
 }
 
 interface PosLinkButtonProps {
@@ -973,18 +976,19 @@ function PaymentLinkForm({
         });
       }
 
-      let prefilledPaymentConfig = paymentLinks?.find((link) => link.id === paymentLinkId)?.config;
-      prefilledPaymentConfig = { ...userPaymentLinksConfig, ...removeNullFields(prefilledPaymentConfig) };
-      if (prefilledPaymentConfig) {
-        reset({
-          ...getValues(),
-          configStandards: prefilledPaymentConfig.standards,
-          configMinCompletionStatus: prefilledPaymentConfig.minCompletionStatus,
-          configDisplayQr: prefilledPaymentConfig.displayQr,
-          configPaymentTimeout: prefilledPaymentConfig.paymentTimeout,
-          configCancellable: prefilledPaymentConfig.cancellable,
-        });
-      }
+      // the link's own config over the defaults (always an object, so always applied)
+      const prefilledPaymentConfig = {
+        ...userPaymentLinksConfig,
+        ...removeNullFields(paymentLinks?.find((link) => link.id === paymentLinkId)?.config),
+      };
+      reset({
+        ...getValues(),
+        configStandards: prefilledPaymentConfig.standards,
+        configMinCompletionStatus: prefilledPaymentConfig.minCompletionStatus,
+        configDisplayQr: prefilledPaymentConfig.displayQr,
+        configPaymentTimeout: prefilledPaymentConfig.paymentTimeout,
+        configCancellable: prefilledPaymentConfig.cancellable,
+      });
     } else if (configData) {
       const currentValues = getValues();
       const mergedData = { ...currentValues };
@@ -1022,11 +1026,10 @@ function PaymentLinkForm({
     try {
       const request: any = {};
 
-      if (data.routeId || data.externalId || data.label) {
-        request.routeId = data.routeId ? +data.routeId.id : undefined;
-        request.externalId = data.externalId ? data.externalId : undefined;
-        request.label = data.label ? data.label : undefined;
-      }
+      // unset fields stay undefined and are not sent
+      request.routeId = data.routeId ? +data.routeId.id : undefined;
+      request.externalId = data.externalId ? data.externalId : undefined;
+      request.label = data.label ? data.label : undefined;
 
       if (hasRecipientData) {
         request.config = {};
@@ -1072,20 +1075,15 @@ function PaymentLinkForm({
         return;
       }
 
-      switch (step) {
-        case PaymentLinkFormStep.RECIPIENT:
-        case PaymentLinkFormStep.CONFIG:
-          if (!paymentLinkId) break;
-          await updatePaymentLink(request, paymentLinkId);
-          break;
-        case PaymentLinkFormStep.PAYMENT:
-          if (!paymentLinkId) break;
-          await createPaymentLinkPayment(request.payment, paymentLinkId);
-          break;
-        default:
-          const newPaymentLink = await createPaymentLink(request);
-          paymentLinkId = newPaymentLink?.id;
-          break;
+      // Without a link only the summary of the create flow submits; a link submits its recipient, payment or
+      // configuration form.
+      if (!paymentLinkId) {
+        const newPaymentLink = await createPaymentLink(request);
+        paymentLinkId = newPaymentLink?.id;
+      } else if (step === PaymentLinkFormStep.PAYMENT) {
+        await createPaymentLinkPayment(request.payment, paymentLinkId);
+      } else {
+        await updatePaymentLink(request, paymentLinkId);
       }
 
       onClose(paymentLinkId);
@@ -1121,20 +1119,20 @@ function PaymentLinkForm({
   const naString = translate('screens/payment', 'N/A');
   const hasRecipientData = Boolean(
     data.recipientName ||
-      data.recipientStreet ||
-      data.recipientHouseNumber ||
-      data.recipientZip ||
-      data.recipientCity ||
-      data.recipientCountry ||
-      data.recipientPhone ||
-      data.recipientEmail ||
-      data.recipientWebsite,
+    data.recipientStreet ||
+    data.recipientHouseNumber ||
+    data.recipientZip ||
+    data.recipientCity ||
+    data.recipientCountry ||
+    data.recipientPhone ||
+    data.recipientEmail ||
+    data.recipientWebsite,
   );
   const hasPaymentData = Boolean(
     data.paymentMode &&
-      data.paymentAmount !== undefined &&
-      data.paymentExternalId !== undefined &&
-      data.paymentExpiryDate,
+    data.paymentAmount !== undefined &&
+    data.paymentExternalId !== undefined &&
+    data.paymentExpiryDate,
   );
 
   const skipRecipientData = Boolean(!hasRecipientData && step === PaymentLinkFormStep.RECIPIENT);
@@ -1367,7 +1365,8 @@ function PaymentLinkForm({
             <StyledVerticalStack center full gap={2}>
               <StyledDataTable alignContent={AlignContent.RIGHT} showBorder minWidth={false}>
                 <StyledDataTableRow label={translate('screens/payment', 'Route ID')}>
-                  <p className="font-semibold">{data.routeId?.id ?? naString}</p>
+                  {/* the create flow opens only with a sell route and preselects one */}
+                  <p className="font-semibold">{data.routeId.id}</p>
                 </StyledDataTableRow>
                 <StyledDataTableRow label={translate('screens/payment', 'External ID')}>
                   <p className="text-dfxBlue-600">{data.externalId ?? naString}</p>
@@ -1402,33 +1401,26 @@ function PaymentLinkForm({
                   isExpanded={true}
                   discreet={false}
                   expansionItems={[
+                    // the configuration step requires every value before it leads to this summary
                     {
                       label: translate('screens/payment', 'Payment standards'),
-                      text: data.configStandards?.toString() ?? naString,
+                      text: data.configStandards.toString(),
                     },
                     {
                       label: translate('screens/payment', 'Min. completion status'),
-                      text: data.configMinCompletionStatus
-                        ? translate('screens/payment', PaymentQuoteStatusLabels[data.configMinCompletionStatus])
-                        : naString,
+                      text: translate('screens/payment', PaymentQuoteStatusLabels[data.configMinCompletionStatus]),
                     },
                     {
                       label: translate('screens/payment', 'Display QR code'),
-                      text:
-                        data.configDisplayQr !== undefined
-                          ? translate('general/actions', data.configDisplayQr ? 'Yes' : 'No')
-                          : naString,
+                      text: translate('general/actions', data.configDisplayQr ? 'Yes' : 'No'),
                     },
                     {
                       label: translate('screens/payment', 'Payment timeout (seconds)'),
-                      text: data.configPaymentTimeout?.toString() ?? naString,
+                      text: data.configPaymentTimeout.toString(),
                     },
                     {
                       label: translate('screens/payment', 'Payment cancellable'),
-                      text:
-                        data.configCancellable !== undefined
-                          ? translate('general/actions', data.configCancellable ? 'Yes' : 'No')
-                          : naString,
+                      text: translate('general/actions', data.configCancellable ? 'Yes' : 'No'),
                     },
                   ]}
                 />
