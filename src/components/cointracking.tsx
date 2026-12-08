@@ -180,7 +180,7 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
                 <StyledDataTableRow label={translate('screens/payment', 'API key')}>
                   <div className="flex flex-row gap-2">
                     <p>{blankedAddress(keyCT, { width })}</p>
-                    <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(keyCT ?? '')} />
+                    <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(keyCT)} />
                   </div>
                 </StyledDataTableRow>
                 {apiSecret && (
