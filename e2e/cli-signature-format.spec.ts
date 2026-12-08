@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: the command-line wallet login form shows a field error under the
@@ -114,8 +114,8 @@ test.describe('Command-line login signature format', () => {
     await installRoutes(page, signInRequests);
 
     await page.goto('/login?blockchain=Ethereum&lang=en');
-    await page.locator('img[src*="cryptowallet"]').click({ timeout: 15_000 });
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15_000 });
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(ADDRESS);
@@ -136,7 +136,6 @@ test.describe('Command-line login signature format', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('cli-signature-format-01-field-error.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

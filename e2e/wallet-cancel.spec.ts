@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: a connection the user cancels in an injected wallet (MetaMask) ends back at the
@@ -355,8 +355,8 @@ async function injectSellWallet(page: Page, rejection: typeof SELL_CANCEL | type
 // Logs in through the injected MetaMask, which makes it the active wallet, and completes the sell form in the wallet.
 async function completeSellInWallet(page: Page): Promise<void> {
   await page.goto('/login?blockchain=Ethereum&lang=en');
-  await page.locator('img[src*="cryptowallet"]').click({ timeout: 15_000 });
-  await page.locator('img[src*="metamask"]').click();
+  await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15_000 });
+  await page.locator('[data-dfx-tile="metamask"]').click();
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe('/buy');
 
   await page.goto('/sell?lang=en&asset-in=ETH&asset-out=CHF&amount-in=0.1');
@@ -384,8 +384,8 @@ async function injectWallet(page: Page, rejection: typeof CANCEL | typeof FAILUR
 
 async function openMetaMask(page: Page): Promise<void> {
   await page.goto('/login?blockchain=Ethereum&lang=en');
-  await page.locator('img[src*="cryptowallet"]').click({ timeout: 15_000 });
-  await page.locator('img[src*="metamask"]').click();
+  await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15_000 });
+  await page.locator('[data-dfx-tile="metamask"]').click();
 }
 
 test.describe('Cancel in the wallet', () => {
@@ -398,7 +398,7 @@ test.describe('Cancel in the wallet', () => {
 
     await openMetaMask(page);
 
-    await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Connection failed!')).toHaveCount(0);
     await expect(page.getByText('User rejected the request.')).toHaveCount(0);
 
@@ -406,7 +406,6 @@ test.describe('Cancel in the wallet', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('wallet-cancel-01-back-at-selection.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -424,7 +423,6 @@ test.describe('Cancel in the wallet', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('wallet-cancel-02-connection-failed.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -441,7 +439,6 @@ test.describe('Cancel in the wallet', () => {
     expect(reports).toEqual([]);
     await expect(page).toHaveScreenshot('wallet-cancel-03-sell-transaction-cancelled.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -455,7 +452,6 @@ test.describe('Cancel in the wallet', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('wallet-cancel-04-sell-transaction-failed.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

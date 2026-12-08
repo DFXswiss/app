@@ -5,14 +5,7 @@
     "exclude": ["staging", "main"],
     "default": "enforce"
   },
-  "one_review_authors": [
-    "davidleomay",
-    "TaprootFreak",
-    "TaprootFreakAI",
-    "Danswar",
-    "davidleomayAI",
-    "Daniel-DFX"
-  ],
+  "one_review_authors": ["davidleomay", "TaprootFreak", "TaprootFreakAI", "Danswar", "davidleomayAI", "Daniel-DFX"],
   "held_run_drain": {
     "enabled": true
   },
@@ -30,10 +23,15 @@
   "lifecycle": {
     "enabled": true,
     "auto_ready": true,
-    "required_workflows": [".github/workflows/pr.yml"],
-    "ignored_workflows": [".github/workflows/a38-guard.yml", ".github/workflows/ci-on-ready.yaml"],
+    "required_workflows": [".github/workflows/pr.yml", ".github/workflows/visual.yml"],
+    "ignored_workflows": [
+      ".github/workflows/a38-guard.yml",
+      ".github/workflows/ci-on-ready.yaml",
+      ".github/workflows/visual-update.yml"
+    ],
     "required_checks": {
-      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test", "Full-stack E2E"]
+      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test", "Full-stack E2E"],
+      ".github/workflows/visual.yml": ["Visual regression"]
     }
   }
 }

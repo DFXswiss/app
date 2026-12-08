@@ -80,7 +80,7 @@ https://handbook-app.dfx.swiss/?shot=shot-<id>
 Beispiel — Call-Queue-Outcome (ein Bild, Formular „Save Outcome“):
 
 ```
-https://handbook-app.dfx.swiss/?shot=shot-compliance-call-queue-outcome-spec-ts-compliance-call-queue-outcome-signature-chromium-darwin
+https://handbook-app.dfx.swiss/?shot=shot-compliance-call-queue-outcome-spec-ts-compliance-call-queue-outcome-signature-chromium-linux
 ```
 
 `?group=<group-id>` öffnet nur die Gruppe. Jede Karte hat einen „Direktlink“.
@@ -116,8 +116,10 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
 
 ## Neue Baseline hinzufügen
 
-1. PNG unter `e2e/screenshots/baseline/` (Playwright) oder als Top-Level-Datei unter
-   `e2e/screenshots/` ablegen und committen.
+1. Baselines der Gate-Specs (`*-chromium-linux.png`) erzeugt der CI-Workflow
+   `visual-update.yml` (Label `visual:update`), nie der eigene Rechner; siehe
+   „Visual regression tests (Playwright)“ in `CONTRIBUTING.md`. Manuelle Top-Level-Dateien
+   unter `e2e/screenshots/` werden weiterhin von Hand committet.
 2. Nächster Handbook-Build (lokal oder CI nach Merge auf `develop`) nimmt die Datei
    automatisch auf — **keine** Mapping-Tabelle und **keinen** Count anpassen.
 3. In `scripts/handbook/metadata.json` einen deutschen Titel/Beschreibung für den

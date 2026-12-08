@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/pay, /wallet/sell, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -113,13 +113,13 @@ async function completeMail2faOnPage(page: Page, userDataId: number): Promise<vo
 
 /**
  * Installs `script` as an init script that puts an injected Solana or Tron wallet on `window`, which stands in for the
- * wallet extension (an external provider), then opens the wallet selection at `path` and clicks the tile whose
- * image matches `tile`. Returns the sign-in and client-error POSTs the page sends.
+ * wallet extension (an external provider), then opens the wallet selection at `path` and clicks the tile with
+ * `tileId`. Returns the sign-in and client-error POSTs the page sends.
  */
 async function openInjectedWallet(
   page: Page,
   script: () => void,
-  tile: string,
+  tileId: string,
   path = '/login/wallet',
 ): Promise<string[]> {
   await page.addInitScript(script);
@@ -127,21 +127,21 @@ async function openInjectedWallet(
 
   await page.goto(path);
   await page.waitForLoadState('networkidle');
-  await page.locator(`img[src*="${tile}"]`).click();
+  await page.locator(`[data-dfx-tile="${tileId}"]`).click();
   return sent;
 }
 
 /** The page is back at the wallet selection, shows no error and sent no sign-in and no client-error report. */
 async function expectCancelledAtSelection(
   page: Page,
-  tile: string,
+  tileId: string,
   sent: string[],
   path = '/login/wallet',
 ): Promise<void> {
-  await expect(page.locator(`img[src*="${tile}"]`)).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(`[data-dfx-tile="${tileId}"]`)).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('Connection failed!')).toHaveCount(0);
   await page.waitForTimeout(2000);
-  await expect(page.locator(`img[src*="${tile}"]`)).toBeVisible();
+  await expect(page.locator(`[data-dfx-tile="${tileId}"]`)).toBeVisible();
   await expect(page.getByText('Connection failed!')).toHaveCount(0);
   expect(sent).toEqual([]);
   expect(normPath(new URL(page.url()).pathname)).toBe(normPath(new URL(path, 'http://x').pathname));
@@ -285,10 +285,10 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible();
-    await expect(page.locator('img[src*="mail"]')).toBeVisible();
-    await expect(page.locator('img[src$="login-passkey.jpg"]')).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
   });
 
   test('/login?feature=Passkey shows the passkey tile beside crypto and mail', async ({ page }) => {
@@ -296,10 +296,10 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible();
-    await expect(page.locator('img[src*="mail"]')).toBeVisible();
-    await expect(page.locator('img[src$="login-passkey.jpg"]')).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible();
   });
 
   test('command-line wallet login on /login continues to /buy', async ({ page }) => {
@@ -309,8 +309,8 @@ test.describe('Auth area e2e', () => {
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -342,11 +342,11 @@ test.describe('Auth area e2e', () => {
     await page.goto('/buy?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await expect(page.locator('img[src*="cryptowallet"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 15000 });
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).not.toBe('/buy');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -380,7 +380,7 @@ test.describe('Auth area e2e', () => {
     await page.goto('/connect?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -422,8 +422,8 @@ test.describe('Auth area e2e', () => {
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -471,8 +471,8 @@ test.describe('Auth area e2e', () => {
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -527,8 +527,8 @@ test.describe('Auth area e2e', () => {
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
 
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="command"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
 
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
@@ -586,11 +586,11 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect.poll(() => calls.includes('eth_requestAccounts'), { timeout: 20000 }).toBe(true);
-    await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Please confirm the connection in your MetaMask.')).toHaveCount(0);
     await expect(page.getByText('Connection failed!')).toHaveCount(0);
     await expect(page.getByText('User rejected the request.')).toHaveCount(0);
@@ -602,7 +602,7 @@ test.describe('Auth area e2e', () => {
     ).toBeUndefined();
 
     accept = true;
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     const user = await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [
@@ -632,11 +632,11 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect.poll(() => calls.includes('personal_sign'), { timeout: 20000 }).toBe(true);
-    await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Connection failed!')).toHaveCount(0);
     await expect(page.getByText('User rejected the request.')).toHaveCount(0);
     await page.waitForTimeout(2000);
@@ -659,14 +659,14 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
 
     const report = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
       { timeout: 20000 },
     );
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Internal JSON-RPC error.')).toBeVisible();
@@ -696,10 +696,10 @@ test.describe('Auth area e2e', () => {
           },
         };
       },
-      'phantom',
+      'phantom-sol',
     );
 
-    await expectCancelledAtSelection(page, 'phantom', sent);
+    await expectCancelledAtSelection(page, 'phantom-sol', sent);
   });
 
   test('a failing Phantom connection still shows the error and reports it', async ({ page }) => {
@@ -726,7 +726,7 @@ test.describe('Auth area e2e', () => {
           },
         };
       },
-      'phantom',
+      'phantom-sol',
     );
 
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
@@ -750,10 +750,10 @@ test.describe('Auth area e2e', () => {
             method === 'tron_requestAccounts' ? { code: 4001, message: 'User rejected' } : null,
         };
       },
-      'tronlink',
+      'tronlink-trx',
     );
 
-    await expectCancelledAtSelection(page, 'tronlink', sent);
+    await expectCancelledAtSelection(page, 'tronlink-trx', sent);
   });
 
   test('a cancelled TronLink connection on the new protocol returns to the wallet selection', async ({ page }) => {
@@ -773,10 +773,10 @@ test.describe('Auth area e2e', () => {
           removeListener: () => undefined,
         };
       },
-      'tronlink',
+      'tronlink-trx',
     );
 
-    await expectCancelledAtSelection(page, 'tronlink', sent);
+    await expectCancelledAtSelection(page, 'tronlink-trx', sent);
   });
 
   test('a cancelled Trust (Solana) connection returns to the wallet selection without a report', async ({ page }) => {
@@ -799,10 +799,10 @@ test.describe('Auth area e2e', () => {
           },
         };
       },
-      'trust',
+      'trust-sol',
     );
 
-    await expectCancelledAtSelection(page, 'trust', sent);
+    await expectCancelledAtSelection(page, 'trust-sol', sent);
   });
 
   test('a cancelled Trust (Tron) connection returns to the Tron wallet selection without a report', async ({
@@ -823,11 +823,11 @@ test.describe('Auth area e2e', () => {
           },
         };
       },
-      'trust',
+      'trust-trx',
       '/?mode=tron-wallets',
     );
 
-    await expectCancelledAtSelection(page, 'trust', sent, '/?mode=tron-wallets');
+    await expectCancelledAtSelection(page, 'trust-trx', sent, '/?mode=tron-wallets');
   });
 
   test('a TronLink connection the wallet refuses for another reason still shows the error and reports it', async ({
@@ -851,7 +851,7 @@ test.describe('Auth area e2e', () => {
             method === 'tron_requestAccounts' ? { code: 4000, message: 'Request pending' } : null,
         };
       },
-      'tronlink',
+      'tronlink-trx',
     );
 
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
@@ -865,10 +865,10 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
@@ -876,7 +876,7 @@ test.describe('Auth area e2e', () => {
     await ensurePasskeyPage();
     await withOwnChromium(async (page, browser) => {
       await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/send?lang=en&feature=Passkey`);
-      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
       await installAndLaunchAtWallet(page, browser);
     });
   });
@@ -889,9 +889,9 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/tx/${txid}?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
@@ -905,7 +905,7 @@ test.describe('Auth area e2e', () => {
     await tile.click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
 
     // The menu entry Wallet, opened from the start page.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
@@ -916,7 +916,7 @@ test.describe('Auth area e2e', () => {
     await menu.getByText('Wallet', { exact: true }).click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     await expect(page.getByRole('navigation')).toHaveCount(0);
-    await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
 
   test('a third-party page that frames the app never gets the passkey wallet, also after in-app navigation', async ({
@@ -964,7 +964,7 @@ test.describe('Auth area e2e', () => {
       await expect(link).toBeVisible({ timeout: 20000 });
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('href', `${new URL(frontend).origin}/wallet`);
-      await expect(app.getByText('Log in with your device')).toHaveCount(0);
+      await expect(app.getByText('Log in with your passkey', { exact: true })).toHaveCount(0);
       await expect(app.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     };
 
@@ -1004,7 +1004,7 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(tab.url()).pathname)).toBe('/wallet');
     // Top-level, the wallet entry runs (on this stack host the platform check decides what it offers).
     await expect(
-      tab.getByText(/Log in with your device|This browser has no passkey support|Preparing your login/).first(),
+      tab.getByText(/Log in with your passkey|This browser has no passkey support|Preparing your login/).first(),
     ).toBeVisible({ timeout: 20000 });
     await expect(tab.getByRole('link', { name: 'Open in its own tab' })).toHaveCount(0);
     await tab.close();
@@ -1012,9 +1012,10 @@ test.describe('Auth area e2e', () => {
 
   // ---------------------------------------------------------------------------
   // /wallet/* — passkey wallet subpages. Without an open passkey (a reload ends it, keys live in tab
-  // memory only) each one shows the unlock form and keeps its own route and query string, so the
-  // desk opens that same page after the unlock. The unlocked pages are covered by the Jest desk tests
-  // and the e2e/passkey-login.spec.ts visual spec; this stack does not start wallet-api.
+  // memory only) each one shows the unlock form and keeps its own route, so the desk opens that same
+  // page after the unlock. The language query is a one-shot configuration parameter and is removed
+  // after setup; `feature` stays. The unlocked pages are covered by the Jest desk tests and the
+  // e2e/passkey-wallet.spec.ts visual spec; this stack does not start wallet-api.
   // ---------------------------------------------------------------------------
 
   for (const subpage of [
@@ -1023,7 +1024,6 @@ test.describe('Auth area e2e', () => {
     '/wallet/buy',
     '/wallet/send',
     '/wallet/send/address',
-    '/wallet/pay',
     '/wallet/sell',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
@@ -1031,12 +1031,19 @@ test.describe('Auth area e2e', () => {
       await installVirtualPasskey(page);
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);
 
-      await expect(page.getByText('Log in with your device')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
       await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
       const url = new URL(page.url());
       expect(normPath(url.pathname)).toBe(subpage);
       // `lang` is a one-shot parameter the app strips after start-up (urlParamsToRemove); `feature` stays.
       expect(url.searchParams.get('feature')).toBe('Passkey');
+      // Init strips one-shot params after paint, so the address bar can still show lang briefly.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('lang'), {
+          message: `expected lang to be removed from ${subpage} after setup`,
+          timeout: 15000,
+        })
+        .toBeNull();
     });
   }
 
@@ -1049,27 +1056,27 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login/wallet');
-    // Distinct from /login: no "Login to DFX Services", wallets page tiles instead.
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
-    await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('img[src*="walletconnect"]')).toBeVisible();
+    // Distinct from /login: no "Log in to DFX", wallets page tiles instead.
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="walletconnect"]')).toBeVisible();
     // Neither the DFX Bitcoin app nor Alby is offered any more.
-    await expect(page.locator('img[src*="bitcoinapp"]')).toHaveCount(0);
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     // The DFX Wallet tile is gated like on PRD unless the page host is a DEV/STG/local host.
     const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
       new URL(page.url()).hostname,
     );
-    await expect(page.getByAltText('DFX Wallet')).toHaveCount(testHost ? 1 : 0);
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(testHost ? 1 : 0);
   });
 
   test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
     await page.goto('/login/wallet?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
-    const dfxWallet = page.getByAltText('DFX Wallet');
+    const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
     await expect(dfxWallet).toBeVisible({ timeout: 15000 });
-    await expect(dfxWallet).toHaveAttribute('src', '/images/wallet.jpg');
+    await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
 
     await dfxWallet.click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
@@ -1086,7 +1093,7 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
-    await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Please select an address or add a new one to continue.', { exact: true })).toHaveCount(
       0,
     );
@@ -1100,7 +1107,7 @@ test.describe('Auth area e2e', () => {
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
     // Auto-open of ConnectAddress requires isLoggedIn && !session.address — signature JWT has address.
-    await expect(page.locator('img[src*="metamask"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Please select an address or add a new one to continue.', { exact: true })).toHaveCount(
       0,
     );
@@ -1180,10 +1187,10 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator('img[src$="/bitcoinlightning_en.jpg"]')).toBeVisible({ timeout: 15000 });
     await page.locator('img[src$="/bitcoinlightning_en.jpg"]').click();
 
-    await expect(page.locator('img[src$="/hardwarewallets_en.jpg"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
     // A Bitcoin-capable non-Alby wallet proves the selection rendered for this flow.
-    await expect(page.locator('img[src$="/command_en.jpg"]')).toBeVisible();
-    await expect(page.locator('img[src*="alby"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="cli"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
     await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
 
     // The wallet list also renders for a logged-out visitor, so it does not prove the session
@@ -1244,7 +1251,11 @@ test.describe('Auth area e2e', () => {
     await expect(
       page.getByText('We have sent an email with further instructions to the address provided.', { exact: true }),
     ).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Log in to DFX' })
+        .getByRole('button', { name: 'Back', exact: true }),
+    ).toBeVisible();
 
     const row = await waitForRow<{ data: string }>(
       `SELECT n.data
@@ -1359,8 +1370,8 @@ test.describe('Auth area e2e', () => {
       { timeout: 15000 },
     );
 
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
-    await page.locator('img[src*="mail"]').first().click();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.locator('[data-dfx-tile="login-with-mail"]').first().click();
 
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
     await page.getByPlaceholder('example@mail.com').fill(email);
@@ -1542,6 +1553,43 @@ test.describe('Auth area e2e', () => {
       .toBeTruthy();
 
     await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 15000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // /error — only the texts of the API's mail-login redirect are shown from the URL
+  // ---------------------------------------------------------------------------
+
+  // The API answers an unknown or used login link with a redirect to /error?msg=Login%20link%20expired.
+  // The error screen shows that known text as the app's own translation; this runs the real redirect.
+  test('/mail-login with an unknown otp shows the API reason on the error screen', async ({ page }) => {
+    await page.goto('/mail-login?otp=e2e-unknown-mail-login-code');
+
+    await page.waitForURL((url) => normPath(url.pathname) === '/error', { timeout: 30000 });
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Login link expired', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
+  });
+
+  // The three texts the API's mail-login redirect puts into /error?msg=; each is shown to the visitor.
+  for (const known of ['Login link expired', 'User data is merged', 'The country of IP address is not allowed']) {
+    test(`/error with the API text "${known}" shows that text`, async ({ page }) => {
+      await page.goto(`/error?msg=${encodeURIComponent(known)}`);
+
+      await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(known, { exact: true })).toBeVisible();
+      await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
+    });
+  }
+
+  // Anyone can link to /error?msg=…; a text the app does not own must never be shown as the error.
+  test('/error with a foreign message shows the generic text, not the message', async ({ page }) => {
+    const foreign = 'Your account is locked. Call +41 00 000 00 00 to unlock it.';
+    await page.goto(`/error?msg=${encodeURIComponent(foreign)}`);
+
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Please return to the previous page/)).toBeVisible();
+    await expect(page.getByText(foreign)).toHaveCount(0);
+    await expect(page.getByText(/account is locked/)).toHaveCount(0);
   });
 
   // ---------------------------------------------------------------------------
