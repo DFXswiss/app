@@ -148,14 +148,14 @@ describe('PasskeyPassword', () => {
       <Screen
         mode="unlock"
         busy={false}
-        notice="Another device has just set the password of this wallet. Enter that password to open it."
+        notice="The password of this wallet is already set. Enter it to open the wallet."
         rememberDays={7}
         onSubmit={jest.fn()}
         onCancel={jest.fn()}
       />,
     );
     expect(
-      screen.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+      screen.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
     ).toBeInTheDocument();
   });
 
