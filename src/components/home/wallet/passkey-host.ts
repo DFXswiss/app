@@ -50,12 +50,40 @@ function errorRecord(error: unknown): Record<string, unknown> | undefined {
   return error as Record<string, unknown>;
 }
 
+// Hosted APIs a page on a developer's machine may run against, mapped onto their wallet environment. Running the app
+// on localhost against STG (or DEV) is allowed: the hosted wallet-api accepts `http://localhost:<port>` as a second
+// relying party with the RP ID `localhost` (its `PASSKEY_LOCAL_ORIGIN`), so the passkeys made there are separate
+// local test passkeys. The login message prefix and the networks still follow the API's environment. Production
+// never accepts localhost; a localhost page against the production API stays on the production check and shows
+// "The wallet is not available on this host." instead of failing at CORS.
+const HOSTED_API_ENVS: Readonly<Record<string, WalletEnv>> = Object.freeze({
+  'stg.api.dfx.swiss': 'stg' as WalletEnv,
+  'dev.api.dfx.swiss': 'dev',
+  'api.dfx.swiss': 'prd',
+});
+
+function apiEnv(apiUrl: string | undefined): WalletEnv | undefined {
+  if (!apiUrl) return undefined;
+  try {
+    const url = new URL(apiUrl);
+    return url.protocol === 'https:' ? HOSTED_API_ENVS[url.hostname] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Host of this page, mapped onto the wallet package's relying-party environments. DEV and STG are their own
 // relying party only when the installed package lists exactly that host as their RP ID. An older package
 // lists no STG entry, or still the retired hosts dev.app.dfx.swiss / stg.app.dfx.swiss; the host then stays
 // on the production check, and the browser refuses the production RP ID on that host, so no ceremony runs.
-export function walletEnvForHost(hostname: string): WalletEnv {
-  if (hostname === RP_IDS.loc || hostname === '127.0.0.1') return 'loc';
+// On localhost the environment is the one of the API the app runs against (`REACT_APP_API_URL`), see above;
+// a local API (or 127.0.0.1) is `loc`.
+export function walletEnvForHost(
+  hostname: string,
+  apiUrl: string | undefined = process.env.REACT_APP_API_URL,
+): WalletEnv {
+  if (hostname === RP_IDS.loc) return apiEnv(apiUrl) ?? 'loc';
+  if (hostname === '127.0.0.1') return 'loc';
   if (hostname === DEV_HOST && RP_IDS.dev === DEV_HOST) return 'dev';
   if (hostname === STG_HOST && RP_IDS['stg' as WalletEnv] === STG_HOST) return 'stg' as WalletEnv;
   return 'prd';

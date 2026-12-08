@@ -210,6 +210,14 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+## Local development against STG
+
+Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
+wallet; the STG wallet-api accepts `http://localhost:3001` as a second relying party with the RP ID `localhost`. The
+steps and limits are in the README, [Developing against STG](README.md#developing-against-stg). Running localhost
+against the production API is not allowed; tests never call a hosted environment (see
+[What 100 % means](#what-100--means)).
+
 ## Where the logic lives
 
 **Logic and control belong in the API; the frontend holds only what must be there.** This is binding for the whole

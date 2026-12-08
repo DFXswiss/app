@@ -860,12 +860,34 @@ describe('ConnectPasskey', () => {
 
 describe('passkey platform helpers', () => {
   it('maps the page host onto the wallet environment', () => {
-    expect(walletEnvForHost('localhost')).toBe('loc');
-    expect(walletEnvForHost('127.0.0.1')).toBe('loc');
+    expect(walletEnvForHost('localhost', 'http://localhost:3000')).toBe('loc');
+    expect(walletEnvForHost('localhost', undefined)).toBe('loc');
+    expect(walletEnvForHost('127.0.0.1', 'https://stg.api.dfx.swiss')).toBe('loc');
     expect(walletEnvForHost('dev-app.dfx.swiss')).toBe('dev');
     expect(String(walletEnvForHost('stg-app.dfx.swiss'))).toBe('stg');
     expect(walletEnvForHost('app.dfx.swiss')).toBe('prd');
     expect(walletEnvForHost('example.test')).toBe('prd');
+  });
+
+  it('takes the environment of the hosted API on localhost', () => {
+    expect(String(walletEnvForHost('localhost', 'https://stg.api.dfx.swiss'))).toBe('stg');
+    expect(walletEnvForHost('localhost', 'https://dev.api.dfx.swiss')).toBe('dev');
+    expect(walletEnvForHost('localhost', 'https://api.dfx.swiss')).toBe('prd');
+    expect(walletEnvForHost('localhost', 'http://stg.api.dfx.swiss')).toBe('loc');
+    expect(walletEnvForHost('localhost', 'https://stg.api.dfx.swiss.evil.example')).toBe('loc');
+    expect(walletEnvForHost('localhost', 'not a url')).toBe('loc');
+    expect(walletEnvForHost('localhost', '')).toBe('loc');
+  });
+
+  it('reads REACT_APP_API_URL by default', () => {
+    const previous = process.env.REACT_APP_API_URL;
+    process.env.REACT_APP_API_URL = 'https://stg.api.dfx.swiss';
+    try {
+      expect(String(walletEnvForHost('localhost'))).toBe('stg');
+    } finally {
+      if (previous === undefined) delete process.env.REACT_APP_API_URL;
+      else process.env.REACT_APP_API_URL = previous;
+    }
   });
 
   it('does not treat the retired test hosts as a test environment', () => {

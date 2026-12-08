@@ -285,7 +285,7 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
@@ -296,7 +296,7 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible();
@@ -868,7 +868,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   // M-14 (gap analysis 9.2): this stack starts no wallet-api, so the API answers the wallet's /v1/wallet/* requests
@@ -911,7 +911,7 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
@@ -1076,8 +1076,8 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login/wallet');
-    // Distinct from /login: no "Login to DFX Services", wallets page tiles instead.
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toHaveCount(0);
+    // Distinct from /login: no "Log in to DFX", wallets page tiles instead.
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="walletconnect"]')).toBeVisible();
     // Neither the DFX Bitcoin app nor Alby is offered any more.
@@ -1273,7 +1273,7 @@ test.describe('Auth area e2e', () => {
     ).toBeVisible({ timeout: 20000 });
     await expect(
       page
-        .getByRole('region', { name: 'Login to DFX Services' })
+        .getByRole('region', { name: 'Log in to DFX' })
         .getByRole('button', { name: 'Back', exact: true }),
     ).toBeVisible();
 
@@ -1390,7 +1390,7 @@ test.describe('Auth area e2e', () => {
       { timeout: 15000 },
     );
 
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await page.locator('[data-dfx-tile="login-with-mail"]').first().click();
 
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
@@ -1573,6 +1573,43 @@ test.describe('Auth area e2e', () => {
       .toBeTruthy();
 
     await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 15000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // /error — only the texts of the API's mail-login redirect are shown from the URL
+  // ---------------------------------------------------------------------------
+
+  // The API answers an unknown or used login link with a redirect to /error?msg=Login%20link%20expired.
+  // The error screen shows that known text as the app's own translation; this runs the real redirect.
+  test('/mail-login with an unknown otp shows the API reason on the error screen', async ({ page }) => {
+    await page.goto('/mail-login?otp=e2e-unknown-mail-login-code');
+
+    await page.waitForURL((url) => normPath(url.pathname) === '/error', { timeout: 30000 });
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Login link expired', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
+  });
+
+  // The three texts the API's mail-login redirect puts into /error?msg=; each is shown to the visitor.
+  for (const known of ['Login link expired', 'User data is merged', 'The country of IP address is not allowed']) {
+    test(`/error with the API text "${known}" shows that text`, async ({ page }) => {
+      await page.goto(`/error?msg=${encodeURIComponent(known)}`);
+
+      await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(known, { exact: true })).toBeVisible();
+      await expect(page.getByText(/Please return to the previous page/)).toHaveCount(0);
+    });
+  }
+
+  // Anyone can link to /error?msg=…; a text the app does not own must never be shown as the error.
+  test('/error with a foreign message shows the generic text, not the message', async ({ page }) => {
+    const foreign = 'Your account is locked. Call +41 00 000 00 00 to unlock it.';
+    await page.goto(`/error?msg=${encodeURIComponent(foreign)}`);
+
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Please return to the previous page/)).toBeVisible();
+    await expect(page.getByText(foreign)).toHaveCount(0);
+    await expect(page.getByText(/account is locked/)).toHaveCount(0);
   });
 
   // ---------------------------------------------------------------------------
