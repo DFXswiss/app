@@ -193,6 +193,12 @@
       "description": "Settings of a password wallet: change the password, with until when this device keeps it unlocked"
     },
     {
+      "id": "password-unlock-wrong",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-wrong",
+      "description": "The unlock step with a wrong password: its message, the field empty"
+    },
+    {
       "id": "password-busy",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-busy",

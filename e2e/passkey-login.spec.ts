@@ -458,7 +458,17 @@ test.describe('Passkey login', () => {
       await beginHeld;
       return fulfillJson(route, DESK_CHALLENGE);
     });
-    await page.route('**/v1/wallet/seed/password', (route) => fulfillJson(route, { updated: 1 }));
+    // wallet-api answers the change with the stored slots (PasswordChangeResultDto); this route does not store them, so
+    // the slot of the first password stays in place for the words step below.
+    await page.route('**/v1/wallet/seed/password', (route) => {
+      const body = JSON.parse(route.request().postData() ?? '{}') as {
+        slots: { secretId: string; slot: Record<string, unknown> }[];
+      };
+      const createdAt = '2026-12-08T09:05:00.000Z';
+      return fulfillJson(route, {
+        slots: body.slots.map(({ secretId, slot }) => ({ secretId, slot: { ...slot, credentialId: null, createdAt } })),
+      });
+    });
 
     // A wrong current password fails on this device before the passkey is asked.
     await sheet.getByLabel('Current password').fill('not the password 0');
@@ -549,6 +559,29 @@ test.describe('Passkey login', () => {
       ),
     ).not.toBeChecked();
     await expect(page).toHaveScreenshot('passkey-login-password-elsewhere.png', { fullPage: true });
+  });
+
+  test('refuses a wrong password at the unlock step of a stored seed', async ({ page }) => {
+    await openPasswordAccount(page, 'none');
+    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible();
+    // Without the tick this device keeps nothing, so the next sign-in asks for the password.
+    await page
+      .getByLabel('Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.')
+      .uncheck();
+    await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
+    await page.getByLabel('Confirm password').fill('correct horse battery');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
+
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Use another passkey' }).click();
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible();
+    await page.getByLabel('Password', { exact: true }).fill('not the password 0');
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await expect(page.getByText('This password is not correct.')).toBeVisible({ timeout: 30000 });
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+    await expect(page).toHaveScreenshot('passkey-login-password-wrong.png', { fullPage: true });
   });
 
   test('names the rate limit of the seed read on the login', async ({ page }) => {
