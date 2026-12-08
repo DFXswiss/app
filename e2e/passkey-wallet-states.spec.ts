@@ -12,6 +12,7 @@ import {
   type DeskHistoryRow,
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
+import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts
@@ -154,39 +155,77 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  test('shows the card while the account loads', async ({ page }) => {
+  // The switch walletPortfolio is on in loc.json: the card shows the pre-computed portfolio chart at once, and
+  // the asset list follows the actions.
+  test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await openDesk(page, 'unlocked', true);
     await overrideAccount(page);
+    await installPortfolioRoutes(page, 'hold');
     await registerThroughGuidance(page);
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart-skeleton')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-skeleton')).toBeVisible();
+    await expect(page.getByTestId('passkey-assets-skeleton')).toBeVisible();
     await shot(page, 'passkey-home-loading.png');
   });
 
-  test('shows the Bitcoin price chart of an empty wallet', async ({ page }) => {
+  test('shows the zero balance of an empty wallet', async ({ page }) => {
     await openWallet(page, { account: { empty: true } });
     await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByText('0 BTC', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-empty-price.png');
   });
 
-  test('shows the card without a chart when Bitcoin is off', async ({ page }) => {
+  test('shows no history and no assets for an account without a wallet', async ({ page }) => {
+    await openWallet(page, { portfolio: 'none' });
+    await expect(page.getByTestId('passkey-portfolio-empty')).toBeVisible();
+    await expect(page.getByText('No assets yet', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-portfolio-none.png');
+  });
+
+  test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: true } } });
-    await expect(page.getByTestId('passkey-chart-skeleton')).toHaveCount(0);
-    await expect(page.getByTestId('passkey-chart')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await shot(page, 'passkey-home-no-bitcoin.png');
   });
 
   test('shows another chart period', async ({ page }) => {
     await openLoadedWallet(page);
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '1M' }).click();
     await expect(page.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-chart')).toHaveAccessibleName(/over 1M/);
     await shot(page, 'passkey-home-period.png');
+  });
+
+  test('says syncing instead of a zero while a wallet syncs', async ({ page }) => {
+    await openWallet(page, { portfolio: 'syncing' });
+    await expect(page.getByTestId('passkey-portfolio-syncing')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Total balance/ })).toContainText('Syncing…');
+    await expect(page.getByTestId('passkey-asset-row')).toHaveAttribute('data-state', 'syncing');
+    await shot(page, 'passkey-home-syncing.png');
+  });
+
+  test('keeps the values of a stale portfolio and says since when they are not current', async ({ page }) => {
+    await openWallet(page, { portfolio: 'stale' });
+    await expect(page.getByTestId('passkey-portfolio-chart')).toHaveAttribute('data-state', 'stale');
+    await expect(page.getByTestId('passkey-portfolio-note')).toContainText('Not current: last synchronized');
+    await shot(page, 'passkey-home-stale.png');
+  });
+
+  test('says chart and assets are not available when wallet-api cannot answer the portfolio', async ({ page }) => {
+    await openWallet(page, { portfolio: 'fail' });
+    await expect(page.getByTestId('passkey-portfolio-error')).toBeVisible();
+    await expect(page.getByTestId('passkey-assets-error')).toBeVisible();
+    await shot(page, 'passkey-home-portfolio-failed.png');
+  });
+
+  test('lists only the registry assets with their balances and values', async ({ page }) => {
+    await openWallet(page, { portfolio: 'assets' });
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(3);
+    await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
+    await expect(page.getByText('50 USDT', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-assets.png');
   });
 
   test('shows the reused-address hint when every address is used', async ({ page }) => {

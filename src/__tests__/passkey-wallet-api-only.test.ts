@@ -132,6 +132,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
+  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags']),
 };
 
 /**

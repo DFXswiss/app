@@ -124,6 +124,7 @@ import {
   type NavigateFunction,
   type NavigateOptions,
 } from 'react-router-dom';
+import { FeatureFlags } from '../config/feature-flags';
 import { MAX_ADDRESSES } from '../components/home/wallet/passkey-bitcoin';
 import {
   CHART_CACHE_PREFIX,
@@ -132,7 +133,12 @@ import {
   readChartCache,
   type WalletPeriod,
 } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, { ADDRESS_REUSE_HINT, enabledFamilies } from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, {
+  ADDRESS_REUSE_HINT,
+  PORTFOLIO_REFRESH_MS,
+  enabledFamilies,
+  followPortfolio,
+} from '../components/home/wallet/passkey-desk';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -323,6 +329,9 @@ async function confirmWarningsAndReveal(): Promise<void> {
 
 describe('PasskeyDesk', () => {
   beforeEach(() => {
+    // These cases cover the balance chart of a build with the switch walletPortfolio off (Staging, Production);
+    // the portfolio cases below switch it on.
+    FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
     setOpenPasskey(undefined);
     const pendingSend = getDeskSend();
@@ -2771,5 +2780,295 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(keys.wipe).toHaveBeenCalledTimes(1));
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The switch walletPortfolio on (Develop, local runs): total, chart and asset list come from the pre-computed
+// portfolio of wallet-api, read as soon as the session is open.
+describe('PasskeyDesk with the portfolio', () => {
+  const mockGetPortfolio = jest.fn();
+  const mockGetPortfolioHistory = jest.fn();
+  const mockGetAssets = jest.fn();
+
+  const SYNCED_AT = '2026-12-07T12:00:00.000Z';
+  const REGISTRY = {
+    networks: [{ id: 'BitcoinRegtest', name: 'Bitcoin Regtest', family: 'bitcoin', testnet: true }],
+    assets: [
+      {
+        id: 'BitcoinRegtest:BTC',
+        network: 'BitcoinRegtest',
+        family: 'bitcoin',
+        symbol: 'BTC',
+        name: 'Bitcoin',
+        decimals: 8,
+        type: 'native',
+        contractAddress: null,
+        send: true,
+        receive: true,
+        sortOrder: 1,
+      },
+    ],
+    updatedAt: SYNCED_AT,
+  };
+
+  function portfolioAnswer(currency: string, state = 'synced') {
+    const syncing = state === 'syncing';
+    return {
+      currency,
+      state,
+      syncedAt: SYNCED_AT,
+      pricesSyncedAt: SYNCED_AT,
+      pricesStale: false,
+      testValue: true,
+      total: syncing ? null : FIAT[currency] * 100,
+      assets: [
+        {
+          assetId: 'BitcoinRegtest:BTC',
+          source: 'chain',
+          balance: syncing ? null : '1500000',
+          value: syncing ? null : FIAT[currency] * 100,
+          state,
+          testValue: true,
+        },
+        // A custom token the registry does not list is not shown.
+        { assetId: 'Custom:TOKEN', source: 'chain', balance: '1', value: 0, state: 'synced', testValue: false },
+      ],
+    };
+  }
+
+  function historyAnswer(currency: string, period: string, state = 'synced') {
+    const value = (factor: number) => (state === 'syncing' ? null : FIAT[currency] * factor);
+    return {
+      currency,
+      period,
+      state,
+      syncedAt: SYNCED_AT,
+      pricesSyncedAt: SYNCED_AT,
+      pricesStale: false,
+      testValue: true,
+      points: [
+        { time: 1, value: value(50) },
+        { time: 2, value: value(100) },
+      ],
+    };
+  }
+
+  function chart(): HTMLElement {
+    return screen.getByTestId('passkey-portfolio-chart');
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletPortfolio = true;
+    jest.useRealTimers();
+    setOpenPasskey(undefined);
+    localStorage.removeItem('dfx.wallet.currency');
+    clearChartCache();
+    mockUseWalletApi.mockImplementation(() => ({
+      getConfig: mockGetConfig,
+      getBitcoinAccount: (_blockchain: string, body: { addresses: string[] }) => mockGetAccount(_blockchain, body),
+      getBitcoinFees: mockGetFees,
+      getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+      getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+      getPortfolio: (...args: unknown[]) => mockGetPortfolio(...args),
+      getPortfolioHistory: (...args: unknown[]) => mockGetPortfolioHistory(...args),
+      getAssets: (...args: unknown[]) => mockGetAssets(...args),
+    }));
+    mockGetBalanceHistory.mockReset();
+    mockGetPriceHistory.mockReset();
+    mockGetPortfolio.mockReset();
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockReset();
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    mockGetAssets.mockReset();
+    mockGetAssets.mockResolvedValue(REGISTRY);
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
+    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
+      if (typeof to === 'number') routerNavigate(to);
+      else routerNavigate(to, options);
+    });
+  });
+
+  afterAll(() => {
+    FeatureFlags.walletPortfolio = false;
+  });
+
+  it('asks nothing of the portfolio without an open session', async () => {
+    await renderDesk();
+    expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
+    expect(mockGetPortfolio).not.toHaveBeenCalled();
+    expect(mockGetAssets).not.toHaveBeenCalled();
+  });
+
+  it('shows the total, the chart and the registry assets at once, without the balance chart', async () => {
+    open();
+    await renderDesk();
+
+    expect(mockGetPortfolio).toHaveBeenCalledWith('chf');
+    expect(mockGetPortfolioHistory).toHaveBeenCalledWith('chf', '1w');
+    // The balance chart of the discovered addresses is not asked for.
+    expect(mockGetBalanceHistory).not.toHaveBeenCalled();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(screen.getByTestId('passkey-test-value')).toBeInTheDocument();
+    // The chart shows on the collapsed card.
+    expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveAttribute('aria-expanded', 'false');
+    expect(chart()).toHaveAccessibleName('Total balance over 1W: from CHF 600.00 to CHF 1,200.00.');
+    const rows = within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId('passkey-asset-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Bitcoin');
+    expect(rows[0]).toHaveTextContent('Bitcoin Regtest');
+    expect(rows[0]).toHaveTextContent('0.015 BTC');
+    expect(rows[0]).toHaveTextContent('CHF 1,200.00');
+
+    // The details keep the addresses; the account's own asset row gives way to the asset list.
+    await click('Show wallet');
+    expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
+    expect(screen.queryByText('0.00015 BTC')).not.toBeInTheDocument();
+  });
+
+  it('reads the chart of another period and the portfolio of another currency', async () => {
+    open();
+    await renderDesk();
+    await click('1M', screen.getByRole('group', { name: 'Period' }));
+    expect(mockGetPortfolioHistory).toHaveBeenLastCalledWith('chf', '1m');
+    expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+
+    await click('Settings');
+    await click('EUR', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(mockGetPortfolio).toHaveBeenLastCalledWith('eur');
+    expect(mockGetPortfolioHistory).toHaveBeenLastCalledWith('eur', '1m');
+    expect(totalButton()).toHaveTextContent(/1,050.*\.00.*€/);
+
+    // Back to CHF: the cached answers paint at once while they are read again.
+    mockGetPortfolio.mockImplementation(() => new Promise(() => undefined));
+    mockGetPortfolioHistory.mockImplementation(() => new Promise(() => undefined));
+    await click('CHF', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toHaveAccessibleName('Total balance over 1M: from CHF 600.00 to CHF 1,200.00.');
+  });
+
+  it('says syncing instead of a zero and asks again while wallet-api syncs', async () => {
+    jest.useFakeTimers();
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency, 'syncing')));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period, 'syncing')),
+    );
+    open();
+    await renderDesk();
+
+    expect(totalButton()).toHaveTextContent('Syncing…');
+    expect(screen.getByTestId('passkey-portfolio-syncing')).toBeInTheDocument();
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    expect(row).toHaveAttribute('data-state', 'syncing');
+    expect(row).toHaveTextContent('Syncing…');
+    expect(totalButton()).not.toHaveTextContent(/\d/);
+    expect(row).not.toHaveTextContent(/\d/);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toHaveAttribute('data-state', 'synced');
+
+    // A synced answer is not asked again.
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS * 2);
+    });
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
+  });
+
+  it('says the chart and the assets are not available when wallet-api fails, and reads them again on a reload', async () => {
+    mockGetPortfolio.mockRejectedValue(new Error('PricesNotSynced'));
+    mockGetPortfolioHistory.mockRejectedValue(new Error('PricesNotSynced'));
+    mockGetAssets.mockRejectedValue(new Error('WalletFeatureDisabled'));
+    open();
+    await renderDesk();
+
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    mockGetAssets.mockResolvedValue(REGISTRY);
+    await click('Settings');
+    await click('Reload data');
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    expect(mockGetAssets).toHaveBeenCalledTimes(2);
+    expect(chart()).toBeInTheDocument();
+    expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
+  });
+
+  it('says the assets are not available when only the registry fails', async () => {
+    mockGetAssets.mockRejectedValue(new Error('WalletFeatureDisabled'));
+    open();
+    await renderDesk();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+    expect(chart()).toBeInTheDocument();
+  });
+
+  it('keeps the handbook total over the portfolio total', async () => {
+    open();
+    await renderDesk({ balance: { chf: 2900, eur: 2700 } });
+    expect(totalButton()).toHaveTextContent(/2,900.*\.00.*CHF/);
+  });
+
+  it('does not hand a portfolio answer of a closed session to the next one', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mockGetPortfolio.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    open();
+    const view = await renderDesk();
+    view.unmount();
+    setOpenPasskey(undefined);
+    await act(async () => {
+      finish(portfolioAnswer('chf'));
+    });
+    open(ring(), { token: 'next-token' });
+    mockGetPortfolio.mockImplementation(() => new Promise(() => undefined));
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent('Not available yet');
+  });
+});
+
+describe('followPortfolio', () => {
+  beforeEach(() => setOpenPasskey(undefined));
+
+  it('drops an answer that arrives after its effect ended, but caches it for the open session', async () => {
+    open();
+    const show = jest.fn();
+    const fail = jest.fn();
+    const cache = jest.fn();
+    const stop = followPortfolio(Promise.resolve('answer'), 'wallet-token', show, fail, cache);
+    stop();
+    await act(async () => undefined);
+    expect(show).not.toHaveBeenCalled();
+    expect(cache).toHaveBeenCalledWith('answer');
+  });
+
+  it('drops a failure that arrives after its effect ended', async () => {
+    const fail = jest.fn();
+    const stop = followPortfolio(Promise.reject(new Error('late')), 'wallet-token', jest.fn(), fail);
+    stop();
+    await act(async () => undefined);
+    expect(fail).not.toHaveBeenCalled();
   });
 });

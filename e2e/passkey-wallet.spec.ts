@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './visual/fixtures';
+import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import {
   BCRT1_ADDRESS,
   type HistoryWindow,
@@ -817,9 +818,9 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('passkey-test-value')).toBeVisible();
-    await expect(page.getByTestId('passkey-chart')).toHaveCount(0);
-    await expect(page.getByTestId('passkey-chart-skeleton')).toHaveCount(0);
-    await expect(page.getByRole('group', { name: 'Period' })).toHaveCount(0);
+    // The portfolio chart (switch walletPortfolio, on in loc.json) shows on the collapsed card.
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
     // The card header sits inside main, so it has no banner role.
     const card = page.locator('main header');
     const box = await card.boundingBox();
@@ -892,7 +893,7 @@ test.describe('Passkey wallet design', () => {
     expect(Math.abs(restored.width - 358)).toBeLessThan(2);
     await expect(page).toHaveScreenshot('passkey-wallet-start.png');
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
-    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
     await expect(page.getByText('Addresses', { exact: true })).toBeVisible();
     await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
@@ -948,7 +949,7 @@ test.describe('Passkey wallet design', () => {
     await eur.click();
     await expect(eur).toHaveAttribute('aria-pressed', 'true');
     await dialog.getByRole('button', { name: 'Close' }).first().click();
-    // The fiat value of the last balance-history point the spec answers for EUR, marked as a test value.
+    // The portfolio total the spec answers for EUR, marked as a test value.
     await expect(page.getByRole('button', { name: /Total balance/ })).toContainText(String(DESK_FIAT.eur));
     await expect(page.getByTestId('passkey-test-value')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-start-eur.png');
@@ -1051,19 +1052,14 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-balance.png');
   });
 
-  test('shows the asset rows from test props', async ({ page }) => {
+  test('shows several registry assets of the portfolio', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript(() => {
-      (window as unknown as HistoryWindow).__dfxHandbookPasskeyBalance = { chf: 12345.67, eur: 11890.2 };
-      (window as unknown as HistoryWindow).__dfxHandbookPasskeyAssets = [
-        { name: 'Bitcoin', amount: '0.15 BTC', chf: 9000, eur: 8670, network: 'Bitcoin' },
-        { name: 'Ether', amount: '1.2 ETH', chf: 3345.67, eur: 3220.2, network: 'Ethereum' },
-      ];
-    });
-    await openWallet(page);
+    await openDesk(page, 'unlocked', true);
+    await installPortfolioRoutes(page, 'assets');
+    await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
-    await expect(page.getByText('0.15 BTC')).toBeVisible();
-    await expect(page.getByText('1.2 ETH')).toBeVisible();
+    await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
+    await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
     await expectBitcoinOnlyRows(page);
     await expect(page).toHaveScreenshot('passkey-wallet-assets.png', { fullPage: true });
   });

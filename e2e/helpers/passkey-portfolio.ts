@@ -1,0 +1,149 @@
+import type { Page } from '@playwright/test';
+
+// The pre-computed portfolio answers of wallet-api for the visual gate (switch walletPortfolio, on in loc.json):
+// GET wallet/portfolio, GET wallet/portfolio/history and GET wallet/assets, shaped as DFXswiss/wallet-api#87 and
+// #89 describe them. Placeholder values, not real prices: the account's 150 000 sats on regtest are worth the
+// DESK_FIAT value of the currency, marked as a test value as wallet-api does. They do not prove a real
+// wallet-api answer or a real sync; the full-stack harness covers those.
+
+export type PortfolioFixture = 'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail';
+
+export const PORTFOLIO_SYNCED_AT = '2026-11-28T08:30:00.000Z';
+
+const DESK_FIAT: Record<string, number> = { chf: 120, eur: 105, usd: 135 };
+
+const BTC = {
+  id: 'BitcoinRegtest:BTC',
+  network: 'BitcoinRegtest',
+  family: 'bitcoin',
+  symbol: 'BTC',
+  name: 'Bitcoin',
+  decimals: 8,
+  type: 'native',
+  contractAddress: null,
+  send: true,
+  receive: true,
+  sortOrder: 1,
+};
+
+const ETH = {
+  ...BTC,
+  id: 'Sepolia:ETH',
+  network: 'Sepolia',
+  family: 'evm',
+  symbol: 'ETH',
+  name: 'Ether',
+  decimals: 18,
+  sortOrder: 2,
+};
+
+const USDT = {
+  ...ETH,
+  id: 'Sepolia:USDT',
+  symbol: 'USDT',
+  name: 'Tether USD',
+  decimals: 6,
+  type: 'token',
+  contractAddress: '0x0000000000000000000000000000000000000001',
+  sortOrder: 3,
+};
+
+export const PORTFOLIO_REGISTRY = {
+  networks: [
+    { id: 'BitcoinRegtest', name: 'Bitcoin Regtest', family: 'bitcoin', testnet: true },
+    { id: 'Sepolia', name: 'Sepolia', family: 'evm', testnet: true },
+  ],
+  assets: [BTC, ETH, USDT],
+  updatedAt: '2026-11-28T00:00:00.000Z',
+};
+
+function currencyOf(url: URL): string {
+  const currency = url.searchParams.get('currency') ?? 'chf';
+  return currency in DESK_FIAT ? currency : 'chf';
+}
+
+function header(currency: string, fixture: PortfolioFixture) {
+  const state = fixture === 'syncing' || fixture === 'stale' ? fixture : 'synced';
+  return {
+    currency,
+    state,
+    syncedAt: fixture === 'syncing' ? null : PORTFOLIO_SYNCED_AT,
+    pricesSyncedAt: PORTFOLIO_SYNCED_AT,
+    pricesStale: fixture === 'stale',
+    testValue: true,
+  };
+}
+
+function holding(assetId: string, balance: string | null, value: number | null, state: string) {
+  return { assetId, source: 'chain', balance, value, state, testValue: true };
+}
+
+export function portfolioAnswer(url: URL, fixture: PortfolioFixture): Record<string, unknown> {
+  const currency = currencyOf(url);
+  const fiat = DESK_FIAT[currency];
+  const status = header(currency, fixture);
+  if (fixture === 'syncing') {
+    return { ...status, total: null, assets: [holding(BTC.id, null, null, 'syncing')] };
+  }
+  if (fixture === 'empty') return { ...status, total: 0, assets: [holding(BTC.id, '0', 0, 'synced')] };
+  // An account without any wallet: total 0 and no assets.
+  if (fixture === 'none') return { ...status, total: 0, assets: [] };
+  if (fixture === 'assets') {
+    return {
+      ...status,
+      total: fiat + 2 * fiat + 50,
+      assets: [
+        holding(BTC.id, '150000', fiat, 'synced'),
+        holding(ETH.id, '250000000000000000', 2 * fiat, 'synced'),
+        holding(USDT.id, '50000000', 50, 'synced'),
+        // A custom token: the registry does not list it, so the asset list leaves it out.
+        holding('Sepolia:CUSTOM', '1', 0, 'synced'),
+      ],
+    };
+  }
+  return { ...status, total: fiat, assets: [holding(BTC.id, '150000', fiat, status.state)] };
+}
+
+// Six points of the chosen period; the last one equals the total. A syncing account names no values.
+export function portfolioHistoryAnswer(url: URL, fixture: PortfolioFixture): Record<string, unknown> {
+  const currency = currencyOf(url);
+  const fiat = DESK_FIAT[currency];
+  const period = url.searchParams.get('period') ?? '1w';
+  const shape = period === '1m' ? [0.2, 0.5, 0.4, 0.8, 0.7, 1] : [0, 0, 0.6, 0.55, 0.9, 1];
+  const total = fixture === 'assets' ? fiat + 2 * fiat + 50 : fiat;
+  const points = shape.map((factor, index) => ({
+    time: 1764288000 - (shape.length - 1 - index) * 86400,
+    value: fixture === 'syncing' ? null : fixture === 'empty' ? 0 : Math.round(total * factor * 100) / 100,
+  }));
+  return { ...header(currency, fixture), period, points: fixture === 'none' ? [] : points };
+}
+
+// From now on, answers the portfolio routes with `fixture` (a later route wins over the desk routes); `hold`
+// leaves portfolio and history open, so the screen shows them loading.
+export async function installPortfolioRoutes(page: Page, fixture: PortfolioFixture | 'hold'): Promise<void> {
+  await page.route('**/v1/wallet/portfolio**', async (route) => {
+    if (fixture === 'hold') return;
+    const answer = portfolioRoute(new URL(route.request().url()), route.request().method(), fixture);
+    if (!answer) return route.fallback();
+    await route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) });
+  });
+}
+
+// The answer of a portfolio route, or undefined for any other path. `fail` answers 503 PricesNotSynced.
+export function portfolioRoute(
+  url: URL,
+  method: string,
+  fixture: PortfolioFixture = 'synced',
+): { body: unknown; status: number } | undefined {
+  if (method !== 'GET') return undefined;
+  const path = url.pathname;
+  const failed = { statusCode: 503, code: 'PricesNotSynced', message: 'Prices are not synced yet' };
+  if (path.endsWith('/wallet/assets')) return { body: PORTFOLIO_REGISTRY, status: 200 };
+  if (path.endsWith('/wallet/portfolio/history')) {
+    return fixture === 'fail' ? { body: failed, status: 503 } : { body: portfolioHistoryAnswer(url, fixture), status: 200 };
+  }
+  if (path.endsWith('/wallet/portfolio')) {
+    return fixture === 'fail' ? { body: failed, status: 503 } : { body: portfolioAnswer(url, fixture), status: 200 };
+  }
+  return undefined;
+}

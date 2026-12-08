@@ -14,6 +14,7 @@ import stg from './features/stg.json';
 // through FeatureFlags below, never a file directly.
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
+  'walletPortfolio', // passkey wallet: total balance chart and asset list from the pre-computed wallet-api portfolio
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
