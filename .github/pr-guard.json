@@ -26,6 +26,9 @@
     "required_workflows": [".github/workflows/pr.yml", ".github/workflows/visual.yml"],
     "ignored_workflows": [
       ".github/workflows/a38-guard.yml",
+      ".github/workflows/a38-pr-event.yml",
+      ".github/workflows/e2e-paired-pr-event.yml",
+      ".github/workflows/e2e-paired-push-event.yml",
       ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/visual-update.yml"
     ],
