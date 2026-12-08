@@ -2564,11 +2564,15 @@ describe('PasskeyDesk', () => {
       expect(screen.getByLabelText('I understand that this cannot be undone.')).not.toBeChecked();
       expect(within(dialog).getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
       expect(getOpenPasskey()).toEqual(session);
+      // The refused passkey stays active, so its wallet stays unlocked on this device.
+      expect(mockClient.forgetOnDevice).not.toHaveBeenCalled();
 
       mockClient.revoke.mockResolvedValueOnce(undefined);
       fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
       await click('Block');
       expect(mockClient.revoke).toHaveBeenLastCalledWith(session, { confirmLast: true });
+      expect(mockClient.forgetOnDevice).toHaveBeenCalledTimes(1);
+      expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
       expect(onRevoked).toHaveBeenCalledTimes(1);
     });
 
@@ -2605,6 +2609,7 @@ describe('PasskeyDesk', () => {
       expect(getOpenPasskey()?.token).toBe('replaced');
       expect(screen.queryByRole('dialog', { name: 'Block passkey' })).not.toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockClient.forgetOnDevice).not.toHaveBeenCalled();
       expect(onRevoked).not.toHaveBeenCalled();
     });
 
