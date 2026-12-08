@@ -35,6 +35,7 @@ const FeeStateLabel: Record<PartnerOnboardingFeeState, string> = {
 const TransactionStateLabel: Record<PartnerTransactionState, string> = {
   [PartnerTransactionState.PENDING]: 'Pending',
   [PartnerTransactionState.PAID_OUT]: 'Paid out',
+  [PartnerTransactionState.RETURN_PENDING]: 'Return pending',
   [PartnerTransactionState.RETURNED]: 'Returned',
   [PartnerTransactionState.FAILED]: 'Failed',
 };

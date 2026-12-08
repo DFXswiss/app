@@ -13,6 +13,7 @@ export enum PartnerOnboardingFeeState {
 export enum PartnerTransactionState {
   PENDING = 'Pending',
   PAID_OUT = 'PaidOut',
+  RETURN_PENDING = 'ReturnPending',
   RETURNED = 'Returned',
   FAILED = 'Failed',
 }

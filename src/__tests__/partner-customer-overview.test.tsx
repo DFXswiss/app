@@ -389,6 +389,22 @@ describe('PartnerCustomerOverview', () => {
     expect(within(item).getByText('Failed')).toBeInTheDocument();
   });
 
+  it('shows a buy whose refund is approved but not yet sent as return pending', async () => {
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
+    mockGetCustomer.mockResolvedValue({
+      ...detail,
+      transactions: [{ ...detail.transactions[0], state: PartnerTransactionState.RETURN_PENDING }],
+    });
+
+    renderOverview();
+    const item = await waitFor(() => customerItem('0xcharged'));
+    fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+
+    expect(await within(item).findByText('Return pending')).toBeInTheDocument();
+    expect(within(item).queryByText('Returned')).toBeNull();
+    expect(within(item).queryByText('Pending')).toBeNull();
+  });
+
   it('reports failed details of a customer', async () => {
     mockGetCustomers.mockResolvedValue({ total: 1, customers: [charged] });
     mockGetCustomer.mockRejectedValue({ statusCode: 404, message: 'Customer not found' });
