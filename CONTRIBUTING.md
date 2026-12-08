@@ -47,8 +47,8 @@ tests:
 
 - A **real backend API** and a **real database** run inside the end-to-end test.
 - The tests are **self-contained**. They have no dependency on any server,
-  hosted API or other running service. Never call `dev.api.dfx.swiss`,
-  `api.dfx.swiss` or any other deployed environment; everything runs locally.
+  hosted API or other running service. Never call `api.dfx.swiss`, the DEV or
+  STG API or any other deployed environment; everything runs locally.
 - **All external providers are fully mocked**: banks, KYC providers such as
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.
@@ -69,6 +69,178 @@ The full-stack harness under `e2e-stack/` (see
 [Full-stack E2E tests](#full-stack-e2e-tests)) is where these end-to-end tests
 run.
 
+## Development and release workflow
+
+This repository follows the work rule "DFX – Verbindlicher Entwicklungs- und Freigabeworkflow" (binding development
+and release workflow) of the DFX team rule set (skill `entwicklungs-und-freigabeworkflow` of the team plugin `dfx`).
+It applies to every new feature and to the autonomous work of AI agents. Its binding core, as written here, is what
+binds in this repository; a change of the rule comes into this section through a pull request of its own:
+
+- Development, deployment and switching a feature on are separate steps.
+- A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
+  Staging and Production. A missing configuration is not allowed. Staging and Production have the same feature
+  configuration; they differ only for a while during an explicitly ordered release, to test the coming change on
+  Staging.
+- A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
+- Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
+  only Develop, `staging` deploys only Staging, and `main` is Production. Every deployment runs automatically after the
+  merge, with no manual step and no manual approval between the merge and the rollout.
+- The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
+  this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
+  pull request opened on the GitHub page).
+- An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
+  pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
+  functions still work. It goes to the next stage only after successful tests and then reports to a person that the
+  change is ready for Production. Only a person merges into Production.
+- Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
+  files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
+  value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
+  prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
+  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
+  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`,
+  which switches the feature on in Production.
+- Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
+  operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
+  the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
+  pull request. This app has no such kill switch today.
+
+### Who merges
+
+An agent merges a pull request into `develop`, and the release pull request `develop` -> `staging`, itself once every
+condition of this repository is met on the final head of that pull request. `develop` reaches `staging` only through
+that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
+or a local merge into `staging` is not allowed. While no automation opens it, `develop` does not reach `staging`, and
+the agent reports that instead. The conditions are:
+
+- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
+- the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect; an agent's
+  merge needs both, also for an author in `one_review_authors`, for whom the guard sets Ready after one;
+- the A38 report is posted where this file requires one;
+- where the A38 guard applies to the target branch, the pull request has left draft through the guard, never by a
+  hand that sets it ready;
+- GitHub reports no conflict.
+
+The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
+the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
+approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
+`main` is Production here, and only a person merges into it, including the release pull request `staging` -> `main`
+(see [Releases into main](#releases-into-main)).
+
+Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
+for a deactivation.
+
+The other sections of this file stay in force where they do not differ from this rule.
+
+### Feature configuration
+
+The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
+`stg.json` (Staging), `prd.json` (Production) and `loc.json` (local development and Jest). A new feature is on in
+`loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the switches and reads the file of the environment
+the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
+(`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
+The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
+these scripts. The images of the full-stack harness set `loc` themselves. Without that variable only a development run
+and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every
+other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+
+Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
+`FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
+switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
+`src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
+written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
+is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
+`src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
+are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
+and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
+`/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
+`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request.
+
+#### The DFX feature configuration model
+
+The DFX team rule set describes how a DFX repository keeps its feature switches, "the DFX feature configuration model":
+
+1. One versioned file per environment (`dev`, `stg`, `prd`, and `loc` for local runs and tests where a repository needs
+   one) that holds only non-secret boolean switches; secrets and connection settings stay in environment variables.
+2. The key set is a type (`Record<Feature, boolean>` over one list of features), so a missing or extra key fails the
+   build; a test checks that every file has exactly the keys and only booleans, and that an unknown environment name
+   is refused.
+3. The environment is selected once (at build time for a browser app); a missing or unknown value fails hard and never
+   falls back to a permissive default.
+4. Code reads a switch only through one accessor, never the file directly.
+5. A switched-off feature is off everywhere: entry points refuse, no route, no menu entry, no request to its backend
+   endpoint; its jobs, observers, alerts and logs are off; tests cover both positions.
+6. Runtime overrides may only switch further off, never on.
+7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
+   and a test checks it.
+
+This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
+sets them), and point 5 for its one switch:
+the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
+`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
+and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
+different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
+not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
+The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
+needs the owner's order.
+
+- Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
+  Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
+  build any argument they do not know as Production. For a build the fallback is the most restrictive file, not a
+  permissive one, but it is a fallback; only a development run and Jest fall back to `loc.json`. An unknown value of
+  `REACT_APP_FEATURE_ENV` is refused only when the app loads, not by the build: a build that sets it to an unknown
+  value outside the two scripts completes and then fails on every page load. Recommendation: let the build scripts
+  refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the bundler runs, and decide whether an app that
+  bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
+- Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
+  (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
+  home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
+  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
+  flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
+  Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
+  owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
+- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
+  URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
+  in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
+  bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
+  checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
+  Recommendation: switches in the files, with the simulated payment kept off in `prd.json` for good and its use on
+  Staging decided by the owner, because it breaks `stg` equals `prd`.
+- The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
+  (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
+- Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
+  switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
+  into these files, off in `stg.json` and `prd.json`.
+
+### Branches and environments
+
+| Environment | Branch    | Workflow                    | Feature configuration          |
+| ----------- | --------- | --------------------------- | ------------------------------ |
+| Develop     | `develop` | `.github/workflows/dev.yml` | `src/config/features/dev.json` |
+| Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
+| Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
+
+A change goes from its feature branch into `develop`, then through the release pull request `develop` -> `staging`,
+then through the release pull request `staging` -> `main`. A push to each branch builds and deploys only its own
+environment, automatically, with no manual step and no manual approval between the merge and the rollout: `develop`
+deploys Develop, `staging` deploys Staging with the feature configuration of Production, and `main` deploys Production.
+Only the release automation of this repository opens the two release pull requests; no person and no agent opens one
+by hand. An agent merges into `develop` and merges the release pull request into `staging` (see
+[Who merges](#who-merges)); a person merges into `main`.
+
+Where today's workflows and settings differ from this rule, they stay until a pull request or a setting of their own
+changes them; this section changes no workflow and no branch protection:
+
+- `.github/workflows/auto-release-pr.yaml` opens only the release pull request `Release: develop -> main` after a push
+  to `develop`, and the check `Main only from develop` (`.github/workflows/main-from-develop.yml`) refuses a pull
+  request into `main` whose head is not `develop`. No automation opens `develop` -> `staging` or `staging` -> `main`
+  yet, so `develop` does not reach `staging` under this rule, and a release cannot come from `staging`.
+- `staging` has no branch protection.
+
+Follow-up work, each a pull request or a setting of its own: the release automation for both release pull requests
+and a check that a pull request into `staging` comes from `develop` and one into `main` from `staging` (replacing
+`main-from-develop.yml`); branch protection for `staging` without force pushes; and the technical enforcement of who
+may merge into which branch.
+
 ## Pull requests
 
 ### Every pull request is self-contained
@@ -83,26 +255,35 @@ next reviewer then finds the same points again and the work is done twice.
 
 ### Releases into main
 
-Open feature pull requests against `develop`. CI rejects a pull request into
-`main` unless its head is this repository's `develop` (check name `Main only
-from develop`).
+Open feature pull requests against `develop`. `main` receives only the release
+pull request `staging` -> `main` that the release automation opens (see
+[Branches and environments](#branches-and-environments)). Today CI still rejects
+a pull request into `main` unless its head is this repository's `develop` (check
+name `Main only from develop`), a deviation listed there. Only a person merges
+into `main`; an agent never does (see [Who merges](#who-merges)).
 
 ### Staging
 
 The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
-`staging` is a separate branch: merging into `staging` is the exception a
-contributor consciously chooses; feature pull requests target `develop` by default
-(see above). Which state runs on staging is always a free choice — there
-is NO obligation to keep staging up to date. Staging users decide freely when to
-sync and rebase onto the latest `develop`. No branch protection on `staging`;
-rebasing with force-push to `staging` is allowed.
+Feature pull requests target `develop`, never `staging`. Under the
+[Development and release workflow](#development-and-release-workflow), `staging`
+receives `develop`: once the change passed its tests on Develop, an agent merges
+the release pull request `develop` -> `staging` that the release automation
+opened, when the conditions of [Who merges](#who-merges) are met on its head, and
+then tests on Staging. Nobody opens that pull request by hand. Do not merge other
+branches into `staging`, and do not rebase or force-push it: Staging shows the
+state of `develop` that is being tested for Production. `staging` has no branch
+protection yet, so nothing but this rule stops a force push (see
+[Branches and environments](#branches-and-environments)).
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
 `ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. Unlike a `develop` pull request, it
-always brings up the full-stack harness, built against `DFXswiss/backend` at
-`staging` unless a manual run names another `api_ref`.
+`build:dev` and `widget:dev` run in full. PR CI does not bring up the
+full-stack harness; a maintainer starts it by hand (see
+[Starting the long runs by hand](#starting-the-long-runs-by-hand)) with
+`base_ref=staging`, which builds against `DFXswiss/backend` at `staging` unless
+the run names another `api_ref`.
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
 `staging` deploy runs.
@@ -125,7 +306,9 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
 `dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
-`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps:
+`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps (the
+fallback for an outage of GitHub Actions only, not a step of a release: normally `prd.yml` deploys every push to `main`
+automatically):
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
@@ -173,7 +356,7 @@ any directory above it (wrangler would read it), signs in with `wrangler login` 
 `CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
 `wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
 `functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
-`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 12 times),
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: up to 45 seconds),
 because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
 names the source commit. It signs out again when it signed in.
 
@@ -440,11 +623,14 @@ A pull request that adds or changes a website function is rejected unless the
 same pull request contains a real test of that function and that test has run.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. On a
-pull request into `develop`, apply `ci:full` so the full-stack harness runs
-the test, or pair the pull request with its backend companion as described
-under [Paired backend and app pull requests](#paired-backend-and-app-pull-requests);
-the paired coordinator runs the one shared stack. A job that records
+A green check that did not run the real test does not satisfy this rule. For a
+pull request into `develop`, a maintainer starts the full-stack harness on its
+branch by hand (see
+[Starting the long runs by hand](#starting-the-long-runs-by-hand)) and links
+the run in the pull request, or the pull request is paired with its backend
+companion as described under
+[Paired backend and app pull requests](#paired-backend-and-app-pull-requests)
+and the paired coordinator runs the one shared stack. A job that records
 `mode=none` is not a run. A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
@@ -462,7 +648,13 @@ This repository requires A38 according to the canonical A38 standard in
 [DFXswiss/agent](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38.md)
 at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
-`.github/pr-guard.json`. `workflow_approval.workflows` stays a required field
+`.github/pr-guard.json`. Pull request events reach the guard without
+`pull_request_target`: the permission-less
+[`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
+(`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
+the guard on `workflow_run`; the pinned guard resolves the pull request by its
+head branch and head commit. The signal follows the open draft DFXswiss/agent#623,
+which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
 [wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
@@ -563,11 +755,37 @@ characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
 `build:dev` and `widget:dev` always run in full when the job runs. A standard
 PR into `develop` (no `ci:full` and no active pair) must finish CI in under 10
-minutes wall-clock; the full-stack E2E job is an in-job no-op unless `ci:full`
-is set or the PR is paired. Full-stack E2E is called from PR CI after Build and
-test succeed, so it cannot start while unit tests are still queued. Full runs
-(`ci:full`, PRs into `main`, a bare `workflow_dispatch`, and paired runs) may
-take longer.
+minutes wall-clock. In fact every run that a pull request or a pull-request
+comment starts finishes in under 10 minutes: each of its jobs has
+`timeout-minutes` of 9 or less, and jobs that run one after another share those
+9 minutes. Build and test is three jobs that run side by side, each on its own
+runner: Unit tests, Build app and Build widget (7 each). The required check
+`Build and test` is the summary job after them (1); it passes only when all
+three succeeded, so a failed, cancelled or skipped part fails it. Full-stack
+E2E (2) starts after the same three jobs. The deploys that a push starts are
+built the same way: lint and test, the app build and the widget build run side
+by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
+PRD; on STG and PRD it also runs the smoke test, which waits at most 75
+seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
+together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: on the GitHub-hosted
+runners `npm ci` takes 0:35 to 2:05, the Jest suite 0:36 to 1:30, the app build
+1:35 to 2:50 and the widget build 1:10 to 2:15, so Build app, the slowest job,
+takes 2.5 to 5.25 minutes. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+the tenth for the jobs to get their runners. A run never queues behind another run unless it
+must: pull-request runs and all deploys (DEV, STG, PRD and the handbook) cancel
+the older run of the same pull request or branch instead of waiting for it, so
+an older deploy never goes live after a newer one. Only `dfx pr guard`
+(one group per head commit for its event runs, comment runs per pull request) and the release pull-request job
+keep one run at a time and wait for the run in progress; they have a limit of 4,
+so waiting plus running stays at 8 minutes or less. The guard's all-open sweep
+(schedule, or a manual run without `pr_number`) has its own repository-wide
+group and 45 minutes; it is neither a pull-request nor a push run. The full-stack E2E job in PR CI
+therefore never brings the stack up, not with `ci:full` and not for a pull
+request into `main`; it only records `mode=none` or verifies a paired
+attestation. Full-stack E2E is called from PR CI after the three parts of Build and test succeed,
+so it cannot start while unit tests are still queued. The long runs (the stack,
+paired runs) start only by hand, by `repository_dispatch` or on a schedule; see
+[Starting the long runs by hand](#starting-the-long-runs-by-hand).
 
 #### Coverage
 
@@ -880,23 +1098,44 @@ The full-stack harness under `e2e-stack/` runs the real frontend, API, and
 Postgres together (external providers are mocked). Unlike the visual-regression
 gate under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
 above, which answers the API itself — this harness runs the real API and is
-called from PR CI after Build and test succeed. Draft pull requests run the job after Build and test. GitHub
+called from PR CI after the three parts of Build and test succeed. Draft pull requests run the job after them. GitHub
 also holds fork runs from external contributors as `action_required`. Ready
 does not start CI. After a
 fresh A38 enforce pass on
 the current head, `dfx pr guard` approves those waiting initial runs. Do not
-ask a maintainer to approve workflow runs. A develop PR without `ci:full`
-and without a pair records `mode=none` and does not bring the stack up (the job
-still runs). Apply
-`ci:full`, target `main`, or run a bare `workflow_dispatch` to force a full run.
-A develop pull request that declares a pair instead records
-`mode=paired-attested` after the trusted coordinator verified its exact pair; a
-release pull request into `main` always runs the full stack; see
+ask a maintainer to approve workflow runs. In PR CI the job never brings the
+stack up: a pull request without a pair records `mode=none` (the job still
+runs), whatever its base or labels. A develop pull request that declares a
+pair instead records `mode=paired-attested` after the trusted coordinator
+verified its exact pair; see
 [Paired backend and app pull requests](#paired-backend-and-app-pull-requests).
-An active pair takes precedence over `ci:full`: the pair records
-`mode=paired-attested` and runs once in the coordinator instead of starting a
-second stack in either local job. The local stack scope checks the pair before
-it checks `ci:full`.
+The pair runs once in the coordinator instead of starting a second stack in
+either local job. The stack itself runs only by hand and every night on
+`develop`; see [Starting the long runs by hand](#starting-the-long-runs-by-hand).
+
+### Starting the long runs by hand
+
+No run that a pull request, a pull-request comment or a push starts may take 10
+minutes or more, so the runs that bring the stack up are started by a
+maintainer (`workflow_dispatch`), by the backend's pairing notifier
+(`repository_dispatch`) or by a schedule:
+
+- **Full stack for a branch** (a feature branch, `develop`, or the head of a
+  release pull request, which is `develop`):
+  `gh workflow run e2e-stack.yml --repo DFXswiss/app --ref <branch>`. A run
+  without `base_ref` is a full run against `DFXswiss/backend` at `develop`. For
+  a change aimed at `staging`, add `-f base_ref=staging`; `-f api_ref=<ref>`
+  picks another backend revision. Link the run in the pull request. A release
+  pull request into `main` is merged only after a green full run on its head.
+- **Nightly:** `e2e-stack.yml` runs the full stack every night at 02:00 UTC on
+  the default branch (`develop`).
+- **Paired pull requests:** after both review gates pass, start the shared run
+  with `gh workflow run e2e-paired.yml --repo DFXswiss/app --ref develop -f app_pr=<app number>`
+  (or `-f backend_pr=<backend number>`). A push to the backend side starts it
+  through the pairing notifier (`repository_dispatch`).
+
+These runs cannot start on a fork: `--ref` names a branch of this repository,
+and the paired coordinator refuses an app head from a fork.
 
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness, and that test must have run. See
@@ -915,9 +1154,8 @@ navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it on every pull
 request (step `Check route ownership`); a route added without its claim fails
 there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
-comes up (`ci:full`, a PR into `main`, a bare `workflow_dispatch`, or a verified
-paired run); a standard develop PR without `ci:full` and without a pair does not
-enforce it. Opening a
+comes up (a run started by hand, the nightly run, or a verified paired run); PR
+CI does not enforce it. Opening a
 route satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests). A green check on a run that records `mode=none` does
 not satisfy that rule either; a paired run enforces the same full-run route
@@ -944,9 +1182,11 @@ therefore gets its real test in this harness like any other website function
 `wallet-api.ts` and `regtest.ts`).
 
 wallet-api is built from the commit pinned in `e2e-stack/wallet-api.ref`. A pull request that needs a
-wallet-api change pins the head commit of its wallet-api pull request there, so CI tests both together.
-Before that app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`. A
-release pull request into `main` fails while the pin is not on that branch. A manual run of the Full-stack
+wallet-api change pins the head commit of its wallet-api pull request there, so a full run of its branch
+(see [Starting the long runs by hand](#starting-the-long-runs-by-hand)) tests both together.
+Before that app pull request is merged, the pin moves to the merged commit on wallet-api's `develop`. A full
+run of `develop` or `main` (the nightly run, and the run a release needs) and a run with `base_ref=main` fail
+while the pin is not on that branch. A manual run of the Full-stack
 E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/<n>/head`.
 
 A paused answer is not a run of the function. When the harness switches a
@@ -1008,7 +1248,10 @@ use a dedicated GitHub App token, while the job that executes the app and
 backend heads has only `contents: read` and no App credential. The backend
 read-only deploy key is used in exactly one fetch step, with an explicit
 per-command `GIT_SSH_COMMAND`, and is removed before any pull-request-controlled
-file runs. Before the shared run, the App posts `pending` on every open head
+file runs. Because that job holds the deploy key, an open app pull request of a
+pair must come from a branch of `DFXswiss/app`: the job refuses an app head from
+a fork before it checks anything of it out, and the pair then receives a
+`failure` status. Before the shared run, the App posts `pending` on every open head
 with a description naming both full heads and the run:
 `pair app#<A>@<app head> backend#<B>@<backend head> running <run id>`. Each
 `<app head>` and `<backend head>` must be exactly 40 lowercase hex characters;
@@ -1032,15 +1275,66 @@ warns and leaves the coordinator status posted. The local check never falls
 back to an older success and never matches by wildcard. The result is therefore
 one run of both exact heads, not two independent stacks.
 
-A push to either pull request invalidates the previous result and reruns the
-local jobs; a stale green status cannot be reused. Review comments do not
-cancel a running shared run. A backend `repository_dispatch` follows the same
-invalidation path as an app push, using the dispatch's `before` head as a hint
-to find the previous companion at that SHA. A run is cancelled only after the
-re-resolved heads prove that a head of the pair moved; a dispatch does not
-cancel unconditionally. If both pull requests are open, merge order is free for
-merges into `develop`: after one side merges into `develop`, the remaining side
-resolves against that side's merge commit and is re-run and re-attested. A side
+Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
+schedule only reconciles. A pull-request event or a comment never starts one,
+because no run started by a pull request may take 10 minutes or more. No
+workflow uses `pull_request_target`, which GitHub restricts on public
+repositories. Two signals with no permissions, no secret, no checkout and one
+`echo` start the coordinator on `workflow_run` with the default-branch
+definition. The `pull_request` signal
+[`.github/workflows/e2e-paired-pr-event.yml`](.github/workflows/e2e-paired-pr-event.yml)
+(an app pull request into `develop` that is opened, pushed, reopened or closed)
+takes its definition from the merge commit with the base, so it covers every
+pull request that merges cleanly, also a branch opened before the push signal
+existed. The push signal
+[`.github/workflows/e2e-paired-push-event.yml`](.github/workflows/e2e-paired-push-event.yml)
+(a push to any branch but `develop` and `main`) takes its definition from the
+pushed commit, so it covers a push to a branch that carries it, also during a
+merge conflict. GitHub runs no `pull_request` workflow while a pull request has
+a merge conflict. A push that both signals report invalidates twice. That never
+produces a false green: the second invalidation posts the same `pending`
+statuses again, and at most it cancels a companion's local run that the first
+one restarted, so that check ends cancelled until the next run or the
+reconcile repairs it. A
+push to a head branch the push signal ignores (`main`) is reported by the
+`pull_request` signal alone. Every push or event GitHub starts no workflow for,
+for example a pull request with a merge conflict whose branch lacks the push
+signal, a commit with a skip instruction such as `[skip ci]`, or a push made
+with `GITHUB_TOKEN`, waits for the 30-minute reconcile, which then repairs the
+companion's statuses; until then a companion's green `Full-stack E2E (paired)`
+status can stay. The coordinator (`cli.mjs
+resolve-event`) resolves the pull request through the API from the signal
+run's head branch and head commit, never from the run's `pull_requests` list
+or its artifacts. It takes the previous head of a push from the run name only
+as a lookup hint, which can at most post `pending`. A fork pull request never
+reaches the job that holds the App token. The event of a pull request from this
+repository only invalidates (the signal at most 1 minute, the coordinator's
+resolve job at most 8), and it does not wait: it posts every
+status first (the previous companion's included), then reruns the local
+`Full-stack E2E` jobs whose runs have already completed. A companion's local run
+that is still in progress is cancelled (one API call with the pairing App's
+token, no waiting), so its unfinished `Full-stack E2E` job ends as cancelled
+instead of staying green. When the coordinator later reruns a local run (after
+the new shared run publishes, or in the reconcile), a run that did not succeed,
+such as one cancelled here or one where only the lint job failed, is rerun as a
+whole, so `Build and test` runs again and `Full-stack E2E` reads the current
+status. Rerunning only `Full-stack E2E` would be skipped behind a cancelled or
+failed part of `Build and test` (a skipped check counts as passing), and rerunning only
+the failed and cancelled jobs would keep a `Full-stack E2E` success from before
+the invalidation. Only a successful run gets its single `Full-stack E2E` job
+rerun. The pull request's own new run is left alone: its `Full-stack E2E` job has
+not run yet and reads the new `pending` status. The scheduled reconcile does
+not touch a fresh `pending` status. A stale green status cannot be reused; the new head
+needs a new run started by hand
+(see [Starting the long runs by hand](#starting-the-long-runs-by-hand)). A
+backend `repository_dispatch` follows the same invalidation path as an app
+push, using the dispatch's `before` head as a hint to find the previous
+companion at that SHA, and then starts the shared run. A run is cancelled only
+after the re-resolved heads prove that a head of the pair moved; a dispatch
+does not cancel unconditionally. If both pull requests are open, merge order is
+free for merges into `develop`: after one side merges into `develop`, a
+maintainer starts the remaining side's run by hand; it resolves against that
+side's merge commit and is re-run and re-attested. A side
 closed without merging, or merged into `main` or any other base, fails the pair
 closed. A pair whose both sides are already merged is not run.
 The coordinator also reconciles every open paired pull request in both

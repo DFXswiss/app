@@ -13,6 +13,10 @@
 # Filtering would leave holes in the tag history and silently push consumers onto the slow
 # build fallback.
 #
+# The two images build in parallel (one matrix job each) with a layer cache in the GitHub
+# Actions cache, so the `npm ci` layer is reused while package-lock.json is unchanged and each
+# job stays under the 10-minute limit for push runs.
+#
 # One-time setup after the first publish: the two GHCR packages
 # (services-e2e-frontend, services-e2e-widget) must be switched to public visibility so the
 # companion repository can pull them without extra credentials. Until that is done, its pulls
@@ -28,49 +32,60 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   publish:
-    name: Build and push E2E images
+    name: Build and push E2E images (${{ matrix.image }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 9
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: services-e2e-frontend
+            dockerfile: e2e-stack/images/frontend/Dockerfile
+          - image: services-e2e-widget
+            dockerfile: e2e-stack/images/frontend-widget/Dockerfile
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       # Build with exactly the context and arguments the harness uses (compose.yml /
-      # compose.tests.yml): context is the repo root, and no --build-arg overrides — the
+      # compose.tests.yml): context is the repo root, and no build-args overrides — the
       # Dockerfile defaults ARE the e2e values. Any divergence here would make CI test a
       # different image than a local run builds, which defeats the accelerator's whole point.
-      - name: Build frontend image
-        run: |
-          docker build \
-            -t ghcr.io/dfxswiss/services-e2e-frontend:${{ github.sha }} \
-            -f e2e-stack/images/frontend/Dockerfile .
-
-      - name: Build widget image
-        run: |
-          docker build \
-            -t ghcr.io/dfxswiss/services-e2e-widget:${{ github.sha }} \
-            -f e2e-stack/images/frontend-widget/Dockerfile .
-
+      #
       # SHA tags only, on purpose. The companion workflow looks up the exact commit it checked
       # out, so an immutable tag per commit is all that is needed - and a moving tag (such as
       # a floating `develop` pointer) could go stale or end up pointing at different revisions
       # for the two images when runs overlap, since this workflow is deliberately not
       # serialised (parallel runs push disjoint SHA tags and cannot interfere).
-      - name: Push images
-        run: |
-          docker push ghcr.io/dfxswiss/services-e2e-frontend:${{ github.sha }}
-          docker push ghcr.io/dfxswiss/services-e2e-widget:${{ github.sha }}
+      - name: Build and push image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ghcr.io/dfxswiss/${{ matrix.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
 
   # Warms the GitHub Actions cache of the two wallet-api images the Full-stack E2E jobs build (e2e-stack.yml,
   # e2e-paired.yml) for the commit develop pins in e2e-stack/wallet-api.ref. A cache written here, on develop, is
-  # readable by every pull request into develop, so a pull request does not start with the Rust build of electrs.
+  # readable by a run of every branch, so a full run does not start with the Rust build of electrs.
   # Nothing is pushed to a registry. A job of its own: it holds no package permission and no registry login, and
   # a failure here never stops the image publication above.
   warm-wallet-api-cache:
@@ -78,8 +93,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # A cold electrs build (only when the pin moves to a commit that changed docker/electrs) takes up to 10 minutes.
-    timeout-minutes: 20
+    # A push run stays under 10 minutes. Both images built cold in 7 minutes in CI (electrs 4.6, wallet-api 2.5,
+    # PR CI run 47918502707); with the cache warm, a run only checks it.
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4

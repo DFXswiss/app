@@ -24,6 +24,8 @@ ARG REACT_APP_BUILD_ID=e2e-stack
 ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 ENV REACT_APP_PUBLIC_URL=${REACT_APP_PUBLIC_URL}
 ENV REACT_APP_BUILD_ID=${REACT_APP_BUILD_ID}
+# Feature switches of local builds (src/config/features/loc.json); without it this production build would use prd.json.
+ENV REACT_APP_FEATURE_ENV=loc
 ENV CI=false
 
 # Do not use `npm run build` — scripts/build.sh patches .env with a public API URL.
