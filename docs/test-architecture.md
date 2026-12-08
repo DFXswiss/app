@@ -374,6 +374,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
   (`e2e-stack/specs/fixtures/factories.ts`). A green run does not prove how staff set it or that a route stays hidden
   without it.
+- **The mixed payment routes list case does not run until the screen handles a route without deposit.** With the
+  Lightning sell chain on, `GET /v1/route` lists the payment link's Lightning sell route without `deposit`, and
+  `src/screens/payment-routes.screen.tsx` reads `route.deposit` unchecked and throws. The mixed `/routes` case of
+  `e2e-stack/specs/payment-links.spec.ts` (buy, sell, payment link and pending payment) is marked `test.fixme` until
+  DFXswiss/app#1810 fixes the screen. A green run proves nothing about the payment routes list with a buy, a sell and
+  a payment-link route.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a

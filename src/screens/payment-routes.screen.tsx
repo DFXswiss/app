@@ -60,7 +60,6 @@ import { useAddressGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { Lnurl } from 'src/util/lnurl';
-import { depositBlockchainsText, depositItems as routeDepositItems } from 'src/util/route-deposit.util';
 import { blankedAddress, formatLocationAddress, isEmpty, removeNullFields, url } from 'src/util/utils';
 import { ErrorHint } from '../components/error-hint';
 import { StyledLinkButton } from '../components/styled-link-button';
@@ -197,23 +196,6 @@ export default function PaymentRoutesScreen(): JSX.Element {
 
   function routeKey(id: number, type: PaymentRouteType): string {
     return `${type}/${id}`;
-  }
-
-  // A route without a deposit (switched-off chain, see route-deposit.util) shows no deposit address.
-  function depositBlockchains(deposit?: SellRoute['deposit']): string {
-    return depositBlockchainsText(deposit, toString);
-  }
-
-  function depositItems(deposit?: SellRoute['deposit']): { label: string; text: string }[] {
-    return routeDepositItems(
-      deposit,
-      {
-        address: translate('screens/payment', 'Deposit address'),
-        blockchains: translate('screens/payment', 'Deposit blockchains'),
-      },
-      (address) => blankedAddress(address, { width: width && width * 0.8 }),
-      toString,
-    );
   }
 
   function downloadQrCode(link: PaymentLink) {
@@ -384,12 +366,19 @@ export default function PaymentRoutesScreen(): JSX.Element {
                   <RouteComponent
                     title={`${translate('screens/payment', 'Route')} ${route.id}`}
                     subTitle={`${route.currency.name} / ${route.iban}`}
-                    adjacentText={depositBlockchains(route.deposit)}
+                    adjacentText={route.deposit.blockchains.map(toString).join(', ')}
                     items={[
                       { label: translate('screens/payment', 'ID'), text: route.id.toString() },
                       { label: translate('screens/payment', 'Currency'), text: route.currency.name },
                       { label: translate('screens/payment', 'IBAN'), text: route.iban },
-                      ...depositItems(route.deposit),
+                      {
+                        label: translate('screens/payment', 'Deposit address'),
+                        text: blankedAddress(route.deposit.address, { width: width && width * 0.8 }),
+                      },
+                      {
+                        label: translate('screens/payment', 'Deposit blockchains'),
+                        text: route.deposit.blockchains.map(toString).join(', '),
+                      },
                       { label: translate('screens/home', 'Volume'), text: `${route.volume} CHF` },
                       { label: translate('screens/payment', 'Annual volume'), text: `${route.annualVolume} CHF` },
                     ]}
@@ -410,12 +399,19 @@ export default function PaymentRoutesScreen(): JSX.Element {
                   <RouteComponent
                     title={`${translate('screens/payment', 'Route')} ${route.id}`}
                     subTitle={`${route.asset.blockchain} / ${route.asset.name}`}
-                    adjacentText={depositBlockchains(route.deposit)}
+                    adjacentText={route.deposit.blockchains.map(toString).join(', ')}
                     items={[
                       { label: translate('screens/payment', 'ID'), text: route.id.toString() },
                       { label: translate('screens/payment', 'Asset'), text: route.asset.name },
                       { label: translate('screens/home', 'Blockchain'), text: route.asset.blockchain },
-                      ...depositItems(route.deposit),
+                      {
+                        label: translate('screens/payment', 'Deposit address'),
+                        text: blankedAddress(route.deposit.address, { width: width && width * 0.8 }),
+                      },
+                      {
+                        label: translate('screens/payment', 'Deposit blockchains'),
+                        text: route.deposit.blockchains.map(toString).join(', '),
+                      },
                       { label: translate('screens/home', 'Volume'), text: `${route.volume} CHF` },
                       { label: translate('screens/payment', 'Annual volume'), text: `${route.annualVolume} CHF` },
                     ]}

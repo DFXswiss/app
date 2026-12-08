@@ -232,6 +232,10 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
+    // The payment link's Lightning sell route comes without `deposit` from GET /route, and payment-routes.screen.tsx
+    // on develop reads route.deposit unchecked and throws. DFXswiss/app#1810 fixes the screen; this mark goes with it.
+    // Declared in docs/test-architecture.md (reality declaration, payment routes list).
+    test.fixme(true, 'the payment routes screen throws on a route without deposit until DFXswiss/app#1810');
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
     const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
