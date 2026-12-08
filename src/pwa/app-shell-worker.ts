@@ -9,8 +9,8 @@
 // loaded from the network first, so the next start after a deploy runs the new version; their kept copies answer only
 // when the network fails. Content-hashed files never change, so a kept one answers first.
 //
-// Built with the switch off (stg.json and prd.json today), the worker keeps nothing, answers nothing, deletes the
-// caches below and unregisters itself, so turning the switch off also removes a worker an earlier build installed.
+// Built with the switch off, the worker keeps nothing, answers nothing, deletes the caches below and unregisters
+// itself, so turning the switch off also removes a worker an earlier build installed.
 
 export interface PrecacheEntry {
   url: string;
