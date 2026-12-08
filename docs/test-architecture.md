@@ -1166,6 +1166,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
   wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+- **The hardware wallet full-stack case has no device.** `e2e-stack/specs/hardware-wallet.spec.ts` opens
+  `/wallet/hardware` from the settings of a real passkey wallet in the same harness. It plants nothing and answers no
+  request. A green run proves only the page of an open wallet while the pinned `@dfx.swiss/react` has no wallet
+  management: the notice, no connect button and no `wallet/wallets` request. It does not prove connecting a Ledger,
+  Trezor or BitBox02, registering an account key, the address check on the device or a payment from it; those cases
+  are `test.fixme` until wallet-api#93 and wallet-api#95, the package releases and a device emulator are there.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

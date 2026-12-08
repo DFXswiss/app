@@ -123,12 +123,14 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
       });
       const signer = hardwareSigner(opened, session.bitcoinNetwork === 'mainnet' ? 'mainnet' : 'testnet');
       const account = await signer.account();
+      // Checked before any wallet-api call: only a public account key is ever sent.
+      const extendedKey = accountKey(account);
       const { items } = await api.getWallets();
       const wallet =
         registeredAccount(items, account.xpub) ??
         (await api.createXpubWallet({
           blockchain: bitcoinBlockchain(session.bitcoinNetwork),
-          extendedKey: accountKey(account),
+          extendedKey,
           scriptType: 'wpkh',
         }));
       connected.current.set(wallet.id, { device, signer });

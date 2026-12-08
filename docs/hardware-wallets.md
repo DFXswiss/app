@@ -64,15 +64,20 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 
 ## Dependencies
 
-- DFXswiss/packages#312: `@dfx.swiss/wallet/hardware` with `BitcoinPsbtSigner` (`account`, `displayAddress`,
-  `signPsbt`), the public-only account and the signer-based `BitcoinSend`. Until its release `hardwareSigner` answers
-  "needs the next release" and the device is closed again; the app then installs the package's signers with
-  `installHardwareSigners`.
-- DFXswiss/packages#310: `getWallets` and `createXpubWallet` of `useWalletApi`. Until its release the page says that
-  hardware wallets are not available in this version and calls nothing.
+- DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, published in the beta `1.0.0-beta.9`. Its signers
+  (`LedgerSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`, `showAddress`,
+  `signPsbt(psbt, context)`, `disconnect`), so moving the pin also moves `src/hardware/hardware-signer.ts` and the
+  device transport to that shape. The app pins `0.2.0-beta.1`; which version it pins is an owner decision. Until then
+  `hardwareSigner` answers "needs the next release" and the device is closed again.
+- DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, published in
+  `@dfx.swiss/react` `1.12.0-beta.5` (with `@dfx.swiss/core` `1.0.0-beta`). The app pins `1.11.0`; until the pin moves
+  the page says that hardware wallets are not available in this version and calls nothing.
 - wallet-api#93: xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs wallet-api#95.
 - wallet-api#95: prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
-- The full-stack harness has no wallet-api yet (app#1788); the real test of these screens runs there once it has.
+- The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
+  open wallet there today; its cases for adding a device account and paying from it are pending (`test.fixme`) until
+  wallet-api#93 and wallet-api#95 are in the wallet-api commit of `e2e-stack/wallet-api.ref`, the packages above are
+  released in the versions the app pins, and the harness has a device emulator for the signer.
 
 ## Required API work
 

@@ -42,6 +42,9 @@ const SAFARI: PlatformNavigator = {
 const XPUB =
   'xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
 const ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+// The private master key of the BIP-32 test vector 1 (public test data, no funds).
+const XPRV =
+  'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi';
 
 function session(network: OpenPasskey['bitcoinNetwork'] = 'mainnet', token = 'token'): OpenPasskey {
   return { token, bitcoinNetwork: network };
@@ -351,6 +354,56 @@ describe('PasskeyHardwarePage', () => {
       'Another app is using the device. Close Ledger Live, BitBoxApp or Trezor Suite and try again.',
     );
     expect(mockCloseDevice).not.toHaveBeenCalled();
+  });
+
+  // No seed and no private key leaves the device: a signer that answers anything but a public account key is
+  // refused before wallet-api is asked anything, and the device is closed.
+  it.each([
+    ['a private extended key', { xpub: XPRV }],
+    [
+      'a seed phrase',
+      { xpub: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' },
+    ],
+    ['an unhardened path', { path: 'm/84/0/0' }],
+  ])('sends nothing to wallet-api when the device answers %s', async (_name, patch) => {
+    const answer = { xpub: XPUB, fingerprint: 'F23A9C01', path: "m/84'/0'/0'", scriptType: 'wpkh', ...patch };
+    installHardwareSigners(() => signer({ account: jest.fn().mockResolvedValue(answer) }));
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+
+    expect(within(ledger).getByRole('alert')).toHaveTextContent('The account could not be added. Try again.');
+    expect(getWallets).toHaveBeenCalledTimes(1);
+    expect(createXpubWallet).not.toHaveBeenCalled();
+    expect(mockCloseDevice).toHaveBeenCalledWith(opened);
+    // What the device answered is not shown either.
+    expect(document.body.textContent).not.toContain(Object.values(patch)[0]);
+  });
+
+  it('hands wallet-api only the public account key and keeps nothing of the device in the browser', async () => {
+    const device = signer();
+    installHardwareSigners(() => device);
+    localStorage.clear();
+    sessionStorage.clear();
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+
+    expect(createXpubWallet).toHaveBeenCalledTimes(1);
+    const [request] = createXpubWallet.mock.calls[0];
+    expect(Object.keys(request).sort()).toEqual(['blockchain', 'extendedKey', 'scriptType']);
+    expect(request.extendedKey).toMatch(/^\[f23a9c01\/84h\/0h\/0h\]xpub/);
+    expect(JSON.stringify(createXpubWallet.mock.calls)).not.toMatch(/[xyztuv]prv/);
+    // Adding an account signs nothing.
+    expect(device.signPsbt).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
   });
 
   it('says when wallet-api refuses the account', async () => {

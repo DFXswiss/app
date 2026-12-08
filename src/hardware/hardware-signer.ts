@@ -57,8 +57,26 @@ export function hardwareSigner(device: OpenDevice, network: HardwareNetwork): Bi
   return factory(device, network);
 }
 
-/** The account key wallet-api registers for a device account (`POST wallet/wallets/xpub`), with its origin. */
+// A public extended key of a Bitcoin account (xpub, ypub, zpub and their test network forms). A private one (xprv,
+// tprv, …) or anything else is refused before it can be sent anywhere.
+const PUBLIC_EXTENDED_KEY = /^[xyztuv]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/;
+const FINGERPRINT = /^[0-9a-f]{8}$/i;
+const ACCOUNT_PATH = /^m(\/\d+')+$/;
+
+export const NOT_A_PUBLIC_ACCOUNT = 'The device did not answer a public account key. Nothing was sent.';
+
+/**
+ * The account key wallet-api registers for a device account (`POST wallet/wallets/xpub`), with its origin. Refuses
+ * anything that is not a public account key with a hardened account path, so no private key can leave the app.
+ */
 export function accountKey(account: HardwareAccount): string {
+  if (
+    !PUBLIC_EXTENDED_KEY.test(account.xpub) ||
+    !FINGERPRINT.test(account.fingerprint) ||
+    !ACCOUNT_PATH.test(account.path)
+  ) {
+    throw new Error(NOT_A_PUBLIC_ACCOUNT);
+  }
   const origin = account.path.replace(/^m\//, '').replace(/'/g, 'h');
   return `[${account.fingerprint.toLowerCase()}/${origin}]${account.xpub}`;
 }
