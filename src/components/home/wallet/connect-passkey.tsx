@@ -233,7 +233,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       const client = createWalletClient();
       // wallet-api with its switch passwordWallet off answers 403 WalletFeatureDisabled (404 before the route
       // existed): such an account keeps its seed with the passkey, as the package reads it too. Any other failure
-      // (a rate limit, the network) is the login's error.
+      // (a rate limit, the network) is the login's error; run() shows none once a session opened meanwhile.
       const state = await client.seedState(result).catch((caught: unknown) => {
         if (passkeyPasswordFeatureOff(caught)) return undefined;
         throw caught;
@@ -398,6 +398,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
     abandonedRef.current = false;
     const initialSession = getOpenPasskey();
+    const step = passwordStepRef.current;
     busyRef.current = true;
     setBusy(true);
     setEntry(nextEntry);
@@ -411,8 +412,10 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       unknownOfferedRef.current = false;
       setView(next ?? 'idle');
     } catch (caught) {
-      // An abandoned ceremony returns a mounted screen to idle without showing its error; unmount skips updates.
-      if (abandonedRef.current) {
+      // An abandoned ceremony, or one during which a session opened (still open, or closed again since), returns a
+      // mounted screen to idle without showing its error: that login is over. Unmount skips updates.
+      const replaced = passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
+      if (abandonedRef.current || replaced) {
         if (unmountedRef.current) return;
         unknownOfferedRef.current = false;
         setView('idle');

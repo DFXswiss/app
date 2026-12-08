@@ -168,8 +168,15 @@ class FakeWalletApi {
         const next = (json.slots as { secretId: string; slot: Record<string, unknown> }[]).find(
           (entry) => entry.secretId === seed.id,
         );
-        if (next) seed.slots = [{ ...next.slot, credentialId: null, createdAt: '2026-12-08T11:00:00.000Z' }];
-        return reply(200, { updated: json.slots.length });
+        const createdAt = '2026-12-08T11:00:00.000Z';
+        if (next) seed.slots = [{ ...next.slot, credentialId: null, createdAt }];
+        // wallet-api answers with the stored slots (PasswordChangeResultDto).
+        return reply(200, {
+          slots: (json.slots as { secretId: string; slot: Record<string, unknown> }[]).map(({ secretId, slot }) => ({
+            secretId,
+            slot: { ...slot, credentialId: null, createdAt },
+          })),
+        });
       }
       default:
         return reply(404, { statusCode: 404, message: `no route ${route}` });

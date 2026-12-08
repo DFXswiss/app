@@ -1172,6 +1172,60 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(late.password?.lock).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['still open', 'closed again'])(
+    'shows no failure of the seed read, the device unlock or the login when another session opened meanwhile (%s)',
+    async (other) => {
+      const failures: [string, () => void][] = [];
+      // The seed read fails with a rate limit.
+      let failSeed: (error: unknown) => void = () => undefined;
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failSeed = reject;
+        }),
+      );
+      failures.push(['seed read', () => failSeed({ statusCode: 429, code: 'WalletSeedRateLimited' })]);
+      await renderReady();
+
+      const check = async (fail: () => void) => {
+        const session = unlocked();
+        act(() => setOpenPasskey(session));
+        if (other === 'closed again') act(() => setOpenPasskey(undefined));
+        await act(async () => fail());
+        if (other === 'still open') {
+          expect(getOpenPasskey()).toBe(session);
+          act(() => setOpenPasskey(undefined));
+        }
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      };
+
+      await click('Log in');
+      await check(failures[0][1]);
+
+      // The device unlock fails with a seed mismatch.
+      let failDevice: (error: unknown) => void = () => undefined;
+      mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failDevice = reject;
+        }),
+      );
+      await click('Log in');
+      await check(() => failDevice(new Error(SEED_MISMATCH)));
+
+      // The login itself fails.
+      let failLogin: (error: unknown) => void = () => undefined;
+      mockLogin.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failLogin = reject;
+        }),
+      );
+      await click('Log in');
+      await check(() => failLogin(new Error('offline')));
+    },
+  );
+
   it('ignores a seed read that answers after another session opened and closed again', async () => {
     let answer: (value: unknown) => void = () => undefined;
     mockLogin.mockResolvedValue(locked());
