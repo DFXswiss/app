@@ -170,6 +170,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   function remember(result: OpenPasskey, initialSession: OpenPasskey | undefined): void {
     if (abandonedRef.current || getOpenPasskey() !== initialSession) {
       result.keys?.wipe();
+      result.wallets?.wipe();
       return;
     }
     if (!result.keys) {

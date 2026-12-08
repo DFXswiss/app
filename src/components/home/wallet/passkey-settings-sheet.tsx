@@ -9,6 +9,8 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
+  // Further wallets (switch walletManagement); without it the row is not shown.
+  onWallets?: () => void;
   onRefresh: () => void;
   onStatus: () => void;
   onDiagnostics: () => void;
@@ -21,6 +23,7 @@ interface PasskeySettingsSheetProps {
 const icons = {
   key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l2 2M14 9l2 2',
   words: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  wallets: 'M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2',
   refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
   status: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 8h.01M11 12h1v4h1',
   diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
@@ -135,6 +138,21 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           ))}
         </div>
       </div>
+      {props.onWallets && (
+        <>
+          <h3 className={group}>{t('Wallets')}</h3>
+          <div className={card}>
+            <button className={row} disabled={props.busy} onClick={props.onWallets}>
+              <Icon path={icons.wallets} />
+              <span className={text}>
+                {t('Manage wallets')}
+                <small className={sub}>{t('Add addresses, extended public keys and private keys')}</small>
+              </span>
+              <Chevron />
+            </button>
+          </div>
+        </>
+      )}
       <h3 className={group}>{t('Security')}</h3>
       <div className={card}>
         <button className={row} disabled={props.busy} onClick={props.onWords}>

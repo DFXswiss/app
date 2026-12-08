@@ -1,4 +1,4 @@
-import type { KeyRing } from '@dfx.swiss/wallet';
+import type { KeyRing, WalletManagement } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 
 // The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
@@ -15,6 +15,9 @@ export interface OpenPasskey {
   receiveIndex?: number;
   // True when every address discovery may query is used, so the shown receive address is reused.
   addressLimitReached?: boolean;
+  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
+  // sign-out wipes it. Absent while the switch is off.
+  wallets?: WalletManagement;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {

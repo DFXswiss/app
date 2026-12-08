@@ -73,6 +73,7 @@ import {
   type WalletPage,
   type WalletSubpage,
 } from './passkey-wallet-routes';
+import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 
@@ -219,7 +220,7 @@ export default function PasskeyDesk({
   const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'wallets'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -556,6 +557,7 @@ export default function PasskeyDesk({
   };
   const endSession = () => {
     getOpenPasskey()?.keys?.wipe();
+    getOpenPasskey()?.wallets?.wipe();
     clearChartCache();
     setOpenPasskey(undefined);
     dfxAccount.disconnect().catch(() => undefined);
@@ -954,6 +956,7 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
+          onWallets={open.wallets ? () => openSheet('wallets') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
               await reloadWallet(session);
@@ -999,6 +1002,14 @@ export default function PasskeyDesk({
           onReveal={() => void showWords()}
           onClose={requestCloseSheet}
           onDone={closeSheet}
+        />
+      )}
+      {sheet === 'wallets' && open.wallets && (
+        <PasskeyWalletsSheet
+          session={open}
+          wallets={open.wallets}
+          returnFocus={sheetOrigin.current}
+          onClose={requestCloseSheet}
         />
       )}
       {sheet === 'revoke' && (

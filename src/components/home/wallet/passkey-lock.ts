@@ -6,6 +6,7 @@ import { getOpenPasskey, setOpenPasskey } from './passkey-session';
 // cannot show an unlocked desk or sign a payment without the passkey.
 export function lockOpenPasskey(): void {
   getOpenPasskey()?.keys?.wipe();
+  getOpenPasskey()?.wallets?.wipe();
   clearChartCache();
   setOpenPasskey(undefined);
 }

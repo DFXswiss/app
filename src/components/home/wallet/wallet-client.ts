@@ -6,10 +6,12 @@ import {
   RP_IDS,
   WalletApiAuth,
   walletApiBitcoinNetwork,
+  WalletManagement,
   type KeyRing,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
-import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
 import { browserStorage, credentialCacheStorageKey, dropLegacyCredentialEntries } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
@@ -19,7 +21,7 @@ import type { OpenPasskey } from './passkey-session';
 // from the SDK type makes a shape change in the package a compile error here instead of a silent
 // undefined at runtime.
 type WalletApiAuthResult = Awaited<ReturnType<WalletApiAuth['login']>> | Awaited<ReturnType<WalletApiAuth['register']>>;
-type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'keys' | 'state'>;
+type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'keys' | 'state' | 'accountId' | 'slotKey'>;
 
 // wallet-api answers register/finish and authenticate/finish with only the session token and the account
 // id; it does not name the passkey that opened the session. A result that does carry a non-empty
@@ -80,7 +82,15 @@ export function createWalletClient() {
       if (session.state === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
       return { token: session.token, credentialId, bitcoinNetwork };
     }
-    return { token: session.token, credentialId, keys: session.keys, bitcoinNetwork };
+    // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is
+    // built and no request of it is sent. Private keys are encrypted with this passkey's slot key in memory only.
+    const wallets = FeatureFlags.walletManagement
+      ? new WalletManagement(
+          { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork },
+          { token: session.token, walletAccountId: session.accountId, slotKey: session.slotKey },
+        )
+      : undefined;
+    return { token: session.token, credentialId, keys: session.keys, bitcoinNetwork, ...(wallets ? { wallets } : {}) };
   }
 
   return {
@@ -97,6 +107,9 @@ export function createWalletClient() {
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
+    // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).
+    walletAccount: (session: OpenPasskey, walletId: string) =>
+      api.bitcoinAccount(bitcoinBlockchain(bitcoinNetwork), { importId: walletId, historyLimit: 1 }, session.token),
   };
 }
 
