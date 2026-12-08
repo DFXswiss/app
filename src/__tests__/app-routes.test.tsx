@@ -223,13 +223,15 @@ describe('App routes', () => {
     });
 
     it('gates any switch the same way', () => {
-      FeatureFlags.serviceNotice = false;
+      const serviceNotice = FeatureFlags.serviceNotice;
       try {
+        FeatureFlags.serviceNotice = false;
         expect(() => featureRoute('serviceNotice')()).toThrow(Response);
-      } finally {
         FeatureFlags.serviceNotice = true;
+        expect(featureRoute('serviceNotice')()).toBeNull();
+      } finally {
+        FeatureFlags.serviceNotice = serviceNotice;
       }
-      expect(featureRoute('serviceNotice')()).toBeNull();
     });
   });
 
