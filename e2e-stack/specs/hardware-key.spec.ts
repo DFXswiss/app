@@ -10,7 +10,7 @@
  * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
  * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
  * requires the proof: its case skips while the switch is off, and the pass-through case skips while it is on (the
- * paired stack runs with it on). See docs/test-architecture.md.
+ * full stack runs with it on). See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';

@@ -288,11 +288,9 @@ protection yet, so nothing but this rule stops a force push (see
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
 `ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. PR CI does not bring up the
-full-stack harness; a maintainer starts it by hand (see
-[Starting the long runs by hand](#starting-the-long-runs-by-hand)) with
-`base_ref=staging`, which builds against `DFXswiss/backend` at `staging` unless
-the run names another `api_ref`.
+`build:dev` and `widget:dev` run in full. Its `Full-stack E2E` runs the pull
+request's head with the current `staging` heads of the API, wallet-api and
+front-api (see [The Full-stack E2E check](#the-full-stack-e2e-check)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
 `staging` deploy runs.
@@ -633,15 +631,9 @@ A pull request that adds or changes a website function is rejected unless the
 same pull request contains a real test of that function and that test has run.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. For a
-pull request into `develop`, a maintainer starts the full-stack harness on its
-branch by hand (see
-[Starting the long runs by hand](#starting-the-long-runs-by-hand)) and links
-the run in the pull request, or the pull request is paired with its backend
-companion as described under
-[Paired backend and app pull requests](#paired-backend-and-app-pull-requests)
-and the paired coordinator runs the one shared stack. A job that records
-`mode=none` is not a run. A function this pull request does not touch is not
+A green check that did not run the real test does not satisfy this rule. The
+full-stack harness runs on every pull request as the check `Full-stack E2E`
+(see [The Full-stack E2E check](#the-full-stack-e2e-check)). A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
 
@@ -764,15 +756,15 @@ full suite, as do PRs into `main`, a bare `workflow_dispatch`, unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`. Lint, Markdown formatting (`format:md:check`),
 `build:dev` and `widget:dev` always run in full when the job runs. A standard
-PR into `develop` (no `ci:full` and no active pair) must finish CI in under 10
-minutes wall-clock. In fact every run that a pull request or a pull-request
-comment starts finishes in under 10 minutes: each of its jobs has
-`timeout-minutes` of 9 or less, and jobs that run one after another share those
-9 minutes. Build and test is three jobs that run side by side, each on its own
-runner: Unit tests, Build app and Build widget (7 each). The required check
+PR into `develop` (no `ci:full`) must finish CI in under 10 minutes
+wall-clock. In fact every run that a pull request or a pull-request comment
+starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
+9 or less, and jobs that run one after another share those 9 minutes. Build
+and test is three jobs that run side by side, each on its own runner: Unit
+tests, Build app and Build widget (7 each). The required check
 `Build and test` is the summary job after them (1); it passes only when all
 three succeeded, so a failed, cancelled or skipped part fails it. Full-stack
-E2E (2) starts after the same three jobs. The deploys that a push starts are
+E2E runs beside them (see [The Full-stack E2E check](#the-full-stack-e2e-check)). The deploys that a push starts are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
@@ -789,13 +781,7 @@ an older deploy never goes live after a newer one. Only `dfx pr guard`
 keep one run at a time and wait for the run in progress; they have a limit of 4,
 so waiting plus running stays at 8 minutes or less. The guard's all-open sweep
 (schedule, or a manual run without `pr_number`) has its own repository-wide
-group and 45 minutes; it is neither a pull-request nor a push run. The full-stack E2E job in PR CI
-therefore never brings the stack up, not with `ci:full` and not for a pull
-request into `main`; it only records `mode=none` or verifies a paired
-attestation. Full-stack E2E is called from PR CI after the three parts of Build and test succeed,
-so it cannot start while unit tests are still queued. The long runs (the stack,
-paired runs) start only by hand, by `repository_dispatch` or on a schedule; see
-[Starting the long runs by hand](#starting-the-long-runs-by-hand).
+group and 45 minutes; it is neither a pull-request nor a push run.
 
 #### Coverage
 
