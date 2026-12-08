@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true, pwaAppShell: false };
+    const config = { serviceNotice: true, passwordWallet: false, pwaAppShell: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false, pwaAppShell: true };
+    const config = { serviceNotice: false, passwordWallet: true, pwaAppShell: true };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false, pwaAppShell: true });
+    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, pwaAppShell: true });
     expect(flags).not.toBe(config);
   });
 
@@ -126,21 +126,26 @@ describe('checkedFeatureFlags', () => {
     [
       'a missing second switch',
       { serviceNotice: true },
+      'Feature configuration of test does not set passwordWallet to true or false',
+    ],
+    [
+      'a missing third switch',
+      { serviceNotice: true, passwordWallet: true },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
       'a switch that is not true or false',
-      { serviceNotice: 'true', pwaAppShell: true },
+      { serviceNotice: 'true', passwordWallet: true, pwaAppShell: true },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
       'a null switch',
-      { serviceNotice: true, pwaAppShell: null },
+      { serviceNotice: true, passwordWallet: true, pwaAppShell: null },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
       'an unknown switch',
-      { serviceNotice: true, pwaAppShell: true, passkey: true },
+      { serviceNotice: true, passwordWallet: true, pwaAppShell: true, passkey: true },
       'Feature configuration of test has the unknown switch passkey',
     ],
     ['null', null, 'Feature configuration of test is not an object'],
