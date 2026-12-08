@@ -11,8 +11,9 @@
  * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
- * checked against the shown address, blocking the passkey, wallet-api unreachable at login, and a passkey
- * wallet-api never registered.
+ * checked against the shown address, the self-custody text of the welcome step and the voluntary self-check of
+ * the recovery words (M-22), blocking the passkey, wallet-api unreachable at login, and a passkey wallet-api never
+ * registered.
  *
  * What the tests plant: nothing in wallet-api. The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
@@ -297,6 +298,114 @@ test.describe('Passkey wallet with wallet-api', () => {
     const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
     // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
     expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
+  });
+
+  test('the welcome step explains self-custody as plain text with the exit guide link, without an extra step', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have an account?')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Open a new account' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+
+    await expect(page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.')).toBeVisible();
+    await expect(
+      page.getByText('You can find your 12 recovery words at any time under Settings → Security.'),
+    ).toBeVisible();
+    const guide = page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' });
+    await expect(guide).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
+    await expect(guide).toHaveAttribute('target', '_blank');
+    // Informational only: nothing to tick before the wallet is created.
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+
+    await page.getByLabel('Wallet name').fill('E2E welcome wallet');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expectDesk(page);
+  });
+
+  test('the voluntary self-check asks words of the shown phrase, sends nothing and can be left at any time', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E self-check wallet');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+    for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
+      await box.check();
+    }
+    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+    const items = page.getByTestId('passkey-recovery-words').getByRole('listitem');
+    await expect(items).toHaveCount(12, { timeout: 30_000 });
+    const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
+
+    // The check runs on the device only: from here on the page makes no request at all.
+    const requests: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+
+    await page.getByRole('button', { name: 'Check my words' }).click();
+    await expect(page.getByRole('heading', { name: 'Check your words' })).toBeVisible();
+    const check = page.getByTestId('passkey-recovery-check');
+    const feedback = page.getByTestId('passkey-recovery-check-feedback');
+    // The next position (or the end) has replaced the answered one before the loop reads the screen again.
+    const answered = async (legend: string): Promise<void> => {
+      await expect(async () => {
+        if (await check.isVisible()) expect((await check.locator('legend').innerText()).trim()).not.toBe(legend);
+      }).toPass();
+    };
+    await expect(check).toBeVisible();
+    const asked: number[] = [];
+    let wrongTried = false;
+    while (await check.isVisible()) {
+      const legend = (await check.locator('legend').innerText()).trim();
+      const position = Number(/(\d+)/.exec(legend)?.[1]);
+      expect(position).toBeGreaterThanOrEqual(1);
+      expect(position).toBeLessThanOrEqual(12);
+      expect(asked).not.toContain(position);
+      const expected = words[position - 1];
+      const options = (await check.getByRole('button').allInnerTexts()).map((text) => text.trim());
+      expect(options).toContain(expected);
+      // Every option is a word of the same list: nothing on the screen gives the answer away.
+      for (const option of options) expect(words).toContain(option);
+      if (!wrongTried) {
+        wrongTried = true;
+        const wrong = options.find((option) => option !== expected) as string;
+        await check.getByRole('button', { name: wrong, exact: true }).click();
+        await expect(feedback).toHaveText('That is not right. Look at your paper again.');
+        await expect(check.locator('legend')).toHaveText(legend);
+      }
+      asked.push(position);
+      await check.getByRole('button', { name: expected, exact: true }).click();
+      await answered(legend);
+    }
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText(
+      'You found every word, but not all at the first try. Correct those words on your paper.',
+    );
+
+    // Back to the words and a second, clean round ends with the plain confirmation.
+    await page.getByRole('button', { name: 'Show the words again' }).click();
+    await expect(items).toHaveCount(12);
+    await page.getByRole('button', { name: 'Check my words' }).click();
+    await expect(check).toBeVisible();
+    while (await check.isVisible()) {
+      const legend = (await check.locator('legend').innerText()).trim();
+      const position = Number(/(\d+)/.exec(legend)?.[1]);
+      await check.getByRole('button', { name: words[position - 1], exact: true }).click();
+      await answered(legend);
+    }
+    await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText('All words you checked are correct.');
+    expect(requests).toEqual([]);
+
+    // Done closes the sheet without any further step.
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('heading', { name: 'Check your words' })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
   });
 
   test('a blocked passkey ends the wallet session and opens the wallet no more', async ({ page }) => {
