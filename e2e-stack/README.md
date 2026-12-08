@@ -156,7 +156,8 @@ Actions cache, which the E2E images workflow warms on every push to `develop`.
 exactly that commit. Before the app pull request is merged, the pin moves to the merged commit on
 wallet-api's `develop`; a full run of `develop` or `main` (the nightly run, and the run a release needs) and a
 run with `base_ref=main` fail while the pin is not on that branch. A manual run of the Full-stack
-E2E workflow takes `wallet_api_ref` (a branch, tag, commit or `refs/pull/<n>/head`) instead of the pin.
+E2E workflow takes `wallet_api_ref` (a branch, tag, commit or `refs/pull/<n>/head`) instead of the pin, except
+in a run of `develop` or `main` or with `base_ref=main`.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
 every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and

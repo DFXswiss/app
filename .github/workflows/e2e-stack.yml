@@ -405,6 +405,7 @@ jobs:
         env:
           WALLET_API_REF: ${{ inputs.wallet_api_ref }}
           BASE_REF: ${{ github.base_ref || inputs.base_ref }}
+          RUN_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
@@ -413,8 +414,9 @@ jobs:
             exit 1
           fi
           ref="${WALLET_API_REF:-$pinned}"
-          if [ -n "${WALLET_API_REF:-}" ] && [ "${BASE_REF:-}" = 'main' ]; then
-            echo '::error::A release run builds the pinned wallet-api commit; wallet_api_ref is not accepted there.'
+          # The same runs as the pin check below: a run with base_ref main and a full run of develop or main.
+          if [ -n "${WALLET_API_REF:-}" ] && { [ "${BASE_REF:-}" = 'main' ] || [ "$RUN_REF" = 'refs/heads/develop' ] || [ "$RUN_REF" = 'refs/heads/main' ]; }; then
+            echo '::error::A release or nightly run of develop or main builds the pinned wallet-api commit; wallet_api_ref is not accepted there.'
             exit 1
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
