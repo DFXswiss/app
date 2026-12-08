@@ -1147,10 +1147,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
-  hand-off; the unlocked desk, Receive and Send against the real wallet-api are in
-  `e2e-stack/specs/passkey-wallet.spec.ts`. For `/wallet/ultra` it also does not prove the DFX Ultra
-  explanation and setup choice behind the unlock, nor that the route answers 404 with the switch `ultra` off:
-  the stack builds with `loc.json`, where it is on.
+  hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
+  from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. No full-stack
+  case proves that `/wallet/ultra` answers 404 and Settings shows no DFX Ultra entry with the switch `ultra`
+  off: the stack builds with `loc.json`, where it is on.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
