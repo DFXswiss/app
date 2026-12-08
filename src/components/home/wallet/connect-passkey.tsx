@@ -226,8 +226,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }
     // A ceremony that was given up, or a session that opened meanwhile (also one that closed again since), ends this one
     // after every wait: every session that opens invalidates the password step (passwordStepRef).
+    // The direct look at the open session covers a session that opened since and that the effect has not counted yet.
     const step = passwordStepRef.current;
-    const stale = () => abandonedRef.current || passwordStepRef.current !== step;
+    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
     if (FeatureFlags.passwordWallet && result.accountId) {
       const client = createWalletClient();
       // wallet-api with its switch passwordWallet off answers 403 WalletFeatureDisabled (404 before the route
@@ -276,6 +277,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     busyRef.current = true;
     abandonedRef.current = false;
     const step = passwordStepRef.current;
+    const initialSession = getOpenPasskey();
     setPasswordBusy(true);
     setPasswordError(undefined);
     const client = createWalletClient();
@@ -284,8 +286,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         ? client.createPasswordWallet(session, password, remember)
         : client.unlockWithPassword(session, password, remember);
     // A session that opened while the step ran has dropped the step already (the effect on `open`), also when it closed
-    // again before this answer: the answer is then wiped and locked and shows nothing.
-    const stale = () => abandonedRef.current || passwordStepRef.current !== step;
+    // again before this answer: the answer is then wiped and locked and shows nothing. The direct look at the open
+    // session covers one that opened just now and that the effect, which runs after the next render, has not counted.
+    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
     void action
       .then((opened) => {
         if (stale()) {

@@ -1120,6 +1120,58 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     },
   );
 
+  it.each(['answer', 'failure'])(
+    'leaves a session that opened just before the %s alone, before any render',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      const other = unlocked();
+      const late = unlocked();
+      // The other session is in the store before React renders and before the answer's callback runs.
+      await act(async () => {
+        setOpenPasskey(other);
+        if (outcome === 'answer') settle(late);
+        else refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' });
+      });
+      expect(getOpenPasskey()).toBe(other);
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ignores a device unlock that answers after another session opened just before it', async () => {
+    let answer: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    const other = unlocked();
+    const late = unlocked();
+    await act(async () => {
+      setOpenPasskey(other);
+      answer(late);
+    });
+    expect(getOpenPasskey()).toBe(other);
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a seed read that answers after another session opened and closed again', async () => {
     let answer: (value: unknown) => void = () => undefined;
     mockLogin.mockResolvedValue(locked());
