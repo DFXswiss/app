@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true };
+    const config = { serviceNotice: true, walletManagement: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false };
+    const config = { serviceNotice: false, walletManagement: true };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false });
+    expect(flags).toEqual({ serviceNotice: false, walletManagement: true });
     expect(flags).not.toBe(config);
   });
 

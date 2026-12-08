@@ -1,3 +1,4 @@
 {
-  "serviceNotice": true
+  "serviceNotice": true,
+  "walletManagement": false
 }
