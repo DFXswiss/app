@@ -55,11 +55,15 @@ export interface FiatBalanceReader {
   getFiatBalances: () => Promise<FiatBalances>;
 }
 
+// useWalletApi of @dfx.swiss/react reads GET /v1/wallet/fiat with getFiatBalances from the release that brings it. A
+// client without it cannot read the balances at all, so the section stays away, as while wallet-api has them off.
 // An answer without a list of balances is no answer of GET /v1/wallet/fiat; the section then shows it as failed.
-export async function loadFiatBalances(api: FiatBalanceReader): Promise<FiatBalances | 'off'> {
+export async function loadFiatBalances(api: object): Promise<FiatBalances | 'off'> {
+  const reader = (api as Partial<FiatBalanceReader>).getFiatBalances;
+  if (typeof reader !== 'function') return 'off';
   let answer: FiatBalances;
   try {
-    answer = await api.getFiatBalances();
+    answer = await reader.call(api);
   } catch (caught) {
     if ((caught as { code?: unknown } | undefined)?.code === FIAT_BALANCES_DISABLED) return 'off';
     throw caught;

@@ -99,6 +99,21 @@ describe('loadFiatBalances', () => {
     await expect(loadFiatBalances({ getFiatBalances: () => Promise.resolve(answer) })).resolves.toBe(answer);
   });
 
+  it('reads a client without the fiat balance call as off', async () => {
+    await expect(loadFiatBalances({})).resolves.toBe('off');
+  });
+
+  it('calls the client as its own method', async () => {
+    const client = {
+      answer: balances(),
+      getFiatBalances(this: { answer: FiatBalances }) {
+        return Promise.resolve(this.answer);
+      },
+    };
+
+    await expect(loadFiatBalances(client)).resolves.toBe(client.answer);
+  });
+
   it('reads the switched-off code as off', async () => {
     const off = Object.assign(new Error('Not Found'), { statusCode: 404, code: FIAT_BALANCES_DISABLED });
 
