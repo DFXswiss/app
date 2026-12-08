@@ -1,17 +1,18 @@
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
-  bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
-  discoverAccount,
   formatBtc,
   formatSignedBtc,
   HISTORY_TITLES,
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
+import { OUTGOING_TITLES } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import { createWalletClient } from './wallet-client';
 
 export const TX_NOT_FOUND = 'Transaction not found';
 export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
@@ -24,7 +25,21 @@ type View =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'missing'; capped?: boolean }
-  | { status: 'found'; row: PasskeyBitcoinHistoryRow };
+  | { status: 'found'; row: PasskeyBitcoinHistoryRow; sending?: WalletBitcoinOutgoing['status'] };
+
+// A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
+// history; its outbox row in the account answer describes it, with wallet-api's status.
+export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHistoryRow {
+  return {
+    txid: payment.txid,
+    confirmed: false,
+    height: payment.blockHeight,
+    time: null,
+    netAmount: -(payment.amount + payment.fee),
+    fee: payment.fee,
+    direction: 'outgoing',
+  };
+}
 
 // One entry of the passkey Bitcoin history. Everything shown comes from the wallet-api account
 // answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its txid.
@@ -57,17 +72,26 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
         setView({ status: 'missing' });
         return;
       }
-      const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
-      const found = await discoverAccount(session.keys, session.receiveIndex ?? 0, (addresses) =>
-        api.getBitcoinAccount(blockchain, { addresses }),
-      );
+      const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
       if (cancelled) return;
-      // The receive index stays the wallet screen's business; this page only reads the history.
-      const rows: PasskeyBitcoinHistoryRow[] = found.account.history;
+      // The receive index stays the wallet screen's business; this page only reads the history and the payments
+      // wallet-api still sends.
+      const rows: PasskeyBitcoinHistoryRow[] = answer.history;
       const row = rows.find((candidate) => candidate.txid === txid);
+      if (row) {
+        setView({ status: 'found', row });
+        return;
+      }
+      const payment = [
+        ...(answer.unresolvedPayment ? [answer.unresolvedPayment] : []),
+        ...(answer.outgoing ?? []),
+      ].find((candidate) => candidate.txid === txid);
+      if (payment) {
+        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status });
+        return;
+      }
       // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
-      const capped = 'historyComplete' in found.account && found.account.historyComplete === false;
-      setView(row ? { status: 'found', row } : { status: 'missing', capped });
+      setView({ status: 'missing', capped: answer.historyComplete === false });
     })().catch(() => {
       if (!cancelled) setView({ status: 'error' });
     });
@@ -96,7 +120,7 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const title =
     view.status === 'found'
-      ? t(HISTORY_TITLES[view.row.direction])
+      ? t(view.sending ? OUTGOING_TITLES[view.sending] : HISTORY_TITLES[view.row.direction])
       : view.status === 'missing'
         ? t(TX_NOT_FOUND)
         : t('Transaction');
@@ -136,6 +160,7 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
       {view.status === 'found' && (
         <TxFacts
           row={view.row}
+          sending={view.sending}
           network={network}
           locale={locale}
           t={t}
@@ -166,6 +191,7 @@ export function txStatus(row: PasskeyBitcoinHistoryRow, t: Translate): string {
 
 function TxFacts({
   row,
+  sending,
   network,
   locale,
   t,
@@ -174,6 +200,7 @@ function TxFacts({
   onCopy,
 }: {
   row: PasskeyBitcoinHistoryRow;
+  sending?: WalletBitcoinOutgoing['status'];
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
   t: Translate;
@@ -183,7 +210,7 @@ function TxFacts({
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
   const facts: Fact[] = [
-    { label: t('Status'), value: txStatus(row, t), pending: !row.confirmed },
+    { label: t('Status'), value: sending ? t(OUTGOING_TITLES[sending]) : txStatus(row, t), pending: !row.confirmed },
     {
       label: t('Date'),
       value:

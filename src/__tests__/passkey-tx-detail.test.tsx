@@ -5,6 +5,22 @@ const mockUseWalletApi = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: (token?: string) => mockUseWalletApi(token),
 }));
+// BitcoinSend.receiveAccount() posts the wallet's 50 receive addresses to the blockchain of the ring's network.
+const mockChains: Record<string, string> = {
+  mainnet: 'Bitcoin',
+  testnet4: 'BitcoinTestnet4',
+  regtest: 'BitcoinRegtest',
+};
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({
+    bitcoinSend: (session: { bitcoinNetwork: string }) => ({
+      receiveAccount: () =>
+        mockGetAccount(mockChains[session.bitcoinNetwork], {
+          receiveAddresses: Array.from({ length: 50 }, (_, index) => `bc1qaddress${index}`),
+        }),
+    }),
+  }),
+}));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
@@ -76,14 +92,37 @@ const toSelf = {
 };
 
 // `completeness` is merged into the answer; `{}` leaves historyComplete out.
-function answer(history: unknown[], completeness: { historyComplete?: boolean } = { historyComplete: true }) {
-  return (_blockchain: string, body: { addresses: string[] }) =>
+function answer(
+  history: unknown[],
+  completeness: { historyComplete?: boolean } = { historyComplete: true },
+  payments: { unresolvedPayment?: unknown; outgoing?: unknown[] } = {},
+) {
+  return (_blockchain: string, body: { receiveAddresses: string[] }) =>
     Promise.resolve({
       balance: { confirmed: 0, unconfirmed: 0, total: 0 },
-      addresses: body.addresses.map((address) => ({ address, used: false })),
+      addresses: body.receiveAddresses.slice(0, 5).map((address) => ({ address, used: false })),
       history,
       ...completeness,
+      ...payments,
     });
+}
+
+// A payment wallet-api received, as its account answer lists it (outgoing, unresolvedPayment).
+function payment(txid: string, status: string) {
+  return {
+    txid,
+    prepareId: `prep-${txid}`,
+    status,
+    amount: 5000,
+    fee: 141,
+    destination: 'bc1qdestination',
+    createdAt: '2026-12-08T00:00:00.000Z',
+    broadcastAt: null,
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: 0,
+    reason: null,
+  };
 }
 
 function deferred<T>() {
@@ -115,7 +154,6 @@ describe('PasskeyTxDetail', () => {
     mockGetAccount.mockReset();
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
-      getBitcoinAccount: (blockchain: string, body: { addresses: string[] }) => mockGetAccount(blockchain, body),
     }));
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
     mockGetAccount.mockImplementation(answer([incoming, outgoing, toSelf]));
@@ -138,7 +176,7 @@ describe('PasskeyTxDetail', () => {
 
     expect(mockUseWalletApi).toHaveBeenCalledWith('wallet-token');
     expect(mockGetAccount.mock.calls[0][0]).toBe('Bitcoin');
-    expect(mockGetAccount.mock.calls[0][1].addresses).toHaveLength(5);
+    expect(mockGetAccount.mock.calls[0][1].receiveAddresses).toHaveLength(50);
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Received Bitcoin');
     expect(heading).toHaveFocus();
@@ -166,7 +204,7 @@ describe('PasskeyTxDetail', () => {
     await renderDetail('out1');
 
     expect(mockGetAccount.mock.calls[0][0]).toBe('BitcoinRegtest');
-    expect(mockGetAccount.mock.calls[0][1].addresses).toHaveLength(7);
+    expect(mockGetAccount.mock.calls[0][1].receiveAddresses).toHaveLength(50);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
     expect(fact('Status')).toHaveTextContent('Unconfirmed');
     expect(fact('Status')).toHaveClass('text-[#8A5A00]');
@@ -329,5 +367,36 @@ describe('PasskeyTxDetail', () => {
     });
     expect(screen.getByText('Clipboard is not available.')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a payment wallet-api still sends, from its account answer, with wallet-api's status", async () => {
+    mockGetAccount.mockImplementation(
+      answer(
+        [incoming],
+        { historyComplete: true },
+        { unresolvedPayment: payment('q1', 'queued'), outgoing: [payment('q1', 'queued')] },
+      ),
+    );
+    open({ bitcoinNetwork: 'regtest' });
+    await renderDetail('q1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Being sent');
+    expect(fact('Status')).toHaveTextContent('Being sent');
+    expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+    expect(fact('Date')).toHaveTextContent('Not yet in a block');
+    expect(fact('Amount')).toHaveTextContent('-0.00005141 BTC');
+    expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+  });
+
+  it('shows a refused payment of the account answer and a payment listed only as outgoing', async () => {
+    mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', 'rejected')] }));
+    open();
+    const first = await renderDetail('r1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Refused by the Bitcoin network');
+    first.unmount();
+
+    // A wallet-api without the payment fields: the txid is simply not found.
+    mockGetAccount.mockImplementation(answer([]));
+    await renderDetail('r1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
   });
 });

@@ -1,20 +1,12 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
 import {
   bitcoinAddressHint,
-  coveredIndex,
   parseSats,
+  RECEIVE_PENDING,
   receiveAddress as bitcoinReceiveAddress,
   shortMiddle,
   type PasskeyBitcoinNetwork,
@@ -27,12 +19,13 @@ import { useSendPageStep } from './passkey-wallet-page';
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
 
-// Bitcoin uses the device's BIP-84 receive index from discovery, never beyond the last address the
-// account query covers; EVM and Spark have one address each.
-export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex = 0): string {
+// Bitcoin uses the receive index wallet-api answered (checked on this device, see answeredReceiveIndex); before it
+// named one, no address is guessed. EVM and Spark have one address each.
+export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex?: number): string {
   if (family === 'evm') return keys.evm(0).address;
   if (family === 'spark') return keys.sparkIdentity().address;
-  return bitcoinReceiveAddress(keys, coveredIndex(bitcoinIndex));
+  if (bitcoinIndex === undefined) throw new Error(RECEIVE_PENDING);
+  return bitcoinReceiveAddress(keys, bitcoinIndex);
 }
 
 export type FeeChoice = 'fast' | 'normal' | 'slow';
@@ -577,77 +570,77 @@ export function PasskeyReceivePanel({
         </div>
       ) : null}
       <div className="passkey-receive-fit">
-          {address !== undefined ? (
-            <div className="passkey-receive-card" data-testid="passkey-receive-card">
-              <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-                {address !== '' ? <QrBasic data={address} frame={false} /> : null}
-              </div>
-              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
-                {addressGroups(address).map((group, index) => (
-                  <span key={`${index}:${group}`}>{group}</span>
-                ))}
-              </p>
+        {address !== undefined ? (
+          <div className="passkey-receive-card" data-testid="passkey-receive-card">
+            <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+              {address !== '' ? <QrBasic data={address} frame={false} /> : null}
             </div>
-          ) : null}
-          {dfxUnreachable ? (
-            <DangerNotice
-              testId="passkey-receive-dfx"
-              title={translate('screens/home', 'DFX could not be reached')}
-              hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
-            />
-          ) : null}
-          <div
-            className="passkey-receive-tiles justify-center"
-            data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
-          >
-            {address !== undefined ? (
-              <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
-                <svg
-                  viewBox="0 0 24 24"
-                  className={TILE_ICON}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M9 9h10v10H9zM5 15V5h10" />
-                </svg>
-                {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
-              </button>
-            ) : null}
-            {address !== undefined && typeof share === 'function' ? (
-              <button
-                type="button"
-                onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
-                className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
+              {addressGroups(address).map((group, index) => (
+                <span key={`${index}:${group}`}>{group}</span>
+              ))}
+            </p>
+          </div>
+        ) : null}
+        {dfxUnreachable ? (
+          <DangerNotice
+            testId="passkey-receive-dfx"
+            title={translate('screens/home', 'DFX could not be reached')}
+            hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+          />
+        ) : null}
+        <div
+          className="passkey-receive-tiles justify-center"
+          data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
+        >
+          {address !== undefined ? (
+            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  className={TILE_ICON}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
-                </svg>
-                {translate('screens/home', 'Share')}
-              </button>
-            ) : null}
+                <path d="M9 9h10v10H9zM5 15V5h10" />
+              </svg>
+              {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+            </button>
+          ) : null}
+          {address !== undefined && typeof share === 'function' ? (
             <button
               type="button"
-              onClick={() => onBuy?.()}
-              disabled={buyDisabled || address === undefined}
+              onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
               className={`passkey-receive-tile ${RECEIVE_TILE}`}
             >
-              <BankMark />
-              {translate('screens/home', 'Bank purchase')}
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+              </svg>
+              {translate('screens/home', 'Share')}
             </button>
-          </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onBuy?.()}
+            disabled={buyDisabled || address === undefined}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <BankMark />
+            {translate('screens/home', 'Bank purchase')}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -876,7 +869,8 @@ export function PasskeySendPanel({
 
   useEffect(() => {
     if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
-    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
+    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed')
+      reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
   }, [stage]);
 
@@ -914,7 +908,10 @@ export function PasskeySendPanel({
     const fit = (): void => {
       const style = getComputedStyle(input);
       const room =
-        input.clientWidth - paddingPx(style.paddingLeft) - paddingPx(style.paddingRight) - paddingPx(style.borderLeftWidth) -
+        input.clientWidth -
+        paddingPx(style.paddingLeft) -
+        paddingPx(style.paddingRight) -
+        paddingPx(style.borderLeftWidth) -
         paddingPx(style.borderRightWidth);
       if (!(room > 0)) {
         input.style.removeProperty('font-size');
@@ -1002,7 +999,11 @@ export function PasskeySendPanel({
   // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
   async function retrySubmit(retry: ResubmitPayment, failed: SendReview): Promise<void> {
     const generation = ++sendGenerationRef.current;
-    const input: SendInput = { destination: destination.trim(), amount: (sendMax ? 'max' : parseSats(amount)) as string, feeRate };
+    const input: SendInput = {
+      destination: destination.trim(),
+      amount: (sendMax ? 'max' : parseSats(amount)) as string,
+      feeRate,
+    };
     setSendError(undefined);
     setStage('submitting');
     try {
@@ -1232,7 +1233,13 @@ export function PasskeySendPanel({
       >
         <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-            <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
+            <svg
+              viewBox="0 0 24 24"
+              className="passkey-send-done-check h-9 w-9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+            >
               <path d="M5 12l5 5 9-10" />
             </svg>
           </span>
@@ -1257,7 +1264,10 @@ export function PasskeySendPanel({
               [
                 [
                   t('To'),
-                  <span key="to" className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                  <span
+                    key="to"
+                    className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+                  >
                     {shortMiddle(review.destination)}
                   </span>,
                 ],
@@ -1265,7 +1275,10 @@ export function PasskeySendPanel({
                 [
                   t('Transaction'),
                   <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
-                    <span data-testid="passkey-send-txid" className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                    <span
+                      data-testid="passkey-send-txid"
+                      className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+                    >
                       {shortMiddle(result.txid)}
                     </span>
                     <button
@@ -1365,9 +1378,7 @@ export function PasskeySendPanel({
               </p>
             </div>
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
-              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
-                {t('Network fee')}
-              </legend>
+              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
               <div className="passkey-review-speeds grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
                 {FEE_CHOICES.map((choice) => (
                   <button
@@ -1391,7 +1402,9 @@ export function PasskeySendPanel({
                 ))}
               </div>
             </fieldset>
-            {feesFailed ? <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p> : null}
+            {feesFailed ? (
+              <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p>
+            ) : null}
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               {rows.map(([label, value]) => (
                 <div
@@ -1484,7 +1497,9 @@ export function PasskeySendPanel({
             </label>
           )}
           {availableSats !== undefined && availableSats !== '' ? (
-            <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Available {{amount}} sats', { amount: availableSats })}</p>
+            <p className="text-sm leading-[1.43] text-dfxGray-800">
+              {t('Available {{amount}} sats', { amount: availableSats })}
+            </p>
           ) : null}
         </div>
         <button
@@ -1551,7 +1566,11 @@ export function PasskeySendPanel({
               <>
                 <strong className="passkey-camera-text text-base font-semibold">{t(CAMERA_OFF)}</strong>
                 <p className="text-sm leading-[1.43]">{t(CAMERA_OFF_HINT)}</p>
-                <button type="button" className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800" onClick={() => void onScan()}>
+                <button
+                  type="button"
+                  className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
+                  onClick={() => void onScan()}
+                >
                   {t('Allow camera')}
                 </button>
               </>
@@ -1598,20 +1617,20 @@ export function PasskeySendPanel({
           disabled={sellBusy}
           className={`${RECEIVE_TILE} passkey-send-tile`}
         >
-            <svg
-              viewBox="0 0 24 24"
-              className={TILE_ICON}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
-            </svg>
-            {t('Paste')}
-          </button>
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+          </svg>
+          {t('Paste')}
+        </button>
         <button
           ref={enterButtonRef}
           type="button"

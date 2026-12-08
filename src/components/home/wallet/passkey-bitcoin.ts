@@ -29,76 +29,52 @@ export function bitcoinLabel(network: PasskeyBitcoinNetwork): string {
   return LABELS[network];
 }
 
-// Gap limit for the device's own address discovery (BIP-44 style). wallet-api reports `used` per
-// address; the device decides which addresses it asks about.
-export const ADDRESS_GAP = 5;
-// POST /account accepts at most 50 addresses.
+// The receive addresses BitcoinSend.receiveAccount() sends (RECEIVE_ADDRESS_COUNT of the package); wallet-api answers
+// a receive index below it.
 export const MAX_ADDRESSES = 50;
+// wallet-api named no usable receive index yet (an answer without it, or none so far): no address is guessed.
+export const RECEIVE_PENDING = 'The receive address is not known yet. Please try again in a few seconds.';
+// wallet-api named a receive index this device does not accept, or an address it does not derive there.
+export const RECEIVE_MISMATCH = 'This wallet could not be loaded. Please try again.';
 
 // BIP-84 receive chain, account 0. The wallet package derives the address on the ring's network.
 export function receiveAddress(keys: KeyRing, index: number): string {
   return keys.bitcoinAddress(0, index).address;
 }
 
-export function receiveAddresses(keys: KeyRing, count: number): string[] {
-  const size = Math.min(Math.max(count, 1), MAX_ADDRESSES);
-  return Array.from({ length: size }, (_, index) => receiveAddress(keys, index));
+// What the account answer of BitcoinSend.receiveAccount() names about receiving. All three fields are optional in the
+// package type (a wallet-api without the receive scan leaves them out).
+export interface ReceiveAnswer {
+  addresses: { address: string }[];
+  receiveIndex?: number;
+  receiveAddress?: string;
+  receiveAddressReused?: boolean;
 }
 
-// First receive index after the highest used one. Addresses wallet-api did not return count as unused.
-export function nextReceiveIndex(addresses: string[], rows: { address: string; used: boolean }[]): number {
-  const used = new Set(rows.filter((row) => row.used).map((row) => row.address));
-  let next = 0;
-  addresses.forEach((address, index) => {
-    if (used.has(address)) next = index + 1;
-  });
-  return next;
-}
-
-// True while the unused tail after the receive index is shorter than the gap and the request may grow.
-export function needsMoreAddresses(count: number, receiveIndex: number): boolean {
-  return receiveIndex + ADDRESS_GAP > count && count < MAX_ADDRESSES;
-}
-
-export function discoveryCount(receiveIndex: number): number {
-  return Math.min(receiveIndex + ADDRESS_GAP, MAX_ADDRESSES);
-}
-
-// The highest index the account query and POST /prepare cover is MAX_ADDRESSES - 1. The app never
-// shows, nor uses as change, an address beyond it: funds there would be missing from the balance
-// and could not be spent from the app.
-export function coveredIndex(index: number): number {
-  return Math.min(index, MAX_ADDRESSES - 1);
-}
-
-// Asks wallet-api about the receive addresses until the unused tail reaches the gap limit (or the
-// 50-address request limit). Returns the last account answer and the receive index, clamped to the
-// last covered address. `addressLimitReached` is true when that last address is used already, so
-// the shown receive address is a reused one.
-export async function discoverAccount<T extends { addresses: { address: string; used: boolean }[] }>(
-  keys: KeyRing,
-  startIndex: number,
-  load: (addresses: string[]) => Promise<T>,
-): Promise<{ account: T; addresses: string[]; receiveIndex: number; addressLimitReached: boolean }> {
-  let count = discoveryCount(startIndex);
-  for (;;) {
-    const addresses = receiveAddresses(keys, count);
-    const account = await load(addresses);
-    const next = Math.max(nextReceiveIndex(addresses, account.addresses), startIndex);
-    if (!needsMoreAddresses(addresses.length, next)) {
-      return { account, addresses, receiveIndex: coveredIndex(next), addressLimitReached: next >= MAX_ADDRESSES };
-    }
-    count = discoveryCount(next);
+// wallet-api chooses the receive index (its gap-limit scan); the address stays this device's. The index is accepted
+// only as a whole number below MAX_ADDRESSES whose derived address is the one wallet-api names, so a wrong answer can
+// never put a foreign address on the receive screen or into the change. Undefined when wallet-api named no index.
+export function answeredReceiveIndex(keys: KeyRing, answer: ReceiveAnswer): number | undefined {
+  const index = answer.receiveIndex;
+  if (index === undefined) return undefined;
+  if (!Number.isInteger(index) || index < 0 || index >= MAX_ADDRESSES) throw new Error(RECEIVE_MISMATCH);
+  if (answer.receiveAddress !== undefined && answer.receiveAddress !== receiveAddress(keys, index)) {
+    throw new Error(RECEIVE_MISMATCH);
   }
+  return index;
 }
 
-// Own addresses offered to POST /prepare and the change address. The change goes to the unused
-// receive address, which discovery then reports as used and moves past; at the limit it is the
-// same last covered address the receive screen shows.
-export function sendAddresses(keys: KeyRing, receiveIndex: number): { addresses: string[]; changeAddress: string } {
+// Own addresses offered to POST /prepare and the change address: exactly the addresses wallet-api watches (the
+// `addresses` of its answer) and the receive address at the answered index. BitcoinSend still checks every input and
+// the change against this device's keys before anything is signed.
+export function sendAddresses(
+  keys: KeyRing,
+  answer: ReceiveAnswer,
+  receiveIndex: number,
+): { addresses: string[]; changeAddress: string } {
   return {
-    addresses: receiveAddresses(keys, discoveryCount(receiveIndex)),
-    changeAddress: receiveAddress(keys, coveredIndex(receiveIndex)),
+    addresses: answer.addresses.map((row) => row.address).slice(0, MAX_ADDRESSES),
+    changeAddress: receiveAddress(keys, receiveIndex),
   };
 }
 
