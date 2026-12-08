@@ -14,6 +14,7 @@ import stg from './features/stg.json';
 // through FeatureFlags below, never a file directly.
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
+  'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

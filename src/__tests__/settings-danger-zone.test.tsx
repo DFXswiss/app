@@ -142,7 +142,34 @@ jest.mock('src/util/utils', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import SettingsScreen from 'src/screens/settings.screen';
+
+const SHIPPED_OPTIONAL_MAILS = FeatureFlags.optionalMails;
+
+afterEach(() => {
+  FeatureFlags.optionalMails = SHIPPED_OPTIONAL_MAILS;
+});
+
+describe('Settings optional e-mails switch', () => {
+  it('shows the optional e-mails setting above the Danger Zone when the switch is on', () => {
+    FeatureFlags.optionalMails = true;
+    render(<SettingsScreen />);
+
+    const setting = screen.getByTestId('optional-mails-setting');
+    const dangerZone = screen.getByRole('button', { name: 'Danger Zone' });
+    expect(setting.compareDocumentPosition(dangerZone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // the section is the only caller of GET/PUT /v1/mailPreference, so without it the screen makes no such request
+  it('renders no optional e-mails setting when the switch is off', () => {
+    FeatureFlags.optionalMails = false;
+    render(<SettingsScreen />);
+
+    expect(screen.queryByTestId('optional-mails-setting')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Danger Zone' })).toBeInTheDocument();
+  });
+});
 
 describe('Settings Danger Zone', () => {
   it('renders the Danger Zone control and hides delete copy while collapsed', () => {
@@ -152,14 +179,6 @@ describe('Settings Danger Zone', () => {
     expect(screen.getByRole('button', { name: 'Danger Zone' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'Delete account' })).not.toBeInTheDocument();
     expect(screen.queryByText(LEGAL_NOTICE)).not.toBeInTheDocument();
-  });
-
-  it('shows the optional e-mails setting above the Danger Zone', () => {
-    render(<SettingsScreen />);
-
-    const setting = screen.getByTestId('optional-mails-setting');
-    const dangerZone = screen.getByRole('button', { name: 'Danger Zone' });
-    expect(setting.compareDocumentPosition(dangerZone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('toggles the legal notice and Delete account when Danger Zone is clicked', () => {

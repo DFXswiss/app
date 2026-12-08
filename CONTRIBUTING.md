@@ -174,9 +174,11 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for its one switch:
+sets them), and point 5 for its switches:
 the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
-`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
+`src/__tests__/service-notice-banner.test.tsx` tests both positions; the Emails section of `/settings`
+(`optionalMails`) is not rendered when it is off, so nothing calls `/v1/mailPreference`, and
+`src/__tests__/settings-danger-zone.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
 different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
 not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
