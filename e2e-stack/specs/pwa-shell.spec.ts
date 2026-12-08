@@ -140,11 +140,14 @@ test.describe('Installable wallet', () => {
       hasTouch: true,
     });
     try {
+      // The wallet may answer an older iOS of this profile with its notice instead of the login; the viewport is set
+      // when the app starts, whatever screen follows.
       const phonePage = await phone.newPage();
       await isolateFromExternalHosts(phonePage);
-      await installVirtualPasskey(phonePage);
-      await openWallet(phonePage);
-      expect(await viewportContent(phonePage)).toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
+      await phonePage.goto(WALLET_URL, { waitUntil: 'load' });
+      await expect
+        .poll(() => viewportContent(phonePage), { timeout: 20000 })
+        .toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
     } finally {
       await phone.close();
     }
