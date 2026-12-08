@@ -157,6 +157,9 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
 
   return (
     <PasskeyWalletPage title={t('Hardware wallets')} busy={busy} onBack={() => navigate('/wallet')}>
+      <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+        {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
+      </p>
       {!open ? (
         <div className="mt-4 rounded-[16px] bg-dfxGray-300 p-4">
           <p className="text-base leading-[1.5]">{t('Open your wallet first to add a hardware wallet.')}</p>
@@ -165,32 +168,31 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
           </button>
         </div>
       ) : (
-        <>
-          <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
-            {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
+        !backend && (
+          <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 p-4 text-sm leading-[1.43]">
+            {t(HARDWARE_BACKEND_MISSING)}
           </p>
-          {!backend && (
-            <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 p-4 text-sm leading-[1.43]">
-              {t(HARDWARE_BACKEND_MISSING)}
-            </p>
-          )}
-          <ul aria-label={t('Devices')} className="mt-4 flex flex-col gap-2">
-            {support.map((entry) => (
-              <li key={entry.device} className="rounded-[16px] bg-dfxGray-300 p-4" data-hardware-device={entry.device}>
-                <h2 className="text-base font-bold">{DEVICE_NAMES[entry.device]}</h2>
-                {!entry.supported ? (
-                  <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">{t(UNSUPPORTED_TEXT[entry.reason])}</p>
-                ) : (
-                  backend && (
-                    <button
-                      className={`${button} mt-3 w-full bg-dfxBlue-800 text-white`}
-                      disabled={busy}
-                      onClick={() => void connectDevice(entry, open, backend)}
-                    >
-                      {t(TRANSPORT_TEXT[entry.transport])}
-                    </button>
-                  )
-                )}
+        )
+      )}
+      {/* Which device this browser can reach is shown also before the wallet is open; connecting needs it open. */}
+      <ul aria-label={t('Devices')} className="mt-4 flex flex-col gap-2">
+        {support.map((entry) => (
+          <li key={entry.device} className="rounded-[16px] bg-dfxGray-300 p-4" data-hardware-device={entry.device}>
+            <h2 className="text-base font-bold">{DEVICE_NAMES[entry.device]}</h2>
+            {!entry.supported ? (
+              <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">{t(UNSUPPORTED_TEXT[entry.reason])}</p>
+            ) : (
+              open &&
+              backend && (
+                <button
+                  className={`${button} mt-3 w-full bg-dfxBlue-800 text-white`}
+                  disabled={busy}
+                  onClick={() => void connectDevice(entry, open, backend)}
+                >
+                  {t(TRANSPORT_TEXT[entry.transport])}
+                </button>
+              )
+            )}
                 {connect.step === 'connecting' && connect.device === entry.device && (
                   <p role="status" className="mt-3 text-sm leading-[1.43]">
                     {connect.pairingCode
@@ -205,9 +207,11 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
                     {t(connect.message)}
                   </p>
                 )}
-              </li>
-            ))}
-          </ul>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <>
           {loadFailed && (
             <p role="alert" className="mt-4 text-sm leading-[1.43] text-dfxRed-100">
               {t('Your hardware wallet accounts could not be loaded. Try again later.')}

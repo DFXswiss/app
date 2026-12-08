@@ -16,6 +16,6 @@ describe('HardwareWalletScreen', () => {
     render(<HardwareWalletScreen />);
 
     expect(screen.getByText('hardware page')).toBeInTheDocument();
-    expect(mockLayoutOptions).toHaveBeenCalledWith({ hasPageHeading: true });
+    expect(mockLayoutOptions).toHaveBeenCalledWith({ hasPageHeading: true, noHeader: true });
   });
 });
