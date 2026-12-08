@@ -8,8 +8,11 @@ import { formatMoney } from './passkey-price';
 
 export type FiatBalanceCurrency = 'EUR' | 'CHF';
 
+// The currencies of the balances, in the order wallet-api sends them.
+export const FIAT_CURRENCIES: FiatBalanceCurrency[] = ['EUR', 'CHF'];
+
 // ok: synced; stale: the last sync is older than its limit; notLinked: no DFX account is linked yet; notSynced: the
-// account is linked and the first sync has not finished.
+// account is linked and the first sync has not finished. notLinked and notSynced come without balances.
 export type FiatBalanceState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
 
 export interface FiatBalance {
@@ -18,13 +21,13 @@ export interface FiatBalance {
   reserved: string;
   pending: string;
   total: string;
-  state: FiatBalanceState;
-  syncedAt?: string;
+  state: 'ok' | 'stale';
+  syncedAt: string;
 }
 
 export interface FiatBalances {
   state: FiatBalanceState;
-  syncedAt?: string;
+  syncedAt: string | null;
   balances: FiatBalance[];
 }
 
@@ -81,6 +84,13 @@ export function fiatOrderPath(action: FiatAction, currency: FiatBalanceCurrency)
   return `/fiat-balance?action=${action}&currency=${currency}`;
 }
 
+// One row per currency. notLinked and notSynced come without balances; the row then shows no amounts, but keeps its
+// actions, because the first action links the DFX account.
+function rowsOf(balances: FiatBalances): { currency: FiatBalanceCurrency; balance?: FiatBalance }[] {
+  if (balances.balances.length > 0) return balances.balances.map((balance) => ({ currency: balance.currency, balance }));
+  return FIAT_CURRENCIES.map((currency) => ({ currency }));
+}
+
 interface PasskeyFiatBalancesProps {
   balances: ShownFiatBalances;
   busy?: boolean;
@@ -116,34 +126,34 @@ export default function PasskeyFiatBalances({
           </p>
         )}
         <ul>
-          {balances.balances.map((balance) => (
-            <li
-              key={balance.currency}
-              aria-label={balance.currency}
-              className="border-b border-dfxGray-400 px-4 py-3 last:border-b-0"
-            >
+          {rowsOf(balances).map(({ currency, balance }) => (
+            <li key={currency} aria-label={currency} className="border-b border-dfxGray-400 px-4 py-3 last:border-b-0">
               <div className="flex items-baseline justify-between gap-2">
-                <b className="font-semibold">{balance.currency}</b>
-                <span className="text-[20px] font-bold" data-testid={`passkey-fiat-available-${balance.currency}`}>
-                  {formatMoney(Number(balance.available), balance.currency, locale)}
-                </span>
+                <b className="font-semibold">{currency}</b>
+                {balance && (
+                  <span className="text-[20px] font-bold" data-testid={`passkey-fiat-available-${currency}`}>
+                    {formatMoney(Number(balance.available), currency, locale)}
+                  </span>
+                )}
               </div>
-              <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-2 text-sm leading-[1.43] text-dfxBlue-400">
-                <dt>{t('Available')}</dt>
-                <dd className="text-right">{formatMoney(Number(balance.available), balance.currency, locale)}</dd>
-                <dt>{t('Reserved')}</dt>
-                <dd className="text-right">{formatMoney(Number(balance.reserved), balance.currency, locale)}</dd>
-                <dt>{t('Pending')}</dt>
-                <dd className="text-right">{formatMoney(Number(balance.pending), balance.currency, locale)}</dd>
-              </dl>
+              {balance && (
+                <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-2 text-sm leading-[1.43] text-dfxBlue-400">
+                  <dt>{t('Available')}</dt>
+                  <dd className="text-right">{formatMoney(Number(balance.available), currency, locale)}</dd>
+                  <dt>{t('Reserved')}</dt>
+                  <dd className="text-right">{formatMoney(Number(balance.reserved), currency, locale)}</dd>
+                  <dt>{t('Pending')}</dt>
+                  <dd className="text-right">{formatMoney(Number(balance.pending), currency, locale)}</dd>
+                </dl>
+              )}
               <div className="mt-3 grid grid-cols-4 gap-2">
                 {FIAT_ACTIONS.map((action) => (
                   <button
                     key={action}
                     disabled={busy}
-                    aria-label={`${t(ACTION_LABELS[action])} ${balance.currency}`}
+                    aria-label={`${t(ACTION_LABELS[action])} ${currency}`}
                     className="min-h-[44px] rounded-[12px] bg-white px-1 text-sm font-medium text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:text-dfxGray-700"
-                    onClick={() => onAction(action, balance.currency)}
+                    onClick={() => onAction(action, currency)}
                   >
                     {t(ACTION_LABELS[action])}
                   </button>

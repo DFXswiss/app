@@ -2782,11 +2782,29 @@ describe('PasskeyDesk', () => {
   });
 
   describe('fiat balances', () => {
+    const syncedAt = '2026-12-08T08:00:00.000Z';
     const fiat = {
       state: 'ok',
+      syncedAt,
       balances: [
-        { currency: 'EUR', available: '50.00', reserved: '10.00', pending: '0.00', total: '60.00', state: 'ok' },
-        { currency: 'CHF', available: '0.00', reserved: '0.00', pending: '5.00', total: '0.00', state: 'ok' },
+        {
+          currency: 'EUR',
+          available: '50.00',
+          reserved: '10.00',
+          pending: '0.00',
+          total: '60.00',
+          state: 'ok',
+          syncedAt,
+        },
+        {
+          currency: 'CHF',
+          available: '0.00',
+          reserved: '0.00',
+          pending: '5.00',
+          total: '0.00',
+          state: 'ok',
+          syncedAt,
+        },
       ],
     };
 

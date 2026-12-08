@@ -13,13 +13,33 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
+const SYNCED_AT = '2026-12-08T08:00:00.000Z';
+
+// GET /v1/wallet/fiat as wallet-api#98 answers it: notLinked and notSynced come with syncedAt null and no balances.
 function balances(state: FiatBalances['state'] = 'ok'): FiatBalances {
+  if (state === 'notLinked' || state === 'notSynced') return { state, syncedAt: null, balances: [] };
   return {
     state,
-    syncedAt: '2026-12-08T08:00:00.000Z',
+    syncedAt: SYNCED_AT,
     balances: [
-      { currency: 'EUR', available: '1234.50', reserved: '100.00', pending: '20.25', total: '1334.50', state },
-      { currency: 'CHF', available: '0.00', reserved: '0.00', pending: '0.00', total: '0.00', state },
+      {
+        currency: 'EUR',
+        available: '1234.50',
+        reserved: '100.00',
+        pending: '20.25',
+        total: '1334.50',
+        state,
+        syncedAt: SYNCED_AT,
+      },
+      {
+        currency: 'CHF',
+        available: '0.00',
+        reserved: '0.00',
+        pending: '0.00',
+        total: '0.00',
+        state,
+        syncedAt: SYNCED_AT,
+      },
     ],
   };
 }
@@ -71,6 +91,23 @@ describe('PasskeyFiatBalances', () => {
 
     expect(screen.getByTestId('passkey-fiat-state')).toHaveTextContent(text);
   });
+
+  it.each(['notLinked', 'notSynced'] as const)(
+    'offers every action of EUR and CHF without amounts while the state is %s',
+    (state) => {
+      const onAction = jest.fn();
+      render(<PasskeyFiatBalances balances={balances(state)} onAction={onAction} />);
+
+      const rows = screen.getAllByRole('listitem');
+      expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['EUR', 'CHF']);
+      expect(screen.queryByTestId('passkey-fiat-available-EUR')).not.toBeInTheDocument();
+      expect(screen.queryByText('Available')).not.toBeInTheDocument();
+      expect(within(rows[1]).getAllByRole('button')).toHaveLength(4);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Deposit CHF' }));
+      expect(onAction).toHaveBeenCalledWith('deposit', 'CHF');
+    },
+  );
 
   it('shows a loading line before wallet-api answers', () => {
     render(<PasskeyFiatBalances balances={undefined} onAction={jest.fn()} />);

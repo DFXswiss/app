@@ -417,29 +417,31 @@ test.describe('Passkey transaction page', () => {
 type FiatState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
 
 // GET /v1/wallet/fiat as wallet-api answers it (amounts as decimal strings with two places). The fixture shows a
-// reservation in EUR and pending sale proceeds in CHF; a balance that is not linked or not synced yet is empty.
+// reservation in EUR and pending sale proceeds in CHF; notLinked and notSynced come with syncedAt null and no balances.
 function fiatBalances(state: FiatState): Record<string, unknown> {
-  const empty = state === 'notLinked' || state === 'notSynced';
-  const amount = (value: string) => (empty ? '0.00' : value);
+  if (state === 'notLinked' || state === 'notSynced') return { state, syncedAt: null, balances: [] };
+  const syncedAt = '2026-12-08T08:00:00.000Z';
   return {
     state,
-    syncedAt: '2026-12-08T08:00:00.000Z',
+    syncedAt,
     balances: [
       {
         currency: 'EUR',
-        available: amount('1250.00'),
-        reserved: amount('200.00'),
+        available: '1250.00',
+        reserved: '200.00',
         pending: '0.00',
-        total: amount('1450.00'),
+        total: '1450.00',
         state,
+        syncedAt,
       },
       {
         currency: 'CHF',
-        available: amount('80.50'),
+        available: '80.50',
         reserved: '0.00',
-        pending: amount('120.00'),
-        total: amount('80.50'),
+        pending: '120.00',
+        total: '80.50',
         state,
+        syncedAt,
       },
     ],
   };
