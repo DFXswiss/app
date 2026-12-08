@@ -1049,6 +1049,40 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     },
   );
 
+  it.each(['answer', 'failure'])(
+    'drops the password step when another session opened before its %s came in',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      const other = unlocked();
+      act(() => setOpenPasskey(other));
+      const late = unlocked();
+      await act(async () =>
+        outcome === 'answer'
+          ? settle(late)
+          : refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+      );
+      expect(getOpenPasskey()).toBe(other);
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      // "Use another passkey" brings the start screen, not the old account's password step.
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
   it('keeps the old messages for a rate limit and a refused registration while the switch is off', async () => {
     FeatureFlags.passwordWallet = false;
     mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'ChallengeRateLimited' });
@@ -1073,7 +1107,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
   });
 
   it.each(['wallet-seed-exists', 'WalletSeedExists'])(
-    'switches to the unlock step when another device stored the seed meanwhile (%s)',
+    'switches to the unlock step when the seed is stored already (%s)',
     async (code) => {
       await loginLocked(null);
       mockCreatePasswordWallet.mockRejectedValueOnce({ code });
@@ -1203,7 +1237,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     },
   );
 
-  it('keeps the choice of the checkbox and says why when another device set the password meanwhile', async () => {
+  it('keeps the choice of the checkbox and says why when the seed is stored already', async () => {
     await loginLocked(null);
     fireEvent.click(screen.getByLabelText(REMEMBER));
     mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });

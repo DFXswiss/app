@@ -266,11 +266,20 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       mode === 'set'
         ? client.createPasswordWallet(session, password, remember)
         : client.unlockWithPassword(session, password, remember);
+    // Another session opened while the step ran: this step's account is no longer the one to open, so the step and its
+    // locked session go, and "Use another passkey" later brings the start screen, not this step.
+    const replaced = () => getOpenPasskey() !== initialSession;
+    const dropStep = () => {
+      lockedSessionRef.current = undefined;
+      setPasswordNotice(undefined);
+      setView('idle');
+    };
     void action
       .then((opened) => {
-        if (abandonedRef.current || getOpenPasskey() !== initialSession) {
+        if (abandonedRef.current || replaced()) {
           opened.keys?.wipe();
           opened.password?.lock();
+          if (!abandonedRef.current) dropStep();
           return;
         }
         lockedSessionRef.current = undefined;
@@ -280,6 +289,10 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       .catch((caught: unknown) => {
         // Unmount marks the step abandoned as well (layout cleanup).
         if (abandonedRef.current) return;
+        if (replaced()) {
+          dropStep();
+          return;
+        }
         // The seed is stored already: another device set it meanwhile, or an earlier try of this device stored it and
         // its answer or the address registration after it failed. The account now opens with that password; the notice
         // says so without guessing which case it was. The package names it before it sends (`wallet-seed-exists`);
