@@ -176,7 +176,7 @@ export async function expectDfxAuthenticated(page: Page): Promise<void> {
   await page.waitForFunction(() => Boolean(window.localStorage.getItem('dfx.authenticationToken')), undefined, {
     timeout: 30000,
   });
-  await expect(page.locator('text=Login to DFX').first()).not.toBeVisible();
+  await expect(page.locator('text=Log in to DFX').first()).not.toBeVisible();
 }
 
 /**
@@ -381,7 +381,7 @@ async function enableTestNetworks(page: Page): Promise<void> {
  */
 export async function connectWallet(page: Page, metamask: MetaMask): Promise<void> {
   // Check if we're on the login page
-  const loginPageVisible = await page.locator('text=Login to DFX').isVisible({ timeout: 3000 }).catch(() => false);
+  const loginPageVisible = await page.locator('text=Log in to DFX').isVisible({ timeout: 3000 }).catch(() => false);
 
   if (loginPageVisible) {
     console.log('On login page, clicking CRYPTO WALLET card...');

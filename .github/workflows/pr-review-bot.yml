@@ -23,13 +23,18 @@ concurrency:
   group: review-pr-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
   cancel-in-progress: true
 
+# Least privilege by default. The job needs pull-requests: write only to post its comment; a
+# pull request from a fork gets a read-only token anyway and skips that step. No secrets are used.
 permissions:
-  pull-requests: write
   contents: read
 
 jobs:
   review:
     runs-on: ubuntu-latest
+    timeout-minutes: 9
+    permissions:
+      contents: read
+      pull-requests: write
     env:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
       BASE_REF: ${{ github.base_ref || inputs.base_ref }}

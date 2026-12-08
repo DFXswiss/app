@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './visual/fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 import {
   DESK_CHALLENGE,
@@ -19,6 +19,10 @@ import {
   stubPasskeyPlatform,
   waitForPlatform,
 } from './helpers/passkey-spec';
+
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
 
@@ -65,7 +69,7 @@ test.describe('Passkey login', () => {
     const originalViewport = page.viewportSize();
     if (originalViewport === null) throw new Error('passkey visual test requires a viewport');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'Login to DFX Services', exact: true })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeInViewport();
     await expect(page.locator('.dfx-wallet-auth-content')).toBeInViewport();
     await page.setViewportSize(originalViewport);
     await page
@@ -80,7 +84,7 @@ test.describe('Passkey login', () => {
     await installLoginRoutes(page);
     await installRegisterErrorRoutes(page);
     await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await waitForPlatform(page);
     await registerThroughGuidance(page);
@@ -96,7 +100,7 @@ test.describe('Passkey login', () => {
     await installLoginRoutes(page);
     await installRegisterErrorRoutes(page);
     await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await waitForPlatform(page);
     await registerThroughGuidance(page);
@@ -157,7 +161,8 @@ test.describe('Passkey login', () => {
 
   test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {
     await openDesk(page, 'unlocked', true);
-    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
@@ -190,7 +195,8 @@ test.describe('Passkey login', () => {
   test('shows the account choice and the welcome step on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDesk(page, 'unlocked', true);
-    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have an account?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
@@ -207,7 +213,8 @@ test.describe('Passkey login', () => {
   test('shows the create screen while the new passkey is being saved', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openDesk(page, 'unlocked', true);
-    await page.clock.setFixedTime(new Date(2026, 10, 28, 9, 5));
+    // 09:05 in the browser's time zone (Europe/Zurich, UTC+1 in November), whatever the runner's zone is.
+    await page.clock.setFixedTime(new Date('2026-11-28T08:05:00Z'));
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await page.getByRole('button', { name: 'Open a new account' }).click();
@@ -269,7 +276,7 @@ test.describe('Passkey login', () => {
       return fulfillJson(route, []);
     });
     await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await page.waitForFunction(
       () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,

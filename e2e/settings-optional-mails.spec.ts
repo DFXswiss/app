@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: optional e-mails on the settings screen
@@ -100,7 +100,7 @@ async function installRoutes(
   });
 }
 
-const shot = { fullPage: true, maxDiffPixels: 5000 };
+const shot = { fullPage: true };
 
 // the PUT the click starts, so the screenshot is taken after the screen received its answer
 function putAnswered(page: Page): Promise<unknown> {
@@ -189,7 +189,7 @@ test.describe('Settings optional e-mails - Visual Regression Tests', () => {
 
     await checkbox.click();
     await page.getByTestId('optional-mails-saving').waitFor();
-    await expect(page).toHaveScreenshot('settings-optional-mails-05-saving.png', { ...shot, animations: 'disabled' });
+    await expect(page).toHaveScreenshot('settings-optional-mails-05-saving.png', shot);
 
     // lets the held answer go, so the page does not end with an open request
     release();
