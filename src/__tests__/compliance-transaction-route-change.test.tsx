@@ -310,6 +310,44 @@ describe('TransactionsTable route change after a failed list reload', () => {
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
+  it('does not mark a row stale when a newer list is shown before its own detail reload ends', async () => {
+    const otherTx = { ...pendingTx, id: 502, uid: 'T-ROUTE-OTHER', buyCryptoId: 602 };
+    const refreshA = deferred();
+    mockStopTransaction.mockResolvedValue(undefined);
+    mockGetTransactionByUid
+      .mockResolvedValueOnce(detail('Processing'))
+      .mockReturnValueOnce(refreshA.promise)
+      .mockResolvedValueOnce({ uid: otherTx.uid, state: 'Stopped' } as unknown as Transaction)
+      .mockResolvedValueOnce({ uid: otherTx.uid, state: 'Processing' } as unknown as Transaction);
+    const reload = jest
+      .fn<Promise<boolean>, [SetRows]>()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(async (setRows) => {
+        setRows([{ ...pendingTx }, { ...otherTx }]);
+        return true;
+      });
+    renderTable({ rows: [pendingTx, otherTx], reload });
+
+    // Stop A: its list reload fails at once, its detail reload stays pending.
+    await click(screen.getByText(pendingTx.uid));
+    await confirmStopOfOpenRow();
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+    // Resume B: its list reload shows a newer list.
+    await click(screen.getByText(otherTx.uid));
+    await click(await screen.findByRole('button', { name: 'Resume' }));
+    const resumeButtons = screen.getAllByRole('button', { name: 'Resume' });
+    await click(resumeButtons[resumeButtons.length - 1]);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+
+    // A's detail reload ends last: the newer list stands, so A follows it.
+    await click(screen.getByText(pendingTx.uid));
+    await act(async () => {
+      refreshA.resolve(detail('Processing'));
+    });
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
+  });
+
   it('keeps the dialog locked with the reload failure after a refusal whose list reload failed', async () => {
     mockChangeBuyCryptoRoute.mockRejectedValue(new Error('Cannot update route: route is not active'));
     renderTable({ reload: () => Promise.resolve(false) });

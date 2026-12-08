@@ -385,32 +385,29 @@ describe('ComplianceUserScreen', () => {
     },
   );
 
-  it.each(['a successful route change', 'a stop', 'a refused route change'])(
-    'reports a failed dossier reload after %s, keeps the dossier and clears the failure with the next shown reload',
-    async () => {
-      await renderDossier();
-      mockGetUserData.mockReset();
-      mockGetUserData
-        .mockRejectedValueOnce(new Error('Dossier reload failed'))
-        .mockResolvedValueOnce(dossier({ users: [{}, {}] }));
+  it('resolves the transactions reload callback with false for a failed reload, keeping the dossier with the failure, and with true for the next shown reload', async () => {
+    await renderDossier();
+    mockGetUserData.mockReset();
+    mockGetUserData
+      .mockRejectedValueOnce(new Error('Dossier reload failed'))
+      .mockResolvedValueOnce(dossier({ users: [{}, {}] }));
 
-      let failedReload: boolean | undefined;
-      await act(async () => {
-        failedReload = await mockTransactionsTableProps.onStatusChanged();
-      });
-      expect(failedReload).toBe(false);
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed: Dossier reload failed');
-      expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+    let failedReload: boolean | undefined;
+    await act(async () => {
+      failedReload = await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(failedReload).toBe(false);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed: Dossier reload failed');
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
 
-      let nextReload: boolean | undefined;
-      await act(async () => {
-        nextReload = await mockTransactionsTableProps.onStatusChanged();
-      });
-      expect(nextReload).toBe(true);
-      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
-    },
-  );
+    let nextReload: boolean | undefined;
+    await act(async () => {
+      nextReload = await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(nextReload).toBe(true);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+  });
 
   it('ignores a late transaction reload of the previous customer while the next one loads', async () => {
     const { rerender } = await renderDossier();

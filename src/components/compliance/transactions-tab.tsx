@@ -145,10 +145,13 @@ export function TransactionsTable({
   }
 
   // After a stop, resume, refund or route change, also a refused one: the API may know a newer status than this screen.
-  // Settles once both the list and the detail have reloaded; a row whose list reload failed is marked stale.
+  // Settles once both the list and the detail have reloaded. A row whose list reload failed is marked stale as soon as
+  // that list reload settles, so a newer list shown afterwards clears the mark, whenever the detail reload ends.
   async function reloadAfterStatusCall(tx?: TransactionInfo): Promise<void> {
-    const [listShown] = await Promise.all([onStatusChanged?.(), tx && refreshTxDetail(tx.uid)]);
-    if (tx && listShown === false) setStaleTxIds((prev) => new Set(prev).add(tx.id));
+    const list = Promise.resolve(onStatusChanged?.()).then((listShown) => {
+      if (tx && listShown === false) setStaleTxIds((prev) => new Set(prev).add(tx.id));
+    });
+    await Promise.all([list, tx && refreshTxDetail(tx.uid)]);
   }
 
   async function confirmStop(txId: number): Promise<void> {
