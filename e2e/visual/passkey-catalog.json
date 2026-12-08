@@ -667,12 +667,6 @@
       "description": "Amount without a value (desktop)"
     },
     {
-      "id": "desk-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (desktop)"
-    },
-    {
       "id": "desk-send-bank-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-error",
@@ -706,7 +700,7 @@
       "id": "desk-send-error",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-error",
-      "description": "The payment could not be prepared (desktop)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (desktop)"
     },
     {
       "id": "desk-send-manual",
@@ -784,7 +778,7 @@
       "id": "phone-insufficient-funds",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
-      "description": "That is more than you have (phone)"
+      "description": "wallet-api refuses the amount: its message on the prepare-error notice (phone)"
     },
     {
       "id": "phone-receive-bank-error",
@@ -851,12 +845,6 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-h667",
       "description": "Amount, 667 px high (phone)"
-    },
-    {
-      "id": "phone-send-amount-zero",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-zero",
-      "description": "Amount 0: enter an amount above 0 sats (phone)"
     },
     {
       "id": "phone-send-bank-error",

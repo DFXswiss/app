@@ -534,7 +534,15 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
     };
     const historyWindow = window as HistoryWindow;
     historyWindow.__dfxHandbookPasskeySend = async (input, confirm) => {
-      if (next === 'insufficient') throw new Error('Insufficient funds');
+      if (next === 'insufficient') {
+        // wallet-api's InsufficientFunds as @dfx.swiss/core hands it over: the code and its catalog fields.
+        throw Object.assign(new Error('InsufficientFunds'), {
+          statusCode: 422,
+          code: 'InsufficientFunds',
+          userMessage: 'Your balance is not enough for this amount and the network fee.',
+          retryable: false,
+        });
+      }
       if (next === 'prepare-error') {
         throw new Error('The network fee rate of this payment is above the current fast rate.');
       }

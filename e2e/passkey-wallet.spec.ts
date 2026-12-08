@@ -442,7 +442,6 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByText('bcrt1qw508…7kygt080', { exact: true })).toBeVisible();
       await expect(amount.getByLabel('Amount (sats)')).toHaveValue('');
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-      await expect(amount.getByText('Enter an amount above 0 sats.')).toHaveCount(0);
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
@@ -483,21 +482,6 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-21'), amount);
     });
 
-    test(`shows a zero send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await openCameraFixture(page);
-      await registerUnlockedDesk(page);
-      await openSend(page);
-      const amount = await openSendAmount(page);
-      const input = amount.getByLabel('Amount (sats)');
-      await input.fill('0');
-      await expect(amount.getByRole('alert')).toHaveText('Enter an amount above 0 sats.');
-      await expect(input).toHaveAttribute('aria-invalid', 'true');
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-      await input.blur();
-      await shootFitted(page, sendShot(viewport.tag, 'send-amount-zero'), amount);
-    });
-
     test(`shows send everything at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -511,25 +495,22 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-all'), amount);
     });
 
-    test(`shows insufficient funds on the send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    test(`shows wallet-api's refusal of a too large amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await installHandbookSend(page, 'insufficient');
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      const input = amount.getByLabel('Amount (sats)');
-      await input.fill('900000');
+      await amount.getByLabel('Amount (sats)').fill('900000');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-      const notice = amount.getByTestId('passkey-send-amount-over');
-      await expect(notice).toContainText('That is more than you have.');
-      await expect(notice).toContainText('Enter a smaller amount, or use Send everything.');
-      await expect(notice).not.toContainText('Insufficient funds');
-      await expect(input).toHaveValue('900000');
-      await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
-      await input.blur();
+      const review = page.getByTestId('passkey-send-review');
+      const notice = review.getByTestId('passkey-send-review-error');
+      await expect(notice).toContainText('The payment could not be prepared');
+      await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
+      await expect(notice).not.toContainText('InsufficientFunds');
       const name = viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
-      await shootFitted(page, name, amount);
+      await shootFitted(page, name, review);
     });
   }
 

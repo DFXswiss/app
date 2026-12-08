@@ -214,8 +214,9 @@ Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
 
 **Send everything** ist eine einfache Schaltfläche. Sie setzt den Modus und zeigt **The network fee is taken
 from the amount.** statt einer Zahl, in einem Kasten von der Grösse des Betragsfelds und auf höchstens zwei
-Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl über 0
-ist oder alles gesendet wird. Eine 0 zeigt **Enter an amount above 0 sats.**
+Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl ist
+oder alles gesendet wird. Ob ein Betrag bezahlt werden kann (0, Staub, mehr als das Guthaben), entscheidet
+wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api.
 
 ![Leere Betragsseite am Desktop mit Available und deaktiviertem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-empty-chromium-darwin.png)
 
@@ -233,21 +234,19 @@ ist oder alles gesendet wird. Eine 0 zeigt **Enter an amount above 0 sats.**
 
 ![Betragsfeld auf dem Telefon mit 21 Ziffern](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-darwin.png)
 
-![Betragsseite am Desktop mit dem Hinweis Enter an amount above 0 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-zero-chromium-darwin.png)
-
-![Betragsseite auf dem Telefon mit dem Hinweis Enter an amount above 0 sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-zero-chromium-darwin.png)
-
 ![Betragsseite am Desktop mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-darwin.png)
 
 ![Betragsseite auf dem Telefon mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-darwin.png)
 
-Reicht das Guthaben nicht, bleibt die Betragsseite stehen. Sie zeigt **That is more than you have.** mit
-**Enter a smaller amount, or use Send everything.** Der eingegebene Betrag bleibt im Feld. Eine Prüfung gegen
-das Guthaben im Client und eine Höchstzahl gibt es nicht.
+Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
+payment** den Hinweis **The payment could not be prepared** mit dem Satz von wallet-api (`userMessage`), etwa
+**Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text. **Back**
+führt zum Betrag zurück, der eingegebene Betrag bleibt im Feld. Eine Prüfung gegen das Guthaben im Client und eine
+Höchstzahl gibt es nicht.
 
-![Desktop-Betrag mit That is more than you have](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
+![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
 
-![Telefon-Betrag mit That is more than you have](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
+![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
 
 ### Zahlung prüfen
 
