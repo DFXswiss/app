@@ -1,6 +1,6 @@
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { CHART_HEIGHT, CHART_WIDTH, PERIOD_LABELS, WALLET_PERIODS, chartPaths, type WalletPeriod } from './passkey-chart';
-import { formatSyncedAt, historyValues, type PortfolioHistory } from './passkey-portfolio';
+import { CHART_HEIGHT, CHART_WIDTH, PERIOD_LABELS, WALLET_PERIODS, type WalletPeriod } from './passkey-chart';
+import { formatSyncedAt, historyPaths, historyValues, type PortfolioHistory } from './passkey-portfolio';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
 interface PasskeyPortfolioChartProps {
@@ -29,7 +29,7 @@ export default function PasskeyPortfolioChart({
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const periodLabel = (value: WalletPeriod) => (value === 'all' ? t('All') : PERIOD_LABELS[value]);
   const values = history ? historyValues(history) : [];
-  const paths = chartPaths(values);
+  const paths = history && historyPaths(history.points);
   const box = 'relative h-24 w-full';
 
   let header: JSX.Element;

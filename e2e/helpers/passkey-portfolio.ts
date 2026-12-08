@@ -26,34 +26,28 @@ const BTC = {
   sortOrder: 1,
 };
 
+// Entries of the registry of wallet-api#89: BTC on Bitcoin Testnet4 and ETH on Ethereum (stored there, shown
+// when its family is on), in the order wallet-api sorts them for display.
+const TESTNET4_BTC = { ...BTC, id: 'BitcoinTestnet4:BTC', network: 'BitcoinTestnet4', sortOrder: 2 };
+
 const ETH = {
   ...BTC,
-  id: 'Sepolia:ETH',
-  network: 'Sepolia',
+  id: 'Ethereum:ETH',
+  network: 'Ethereum',
   family: 'evm',
   symbol: 'ETH',
   name: 'Ether',
   decimals: 18,
-  sortOrder: 2,
-};
-
-const USDT = {
-  ...ETH,
-  id: 'Sepolia:USDT',
-  symbol: 'USDT',
-  name: 'Tether USD',
-  decimals: 6,
-  type: 'token',
-  contractAddress: '0x0000000000000000000000000000000000000001',
   sortOrder: 3,
 };
 
 export const PORTFOLIO_REGISTRY = {
   networks: [
     { id: 'BitcoinRegtest', name: 'Bitcoin Regtest', family: 'bitcoin', testnet: true },
-    { id: 'Sepolia', name: 'Sepolia', family: 'evm', testnet: true },
+    { id: 'BitcoinTestnet4', name: 'Bitcoin Testnet4', family: 'bitcoin', testnet: true },
+    { id: 'Ethereum', name: 'Ethereum', family: 'evm', testnet: false },
   ],
-  assets: [BTC, ETH, USDT],
+  assets: [BTC, TESTNET4_BTC, ETH],
   updatedAt: '2026-11-28T00:00:00.000Z',
 };
 
@@ -94,10 +88,10 @@ export function portfolioAnswer(url: URL, fixture: PortfolioFixture): Record<str
       total: fiat + 2 * fiat + 50,
       assets: [
         holding(BTC.id, '150000', fiat, 'synced'),
+        holding(TESTNET4_BTC.id, '50000', 50, 'synced'),
         holding(ETH.id, '250000000000000000', 2 * fiat, 'synced'),
-        holding(USDT.id, '50000000', 50, 'synced'),
         // A custom token: the registry does not list it, so the asset list leaves it out.
-        holding('Sepolia:CUSTOM', '1', 0, 'synced'),
+        holding('Ethereum:CUSTOM', '1', 0, 'synced'),
       ],
     };
   }

@@ -224,7 +224,7 @@ test.describe('Passkey wallet home states', () => {
     await openWallet(page, { portfolio: 'assets' });
     await expect(page.getByTestId('passkey-asset-row')).toHaveCount(3);
     await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
-    await expect(page.getByText('50 USDT', { exact: true })).toBeVisible();
+    await expect(page.getByText('0.0005 BTC', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-assets.png');
   });
 
@@ -252,6 +252,57 @@ test.describe('Passkey wallet home states', () => {
     await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByText('Only your most recent transactions are shown.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-history-capped.png');
+  });
+});
+
+// The balance chart of a build with the switch walletPortfolio off (Staging, Production). The visual gate builds
+// with loc.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
+// passkey-desk.tsx, which exists only outside production builds and can only switch off.
+test.describe('Passkey wallet home states with the portfolio off', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
+    });
+  });
+
+  test('shows the card and the balance chart skeleton while the account loads', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await openDesk(page, 'unlocked', true);
+    await overrideAccount(page);
+    await registerThroughGuidance(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart-skeleton')).toBeVisible();
+    await shot(page, 'passkey-home-balance-loading.png');
+  });
+
+  test('shows the Bitcoin price chart of an empty wallet', async ({ page }) => {
+    await openWallet(page, { account: { empty: true } });
+    await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
+    await shot(page, 'passkey-home-balance-price.png');
+  });
+
+  test('shows another balance chart period', async ({ page }) => {
+    await openLoadedWallet(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: '1M' }).click();
+    await expect(page.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('passkey-chart')).toBeVisible();
+    await shot(page, 'passkey-home-balance-period.png');
+  });
+
+  test('says the balance chart is not available when the account fails', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await openDesk(page, 'unlocked', true);
+    await overrideAccount(page, failAccount);
+    await registerThroughGuidance(page);
+    await expandWallet(page);
+    await expect(page.getByTestId('passkey-chart-error')).toBeVisible();
+    await page.getByRole('status').click();
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await shot(page, 'passkey-home-balance-offline.png');
   });
 });
 

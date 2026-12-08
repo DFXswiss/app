@@ -1,11 +1,14 @@
 import {
+  FEATURE_DISABLED,
   PORTFOLIO_UNAVAILABLE,
   assetRows,
   clearPortfolioCache,
   formatAssetBalance,
   formatSyncedAt,
   historyKey,
+  historyPaths,
   historyValues,
+  portfolioErrorCode,
   loadPortfolio,
   loadPortfolioHistory,
   portfolioApi,
@@ -110,14 +113,46 @@ describe('passkey portfolio', () => {
     expect(historyValues({ ...history, points: [] })).toEqual([]);
   });
 
-  it('lists the registry assets the account holds, in the registry order, without custom tokens', () => {
+  it('lists the registry assets the account holds, in the order wallet-api sorted them, without custom tokens', () => {
     const rows = assetRows(portfolio, registry);
-    expect(rows.map((row) => row.asset.id)).toEqual(['Ethereum:ETH', 'Bitcoin:BTC']);
-    expect(rows[0].network).toBeUndefined();
-    expect(rows[1].network?.name).toBe('Bitcoin');
-    expect(rows[1].holding.balance).toBe('150000');
-    // The registry itself keeps its order.
-    expect(registry.assets.map((asset) => asset.id)).toEqual(['Bitcoin:BTC', 'Ethereum:ETH', 'Ethereum:USDT']);
+    // wallet-api sorts the registry for display; the app keeps that order and sorts nothing itself.
+    expect(rows.map((row) => row.asset.id)).toEqual(['Bitcoin:BTC', 'Ethereum:ETH']);
+    expect(rows[0].network?.name).toBe('Bitcoin');
+    expect(rows[0].holding.balance).toBe('150000');
+    expect(rows[1].network).toBeUndefined();
+  });
+
+  it('places each point at its time and leaves a gap where wallet-api names no value', () => {
+    const paths = historyPaths([
+      { time: 0, value: 10 },
+      { time: 10, value: null },
+      { time: 20, value: 20 },
+      { time: 30, value: 10 },
+      { time: 60, value: 15 },
+    ]);
+    // x: 0, 100, 150 and 300 of the 300 wide box; y: 60 for the lowest value, 4 for the highest.
+    expect(paths?.line).toBe('M0,60M100,4L150,60L300,32');
+    expect(paths?.area).toBe('M0,64L0,60L0,64ZM100,64L100,4L150,60L300,32L300,64Z');
+  });
+
+  it('draws a single point or a flat series as a level line in the middle, and nothing without a value', () => {
+    expect(historyPaths([{ time: 5, value: 7 }])?.line).toBe('M0,32L300,32');
+    expect(
+      historyPaths([
+        { time: 0, value: 3 },
+        { time: 10, value: 3 },
+      ])?.line,
+    ).toBe('M0,32L300,32');
+    expect(historyPaths([{ time: 0, value: null }])).toBeUndefined();
+    expect(historyPaths([])).toBeUndefined();
+  });
+
+  it('reads the code of a wallet-api error', () => {
+    expect(portfolioErrorCode(Object.assign(new Error('x'), { code: FEATURE_DISABLED }))).toBe('WalletFeatureDisabled');
+    expect(portfolioErrorCode(Object.assign(new Error('x'), { code: 403 }))).toBeUndefined();
+    expect(portfolioErrorCode(new Error('x'))).toBeUndefined();
+    expect(portfolioErrorCode('x')).toBeUndefined();
+    expect(portfolioErrorCode(null)).toBeUndefined();
   });
 
   it('formats a balance of the smallest unit in the asset unit', () => {

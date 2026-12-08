@@ -1,5 +1,5 @@
 import BigNumber from 'bignumber.js';
-import type { WalletPeriod } from './passkey-chart';
+import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
 import { fiatKey, type WalletCurrency } from './passkey-price';
 
 // The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here):
@@ -112,13 +112,58 @@ export function loadPortfolioHistory(
   return api.getPortfolioHistory(fiatKey(currency), period);
 }
 
-// The values to draw, oldest first: the points whose value wallet-api knows.
+// The values wallet-api knows, oldest first.
 export function historyValues(history: PortfolioHistory): number[] {
   return history.points.flatMap((point) => (point.value === null ? [] : [point.value]));
 }
 
-// One row of the asset list: a portfolio asset that the registry names, in the registry's order. An asset
-// the registry does not list (a custom token) is not shown.
+const CHART_PADDING = 4;
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+// SVG paths of the line and the area below it, with each point at its `time`: wallet-api puts the points on a
+// fixed grid and the last one at the time of its last computation. A point without a value leaves a gap. A
+// single point or a flat series is a level line in the middle. Undefined without a known value.
+export function historyPaths(points: PortfolioPoint[]): { line: string; area: string } | undefined {
+  const values = points.flatMap((point) => (point.value === null ? [] : [point.value]));
+  if (values.length === 0) return undefined;
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min;
+  const start = points[0].time;
+  const duration = points[points.length - 1].time - start;
+  const x = (time: number) => (duration === 0 ? 0 : ((time - start) / duration) * CHART_WIDTH);
+  const y = (value: number) =>
+    span === 0 ? CHART_HEIGHT / 2 : CHART_PADDING + (1 - (value - min) / span) * (CHART_HEIGHT - 2 * CHART_PADDING);
+  const segments: Array<Array<[number, number]>> = [[]];
+  for (const point of points) {
+    if (point.value === null) segments.push([]);
+    else segments[segments.length - 1].push([round(x(point.time)), round(y(point.value))]);
+  }
+  const drawn = segments.filter((segment) => segment.length > 0);
+  // One point in all: a level line over the whole width.
+  if (points.length === 1) drawn[0].push([CHART_WIDTH, drawn[0][0][1]]);
+  const join = (segment: Array<[number, number]>) => segment.map(([px, py]) => `${px},${py}`).join('L');
+  return {
+    line: drawn.map((segment) => `M${join(segment)}`).join(''),
+    area: drawn
+      .map((segment) => `M${segment[0][0]},${CHART_HEIGHT}L${join(segment)}L${segment[segment.length - 1][0]},${CHART_HEIGHT}Z`)
+      .join(''),
+  };
+}
+
+// The `code` of a wallet-api error (ApiException of the SDK), if it names one.
+export function portfolioErrorCode(error: unknown): string | undefined {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === 'string' ? code : undefined;
+}
+
+// 403 WalletFeatureDisabled: the feature is off in wallet-api, so the screen shows it as off.
+export const FEATURE_DISABLED = 'WalletFeatureDisabled';
+
+// One row of the asset list: a portfolio asset that the registry names, in the order wallet-api sorted the
+// registry for display. An asset the registry does not list (a custom token) is not shown.
 export interface AssetRow {
   asset: RegistryAsset;
   network?: RegistryNetwork;
@@ -126,14 +171,11 @@ export interface AssetRow {
 }
 
 export function assetRows(portfolio: Portfolio, registry: AssetRegistry): AssetRow[] {
-  return registry.assets
-    .slice()
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .flatMap((asset) => {
-      const holding = portfolio.assets.find((item) => item.assetId === asset.id);
-      if (!holding) return [];
-      return [{ asset, network: registry.networks.find((network) => network.id === asset.network), holding }];
-    });
+  return registry.assets.flatMap((asset) => {
+    const holding = portfolio.assets.find((item) => item.assetId === asset.id);
+    if (!holding) return [];
+    return [{ asset, network: registry.networks.find((network) => network.id === asset.network), holding }];
+  });
 }
 
 // "0.0015 BTC": the balance of the smallest unit in the asset's own unit, as wallet-api names it.

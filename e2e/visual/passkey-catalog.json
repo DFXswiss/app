@@ -285,26 +285,26 @@
     {
       "id": "balance-chart-loading",
       "source": "src/components/home/wallet/passkey-balance-chart.tsx",
-      "unreachable": "The balance chart shows only while the switch walletPortfolio is off (Staging, Production); the visual gate builds with loc.json, where the portfolio chart replaces it.",
-      "description": "Balance chart skeleton while the account loads"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-loading",
+      "description": "Portfolio off: balance chart skeleton while the account loads"
     },
     {
       "id": "balance-chart-error",
       "source": "src/components/home/wallet/passkey-balance-chart.tsx",
-      "unreachable": "The balance chart shows only while the switch walletPortfolio is off (Staging, Production); the visual gate builds with loc.json, where the portfolio chart replaces it.",
-      "description": "Balance chart not available when the account fails"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-offline",
+      "description": "Portfolio off: balance chart not available when the account fails"
     },
     {
       "id": "balance-chart-price",
       "source": "src/components/home/wallet/passkey-balance-chart.tsx",
-      "unreachable": "The balance chart shows only while the switch walletPortfolio is off (Staging, Production); the visual gate builds with loc.json, where the portfolio chart replaces it.",
-      "description": "Bitcoin price chart of an empty wallet"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-price",
+      "description": "Portfolio off: Bitcoin price chart of an empty wallet"
     },
     {
       "id": "balance-chart-drawn",
       "source": "src/components/home/wallet/passkey-balance-chart.tsx",
-      "unreachable": "The balance chart shows only while the switch walletPortfolio is off (Staging, Production); the visual gate builds with loc.json, where the portfolio chart replaces it.",
-      "description": "Balance chart of a period"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-period",
+      "description": "Portfolio off: balance chart of another period"
     },
     {
       "id": "desk-home-no-bitcoin",

@@ -31,8 +31,10 @@ import { usePasskeyDfxAccount } from './passkey-dfx-account';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
+  FEATURE_DISABLED,
   assetRows,
   clearPortfolioCache,
+  portfolioErrorCode,
   historyKey,
   loadPortfolio,
   loadPortfolioHistory,
@@ -167,7 +169,23 @@ interface PortfolioState<T> {
   failed?: boolean;
 }
 
-// wallet-api asks a client that shows `syncing` to ask again; a stale answer is asked again the same way.
+// The asset registry, or `disabled` while wallet-api answers 403 WalletFeatureDisabled (switch `assetList`).
+interface RegistryState {
+  data?: AssetRegistry;
+  failed?: boolean;
+  disabled?: boolean;
+}
+
+declare global {
+  interface Window {
+    // Handbook and visual gate only (never in a production build): shows the balance chart of a build with the
+    // switch walletPortfolio off. It can only switch the portfolio off, never on.
+    __dfxHandbookPortfolioOff?: boolean;
+  }
+}
+
+// wallet-api asks a client that shows `syncing` to ask again; a stale answer, a failed read (429
+// PortfolioRateLimited, 503 PricesNotSynced, a lost connection) and a failed registry are asked again the same way.
 export const PORTFOLIO_REFRESH_MS = 30000;
 
 // Hands one portfolio answer to the screen while its effect is current, and to the cache while its session is
@@ -176,7 +194,7 @@ export function followPortfolio<T>(
   load: Promise<T>,
   token: string,
   show: (data: T) => void,
-  fail: () => void,
+  fail: (error: unknown) => void,
   cache: (data: T) => void = () => undefined,
 ): () => void {
   let current = true;
@@ -185,8 +203,8 @@ export function followPortfolio<T>(
       if (getOpenPasskey()?.token === token) cache(data);
       if (current) show(data);
     },
-    () => {
-      if (current) fail();
+    (error: unknown) => {
+      if (current) fail(error);
     },
   );
   return () => {
@@ -269,14 +287,19 @@ export default function PasskeyDesk({
   const [chart, setChart] = useState<ChartState>();
   // The source whose answers the chart cache holds; a newer source starts without them.
   const cachedSource = useRef<ChartSource>();
-  // The pre-computed portfolio replaces the balance chart and the account's asset row while its switch is on.
-  const portfolioOn = FeatureFlags.walletPortfolio;
+  // The pre-computed portfolio replaces the balance chart and the account's asset row while its switch is on and
+  // wallet-api has not answered that the portfolio is switched off there (403 WalletFeatureDisabled).
+  const [portfolioDisabled, setPortfolioDisabled] = useState(false);
+  const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
+  const portfolioOn = FeatureFlags.walletPortfolio && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<Portfolio>>();
   const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<PortfolioHistory>>();
-  const [registry, setRegistry] = useState<{ data?: AssetRegistry; failed?: boolean }>();
-  // A reload (also after a send) reads everything again; a refresh reads the portfolio again while it is not synced.
+  const [registry, setRegistry] = useState<RegistryState>();
+  // A reload (also after a send) reads everything again; a refresh reads the portfolio again while it is not synced
+  // or a read failed, and the registry again while it failed.
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [portfolioRefresh, setPortfolioRefresh] = useState(0);
+  const [registryRefresh, setRegistryRefresh] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke'>();
@@ -459,10 +482,11 @@ export default function PasskeyDesk({
   // drop the value from before (and its cache) and wait for the fresh answer, not only once discovery
   // has finished. A failed reload shows the chart as not available instead of the old total.
   async function reloadWallet(session: OpenPasskey): Promise<void> {
-    if (portfolioOn) {
-      clearPortfolioCache();
-      setPortfolioReload((round) => round + 1);
-    }
+    // A reload also asks wallet-api again whether the portfolio is on.
+    clearPortfolioCache();
+    setRegistry(undefined);
+    setPortfolioDisabled(false);
+    setPortfolioReload((round) => round + 1);
     clearChartCache();
     cachedSource.current = undefined;
     setChartSource(undefined);
@@ -519,8 +543,10 @@ export default function PasskeyDesk({
     setAccount(undefined);
     setChartSource(undefined);
     setChart(undefined);
-    // Another session never sees the portfolio of the one before.
+    // Another session never sees the portfolio of the one before, and asks wallet-api again whether it is on.
     clearPortfolioCache();
+    setRegistry(undefined);
+    setPortfolioDisabled(false);
     loadWallet(session).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
     });
@@ -574,56 +600,81 @@ export default function PasskeyDesk({
     return () => {
       current = false;
     };
-  }, [chartSource, currentSymbol, period]);
+  }, [chartSource, currentSymbol, period, portfolioOn]);
 
   // The portfolio of the session in the chosen currency, its history for the chosen period and the registry,
   // each read from wallet-api as soon as the session is open: none waits for the discovery above, and the
   // screen never waits for them. A cached answer of the same session paints at once and is replaced by the
   // fresh one; an answer of a session that is no longer open is dropped.
+  // 403 WalletFeatureDisabled: wallet-api has the portfolio off, so the screen shows the balance chart instead.
+  function portfolioFailed(error: unknown): void {
+    if (portfolioErrorCode(error) === FEATURE_DISABLED) setPortfolioDisabled(true);
+  }
+
   useEffect(() => {
     if (!portfolioOn || token === undefined) return;
-    setRegistry(undefined);
     return followPortfolio(
       portfolioApi(walletApiRef.current).getAssets(),
       token,
       (data) => setRegistry({ data }),
-      () => setRegistry({ failed: true }),
+      (error) => setRegistry(portfolioErrorCode(error) === FEATURE_DISABLED ? { disabled: true } : { failed: true }),
     );
-  }, [token, portfolioReload]);
+  }, [token, portfolioOn, portfolioReload, registryRefresh]);
 
+  // A failed read keeps the last answer of the same key and is asked again (see PORTFOLIO_REFRESH_MS).
   useEffect(() => {
     if (!portfolioOn || token === undefined) return;
     const key = currentSymbol;
-    setPortfolio({ key, data: readPortfolioCache(key) });
+    const cached = readPortfolioCache(key);
+    setPortfolio({ key, data: cached });
     return followPortfolio(
       loadPortfolio(portfolioApi(walletApiRef.current), key),
       token,
       (data) => setPortfolio({ key, data }),
-      () => setPortfolio({ key, failed: true }),
+      (error) => {
+        portfolioFailed(error);
+        setPortfolio({ key, data: cached, failed: true });
+      },
       (data) => writePortfolioCache(key, data),
     );
-  }, [token, currentSymbol, portfolioReload, portfolioRefresh]);
+  }, [token, portfolioOn, currentSymbol, portfolioReload, portfolioRefresh]);
 
   useEffect(() => {
     if (!portfolioOn || token === undefined) return;
     const key = historyKey(currentSymbol, period);
-    setPortfolioHistory({ key, data: readHistoryCache(key) });
+    const cached = readHistoryCache(key);
+    setPortfolioHistory({ key, data: cached });
     return followPortfolio(
       loadPortfolioHistory(portfolioApi(walletApiRef.current), currentSymbol, period),
       token,
       (data) => setPortfolioHistory({ key, data }),
-      () => setPortfolioHistory({ key, failed: true }),
+      (error) => {
+        portfolioFailed(error);
+        setPortfolioHistory({ key, data: cached, failed: true });
+      },
       (data) => writeHistoryCache(key, data),
     );
-  }, [token, currentSymbol, period, portfolioReload, portfolioRefresh]);
+  }, [token, portfolioOn, currentSymbol, period, portfolioReload, portfolioRefresh]);
 
-  // While wallet-api answers `syncing` or `stale`, the portfolio and the chart are read again after a while.
+  // While wallet-api answers `syncing` or `stale`, or a read failed, portfolio and chart are read again after a
+  // while; a failed registry as well.
   const portfolioSyncState = portfolio?.data?.state;
+  const registryFailed = registry?.failed === true;
+  const portfolioRetry =
+    portfolioOn &&
+    (registryFailed ||
+      portfolio?.failed === true ||
+      portfolioHistory?.failed === true ||
+      portfolioSyncState === 'syncing' ||
+      portfolioSyncState === 'stale');
   useEffect(() => {
-    if (portfolioSyncState === undefined || portfolioSyncState === 'synced') return;
-    const timer = setTimeout(() => setPortfolioRefresh((round) => round + 1), PORTFOLIO_REFRESH_MS);
+    if (!portfolioRetry) return;
+    const timer = setTimeout(() => {
+      setPortfolioRefresh((round) => round + 1);
+      if (registryFailed) setRegistryRefresh((round) => round + 1);
+    }, PORTFOLIO_REFRESH_MS);
     return () => clearTimeout(timer);
-  }, [portfolioSyncState, portfolio]);
+  }, [portfolioRetry, registryFailed, portfolio, portfolioHistory, registry]);
 
   const submissionPending = deskSend?.operation !== undefined;
   const sendProgress =
@@ -1000,7 +1051,7 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
-      {portfolioOn && (
+      {portfolioOn && !registry?.disabled && (
         <PasskeyAssetList
           rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
           failed={shownPortfolio?.failed || registry?.failed}

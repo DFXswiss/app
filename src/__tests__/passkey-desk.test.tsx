@@ -3021,6 +3021,138 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(chart()).toBeInTheDocument();
   });
 
+  function apiError(statusCode: number, code: string) {
+    return Object.assign(new Error(code), { statusCode, code });
+  }
+
+  it.each([
+    [401, 'SessionInvalid'],
+    [429, 'PortfolioRateLimited'],
+    [503, 'PricesNotSynced'],
+  ])('asks again after %s %s and then shows the portfolio', async (statusCode, code) => {
+    jest.useFakeTimers();
+    mockGetPortfolio.mockRejectedValueOnce(apiError(statusCode, code));
+    mockGetPortfolioHistory.mockRejectedValueOnce(apiError(statusCode, code));
+    open();
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toBeInTheDocument();
+    jest.useRealTimers();
+  });
+
+  it('keeps the last values of a stale portfolio when the next read is refused', async () => {
+    jest.useFakeTimers();
+    mockGetPortfolio.mockImplementationOnce((currency: string) => Promise.resolve(portfolioAnswer(currency, 'stale')));
+    mockGetPortfolioHistory.mockImplementationOnce((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period, 'stale')),
+    );
+    open();
+    await renderDesk();
+    expect(chart()).toHaveAttribute('data-state', 'stale');
+
+    mockGetPortfolio.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
+    mockGetPortfolioHistory.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(chart()).toHaveAttribute('data-state', 'stale');
+    expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(3);
+    expect(chart()).toHaveAttribute('data-state', 'synced');
+    jest.useRealTimers();
+  });
+
+  it('asks again for a failed chart while the total is shown', async () => {
+    jest.useFakeTimers();
+    mockGetPortfolioHistory.mockRejectedValueOnce(apiError(503, 'PricesNotSynced'));
+    open();
+    await renderDesk();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(chart()).toBeInTheDocument();
+    jest.useRealTimers();
+  });
+
+  it('asks again for a failed registry', async () => {
+    jest.useFakeTimers();
+    mockGetAssets.mockRejectedValueOnce(new Error('offline'));
+    open();
+    await renderDesk();
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
+    });
+    expect(mockGetAssets).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
+    jest.useRealTimers();
+  });
+
+  it('shows the balance chart when wallet-api has the portfolio off, and asks again on a reload', async () => {
+    mockGetPortfolio.mockRejectedValue(apiError(403, 'WalletFeatureDisabled'));
+    mockGetPortfolioHistory.mockRejectedValue(apiError(403, 'WalletFeatureDisabled'));
+    mockGetAssets.mockRejectedValue(apiError(403, 'WalletFeatureDisabled'));
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
+    expect(totalButton()).toHaveTextContent(/12.*\.00.*CHF/);
+    await click('Show wallet');
+    expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+
+    mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
+    mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
+      Promise.resolve(historyAnswer(currency, period)),
+    );
+    await click('Settings');
+    await click('Reload data');
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
+    expect(chart()).toBeInTheDocument();
+    // The registry is still off: the asset list stays away.
+    expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
+  });
+
+  it('shows the balance chart in a handbook build that switches the portfolio off, never in production', async () => {
+    window.__dfxHandbookPortfolioOff = true;
+    const env = process.env as Record<string, string | undefined>;
+    const nodeEnv = env.NODE_ENV;
+    try {
+      mockGetBalanceHistory.mockImplementation(balanceHistory);
+      open();
+      const view = await renderDesk();
+      await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+      expect(mockGetPortfolio).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+      view.unmount();
+
+      env.NODE_ENV = 'production';
+      await renderDesk();
+      expect(mockGetPortfolio).toHaveBeenCalled();
+    } finally {
+      env.NODE_ENV = nodeEnv;
+      delete window.__dfxHandbookPortfolioOff;
+    }
+  });
+
   it('keeps the handbook total over the portfolio total', async () => {
     open();
     await renderDesk({ balance: { chf: 2900, eur: 2700 } });
@@ -3062,6 +3194,14 @@ describe('followPortfolio', () => {
     await act(async () => undefined);
     expect(show).not.toHaveBeenCalled();
     expect(cache).toHaveBeenCalledWith('answer');
+  });
+
+  it('hands a failure to its effect while it is current', async () => {
+    const fail = jest.fn();
+    const error = new Error('now');
+    followPortfolio(Promise.reject(error), 'wallet-token', jest.fn(), fail);
+    await act(async () => undefined);
+    expect(fail).toHaveBeenCalledWith(error);
   });
 
   it('drops a failure that arrives after its effect ended', async () => {
