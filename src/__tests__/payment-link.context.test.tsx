@@ -904,14 +904,40 @@ describe('PaymentLinkProvider', () => {
     });
   });
 
-  it('assigns the link and reloads the payment request', async () => {
-    const context = await renderWithPayRequest({ statusCode: 400, message: 'Payment link not assigned' });
+  it('assigns the link by its unique id and reloads the payment request', async () => {
+    const context = await renderWithPayRequest({
+      id: 'pl_blank1',
+      externalId: 'ext-1',
+      statusCode: 400,
+      message: 'Payment link not assigned',
+    });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
 
-    await act(async () => context.current().assignLink('ext-1', 'Shop'));
+    await act(async () => context.current().assignLink('pl_blank1', 'ext-1', 'Shop'));
 
-    expect(mockAssignPaymentLink).toHaveBeenCalledWith({ publicName: 'Shop' }, undefined, 'ext-1');
+    expect(mockAssignPaymentLink).toHaveBeenCalledWith(
+      { uniqueId: 'pl_blank1', publicName: 'Shop' },
+      undefined,
+      'ext-1',
+    );
     expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it('assigns a link without external id by its unique id alone', async () => {
+    const context = await renderWithPayRequest({
+      id: 'pl_blank2',
+      statusCode: 400,
+      message: 'Payment link not assigned',
+    });
+    mockAssignPaymentLink.mockResolvedValue(undefined);
+
+    await act(async () => context.current().assignLink('pl_blank2', undefined, 'Shop'));
+
+    expect(mockAssignPaymentLink).toHaveBeenCalledWith(
+      { uniqueId: 'pl_blank2', publicName: 'Shop' },
+      undefined,
+      undefined,
+    );
   });
 });

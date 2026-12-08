@@ -43,6 +43,12 @@ import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
 
+// The body of `PUT /paymentLink/assign` as the backend requires it (SEC-068): the published
+// `AssignPaymentLink` type of @dfx.swiss/react does not carry `uniqueId` yet, so it is added here.
+type AssignPaymentLinkBody = Parameters<ReturnType<typeof usePaymentRoutes>['assignPaymentLink']>[0] & {
+  uniqueId: string;
+};
+
 async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
   const apiUrl = url({
     base: Api.url,
@@ -84,7 +90,7 @@ interface PaymentLinkInterface {
     selectedAsset?: string,
   ) => Promise<void>;
   payWithMetaMask: () => Promise<void>;
-  assignLink: (externalId: string, publicName: string) => Promise<void>;
+  assignLink: (uniqueId: string, externalId: string | undefined, publicName: string) => Promise<void>;
 }
 
 const PaymentLinkContext = createContext<PaymentLinkInterface>(undefined as any);
@@ -526,8 +532,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     }
   }
 
-  async function assignLink(externalId: string, publicName: string): Promise<void> {
-    await assignPaymentLink({ publicName }, undefined, externalId);
+  // The backend authenticates the anonymous assignment by the blank's random uniqueId (the `id` of the
+  // "not assigned" answer, taken from its QR code); the externalId only narrows the lookup.
+  async function assignLink(uniqueId: string, externalId: string | undefined, publicName: string): Promise<void> {
+    const body: AssignPaymentLinkBody = { uniqueId, publicName };
+    await assignPaymentLink(body, undefined, externalId);
     await fetchPayRequest(sessionApiUrl.current);
   }
 

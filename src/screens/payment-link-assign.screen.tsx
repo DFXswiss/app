@@ -31,10 +31,10 @@ export default function PaymentLinkAssignScreen(): JSX.Element {
   }, [payRequest]);
 
   function handleAssign(data: FormData): void {
-    if (!payRequest?.externalId || !data.publicName) return;
+    if (!payRequest?.id || !data.publicName) return;
 
     setIsAssigning(true);
-    assignLink(payRequest.externalId, data.publicName)
+    assignLink(payRequest.id, payRequest.externalId, data.publicName)
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
       .finally(() => setIsAssigning(false));
   }
