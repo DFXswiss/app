@@ -13,7 +13,14 @@ const mockPasswordWallet = {
   unlock: jest.fn(),
   changePassword: jest.fn(),
   lock: jest.fn(),
+  rememberOnDevice: jest.fn(),
+  forgetOnDevice: jest.fn(),
+  unlockOnDevice: jest.fn(),
+  deviceUnlockUntil: jest.fn(),
 };
+const mockDeviceStore = { deviceStore: true };
+// A plain counter, not a jest.fn: the app's Jest setup resets mock implementations before every test.
+let mockStoresCreated = 0;
 const mockPasswordWalletCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockDiagnostics = jest.fn();
 const mockHttpCreated = jest.fn((_options: unknown, _instance: unknown) => undefined);
@@ -48,6 +55,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return mockPasswordWallet;
   },
   walletApiBitcoinNetwork: (env: unknown) => mockNetwork(env),
+  createDefaultKeyValueStore: () => {
+    mockStoresCreated += 1;
+    return mockDeviceStore;
+  },
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -306,6 +317,11 @@ describe('createWalletClient', () => {
     const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
     const ring = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
 
+    beforeEach(() => {
+      mockPasswordWallet.rememberOnDevice.mockResolvedValue(new Date('2026-12-15T10:00:00Z'));
+      mockPasswordWallet.forgetOnDevice.mockResolvedValue(undefined);
+    });
+
     it('registers a passkey without PRF as a password account only when asked to', async () => {
       mockAuth.register.mockResolvedValue({ token: 'register-token', accountId: 'account-3', state: 'locked' });
       const client = createWalletClient();
@@ -347,14 +363,14 @@ describe('createWalletClient', () => {
       mockAuth.syncAddresses.mockResolvedValue([]);
       const client = createWalletClient();
 
-      await expect(client.createPasswordWallet(locked, 'correct horse battery')).resolves.toEqual({
+      await expect(client.createPasswordWallet(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: created,
         password: mockPasswordWallet,
       });
       expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
       expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created);
-      await expect(client.unlockWithPassword(locked, 'correct horse battery')).resolves.toEqual({
+      await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: unlocked,
         password: mockPasswordWallet,
@@ -370,8 +386,98 @@ describe('createWalletClient', () => {
       mockPasswordWallet.unlock.mockRejectedValue(wrong);
       const client = createWalletClient();
 
-      await expect(client.unlockWithPassword(locked, 'wrong password')).rejects.toBe(wrong);
+      await expect(client.unlockWithPassword(locked, 'wrong password', true)).rejects.toBe(wrong);
       expect(mockAuth.syncAddresses).not.toHaveBeenCalled();
+      expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
+    });
+
+    it('keeps the data key on this device for seven days after the password, or forgets it when not asked to', async () => {
+      mockPasswordWallet.create.mockResolvedValue(ring());
+      mockPasswordWallet.unlock.mockResolvedValue(ring());
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await client.createPasswordWallet(locked, 'correct horse battery', true);
+      expect(mockPasswordWallet.rememberOnDevice).toHaveBeenCalledWith({ store: mockDeviceStore, days: 7 });
+      expect(mockPasswordWallet.forgetOnDevice).not.toHaveBeenCalled();
+
+      await client.unlockWithPassword(locked, 'correct horse battery', false);
+      expect(mockPasswordWallet.forgetOnDevice).toHaveBeenCalledWith(mockDeviceStore);
+      expect(mockPasswordWallet.rememberOnDevice).toHaveBeenCalledTimes(1);
+      // One device store for the tab, whatever client asks for it.
+      expect(mockStoresCreated).toBe(1);
+    });
+
+    it('opens the wallet also when the device store refuses to keep or drop the data key', async () => {
+      const opened = ring();
+      mockPasswordWallet.unlock.mockResolvedValue(opened);
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      mockPasswordWallet.rememberOnDevice.mockRejectedValueOnce(new Error('quota'));
+      mockPasswordWallet.forgetOnDevice.mockRejectedValueOnce(new Error('blocked'));
+      const client = createWalletClient();
+
+      await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).resolves.toMatchObject({
+        keys: opened,
+      });
+      await expect(client.unlockWithPassword(locked, 'correct horse battery', false)).resolves.toMatchObject({
+        keys: opened,
+      });
+      expect(opened.wipe).not.toHaveBeenCalled();
+    });
+
+    it('opens a password wallet from the data key of this device without the password', async () => {
+      const fromDevice = ring();
+      mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(fromDevice);
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await expect(client.unlockFromDevice(locked)).resolves.toEqual({
+        ...locked,
+        keys: fromDevice,
+        password: mockPasswordWallet,
+      });
+      expect(mockPasswordWallet.unlockOnDevice).toHaveBeenCalledWith(mockDeviceStore);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice);
+      expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
+      expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
+    });
+
+    it('answers undefined when this device keeps no usable data key', async () => {
+      mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+      const client = createWalletClient();
+
+      await expect(client.unlockFromDevice(locked)).resolves.toBeUndefined();
+      expect(mockAuth.syncAddresses).not.toHaveBeenCalled();
+    });
+
+    it('wipes a ring from the device and locks when its addresses belong to another seed', async () => {
+      const foreign = ring();
+      mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(foreign);
+      mockAuth.syncAddresses.mockRejectedValueOnce(Object.assign(new Error('foreign'), { code: 'seed-mismatch' }));
+      const client = createWalletClient();
+
+      await expect(client.unlockFromDevice(locked)).rejects.toThrow('seed mismatch');
+      expect(foreign.wipe).toHaveBeenCalledTimes(1);
+      expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads and forgets the device unlock only of a password wallet', async () => {
+      const until = new Date('2026-12-15T10:00:00Z');
+      mockPasswordWallet.deviceUnlockUntil.mockResolvedValueOnce(until);
+      const client = createWalletClient();
+      const open: OpenPasskey = { ...locked, keys, password: mockPasswordWallet as never };
+
+      await expect(client.deviceUnlockUntil(open)).resolves.toBe(until);
+      expect(mockPasswordWallet.deviceUnlockUntil).toHaveBeenCalledWith(mockDeviceStore);
+      await client.forgetOnDevice(open);
+      expect(mockPasswordWallet.forgetOnDevice).toHaveBeenCalledWith(mockDeviceStore);
+
+      mockPasswordWallet.deviceUnlockUntil.mockClear();
+      mockPasswordWallet.forgetOnDevice.mockClear();
+      await expect(client.deviceUnlockUntil(session)).resolves.toBeUndefined();
+      await expect(client.forgetOnDevice(session)).resolves.toBeUndefined();
+      expect(mockPasswordWallet.deviceUnlockUntil).not.toHaveBeenCalled();
+      expect(mockPasswordWallet.forgetOnDevice).not.toHaveBeenCalled();
     });
 
     it('wipes the ring and locks the password wallet when the addresses cannot be registered', async () => {
@@ -379,7 +485,7 @@ describe('createWalletClient', () => {
       const foreign = ring();
       mockPasswordWallet.unlock.mockResolvedValueOnce(foreign);
       mockAuth.syncAddresses.mockRejectedValueOnce(Object.assign(new Error('foreign'), { code: 'seed-mismatch' }));
-      await expect(client.unlockWithPassword(locked, 'correct horse battery')).rejects.toThrow('seed mismatch');
+      await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).rejects.toThrow('seed mismatch');
       expect(foreign.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(1);
 
@@ -387,7 +493,8 @@ describe('createWalletClient', () => {
       const failure = new Error('offline');
       mockPasswordWallet.create.mockResolvedValueOnce(offline);
       mockAuth.syncAddresses.mockRejectedValueOnce(failure);
-      await expect(client.createPasswordWallet(locked, 'correct horse battery')).rejects.toBe(failure);
+      await expect(client.createPasswordWallet(locked, 'correct horse battery', true)).rejects.toBe(failure);
+      expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
       expect(offline.wipe).toHaveBeenCalledTimes(1);
       expect(mockPasswordWallet.lock).toHaveBeenCalledTimes(2);
     });

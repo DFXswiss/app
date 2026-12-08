@@ -49,8 +49,11 @@ const mockRegisterAllowsPassword = jest.fn();
 const mockSeedState = jest.fn();
 const mockCreatePasswordWallet = jest.fn();
 const mockUnlockWithPassword = jest.fn();
+const mockUnlockFromDevice = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
+  PASSWORD_DEVICE_UNLOCK_DAYS: 7,
   createWalletClient: () => ({
+    unlockFromDevice: (...args: unknown[]) => mockUnlockFromDevice(...args),
     login: () => mockLogin(),
     register: (name: string, allowPassword: boolean) => {
       mockRegisterAllowsPassword(allowPassword);
@@ -859,11 +862,15 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     mockParams = {};
     setOpenPasskey(undefined);
     FeatureFlags.passwordWallet = true;
+    mockUnlockFromDevice.mockResolvedValue(undefined);
   });
 
   afterAll(() => {
     FeatureFlags.passwordWallet = original;
   });
+
+  const REMEMBER =
+    'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.';
 
   function type(label: string, value: string): void {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -892,9 +899,93 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     mockUnlockWithPassword.mockResolvedValueOnce(opened);
     type('Password', GOOD);
     await click('Unlock');
-    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD);
+    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD, true);
+    expect(mockUnlockFromDevice).toHaveBeenCalledWith(locked());
     expect(getOpenPasskey()).toBe(opened);
     expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('keeps nothing on this device when the customer unticks it', async () => {
+    await loginLocked({ id: 'seed' });
+    const box = screen.getByLabelText(REMEMBER);
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+
+    mockUnlockWithPassword.mockResolvedValueOnce(unlocked());
+    type('Password', GOOD);
+    await click('Unlock');
+    expect(mockUnlockWithPassword).toHaveBeenLastCalledWith(locked(), GOOD, false);
+  });
+
+  it('opens the wallet after the passkey sign-in with the data key of this device, without the password', async () => {
+    const opened = unlocked();
+    mockUnlockFromDevice.mockResolvedValueOnce(opened);
+    await loginLocked({ id: 'seed' });
+    expect(mockUnlockFromDevice).toHaveBeenCalledWith(locked());
+    expect(mockUnlockWithPassword).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(getOpenPasskey()).toBe(opened);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+  });
+
+  it('does not look for a device key while the account has no stored seed', async () => {
+    await loginLocked(null);
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+  });
+
+  it('shows a seed mismatch of the device key as an error and opens nothing', async () => {
+    mockUnlockFromDevice.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+    await loginLocked({ id: 'seed' });
+    expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('wipes a ring from the device that comes after the screen was closed', async () => {
+    let finish: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    await click('Close');
+    const late = unlocked();
+    await act(async () => finish(late));
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+  });
+
+  it('wipes a ring from the device when another session opened meanwhile', async () => {
+    let finish: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    const other = unlocked();
+    act(() => setOpenPasskey(other));
+    const late = unlocked();
+    await act(async () => finish(late));
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBe(other);
+  });
+
+  it('shows no password step when the screen was closed before the device answered without a key', async () => {
+    let finish: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    await click('Close');
+    await act(async () => finish(undefined));
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
 
   it('sets the password of a password account whose seed is not stored yet', async () => {
@@ -906,7 +997,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     type('Password', GOOD);
     type('Confirm password', GOOD);
     await click('Set password');
-    expect(mockCreatePasswordWallet).toHaveBeenCalledWith(locked(), GOOD);
+    expect(mockCreatePasswordWallet).toHaveBeenCalledWith(locked(), GOOD, true);
     expect(getOpenPasskey()).toBe(opened);
   });
 
@@ -921,14 +1012,17 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
   });
 
-  it('switches to the unlock step when another device stored the seed meanwhile', async () => {
-    await loginLocked(null);
-    mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
-    type('Password', GOOD);
-    type('Confirm password', GOOD);
-    await click('Set password');
-    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
-  });
+  it.each(['wallet-seed-exists', 'WalletSeedExists'])(
+    'switches to the unlock step when another device stored the seed meanwhile (%s)',
+    async (code) => {
+      await loginLocked(null);
+      mockCreatePasswordWallet.mockRejectedValueOnce({ code });
+      type('Password', GOOD);
+      type('Confirm password', GOOD);
+      await click('Set password');
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    },
+  );
 
   it('shows a seed mismatch as an error and a rate limit or another failure on the step', async () => {
     await loginLocked({ id: 'seed' });

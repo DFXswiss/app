@@ -1,6 +1,7 @@
 import { DfxHttpClient, WalletApi } from '@dfx.swiss/core';
 import {
   BitcoinSend,
+  createDefaultKeyValueStore,
   CredentialCache,
   PasskeyCeremonies,
   PasswordWallet,
@@ -8,6 +9,7 @@ import {
   WalletApiAuth,
   walletApiBitcoinNetwork,
   type KeyRing,
+  type KeyValueStore,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
@@ -40,6 +42,21 @@ function credentialBytesOf(session: OpenPasskey): Uint8Array | undefined {
 }
 
 const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
+
+// Where a password wallet stays unlocked on this device: the package's IndexedDB store (an in-memory store where the
+// browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
+// password, the password key, the seed or key bytes. One store per tab, made on first use.
+let deviceStore: KeyValueStore | undefined;
+
+function passwordDeviceStore(): KeyValueStore {
+  deviceStore ??= createDefaultKeyValueStore();
+  return deviceStore;
+}
+
+// How long a password wallet stays unlocked on this device after the password was entered: the longest time the
+// package allows (its DEVICE_UNLOCK_MAX_DAYS; rememberOnDevice refuses more). Opening it from the device still needs
+// the passkey sign-in of the account first.
+export const PASSWORD_DEVICE_UNLOCK_DAYS = 7;
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
@@ -100,15 +117,9 @@ export function createWalletClient() {
     );
   }
 
-  // Opens the wallet with the key ring the password wallet returned: the addresses are registered as after a PRF
-  // login (a stored address of another seed is a seed mismatch), and the password wallet stays with the session so
-  // the lock can drop its data key.
-  async function openWithPassword(
-    session: OpenPasskey,
-    action: (wallet: PasswordWallet) => Promise<KeyRing>,
-  ): Promise<OpenPasskey> {
-    const wallet = passwordWallet(session);
-    const keys = await action(wallet);
+  // Registers the addresses of a ring the password wallet opened, as after a PRF login: a stored address of another
+  // seed is a seed mismatch, and then the ring is wiped and the data key dropped.
+  async function syncPasswordRing(session: OpenPasskey, wallet: PasswordWallet, keys: KeyRing): Promise<void> {
     try {
       await auth.syncAddresses(session.token, keys);
     } catch (error) {
@@ -117,6 +128,36 @@ export function createWalletClient() {
       if ((error as { code?: unknown })?.code === 'seed-mismatch') throw new Error(PASSKEY_SEED_MISMATCH);
       throw error;
     }
+  }
+
+  // Opens the wallet with the key ring the password wallet returned after the password was entered. The password
+  // wallet stays with the session so the lock can drop its data key. With `remember`, the data key then stays on this
+  // device for PASSWORD_DEVICE_UNLOCK_DAYS days; a store that refuses it leaves the wallet open, and the next sign-in
+  // asks for the password again.
+  async function openWithPassword(
+    session: OpenPasskey,
+    remember: boolean,
+    action: (wallet: PasswordWallet) => Promise<KeyRing>,
+  ): Promise<OpenPasskey> {
+    const wallet = passwordWallet(session);
+    const keys = await action(wallet);
+    await syncPasswordRing(session, wallet, keys);
+    const store = passwordDeviceStore();
+    if (remember) {
+      await wallet.rememberOnDevice({ store, days: PASSWORD_DEVICE_UNLOCK_DAYS }).catch(() => undefined);
+    } else {
+      await wallet.forgetOnDevice(store).catch(() => undefined);
+    }
+    return { ...session, keys, password: wallet };
+  }
+
+  // Opens a password wallet with the data key this device kept (rememberOnDevice), without the password. Runs only
+  // after the passkey sign-in of the account; undefined when there is no usable entry (none, ended, another seed).
+  async function openFromDevice(session: OpenPasskey): Promise<OpenPasskey | undefined> {
+    const wallet = passwordWallet(session);
+    const keys = await wallet.unlockOnDevice(passwordDeviceStore());
+    if (!keys) return undefined;
+    await syncPasswordRing(session, wallet, keys);
     return { ...session, keys, password: wallet };
   }
 
@@ -132,11 +173,19 @@ export function createWalletClient() {
     // GET /v1/wallet/seed of the session's account.
     seedState: (session: OpenPasskey): Promise<WalletSeedState> => passwordWallet(session).state(),
     // A new password account: the package draws the seed, encrypts it under the password and stores the ciphertext.
-    createPasswordWallet: (session: OpenPasskey, password: string): Promise<OpenPasskey> =>
-      openWithPassword(session, (wallet) => wallet.create(password)),
+    createPasswordWallet: (session: OpenPasskey, password: string, remember: boolean): Promise<OpenPasskey> =>
+      openWithPassword(session, remember, (wallet) => wallet.create(password)),
     // A password account with a stored seed: the package opens it with the password on this device.
-    unlockWithPassword: (session: OpenPasskey, password: string): Promise<OpenPasskey> =>
-      openWithPassword(session, (wallet) => wallet.unlock(password)),
+    unlockWithPassword: (session: OpenPasskey, password: string, remember: boolean): Promise<OpenPasskey> =>
+      openWithPassword(session, remember, (wallet) => wallet.unlock(password)),
+    // A password account with a stored seed, opened with the data key this device kept; undefined asks for the password.
+    unlockFromDevice: openFromDevice,
+    // Until when the open password wallet stays unlocked on this device; undefined when it does not.
+    deviceUnlockUntil: (session: OpenPasskey): Promise<Date | undefined> =>
+      session.password ? session.password.deviceUnlockUntil(passwordDeviceStore()) : Promise.resolve(undefined),
+    // Removes the data key this device kept for the session's password wallet: the next sign-in asks for the password.
+    forgetOnDevice: (session: OpenPasskey): Promise<void> =>
+      session.password ? session.password.forgetOnDevice(passwordDeviceStore()) : Promise.resolve(),
     // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
     changePassword: (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');

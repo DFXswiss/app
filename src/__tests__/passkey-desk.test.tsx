@@ -16,6 +16,8 @@ const mockClient = {
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
   changePassword: jest.fn(),
+  deviceUnlockUntil: jest.fn(),
+  forgetOnDevice: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -348,6 +350,9 @@ describe('PasskeyDesk', () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
     mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    mockClient.forgetOnDevice.mockReset();
+    mockClient.forgetOnDevice.mockResolvedValue(undefined);
     mockConnect.mockResolvedValue(undefined);
     mockDisconnect.mockResolvedValue(undefined);
     mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
@@ -2217,10 +2222,22 @@ describe('PasskeyDesk', () => {
       password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
     });
     mockClient.changePassword.mockResolvedValue(undefined);
+    const until = new Date('2026-12-15T10:00:00Z');
+    mockClient.deviceUnlockUntil.mockResolvedValue(until);
+    mockClient.forgetOnDevice.mockResolvedValue(undefined);
     await renderDesk();
     await click('Settings');
     await click('Change password');
     const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    // The sheet reads and ends the device unlock of the open session.
+    expect(mockClient.deviceUnlockUntil).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+    );
+    expect(await within(dialog).findByTestId('passkey-password-device')).toBeInTheDocument();
+    await click('Ask for the password on this device', dialog);
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, password: session.password }),
+    );
     fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old password 1' } });
     fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'correct horse battery' } });
     fireEvent.change(within(dialog).getByLabelText('Confirm password'), { target: { value: 'correct horse battery' } });
@@ -2231,7 +2248,8 @@ describe('PasskeyDesk', () => {
       'old password 1',
       'correct horse battery',
     );
-    expect(within(dialog).getByRole('status')).toHaveTextContent('The password was changed.');
+    expect(within(dialog).getByText('The password was changed.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
 
     // The button under the form; the header button closes the same way.
     await act(async () => {
@@ -2405,6 +2423,25 @@ describe('PasskeyDesk', () => {
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
     expect(mockClient.revoke).toHaveBeenCalledWith(session);
+    // A revoked passkey's wallet does not stay unlocked on this device.
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(session);
+    expect(keys.wipe).toHaveBeenCalledTimes(1);
+    expect(getOpenPasskey()).toBeUndefined();
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a revoked wallet also when this device cannot drop its key', async () => {
+    const keys = ring();
+    open(keys);
+    onRevoked.mockClear();
+    mockClient.revoke.mockResolvedValue(undefined);
+    mockClient.forgetOnDevice.mockRejectedValueOnce(new Error('blocked'));
+    await renderDesk();
+    await click('Settings');
+    await click('Block passkey');
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    await click('Block');
+    expect(mockClient.forgetOnDevice).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);

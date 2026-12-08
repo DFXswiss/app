@@ -31,6 +31,11 @@ export const PASSKEY_PASSWORD_WORKING = 'Securing your wallet. This can take a f
 export const PASSKEY_PASSWORD_CHANGE = 'Change password';
 export const PASSKEY_PASSWORD_CHANGE_STEP_UP = 'Your browser then asks for your passkey to confirm the change.';
 export const PASSKEY_PASSWORD_CHANGED = 'The password was changed.';
+export const PASSKEY_PASSWORD_REMEMBER =
+  'Keep the wallet unlocked on this device for {{days}} days. Signing in with your passkey is still required.';
+export const PASSKEY_PASSWORD_DEVICE_UNTIL = 'Unlocked on this device until {{date}}.';
+export const PASSKEY_PASSWORD_DEVICE_FORGET = 'Ask for the password on this device';
+export const PASSKEY_PASSWORD_DEVICE_FORGOTTEN = 'This device now asks for the password at the next sign-in.';
 
 export type PasskeyPasswordMode = 'set' | 'unlock' | 'change';
 
@@ -256,21 +261,30 @@ export function PasskeyPasswordForm({
 
 // The settings sheet that changes the password of an open password wallet. `onChange` runs the package's password
 // change (every passphrase slot re-wrapped, passkey step-up); the sheet only shows its progress and its answer.
+// It also shows until when the wallet stays unlocked on this device and lets the user end that at once.
 export function PasskeyPasswordSheet({
   onChange,
+  loadDeviceUntil,
+  onForgetDevice,
   onClose,
   returnFocus,
 }: {
   onChange: (currentPassword: string, newPassword: string) => Promise<void>;
+  loadDeviceUntil: () => Promise<Date | undefined>;
+  onForgetDevice: () => Promise<void>;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
 }): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [deviceUntil, setDeviceUntil] = useState<Date>();
+  const [deviceNote, setDeviceNote] = useState<string>();
   const mounted = useRef(true);
+  // One removal of the device key at a time; a second click while it runs does nothing.
+  const forgetting = useRef(false);
 
   useEffect(
     () => () => {
@@ -278,6 +292,32 @@ export function PasskeyPasswordSheet({
     },
     [],
   );
+
+  useEffect(() => {
+    loadDeviceUntil()
+      .then((until) => {
+        if (mounted.current) setDeviceUntil(until);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  function forgetDevice(): void {
+    if (forgetting.current) return;
+    forgetting.current = true;
+    setDeviceNote(undefined);
+    onForgetDevice()
+      .then(() => {
+        if (!mounted.current) return;
+        setDeviceUntil(undefined);
+        setDeviceNote(PASSKEY_PASSWORD_DEVICE_FORGOTTEN);
+      })
+      .catch(() => {
+        if (mounted.current) setDeviceNote(PASSKEY_GENERIC_ERROR);
+      })
+      .finally(() => {
+        forgetting.current = false;
+      });
+  }
 
   // The form passes the current password in the mode `change` and takes no second submit while busy.
   function submit(password: string, current?: string): void {
@@ -316,26 +356,53 @@ export function PasskeyPasswordSheet({
         onCancel={onClose}
         cancelLabel={translate('screens/home', 'Close')}
       />
+      {deviceUntil !== undefined ? (
+        <div className="mt-4 grid gap-3" data-testid="passkey-password-device">
+          <p className="text-sm leading-[1.43] text-dfxGray-800">
+            {translate('screens/home', PASSKEY_PASSWORD_DEVICE_UNTIL, {
+              date: deviceUntil.toLocaleString(locale, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+            })}
+          </p>
+          <PasskeyFlowButton
+            tone="secondary"
+            label={translate('screens/home', PASSKEY_PASSWORD_DEVICE_FORGET)}
+            onClick={forgetDevice}
+          />
+        </div>
+      ) : null}
+      {deviceNote !== undefined ? (
+        <p role="status" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
+          {translate('screens/home', deviceNote)}
+        </p>
+      ) : null}
     </PasskeySheet>
   );
 }
 
-// The full screen of the login flow: set the password of a new password account, or unlock an existing one.
+// The full screen of the login flow: set the password of a new password account, or unlock an existing one. The
+// checkbox (on by default) keeps the wallet unlocked on this device for `rememberDays` days after the password: the
+// next passkey sign-in on this device then opens it without the password. Off, the device keeps nothing.
 export default function PasskeyPassword({
   mode,
   busy,
   error,
+  rememberDays,
   onSubmit,
   onCancel,
 }: {
   mode: 'set' | 'unlock';
   busy: boolean;
   error?: string;
-  onSubmit: (password: string) => void;
+  rememberDays: number;
+  onSubmit: (password: string, remember: boolean) => void;
   onCancel: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
+  const [remember, setRemember] = useState(true);
 
   return (
     <PasskeyFlowFrame variant={mode === 'set' ? 'signup' : 'start'} actions={null}>
@@ -347,11 +414,25 @@ export default function PasskeyPassword({
         {t(mode === 'set' ? PASSKEY_PASSWORD_SET_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO)}
       </p>
       {mode === 'set' ? <PasskeyFlowNotice tone="info" body={t(PASSKEY_PASSWORD_NO_RECOVERY)} /> : null}
+      <label
+        htmlFor="passkey-password-remember"
+        className="flex items-start gap-3 text-left text-sm leading-[1.43] text-dfxBlue-800"
+      >
+        <input
+          id="passkey-password-remember"
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-dfxBlue-800"
+          checked={remember}
+          disabled={busy}
+          onChange={(event) => setRemember(event.target.checked)}
+        />
+        <span>{translate('screens/home', PASSKEY_PASSWORD_REMEMBER, { days: String(rememberDays) })}</span>
+      </label>
       <PasskeyPasswordForm
         mode={mode}
         busy={busy}
         error={error}
-        onSubmit={(password) => onSubmit(password)}
+        onSubmit={(password) => onSubmit(password, remember)}
         onCancel={onCancel}
       />
     </PasskeyFlowFrame>

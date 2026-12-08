@@ -1021,6 +1021,8 @@ export default function PasskeyDesk({
           onChange={(currentPassword, newPassword) =>
             createWalletClient().changePassword(open, currentPassword, newPassword)
           }
+          loadDeviceUntil={() => createWalletClient().deviceUnlockUntil(open)}
+          onForgetDevice={() => createWalletClient().forgetOnDevice(open)}
           onClose={closeSheet}
         />
       )}
@@ -1036,6 +1038,8 @@ export default function PasskeyDesk({
             void run(async (client, session) => {
               await withDeskRevocation(async () => {
                 await client.revoke(session);
+                // A revoked passkey's wallet does not stay unlocked on this device.
+                await client.forgetOnDevice(session).catch(() => undefined);
                 setWords(undefined);
                 setSheet(undefined);
                 if (sameSession(getOpenPasskey(), session)) {

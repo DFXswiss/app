@@ -48,7 +48,7 @@ import {
   walletEnvForHost,
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
-import { createWalletClient } from './wallet-client';
+import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'password-set' | 'password-unlock';
 type WelcomeOrigin = 'choice' | 'unknown';
@@ -189,9 +189,25 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       return undefined;
     }
     if (FeatureFlags.passwordWallet && result.accountId) {
-      const state = await createWalletClient().seedState(result);
+      const client = createWalletClient();
+      const state = await client.seedState(result);
       if (abandonedRef.current) return undefined;
       if (state.seedProtection === 'password') {
+        // After this passkey sign-in, a data key this device kept from an earlier password entry opens the wallet
+        // without the password; without one, the password step follows.
+        if (state.walletSeed) {
+          const opened = await client.unlockFromDevice(result);
+          if (opened) {
+            if (abandonedRef.current || getOpenPasskey() !== initialSession) {
+              opened.keys?.wipe();
+              opened.password?.lock();
+              return undefined;
+            }
+            setOpenPasskey(opened);
+            return undefined;
+          }
+          if (abandonedRef.current) return undefined;
+        }
         lockedSessionRef.current = result;
         setPasswordError(undefined);
         return state.walletSeed ? 'password-unlock' : 'password-set';
@@ -205,7 +221,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // on this device. Runs from the click of the step, which shows only with a locked session and takes no second click
   // while it runs; a wrong password stays on the step with its message. busyRef keeps a login from starting until the
   // answer is in, also after Cancel, so a late answer can only be wiped.
-  function submitPassword(mode: 'set' | 'unlock', password: string): void {
+  function submitPassword(mode: 'set' | 'unlock', password: string, remember: boolean): void {
     const session = lockedSessionRef.current as OpenPasskey;
     busyRef.current = true;
     abandonedRef.current = false;
@@ -214,7 +230,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setPasswordError(undefined);
     const client = createWalletClient();
     const action =
-      mode === 'set' ? client.createPasswordWallet(session, password) : client.unlockWithPassword(session, password);
+      mode === 'set'
+        ? client.createPasswordWallet(session, password, remember)
+        : client.unlockWithPassword(session, password, remember);
     void action
       .then((opened) => {
         if (abandonedRef.current || getOpenPasskey() !== initialSession) {
@@ -229,8 +247,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       .catch((caught: unknown) => {
         // Unmount marks the step abandoned as well (layout cleanup).
         if (abandonedRef.current) return;
-        // Another device stored the seed in the meantime: this account now opens with that password.
-        if ((caught as { code?: unknown })?.code === 'wallet-seed-exists') {
+        // Another device stored the seed in the meantime: this account now opens with that password. The package names
+        // it before it sends (`wallet-seed-exists`); wallet-api answers a store that lost the race with 409
+        // `WalletSeedExists`.
+        const code = (caught as { code?: unknown })?.code;
+        if (code === 'wallet-seed-exists' || code === 'WalletSeedExists') {
           setView('password-unlock');
           return;
         }
@@ -450,7 +471,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         mode={mode}
         busy={passwordBusy}
         error={passwordError}
-        onSubmit={(password) => submitPassword(mode, password)}
+        rememberDays={PASSWORD_DEVICE_UNLOCK_DAYS}
+        onSubmit={(password, remember) => submitPassword(mode, password, remember)}
         onCancel={cancelPassword}
       />
     );

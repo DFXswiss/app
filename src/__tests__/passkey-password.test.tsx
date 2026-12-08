@@ -68,7 +68,7 @@ describe('password errors', () => {
 describe('PasskeyPassword', () => {
   it('sets a new password only when it follows the rule and the confirmation matches', () => {
     const onSubmit = jest.fn();
-    render(<PasskeyPassword mode="set" busy={false} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    render(<PasskeyPassword mode="set" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
     expect(screen.getByText(/Nobody can reset a lost password/)).toBeInTheDocument();
@@ -89,13 +89,35 @@ describe('PasskeyPassword', () => {
 
     type('Confirm password', GOOD);
     fireEvent.keyDown(screen.getByLabelText('Confirm password'), { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledWith(GOOD);
+    expect(onSubmit).toHaveBeenCalledWith(GOOD, true);
+  });
+
+  it('keeps the wallet unlocked on this device unless the customer unticks it', () => {
+    const onSubmit = jest.fn();
+    render(<PasskeyPassword mode="unlock" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    const box = screen.getByLabelText(
+      'Keep the wallet unlocked on this device for 7 days. Signing in with your passkey is still required.',
+    );
+    expect(box).toBeChecked();
+    type('Password', GOOD);
+    press('Unlock');
+    expect(onSubmit).toHaveBeenLastCalledWith(GOOD, true);
+
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    press('Unlock');
+    expect(onSubmit).toHaveBeenLastCalledWith(GOOD, false);
+  });
+
+  it('cannot change the choice while the password step runs', () => {
+    render(<PasskeyPassword mode="set" busy={true} rememberDays={7} onSubmit={jest.fn()} onCancel={jest.fn()} />);
+    expect(screen.getByRole('checkbox')).toBeDisabled();
   });
 
   it('unlocks with any non-empty password and leaves the check to the wallet package', () => {
     const onSubmit = jest.fn();
     const onCancel = jest.fn();
-    render(<PasskeyPassword mode="unlock" busy={false} onSubmit={onSubmit} onCancel={onCancel} />);
+    render(<PasskeyPassword mode="unlock" busy={false} rememberDays={7} onSubmit={onSubmit} onCancel={onCancel} />);
 
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Confirm password')).not.toBeInTheDocument();
@@ -106,7 +128,7 @@ describe('PasskeyPassword', () => {
     type('Password', 'short');
     fireEvent.keyDown(screen.getByLabelText('Password'), { key: 'a' });
     fireEvent.keyDown(screen.getByLabelText('Password'), { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledWith('short');
+    expect(onSubmit).toHaveBeenCalledWith('short', true);
 
     press('Cancel');
     expect(onCancel).toHaveBeenCalledTimes(1);
@@ -114,7 +136,9 @@ describe('PasskeyPassword', () => {
 
   it('shows the work in progress, ignores a second submit and clears a wrong password', () => {
     const onSubmit = jest.fn();
-    const { rerender } = render(<PasskeyPassword mode="unlock" busy={true} onSubmit={onSubmit} onCancel={jest.fn()} />);
+    const { rerender } = render(
+      <PasskeyPassword mode="unlock" busy={true} rememberDays={7} onSubmit={onSubmit} onCancel={jest.fn()} />,
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Securing your wallet. This can take a few seconds…');
     type('Password', GOOD);
     press('Unlock');
@@ -125,6 +149,7 @@ describe('PasskeyPassword', () => {
         mode="unlock"
         busy={false}
         error="This password is not correct."
+        rememberDays={7}
         onSubmit={onSubmit}
         onCancel={jest.fn()}
       />,
@@ -182,6 +207,9 @@ describe('PasskeyPasswordForm in the mode change', () => {
 });
 
 describe('PasskeyPasswordSheet', () => {
+  const noDevice = () => Promise.resolve(undefined);
+  const forget = () => Promise.resolve();
+
   async function fill(): Promise<void> {
     type('Current password', 'old password 1');
     type('New password', GOOD);
@@ -191,7 +219,14 @@ describe('PasskeyPasswordSheet', () => {
 
   it('runs the change, shows it and empties the form', async () => {
     const onChange = jest.fn().mockResolvedValue(undefined);
-    render(<PasskeyPasswordSheet onChange={onChange} onClose={jest.fn()} />);
+    render(
+      <PasskeyPasswordSheet
+        onChange={onChange}
+        loadDeviceUntil={noDevice}
+        onForgetDevice={forget}
+        onClose={jest.fn()}
+      />,
+    );
 
     await fill();
 
@@ -202,7 +237,14 @@ describe('PasskeyPasswordSheet', () => {
 
   it('shows the message of a known failure, or the generic one', async () => {
     const onChange = jest.fn().mockRejectedValueOnce(WRONG).mockRejectedValueOnce(new Error('offline'));
-    render(<PasskeyPasswordSheet onChange={onChange} onClose={jest.fn()} />);
+    render(
+      <PasskeyPasswordSheet
+        onChange={onChange}
+        loadDeviceUntil={noDevice}
+        onForgetDevice={forget}
+        onClose={jest.fn()}
+      />,
+    );
 
     await fill();
     expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
@@ -220,7 +262,9 @@ describe('PasskeyPasswordSheet', () => {
         }),
     );
     const onClose = jest.fn();
-    const { unmount } = render(<PasskeyPasswordSheet onChange={onChange} onClose={onClose} />);
+    const { unmount } = render(
+      <PasskeyPasswordSheet onChange={onChange} loadDeviceUntil={noDevice} onForgetDevice={forget} onClose={onClose} />,
+    );
 
     await fill();
     await act(async () => press('Change password'));
@@ -243,11 +287,131 @@ describe('PasskeyPasswordSheet', () => {
           fail = reject;
         }),
     );
-    const { unmount } = render(<PasskeyPasswordSheet onChange={onChange} onClose={jest.fn()} />);
+    const { unmount } = render(
+      <PasskeyPasswordSheet
+        onChange={onChange}
+        loadDeviceUntil={noDevice}
+        onForgetDevice={forget}
+        onClose={jest.fn()}
+      />,
+    );
 
     await fill();
     unmount();
     await act(async () => fail(WRONG));
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows until when this device keeps the wallet unlocked and ends it on request', async () => {
+    const until = new Date('2026-12-15T10:00:00Z');
+    const onForgetDevice = jest.fn().mockResolvedValue(undefined);
+    await act(async () => {
+      render(
+        <PasskeyPasswordSheet
+          onChange={jest.fn()}
+          loadDeviceUntil={() => Promise.resolve(until)}
+          onForgetDevice={onForgetDevice}
+          onClose={jest.fn()}
+        />,
+      );
+    });
+    expect(screen.getByTestId('passkey-password-device')).toHaveTextContent(
+      `Unlocked on this device until ${until.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.`,
+    );
+
+    await act(async () => press('Ask for the password on this device'));
+    expect(onForgetDevice).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('passkey-password-device')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('This device now asks for the password at the next sign-in.');
+  });
+
+  it('shows nothing about this device when it keeps no key or cannot say', async () => {
+    await act(async () => {
+      render(
+        <PasskeyPasswordSheet
+          onChange={jest.fn()}
+          loadDeviceUntil={() => Promise.reject(new Error('blocked'))}
+          onForgetDevice={forget}
+          onClose={jest.fn()}
+        />,
+      );
+    });
+    expect(screen.queryByTestId('passkey-password-device')).not.toBeInTheDocument();
+  });
+
+  it('shows the generic error when the device key cannot be removed, and runs one removal at a time', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    const onForgetDevice = jest.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    await act(async () => {
+      render(
+        <PasskeyPasswordSheet
+          onChange={jest.fn()}
+          loadDeviceUntil={() => Promise.resolve(new Date('2026-12-15T10:00:00Z'))}
+          onForgetDevice={onForgetDevice}
+          onClose={jest.fn()}
+        />,
+      );
+    });
+    await act(async () => press('Ask for the password on this device'));
+    await act(async () => press('Ask for the password on this device'));
+    expect(onForgetDevice).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error('blocked')));
+    expect(screen.getByRole('status')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByTestId('passkey-password-device')).toBeInTheDocument();
+  });
+
+  it('ignores the device answers that come after it closed', async () => {
+    let answer: (value: Date | undefined) => void = () => undefined;
+    const first = render(
+      <PasskeyPasswordSheet
+        onChange={jest.fn()}
+        loadDeviceUntil={() =>
+          new Promise<Date | undefined>((resolve) => {
+            answer = resolve;
+          })
+        }
+        onForgetDevice={forget}
+        onClose={jest.fn()}
+      />,
+    );
+    first.unmount();
+    await act(async () => answer(new Date('2026-12-15T10:00:00Z')));
+
+    let done: () => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const onForgetDevice = jest
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+      );
+    for (const settle of [() => done(), () => fail(new Error('blocked'))]) {
+      let view: ReturnType<typeof render> | undefined;
+      await act(async () => {
+        view = render(
+          <PasskeyPasswordSheet
+            onChange={jest.fn()}
+            loadDeviceUntil={() => Promise.resolve(new Date('2026-12-15T10:00:00Z'))}
+            onForgetDevice={onForgetDevice}
+            onClose={jest.fn()}
+          />,
+        );
+      });
+      await act(async () => press('Ask for the password on this device'));
+      view?.unmount();
+      await act(async () => settle());
+    }
+    expect(onForgetDevice).toHaveBeenCalledTimes(2);
   });
 });
