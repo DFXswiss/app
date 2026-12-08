@@ -1,0 +1,36 @@
+# Push signal for the paired E2E coordinator (e2e-paired.yml).
+#
+# GitHub runs no pull_request workflow while a pull request has a merge
+# conflict, but it runs this push workflow. It has no permissions, checks out
+# nothing, reads no secret and runs no pushed code. Its completion starts the
+# coordinator on workflow_run, which runs the default-branch definition,
+# resolves the open develop pull request of the pushed branch through the API
+# (cli.mjs resolve-event), and only invalidates a previous attestation; it
+# never starts a shared run. A push to a branch without such a pull request
+# invalidates nothing.
+#
+# The run name ends with the previous head of the push. The coordinator uses
+# it only as a lookup hint for a previous companion (an exact, non-null 40-hex
+# commit, or nothing); a wrong hint can at most post `pending`.
+
+name: e2e paired push event
+run-name: e2e paired push event ${{ github.ref_name }} ${{ github.event.before }}
+
+on:
+  push:
+    branches-ignore:
+      - develop
+      - main
+
+permissions: {}
+
+jobs:
+  event:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Signal the push to the paired E2E coordinator
+        env:
+          BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: echo "push ${BRANCH} ${HEAD_SHA}"

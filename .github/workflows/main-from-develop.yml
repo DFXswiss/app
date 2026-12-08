@@ -25,6 +25,7 @@ jobs:
   only-develop:
     name: Main only from develop
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Reject any head other than this repo's develop
         env:
