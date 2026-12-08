@@ -26,13 +26,15 @@ export function subscribeWalletLockReason(listener: () => void): () => void {
   };
 }
 
-// Locks the passkey wallet of this tab: wipes its key ring and drops the session and the cached chart, the
-// way "Use another passkey" does. A DFX logout calls it (WalletContextProvider), so Back after a logout
-// cannot show an unlocked desk or sign a payment without the passkey. `reason` is shown on the login form. A
-// lock without an open wallet (the DFX logout that follows Sign out) keeps the sentence of the lock before it.
+// Locks the passkey wallet of this tab: wipes its key ring, drops the data key of a password wallet, and drops the
+// session and the cached chart, the way "Use another passkey" does. A DFX logout calls it (WalletContextProvider),
+// so Back after a logout cannot show an unlocked desk or sign a payment without the passkey. `reason` is shown on
+// the login form. A lock without an open wallet (the DFX logout that follows Sign out) keeps the sentence of the
+// lock before it.
 export function lockOpenPasskey(reason?: WalletLockReason): void {
   const open = getOpenPasskey();
   open?.keys?.wipe();
+  open?.password?.lock();
   clearChartCache();
   setOpenPasskey(undefined);
   if (open) setWalletLockReason(reason);

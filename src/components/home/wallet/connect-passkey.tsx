@@ -1,12 +1,20 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, openInSystemBrowser, type PlatformReport } from '@dfx.swiss/wallet';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import { useParams } from 'react-router-dom';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk from './passkey-desk';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
+import PasskeyPassword, {
+  PASSKEY_PASSWORD_RATE_LIMITED,
+  PASSKEY_PASSWORD_SET_ELSEWHERE,
+  passkeyPasswordError,
+  passkeyPasswordFeatureOff,
+  passkeyPasswordRateLimited,
+} from './passkey-password';
 import PasskeyTxDetail from './passkey-tx-detail';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -46,7 +54,7 @@ import {
   walletEnvForHost,
 } from './passkey-host';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
-import { createWalletClient } from './wallet-client';
+import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import {
   claimWalletTab,
   endWalletSession,
@@ -63,7 +71,7 @@ import {
   type WalletLockReason,
 } from './passkey-lock';
 
-type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere';
+type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
 type WelcomeOrigin = 'choice' | 'unknown';
 type CeremonyEntry = 'login' | 'authenticate' | 'register';
 
@@ -94,6 +102,35 @@ const LOCK_NOTICE: Record<WalletLockReason, string> = {
 // From the first load of the wallet entry on, the idle lock and the end of a session on wallet-api run for
 // every page of this tab (a session opens only here).
 installWalletGuards();
+
+// The password step of a locked password account: its signed-in session without keys, the tab claim it keeps
+// from the ceremony that signed in, and whether a password answer is still out.
+interface PasswordStep {
+  locked: MutableRefObject<OpenPasskey | undefined>;
+  claim: MutableRefObject<boolean>;
+  pending: MutableRefObject<boolean>;
+}
+
+// Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
+// ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
+// answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
+function leavePasswordStep(step: PasswordStep): void {
+  const locked = step.locked.current;
+  step.locked.current = undefined;
+  if (locked && !step.pending.current) endWalletSession(locked);
+  if (step.claim.current) {
+    step.claim.current = false;
+    releaseWalletTab();
+  }
+}
+
+// Drops a session that does not open the wallet: its key ring and the data key of its password wallet go, and
+// wallet-api ends it.
+function discardSession(session: OpenPasskey): void {
+  session.keys?.wipe();
+  session.password?.lock();
+  endWalletSession(session);
+}
 
 function pageUrl(): string {
   const [beforeHash] = window.location.href.split('#');
@@ -148,6 +185,16 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   const [copied, setCopied] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string>();
+  // Why the unlock step shows after the set step (another device stored the seed meanwhile).
+  const [passwordNotice, setPasswordNotice] = useState<string>();
+  // "Keep the wallet unlocked on this device" of the password steps; kept here, so a switch from the set to the unlock
+  // step keeps the customer's choice.
+  const [rememberDevice, setRememberDevice] = useState(true);
+  // The signed-in but locked wallet-api session of a password account, until its password opens the wallet. It
+  // holds no key; it is dropped on Cancel and never becomes the open passkey without keys.
+  const lockedSessionRef = useRef<OpenPasskey>();
   const welcomeOriginRef = useRef<WelcomeOrigin>('choice');
   const registerNameRef = useRef('');
   const busyRef = useRef(false);
@@ -158,6 +205,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // The ceremony that is running was given up. Its result is wiped and its error is not shown.
   const abandonedRef = useRef(false);
   const tabLostRef = useRef(false);
+  // The password step keeps the tab claim of the ceremony that signed in, so no other tab opens the wallet while its
+  // password is entered; the claim goes back when the locked session opens the wallet or ends.
+  const passwordClaimRef = useRef(false);
+  // A password answer is still out: the session it runs on ends when the answer is in, not before.
+  const passwordPendingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,11 +235,17 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     // A re-run setup, as in StrictMode, starts mounted and with no abandoned ceremony.
     unmountedRef.current = false;
     abandonedRef.current = false;
+    const step: PasswordStep = { locked: lockedSessionRef, claim: passwordClaimRef, pending: passwordPendingRef };
     return () => {
       unmountedRef.current = true;
       abandonedRef.current = true;
+      leavePasswordStep(step);
     };
   }, []);
+
+  function dropLockedSession(): void {
+    leavePasswordStep({ locked: lockedSessionRef, claim: passwordClaimRef, pending: passwordPendingRef });
+  }
 
   function markCopied(): void {
     if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
@@ -198,28 +256,175 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     }, 1200);
   }
 
-  // A wallet-api session without an unlocked key ring cannot open the wallet; it is dropped. A session that does
-  // not open the wallet is ended on wallet-api right away.
-  function remember(result: OpenPasskey, initialSession: OpenPasskey | undefined): void {
+  // Opens the wallet with a session that holds its key ring, unless the ceremony was given up, a newer session opened
+  // meanwhile, or another tab took the wallet over while the passkey prompt (or the password) was open: then the
+  // session is dropped and ended on wallet-api, and the wallet stays with the other tab.
+  function openSession(session: OpenPasskey, initialSession: OpenPasskey | undefined): boolean {
     if (abandonedRef.current || getOpenPasskey() !== initialSession) {
-      result.keys?.wipe();
-      endWalletSession(result);
-      return;
+      discardSession(session);
+      return false;
     }
-    // Another tab took the wallet over while the passkey prompt was open: the wallet stays there.
     if (!holdsWalletTab()) {
-      result.keys?.wipe();
-      endWalletSession(result);
+      discardSession(session);
       tabLostRef.current = true;
-      return;
-    }
-    if (!result.keys) {
-      endWalletSession(result);
-      setSheetError(PASSKEY_DID_NOT_UNLOCK);
-      return;
+      return false;
     }
     setWalletLockReason(undefined);
-    setOpenPasskey(result);
+    setOpenPasskey(session);
+    return true;
+  }
+
+  // A wallet-api session without an unlocked key ring opens the wallet only as a password account (switch
+  // passwordWallet): wallet-api says whether the account keeps its seed under a password and whether it is stored
+  // yet, and the password step follows. Any other session without keys is dropped. Every session that does not open
+  // the wallet and does not go on to the password step is ended on wallet-api right away.
+  async function remember(
+    result: OpenPasskey,
+    initialSession: OpenPasskey | undefined,
+  ): Promise<SheetView | undefined> {
+    if (result.keys || abandonedRef.current || getOpenPasskey() !== initialSession || !holdsWalletTab()) {
+      openSession(result, initialSession);
+      return undefined;
+    }
+    try {
+      return await passwordStep(result, initialSession);
+    } catch (caught) {
+      // A failed seed state (a rate limit, the network) or a seed mismatch of the device unlock ends the login.
+      endWalletSession(result);
+      throw caught;
+    }
+  }
+
+  async function passwordStep(
+    result: OpenPasskey,
+    initialSession: OpenPasskey | undefined,
+  ): Promise<SheetView | undefined> {
+    // A ceremony that was given up, or a newer session that opened meanwhile, ends this one after every wait.
+    const stale = () => abandonedRef.current || getOpenPasskey() !== initialSession;
+    if (FeatureFlags.passwordWallet && result.accountId) {
+      const client = createWalletClient();
+      // wallet-api with its switch passwordWallet off answers 403 WalletFeatureDisabled (404 before the route
+      // existed): such an account keeps its seed with the passkey, as the package reads it too. Any other failure
+      // (a rate limit, the network) is the login's error.
+      const state = await client.seedState(result).catch((caught: unknown) => {
+        if (passkeyPasswordFeatureOff(caught)) return undefined;
+        throw caught;
+      });
+      if (stale()) {
+        endWalletSession(result);
+        return undefined;
+      }
+      if (state?.seedProtection === 'password') {
+        // After this passkey sign-in, a data key this device kept from an earlier password entry opens the wallet
+        // without the password. Without a usable one, also when the device store fails, the password step follows;
+        // only a seed mismatch ends the login.
+        if (state.walletSeed) {
+          const opened = await client.unlockFromDevice(result).catch((caught: unknown) => {
+            if (passkeySeedMismatch(caught)) throw caught;
+            return undefined;
+          });
+          if (opened) {
+            openSession(opened, initialSession);
+            return undefined;
+          }
+          if (stale()) {
+            endWalletSession(result);
+            return undefined;
+          }
+        }
+        // Another tab took the wallet over meanwhile: the password is asked there, not here.
+        if (!holdsWalletTab()) {
+          endWalletSession(result);
+          tabLostRef.current = true;
+          return undefined;
+        }
+        lockedSessionRef.current = result;
+        setPasswordError(undefined);
+        setPasswordNotice(undefined);
+        return state.walletSeed ? 'password-unlock' : 'password-set';
+      }
+    }
+    endWalletSession(result);
+    setSheetError(PASSKEY_DID_NOT_UNLOCK);
+    return undefined;
+  }
+
+  // The password step of a locked password account: the wallet package sets up or opens the seed with the password
+  // on this device. Runs from the click of the step, which shows only with a locked session and takes no second click
+  // while it runs; a wrong password stays on the step with its message. busyRef keeps a login from starting until the
+  // answer is in, also after Cancel, so a late answer can only be wiped.
+  // The step keeps the tab claim of its ceremony: when another tab took the wallet over meanwhile, the password is not
+  // sent, the session ends and "Use here" offers the wallet back.
+  function submitPassword(mode: 'set' | 'unlock', password: string, remember: boolean): void {
+    const session = lockedSessionRef.current as OpenPasskey;
+    if (!holdsWalletTab()) {
+      dropLockedSession();
+      setView('elsewhere');
+      return;
+    }
+    busyRef.current = true;
+    passwordPendingRef.current = true;
+    abandonedRef.current = false;
+    tabLostRef.current = false;
+    const initialSession = getOpenPasskey();
+    setPasswordBusy(true);
+    setPasswordError(undefined);
+    const client = createWalletClient();
+    const action =
+      mode === 'set'
+        ? client.createPasswordWallet(session, password, remember)
+        : client.unlockWithPassword(session, password, remember);
+    void action
+      .then((opened) => {
+        passwordPendingRef.current = false;
+        // Cancel and unmount left the step already; the late answer is wiped and its session ends.
+        if (abandonedRef.current) {
+          discardSession(opened);
+          return;
+        }
+        lockedSessionRef.current = undefined;
+        openSession(opened, initialSession);
+        // An open wallet keeps the tab itself; the claim of the step goes back.
+        dropLockedSession();
+        setView(tabLostRef.current ? 'elsewhere' : 'idle');
+      })
+      .catch((caught: unknown) => {
+        passwordPendingRef.current = false;
+        // Unmount marks the step abandoned as well (layout cleanup); the session it left ends now.
+        if (abandonedRef.current) {
+          endWalletSession(session);
+          return;
+        }
+        // Another device stored the seed in the meantime: this account now opens with that password. The package names
+        // it before it sends (`wallet-seed-exists`); wallet-api answers a store that lost the race with 409
+        // `WalletSeedExists`.
+        const code = (caught as { code?: unknown })?.code;
+        if (code === 'wallet-seed-exists' || code === 'WalletSeedExists') {
+          setPasswordNotice(PASSKEY_PASSWORD_SET_ELSEWHERE);
+          setView('password-unlock');
+          return;
+        }
+        if (passkeySeedMismatch(caught)) {
+          dropLockedSession();
+          setSheetError(PASSKEY_SEED_MISMATCH);
+          setView('error');
+          return;
+        }
+        setPasswordError(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
+      })
+      .finally(() => {
+        busyRef.current = false;
+        if (!unmountedRef.current) setPasswordBusy(false);
+      });
+  }
+
+  // Cancel of the password step: the locked session never opens the wallet, so it ends on wallet-api.
+  function cancelPassword(): void {
+    abandonedRef.current = true;
+    dropLockedSession();
+    setPasswordError(undefined);
+    setPasswordNotice(undefined);
+    setView('idle');
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
@@ -248,8 +453,15 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setView('unknown');
       return;
     }
-    if (passkeyPrfUnsupported(caught)) {
+    // A registration of a passkey without PRF while wallet-api has its switch passwordWallet off is refused with 403
+    // WalletFeatureDisabled (the package drops the new passkey): this passkey cannot hold a wallet here.
+    if (passkeyPrfUnsupported(caught) || (nextEntry === 'register' && passkeyPasswordFeatureOff(caught))) {
       setSheetError(PASSKEY_PRF_UNSUPPORTED);
+      setView('error');
+      return;
+    }
+    if (passkeyPasswordRateLimited(caught)) {
+      setSheetError(PASSKEY_PASSWORD_RATE_LIMITED);
       setView('error');
       return;
     }
@@ -264,7 +476,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   async function run(
     nextEntry: CeremonyEntry,
-    action: (initialSession: OpenPasskey | undefined) => Promise<void>,
+    action: (initialSession: OpenPasskey | undefined) => Promise<SheetView | undefined>,
   ): Promise<void> {
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
@@ -284,11 +496,17 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         return;
       }
       claimedHere = true;
-      await action(initialSession);
-      // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view.
+      const next = await action(initialSession);
+      // The password step of a password account keeps the claim until its session opens the wallet or ends.
+      if (lockedSessionRef.current) {
+        passwordClaimRef.current = true;
+        claimedHere = false;
+      }
+      // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
+      // on to the password step of a password account.
       if (unmountedRef.current) return;
       unknownOfferedRef.current = false;
-      setView(tabLostRef.current ? 'elsewhere' : 'idle');
+      setView(tabLostRef.current ? 'elsewhere' : (next ?? 'idle'));
     } catch (caught) {
       // An abandoned ceremony returns a mounted screen to idle without showing its error; unmount skips updates.
       if (abandonedRef.current) {
@@ -307,15 +525,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   function startLogin(): void {
-    void run('login', async (initialSession) => {
-      remember(await createWalletClient().login(), initialSession);
-    });
+    void run('login', async (initialSession) => remember(await createWalletClient().login(), initialSession));
   }
 
   function startAuthenticate(): void {
-    void run('authenticate', async (initialSession) => {
-      remember(await createWalletClient().login(), initialSession);
-    });
+    void run('authenticate', async (initialSession) => remember(await createWalletClient().login(), initialSession));
   }
 
   // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
@@ -334,9 +548,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // Runs synchronously from the button of the welcome step, so the ceremony keeps the click's activation.
   function startRegister(name: string): void {
     registerNameRef.current = name;
-    void run('register', async (initialSession) => {
-      remember(await createWalletClient().register(name), initialSession);
-    });
+    // With the switch passwordWallet, a passkey without PRF registers a password account instead of failing; the
+    // password step then sets up its seed. A PRF passkey stays password-free.
+    void run('register', async (initialSession) =>
+      remember(await createWalletClient().register(name, FeatureFlags.passwordWallet), initialSession),
+    );
   }
 
   function retryError(): void {
@@ -419,6 +635,28 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   if (busy) return preparing();
+
+  if (view === 'password-set' || view === 'password-unlock') {
+    const mode = view === 'password-set' ? 'set' : 'unlock';
+    return (
+      <PasskeyPassword
+        key={mode}
+        mode={mode}
+        busy={passwordBusy}
+        error={passwordError}
+        notice={passwordNotice}
+        rememberDays={PASSWORD_DEVICE_UNLOCK_DAYS}
+        remember={rememberDevice}
+        onRememberChange={setRememberDevice}
+        onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
+        onCancel={cancelPassword}
+      />
+    );
+  }
+
+  // A cancelled password step whose answer is not in yet: a login waits for it (busyRef), so the screen waits too
+  // instead of showing a Log in button that does nothing.
+  if (passwordBusy) return preparing();
 
   const osValue = report === undefined ? undefined : (report as { os?: unknown }).os;
   const os = typeof osValue === 'string' ? osValue : undefined;
@@ -578,7 +816,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   if (view === 'error') {
     const message =
-      sheetError === PASSKEY_PRF_UNSUPPORTED || sheetError === PASSKEY_SEED_MISMATCH
+      sheetError === PASSKEY_PRF_UNSUPPORTED ||
+      sheetError === PASSKEY_SEED_MISMATCH ||
+      sheetError === PASSKEY_PASSWORD_RATE_LIMITED
         ? sheetError
         : PASSKEY_GENERIC_ERROR;
     return (
