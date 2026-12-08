@@ -1158,7 +1158,13 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
   });
   await registerThroughGuidance(page);
   await page.getByRole('button', { name: 'Show wallet' }).first().click();
-  await expectBitcoinOnlyRows(page);
+  // wallet-api has named no receive index yet (its account answer is held, then fails): the device shows no
+  // Bitcoin address of its own guess, only the Bitcoin row with that note.
+  await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();
+  await expect(
+    page.getByText('The receive address is not known yet. Please try again in a few seconds.').first(),
+  ).toBeVisible();
+  await expect(page.locator('li [title]')).toHaveCount(0);
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10000);
   releaseAccount();
   await expect(page.getByRole('status')).toBeVisible();
