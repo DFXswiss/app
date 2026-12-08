@@ -239,7 +239,7 @@ const addedHomeKeys = [
   'Unlocked on this device until {{date}}.',
   'Ask for the password on this device',
   'This device now asks for the password at the next sign-in.',
-  'Another device has just set the password of this wallet. Enter that password to open it.',
+  'The password of this wallet is already set. Enter it to open the wallet.',
   'Next, enter the password of this wallet. The words then appear on this screen.',
   // Further wallets (switch walletManagement): the settings entry, the wallets sheet and the QR scan.
   'Wallets',
