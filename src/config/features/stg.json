@@ -1,4 +1,5 @@
 {
   "serviceNotice": true,
+  "passwordWallet": false,
   "walletPortfolio": false
 }

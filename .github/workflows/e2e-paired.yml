@@ -9,19 +9,52 @@
 # Matching uses only the exact-pair App status on the current heads. The run
 # name is informational. Equal pull-request numbers on the two repositories
 # cannot collide because every status names both sides and both heads.
+#
+# No run started by a pull request, a comment or a push may take 10 minutes or
+# more. A shared run (run, publish) therefore starts only by workflow_dispatch
+# or by the backend notifier's repository_dispatch, and reconcile only on the
+# schedule. An app pull-request event only invalidates a previous attestation
+# (resolve job, at most 8 minutes); it never starts a run.
+#
+# Pull-request events arrive without pull_request_target (GitHub restricts it
+# on public repositories) through two permission-less signals whose completion
+# starts this workflow on workflow_run. `cli.mjs resolve-event` resolves the
+# pull request through the API from the signal run's head branch and head
+# commit; the run's pull_requests list and artifacts are never used.
+# - The pull_request signal (e2e-paired-pr-event.yml: opened, synchronize,
+#   reopened, closed) takes its definition from the merge commit with the base,
+#   so it covers every pull request that merges cleanly, also a branch opened
+#   before the push signal existed.
+# - The push signal (e2e-paired-push-event.yml: a push to any branch but
+#   develop and main) takes its definition from the pushed commit, so it covers
+#   a push to a branch that carries it, also during a merge conflict.
+# GitHub runs no pull_request workflow while a pull request has a merge
+# conflict. A push that both signals report invalidates twice. That never
+# produces a false green: the second invalidation posts the same pending
+# statuses again, and at most it cancels a companion's local run that the first
+# one restarted, so that check ends cancelled until the next run or the
+# reconcile repairs it. A push to a head branch the push signal ignores (main) is reported by the
+# pull_request signal alone. Every push or event GitHub starts no workflow for,
+# for example a pull request with a merge conflict whose branch lacks the push
+# signal, a commit with a skip instruction such as [skip ci], or a push made
+# with GITHUB_TOKEN, waits for the 30-minute reconcile, which then repairs the
+# companion's statuses; until then a companion's green Full-stack E2E (paired)
+# status can stay.
 
 name: Paired full-stack E2E
 run-name: Paired full-stack E2E
 
 on:
-  pull_request_target:
-    branches:
-      - develop
-    types: [opened, synchronize, reopened, closed]
+  workflow_run:
+    # e2e-paired-pr-event.yml: pull_request into develop (opened, synchronize,
+    # reopened, closed); e2e-paired-push-event.yml: push to any branch but
+    # develop and main. Never list this workflow itself.
+    workflows:
+      - e2e paired pr event
+      - e2e paired push event
+    types: [completed]
   schedule:
     - cron: '*/30 * * * *'
-  issue_comment:
-    types: [created, edited, deleted]
   repository_dispatch:
     types: [e2e-pair-backend]
   workflow_dispatch:
@@ -40,17 +73,29 @@ permissions: {}
 jobs:
   resolve:
     name: Resolve pair
-    if: github.event_name != 'schedule'
+    # A pull-request event of a fork pull request never reaches this job, so no run of a fork
+    # pull request mints the App token from E2E_PAIR_APP_PRIVATE_KEY. A fork app head cannot be
+    # paired anyway (the run job refuses it), so it has no attestation to invalidate.
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || ((github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
+    # A workflow_run (pull-request or push event) run only invalidates and must end
+    # within 8 minutes, so that together with the 1-minute signal run it stays
+    # under 10: it never polls, reruns completed local runs and cancels a
+    # companion's local run still in progress. Reruns and cancels use the
+    # pairing App token (Actions read/write is an App permission); the job's
+    # GITHUB_TOKEN keeps contents: read. A dispatched resolution
+    # (workflow_dispatch, repository_dispatch; neither a pull-request nor a push
+    # run) also installs and runs both review gates and may wait up to the
+    # 60-minute poll deadline per side for local runs before rerunning them, so
+    # it gets more than twice that deadline, like publish.
+    timeout-minutes: ${{ github.event_name == 'workflow_run' && 8 || 130 }}
     environment: e2e-pairing
     permissions:
       contents: read
-    # Comment-triggered evaluations are keyed by <repo>-<pr> and never cancel
-    # each other. They skip a shared run when the pair is already attested or
-    # running. Every other event resolves in its own run and is superseded by
-    # the publish-time pair check.
+    # Every event resolves in its own run and is superseded by the publish-time
+    # pair check.
     concurrency:
-      group: ${{ github.event_name == 'issue_comment' && format('e2e-paired-eval-{0}-{1}', github.repository, github.event.issue.number) || format('e2e-paired-resolve-{0}', github.run_id) }}
+      group: ${{ format('e2e-paired-resolve-{0}', github.run_id) }}
       cancel-in-progress: false
     outputs:
       app_pr: ${{ steps.resolve.outputs.app_pr }}
@@ -92,13 +137,12 @@ jobs:
         id: side
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_MERGED: ${{ github.event.pull_request.merged }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
-          COMMENT_BODY: ${{ github.event.comment.body }}
-          PREVIOUS_COMMENT_BODY: ${{ github.event.changes.body.from }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           DISPATCH_BACKEND_PR: ${{ github.event.client_payload.backend_pr }}
           DISPATCH_SENDER: ${{ github.event.sender.login }}
           APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
@@ -111,47 +155,16 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           }
-          if [ "$EVENT_NAME" = 'pull_request_target' ]; then
-            echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
-            echo "start_pr=$PR_NUMBER" >> "$GITHUB_OUTPUT"
-            echo "action=$EVENT_ACTION" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT_ACTION" = 'closed' ]; then
-              if [ "$PR_MERGED" = 'true' ]; then
-                # A merge with an open companion still needs a shared run at
-                # the merge commit; the resolve step re-derives the pair.
-                echo "invalidate=false" >> "$GITHUB_OUTPUT"
-                echo "run=true" >> "$GITHUB_OUTPUT"
-              else
-                # Closed without merge: fail the open mutual companion.
-                echo "invalidate=true" >> "$GITHUB_OUTPUT"
-                echo "run=false" >> "$GITHUB_OUTPUT"
-              fi
-            else
-              echo "invalidate=true" >> "$GITHUB_OUTPUT"
-              echo "run=true" >> "$GITHUB_OUTPUT"
-            fi
-            exit 0
-          fi
-          if [ "$EVENT_NAME" = 'issue_comment' ]; then
-            if [ "$ISSUE_IS_PR" != 'true' ]; then
-              close
-            fi
-            # A deletion has no new body to inspect; its comment body is the
-            # deleted record. An edit must also be recognised by its old body
-            # so removing the marker cannot silently leave a stale verdict.
-            if [ "$EVENT_ACTION" = 'deleted' ]; then
-              if [[ "$COMMENT_BODY" != *'<!-- A38-REVIEW:v1 -->'* ]]; then
-                close
-              fi
-            elif [[ "$COMMENT_BODY" != *'<!-- A38-REVIEW:v1 -->'* ]] &&
-              [[ "${PREVIOUS_COMMENT_BODY:-}" != *'<!-- A38-REVIEW:v1 -->'* ]]; then
-              close
-            fi
-            echo "start_repo=DFXswiss/app" >> "$GITHUB_OUTPUT"
-            echo "start_pr=$ISSUE_NUMBER" >> "$GITHUB_OUTPUT"
-            echo "action=$EVENT_ACTION" >> "$GITHUB_OUTPUT"
-            echo "invalidate=false" >> "$GITHUB_OUTPUT"
-            echo "run=true" >> "$GITHUB_OUTPUT"
+          # A pull-request event never starts a shared run (no run started by a
+          # pull request may take 10 minutes or more); it only invalidates.
+          # A merge with an open companion needs a new shared run at the merge
+          # commit, which a maintainer starts by workflow_dispatch.
+          if [ "$EVENT_NAME" = 'workflow_run' ]; then
+            # The trusted tooling resolves the signal run (refuses fork and other
+            # runs, reads the pull request from the API by head branch and head
+            # commit) and writes start_repo, start_pr, action, closed, merged,
+            # previous_sha, run=false and invalidate (cli.mjs resolve-event).
+            node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs resolve-event
             exit 0
           fi
           if [ "$EVENT_NAME" = 'repository_dispatch' ]; then
@@ -208,11 +221,9 @@ jobs:
         env:
           START_REPO: ${{ steps.side.outputs.start_repo }}
           START_PR: ${{ steps.side.outputs.start_pr }}
-          EVENT_NAME: ${{ github.event_name }}
-          ACTION: ${{ steps.side.outputs.action }}
-          PREVIOUS_SHA: ${{ github.event.before || github.event.client_payload.before || '' }}
-          CLOSED: ${{ github.event.action == 'closed' }}
-          MERGED: ${{ github.event.pull_request.merged == true }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
+          CLOSED: ${{ steps.side.outputs.closed == 'true' }}
+          MERGED: ${{ steps.side.outputs.merged == 'true' }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
@@ -222,9 +233,9 @@ jobs:
             echo '::error::status target URL unavailable.'
             exit 1
           fi
-          # Only pushes invalidate a previous result. Review comments and
-          # pairing dispatches may complete a gate or retry, but do not erase
-          # an existing attestation first.
+          # Only app pull-request events invalidate a previous result. Pairing
+          # dispatches may complete a gate or retry, but do not erase an
+          # existing attestation first.
           node trusted-e2e-pairing/.github/e2e-pairing/cli.mjs invalidate
 
       # Each repository's A38 review gate is pinned by that repository's own
@@ -295,7 +306,7 @@ jobs:
           START_PR: ${{ steps.side.outputs.start_pr }}
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ steps.side.outputs.action }}
-          PREVIOUS_SHA: ${{ github.event.before || github.event.client_payload.before || '' }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -325,14 +336,14 @@ jobs:
             echo '::error::the event did not identify a pull request to pair.'
             exit 1
           fi
-          echo 'Ignored: the event is not a pull-request review comment or pairing dispatch.'
+          echo 'Ignored: a pull-request event starts no shared run; a maintainer starts one with workflow_dispatch.'
 
       - name: Fail closed after an earlier step failed
         if: failure() && steps.app-token.outcome == 'success' && steps.side.outputs.start_pr != '' && steps.resolve.outcome != 'failure' && steps.invalidate.outcome != 'failure'
         env:
           START_REPO: ${{ steps.side.outputs.start_repo }}
           START_PR: ${{ steps.side.outputs.start_pr }}
-          PREVIOUS_SHA: ${{ github.event.before || github.event.client_payload.before || '' }}
+          PREVIOUS_SHA: ${{ steps.side.outputs.previous_sha || github.event.client_payload.before || '' }}
           E2E_PAIR_APP_SLUG: ${{ vars.E2E_PAIR_APP_SLUG }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -341,9 +352,11 @@ jobs:
   run:
     name: Run paired stack
     needs: resolve
-    if: github.event_name != 'schedule' && needs.resolve.outputs.valid == 'true'
+    # Never on a pull-request event: only workflow_dispatch and repository_dispatch start it.
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The same budget as a full run of the Full-stack E2E job of e2e-stack.yml, which runs the same stack and suite.
+    timeout-minutes: 75
     permissions:
       contents: read
     # One shared run per pair. The resolve job cancels a run only after it has
@@ -355,12 +368,38 @@ jobs:
     outputs:
       result: ${{ steps.result.outputs.result }}
     steps:
+      # This job holds the backend deploy key (the fetch step below). No secret may reach code of
+      # a pull request from a fork, so an open app head must live in this repository; a fork head
+      # fails here, before anything of it is checked out, and publish records the failure.
+      - name: Refuse an app head from a fork
+        if: needs.resolve.outputs.app_merged != 'true'
+        env:
+          APP_PR: ${{ needs.resolve.outputs.app_pr }}
+          APP_SHA: ${{ needs.resolve.outputs.app_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$APP_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::app pull-request number is invalid.'
+            exit 1
+          fi
+          fields="$(gh api "repos/DFXswiss/app/pulls/${APP_PR}" --jq '[.head.repo.full_name // "", .head.sha] | @tsv')"
+          IFS=$'\t' read -r head_repo head_sha <<< "$fields"
+          if [ "$head_repo" != 'DFXswiss/app' ]; then
+            echo "::error::app#${APP_PR} comes from a fork (${head_repo:-deleted repository}); paired runs execute only heads of DFXswiss/app, because this job holds the backend deploy key."
+            exit 1
+          fi
+          if [ "$head_sha" != "$APP_SHA" ]; then
+            echo '::error::the app pull-request head moved after the pair was resolved.'
+            exit 1
+          fi
+
       - name: Check out app head
         uses: actions/checkout@v4
         with:
           repository: DFXswiss/app
-          # An open PR may come from a fork; its commit is reachable through
-          # the pull ref even when the base repository cannot fetch the SHA.
+          # An open PR is fetched through its pull ref; the step above has
+          # already refused a head from a fork.
           ref: ${{ needs.resolve.outputs.app_merged == 'true' && needs.resolve.outputs.app_sha || format('refs/pull/{0}/head', needs.resolve.outputs.app_pr) }}
           # Deliberate: the run job executes the reviewed exact head without a write token; it starts only after both review gates pass.
           allow-unsafe-pr-checkout: true
@@ -479,6 +518,49 @@ jobs:
             exit 1
           fi
 
+      # wallet-api at the commit the app head pins (e2e-stack/wallet-api.ref), the same images the local
+      # Full-stack E2E job builds. This job runs pull-request code on the default branch's cache scope, so it
+      # only reads the Actions cache (warmed by the E2E images workflow on develop) and never writes it.
+      # DFXswiss/wallet-api is public: a plain fetch without any credential, verified against the pin. Not an
+      # actions/checkout step, so the checkouts of this workflow stay the four opted-in ones.
+      - name: Fetch wallet-api at the pin
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < e2e-stack/wallet-api.ref)"
+          if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api.'
+            exit 1
+          fi
+          rm -rf -- wallet-api-repo
+          git init --quiet --template= wallet-api-repo
+          git -C wallet-api-repo -c core.hooksPath=/dev/null fetch --quiet --depth=1 https://github.com/DFXswiss/wallet-api.git "$pinned"
+          git -C wallet-api-repo -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git -C wallet-api-repo rev-parse HEAD)" = "$pinned"
+
+      - name: Set up Docker Buildx for the wallet-api images
+        id: buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          use: false
+
+      - name: Build electrs
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo/docker/electrs
+          tags: dfx-wallet-api-electrs:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api-electrs
+
+      - name: Build wallet-api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: wallet-api-repo
+          tags: dfx-wallet-api:e2e
+          load: true
+          cache-from: type=gha,scope=e2e-wallet-api
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -494,6 +576,9 @@ jobs:
 
       - name: Bring stack up
         id: stack-up
+        env:
+          E2E_WALLET_API_IMAGE: dfx-wallet-api:e2e
+          E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
         run: E2E_API_REPO=$GITHUB_WORKSPACE/api-repo bash e2e-stack/scripts/up.sh
 
       - name: Run Playwright tests
@@ -548,7 +633,7 @@ jobs:
   publish:
     name: Publish pair attestation
     needs: [resolve, run]
-    if: always() && github.event_name != 'schedule' && needs.resolve.outputs.valid == 'true'
+    if: always() && github.event_name != 'schedule' && github.event_name != 'workflow_run' && needs.resolve.outputs.valid == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 130
     environment: e2e-pairing
