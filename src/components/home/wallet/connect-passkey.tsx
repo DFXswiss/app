@@ -292,6 +292,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
         }
         if (passkeySeedMismatch(caught)) {
           lockedSessionRef.current = undefined;
+          // The account exists now, also after a registration: Try again signs in to it and never registers again.
+          setEntry('login');
           setSheetError(PASSKEY_SEED_MISMATCH);
           setView('error');
           return;

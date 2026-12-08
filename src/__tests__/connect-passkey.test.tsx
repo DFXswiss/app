@@ -1016,6 +1016,39 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(mockRegister).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['set', 'unlock after already set'])(
+    'signs in on Try again after a seed mismatch of a new account in the %s step, and never registers again',
+    async (path) => {
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      mockRegister.mockResolvedValue(locked());
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+      expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+      if (path === 'set') {
+        mockCreatePasswordWallet.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+        type('Password', GOOD);
+        type('Confirm password', GOOD);
+        await click('Set password');
+      } else {
+        mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
+        type('Password', GOOD);
+        type('Confirm password', GOOD);
+        await click('Set password');
+        mockUnlockWithPassword.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+        type('Password', GOOD);
+        await click('Unlock');
+      }
+      expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+
+      mockLogin.mockResolvedValueOnce(session());
+      await click('Try again');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    },
+  );
+
   it('keeps the old messages for a rate limit and a refused registration while the switch is off', async () => {
     FeatureFlags.passwordWallet = false;
     mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'ChallengeRateLimited' });
