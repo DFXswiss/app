@@ -1503,6 +1503,22 @@ export async function createPaymentLink(
   return { paymentLinkId, uniqueId, paymentId, routeId };
 }
 
+/**
+ * Opens the account's Lightning payment routes to anonymous invoices, as DFX staff do for a merchant: the setting
+ * `allowAnonymousInvoices` lives in `user_data.paymentLinksConfig`, and no customer endpoint writes it. Since
+ * DFXswiss/backend#6213 the public screens /invoice and /stickers find a route only when its owner has it.
+ */
+export async function openToAnonymousInvoices(userDataId: number): Promise<void> {
+  const row = await queryOne<{ paymentLinksConfig: string | null }>(
+    `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+    [userDataId],
+  );
+  const config = row?.paymentLinksConfig ? JSON.parse(row.paymentLinksConfig) : {};
+  await updateById('user_data', userDataId, {
+    paymentLinksConfig: JSON.stringify({ ...config, allowAnonymousInvoices: true }),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 10. createKycStep
 // ---------------------------------------------------------------------------

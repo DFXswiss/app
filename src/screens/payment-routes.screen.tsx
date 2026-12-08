@@ -198,6 +198,24 @@ export default function PaymentRoutesScreen(): JSX.Element {
     return `${type}/${id}`;
   }
 
+  // The API sends no deposit for a route on a chain that is switched off at the moment (Lightning, Spark): the card
+  // then shows the route without a deposit address instead of breaking the screen.
+  function depositBlockchains(deposit?: SellRoute['deposit']): string {
+    return deposit?.blockchains.map(toString).join(', ') ?? '';
+  }
+
+  function depositItems(deposit?: SellRoute['deposit']): { label: string; text: string }[] {
+    if (!deposit) return [];
+
+    return [
+      {
+        label: translate('screens/payment', 'Deposit address'),
+        text: blankedAddress(deposit.address, { width: width && width * 0.8 }),
+      },
+      { label: translate('screens/payment', 'Deposit blockchains'), text: depositBlockchains(deposit) },
+    ];
+  }
+
   function downloadQrCode(link: PaymentLink) {
     const qrCodeContainer = document.getElementById(`qr-code-${link.id}`);
     const qrCodeSvg = qrCodeContainer?.querySelector('svg');
@@ -366,19 +384,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                   <RouteComponent
                     title={`${translate('screens/payment', 'Route')} ${route.id}`}
                     subTitle={`${route.currency.name} / ${route.iban}`}
-                    adjacentText={route.deposit.blockchains.map(toString).join(', ')}
+                    adjacentText={depositBlockchains(route.deposit)}
                     items={[
                       { label: translate('screens/payment', 'ID'), text: route.id.toString() },
                       { label: translate('screens/payment', 'Currency'), text: route.currency.name },
                       { label: translate('screens/payment', 'IBAN'), text: route.iban },
-                      {
-                        label: translate('screens/payment', 'Deposit address'),
-                        text: blankedAddress(route.deposit.address, { width: width && width * 0.8 }),
-                      },
-                      {
-                        label: translate('screens/payment', 'Deposit blockchains'),
-                        text: route.deposit.blockchains.map(toString).join(', '),
-                      },
+                      ...depositItems(route.deposit),
                       { label: translate('screens/home', 'Volume'), text: `${route.volume} CHF` },
                       { label: translate('screens/payment', 'Annual volume'), text: `${route.annualVolume} CHF` },
                     ]}
@@ -399,19 +410,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                   <RouteComponent
                     title={`${translate('screens/payment', 'Route')} ${route.id}`}
                     subTitle={`${route.asset.blockchain} / ${route.asset.name}`}
-                    adjacentText={route.deposit.blockchains.map(toString).join(', ')}
+                    adjacentText={depositBlockchains(route.deposit)}
                     items={[
                       { label: translate('screens/payment', 'ID'), text: route.id.toString() },
                       { label: translate('screens/payment', 'Asset'), text: route.asset.name },
                       { label: translate('screens/home', 'Blockchain'), text: route.asset.blockchain },
-                      {
-                        label: translate('screens/payment', 'Deposit address'),
-                        text: blankedAddress(route.deposit.address, { width: width && width * 0.8 }),
-                      },
-                      {
-                        label: translate('screens/payment', 'Deposit blockchains'),
-                        text: route.deposit.blockchains.map(toString).join(', '),
-                      },
+                      ...depositItems(route.deposit),
                       { label: translate('screens/home', 'Volume'), text: `${route.volume} CHF` },
                       { label: translate('screens/payment', 'Annual volume'), text: `${route.annualVolume} CHF` },
                     ]}
