@@ -829,8 +829,9 @@ test.describe('Passkey wallet design', () => {
     expect(Math.abs(box.x - 16)).toBeLessThan(2);
     expect(Math.abs(box.y - 8)).toBeLessThan(2);
     expect(Math.abs(box.width - 358)).toBeLessThan(2);
-    expect(box.height).toBeGreaterThan(200);
-    expect(box.height).toBeLessThan(320);
+    // The collapsed card holds the portfolio chart and its periods.
+    expect(box.height).toBeGreaterThan(400);
+    expect(box.height).toBeLessThan(520);
     const pad = await card.evaluate((node) => {
       const style = getComputedStyle(node);
       return {
@@ -872,10 +873,13 @@ test.describe('Passkey wallet design', () => {
       receive: '400',
       history: '700',
     });
+    // The asset list starts on the first screen, between the card and the history.
+    const assetsBox = await page.getByRole('heading', { name: 'Your assets', level: 2 }).boundingBox();
     const historyBox = await page.getByRole('heading', { name: 'History', level: 2 }).boundingBox();
-    if (historyBox === null) throw new Error('history heading is missing');
-    expect(historyBox.y).toBeLessThan(480);
-    expect(historyBox.y).toBeGreaterThan(box.y + box.height);
+    if (assetsBox === null || historyBox === null) throw new Error('asset or history heading is missing');
+    expect(assetsBox.y).toBeGreaterThan(box.y + box.height);
+    expect(assetsBox.y).toBeLessThan(844);
+    expect(historyBox.y).toBeGreaterThan(assetsBox.y);
     await page.setViewportSize({ width: 1280, height: 800 });
     const wide = await card.boundingBox();
     const wideSettings = await settings.boundingBox();
