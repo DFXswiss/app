@@ -1166,6 +1166,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
   from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
   wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+  `e2e-stack/specs/passkey-wallets.spec.ts` runs the further wallets (switch `walletManagement`) the same way; the
+  keys and addresses the visitor brings are made in the test. A green run does not prove the QR scan of the import
+  (the stack's virtual camera shows no code; the scanned text lands in the same field as a pasted one) or spending
+  from a private-key wallet, which the app does not offer yet.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

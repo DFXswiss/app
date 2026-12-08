@@ -1,0 +1,264 @@
+/**
+ * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in loc.json and in
+ * wallet-api's loc environment): the wallet list, adding addresses, an extended public key and a private key, and
+ * removing a wallet, end to end: the real frontend, wallet-api with its own Postgres and its sync service, and the
+ * Bitcoin regtest chain. The device is the Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
+ *
+ * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
+ *
+ * Needs wallet-api with the `/v1/wallet/wallets` routes (DFXswiss/wallet-api#93): e2e-stack/wallet-api.ref pins its
+ * head until it is merged, then the merged commit on wallet-api's develop.
+ *
+ * What the tests plant: nothing in wallet-api. The keys and addresses a visitor brings are made here, independently of
+ * the app and of `@dfx.swiss/wallet` (fixtures/bip84.ts); payments to them come from the funding wallet of the regtest
+ * chain. Outcomes are checked on the screen first, then where they land: wallet-api's tables. Every request the page
+ * sends is recorded, and no request may carry a private key, a private extended key or the name of a private-key
+ * wallet in plaintext.
+ *
+ * Not covered here (see docs/test-architecture.md, reality declaration "wallet-api in the harness"):
+ * - The QR scan: the virtual camera of the stack shows no code. The scanned text lands in the same field as a pasted
+ *   one (src/__tests__/passkey-wallets-sheet.test.tsx covers the scan stage on the device).
+ * - Spending from a private-key wallet: the app offers no payment from a further wallet yet.
+ */
+
+import type { Page, Request } from '@playwright/test';
+import { ethers } from 'ethers';
+import { expect, test } from './fixtures';
+import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
+import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  waitForChainTip,
+  walletAccountOfCredential,
+  walletDb,
+} from './fixtures/wallet-api';
+
+type AccountWallet = { id: string; kind: string; blockchain: string; descriptor: string | null };
+
+/** The further wallets wallet-api keeps for the account, oldest first. */
+async function accountWallets(walletAccountId: string): Promise<AccountWallet[]> {
+  return walletDb<AccountWallet>(
+    `SELECT id::text, kind, blockchain, descriptor FROM account_wallet WHERE wallet_account_id = $1 ORDER BY created_at`,
+    [walletAccountId],
+  );
+}
+
+/** The fixed addresses of one wallet. */
+async function walletAddresses(walletId: string): Promise<string[]> {
+  const rows = await walletDb<{ address: string }>(
+    `SELECT address FROM account_wallet_address WHERE wallet_id = $1 ORDER BY chain NULLS FIRST, derivation_index`,
+    [walletId],
+  );
+  return rows.map((row) => row.address);
+}
+
+/** Records the body and URL of every request the page sends, to check that no secret leaves it. */
+function recordRequests(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('request', (request: Request) => {
+    sent.push(`${request.method()} ${request.url()}\n${request.postData() ?? ''}`);
+  });
+  return sent;
+}
+
+/** Settings › Manage wallets: the list of the account's wallets. */
+async function openWallets(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: /^Manage wallets/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Wallets' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
+}
+
+/** Add wallet › `kind`, then the name and the value as a visitor pastes them. */
+async function fillAdd(page: Page, kind: RegExp, name: string, value: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add wallet' }).click();
+  await page.getByRole('button', { name: kind }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+  await sheet.getByLabel('Name').fill(name);
+  await sheet.getByLabel(/^(Addresses, one per line|Extended public key|Private key \(WIF\))$/).fill(value);
+}
+
+async function submitAdd(page: Page): Promise<void> {
+  await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Add wallet' }).click();
+  await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
+}
+
+/** The row of a wallet in the list. */
+function walletRow(page: Page, name: string) {
+  return page.getByRole('list', { name: 'Wallets' }).getByRole('button').filter({ hasText: name });
+}
+
+/** Closes and opens the list again until the row shows `text` (the balance of a wallet the sync service reads). */
+async function reopenUntilRowShows(page: Page, name: string, text: string, timeoutMs = 120_000): Promise<void> {
+  const started = Date.now();
+  for (;;) {
+    if (await walletRow(page, name).filter({ hasText: text }).isVisible()) return;
+    if (Date.now() - started > timeoutMs) {
+      await expect(walletRow(page, name)).toContainText(text, { timeout: 1 });
+    }
+    // wallet-api counts every balance request of the account against one budget: no faster than a visitor.
+    await page.waitForTimeout(6_000);
+    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: /^Manage wallets/ }).click();
+    await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
+  }
+}
+
+async function newWallet(page: Page, name: string): Promise<{ walletAccountId: string; sent: string[] }> {
+  const device = await installPrfAuthenticator(page);
+  const sent = recordRequests(page);
+  await openWallet(page);
+  await registerWallet(page, name);
+  const credentialId = await device.onlyCredentialId();
+  const account = await waitFor(
+    'wallet-api to store the passkey',
+    () => walletAccountOfCredential(credentialId),
+    (row) => row !== undefined,
+  );
+  return { walletAccountId: account!.wallet_account_id, sent };
+}
+
+test.describe('Passkey wallet: further wallets with wallet-api', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true);
+    await setPriceMockMode('ok');
+  });
+
+  test('the list shows the passkey wallet, which cannot be removed', async ({ page }) => {
+    test.setTimeout(180_000);
+    await newWallet(page, 'E2E wallets list');
+    await openWallets(page);
+
+    const passkey = walletRow(page, 'Passkey wallet');
+    await expect(passkey).toContainText('Shown on the wallet home');
+    await passkey.click();
+    await expect(page.getByRole('dialog', { name: 'Wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove wallet' })).toHaveCount(0);
+  });
+
+  test('watch-only addresses: added, synced with their balance, named on this device only, removed', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E wallets addresses');
+    const first = await receiverAddress();
+    const second = await receiverAddress();
+    await openWallets(page);
+
+    await fillAdd(page, /^Addresses/, 'Savings watch', `${first}\n${second}`);
+    await submitAdd(page);
+    const row = walletRow(page, 'Savings watch');
+    await expect(row).toContainText('Watch-only');
+
+    // wallet-api stored an address wallet with both addresses, and no name: the name stays on this device.
+    const [stored] = await waitFor('the address wallet', () => accountWallets(walletAccountId), (r) => r.length === 1);
+    expect(stored).toMatchObject({ kind: 'address', blockchain: 'BitcoinRegtest', descriptor: null });
+    expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
+    const [{ text }] = await walletDb<{ text: string }>(
+      `SELECT row_to_json(w)::text AS text FROM account_wallet w WHERE id = $1`,
+      [stored.id],
+    );
+    expect(text).not.toContain('Savings watch');
+
+    // A payment to the first address shows up as the balance of the wallet, read by the sync service.
+    await payTo(first, 30_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    await reopenUntilRowShows(page, 'Savings watch', '0.0003 BTC');
+
+    // The detail of the wallet: watch-only, nothing can be sent. Removing it removes it from wallet-api.
+    await row.click();
+    await expect(page.getByText('This wallet only shows its coins. Nothing can be sent from it.')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove wallet' }).click();
+    await expect(page.getByText('Remove Savings watch from this account?')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
+    await expect(walletRow(page, 'Savings watch')).toHaveCount(0);
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+  });
+
+  test('an extended public key: its addresses are derived by wallet-api and its coins are shown', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets xpub');
+    // Another wallet's recovery words, made here: the visitor brings only its account public key.
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const vpub = regtestAccountVpub(mnemonic);
+    await openWallets(page);
+
+    // A private extended key pasted by mistake is refused on the device and never sent.
+    const vprv = regtestAccountVprv(mnemonic);
+    await fillAdd(page, /^Extended public key/, 'Cold storage', vprv);
+    await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Add wallet' }).click();
+    await expect(page.getByRole('alert')).toContainText('It was not sent.');
+    expect(sent.filter((request) => request.includes(vprv))).toEqual([]);
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+
+    await page.getByRole('dialog', { name: 'Add wallet' }).getByLabel('Extended public key').fill(vpub);
+    await submitAdd(page);
+    await expect(walletRow(page, 'Cold storage')).toContainText('Watch-only');
+
+    const [stored] = await waitFor('the xpub wallet', () => accountWallets(walletAccountId), (r) => r.length === 1);
+    expect(stored.kind).toBe('xpub');
+    expect(stored.descriptor).toMatch(/^wpkh\(/);
+    // wallet-api derived the same first receive address as BIP-84 computed here from the words.
+    const first = regtestReceiveAddress(mnemonic, 0);
+    expect(await walletAddresses(stored.id)).toContain(first);
+
+    await payTo(first, 40_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    await reopenUntilRowShows(page, 'Cold storage', '0.0004 BTC');
+  });
+
+  test('a private key is encrypted on the device: wallet-api and every request see only its ciphertext', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets key');
+    const key = randomRegtestWif();
+    const name = `Paper key ${Date.now()}`;
+    await openWallets(page);
+
+    // The key pasted into the address field is refused before anything is sent.
+    await fillAdd(page, /^Addresses/, 'Wrong field', key.wif);
+    await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Add wallet' }).click();
+    await expect(page.getByRole('alert')).toContainText('It was not sent.');
+    await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Back' }).click();
+
+    await fillAdd(page, /^Private key/, name, key.wif);
+    await submitAdd(page);
+    const row = walletRow(page, name);
+    await expect(row).toBeVisible();
+    await expect(row).not.toContainText('Watch-only');
+
+    // wallet-api holds a private-key wallet with the address of the key's public key and a ciphertext of 'private-key'.
+    const [stored] = await waitFor('the private-key wallet', () => accountWallets(walletAccountId), (r) => r.length === 1);
+    expect(stored.kind).toBe('private-key');
+    expect(await walletAddresses(stored.id)).toContain(key.address);
+    const secrets = await walletDb<{ ciphertext: Buffer; purpose: string }>(
+      `SELECT ciphertext, purpose FROM encrypted_secret WHERE id = $1`,
+      [stored.id],
+    );
+    expect(secrets).toHaveLength(1);
+    expect(secrets[0].purpose).toBe('private-key');
+    const ciphertext = secrets[0].ciphertext.toString('latin1');
+    expect(ciphertext).not.toContain(key.wif);
+    expect(secrets[0].ciphertext.toString('hex')).not.toContain(key.privateKeyHex);
+
+    // No request of the page carried the key, its raw bytes or the wallet's name in plaintext.
+    for (const secret of [key.wif, key.privateKeyHex, name]) {
+      expect(sent.filter((request) => request.includes(secret)), `a request carried ${secret.slice(0, 6)}…`).toEqual([]);
+    }
+
+    // After a new login the name comes back from the ciphertext, opened with the same passkey on this device.
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await openWallets(page);
+    await expect(walletRow(page, name)).toBeVisible();
+  });
+});

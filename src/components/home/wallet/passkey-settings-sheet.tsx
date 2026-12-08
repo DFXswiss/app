@@ -92,11 +92,11 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const statusResult = props.noteKind === 'status';
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
-      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-[#eef2f8] p-4">
+      <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
         <Icon path={icons.key} />
         <div>
           <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
-          <span className="mt-1 inline-flex rounded-[6px] bg-[#e9f7ef] px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
+          <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
             {t('Unlocked')}
           </span>
         </div>

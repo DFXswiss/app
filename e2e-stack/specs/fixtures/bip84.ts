@@ -51,9 +51,49 @@ export function segwitV0Address(prefix: string, program: Uint8Array): string {
   return `${prefix}1${data.concat(checksum).map((value) => CHARSET[value]).join('')}`;
 }
 
+/** The regtest P2WPKH address of a compressed public key (hex or bytes). */
+export function regtestP2wpkhAddress(publicKey: ethers.utils.BytesLike): string {
+  const hash160 = ethers.utils.arrayify(ethers.utils.ripemd160(ethers.utils.sha256(publicKey)));
+  return segwitV0Address('bcrt', hash160);
+}
+
 /** The regtest P2WPKH receive address at `index` of the BIP-84 account 0 of `mnemonic`. */
 export function regtestReceiveAddress(mnemonic: string, index: number): string {
   const node = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'/0/${index}`);
-  const hash160 = ethers.utils.arrayify(ethers.utils.ripemd160(ethers.utils.sha256(node.publicKey)));
-  return segwitV0Address('bcrt', hash160);
+  return regtestP2wpkhAddress(node.publicKey);
+}
+
+function base58Check(payload: Uint8Array): string {
+  const checksum = ethers.utils.arrayify(ethers.utils.sha256(ethers.utils.sha256(payload))).slice(0, 4);
+  return ethers.utils.base58.encode(ethers.utils.concat([payload, checksum]));
+}
+
+// SLIP-132 version bytes of a test-network extended key: `vpub` (BIP-84, P2WPKH) and `vprv`.
+const VPUB = [0x04, 0x5f, 0x1c, 0x42];
+const VPRV = [0x04, 0x5f, 0x18, 0xbc];
+
+/** An extended key of `node` under other version bytes (ethers writes the mainnet `xpub`/`xprv`). */
+function withVersion(extendedKey: string, version: number[]): string {
+  const raw = ethers.utils.arrayify(ethers.utils.base58.decode(extendedKey)).slice(0, 78);
+  return base58Check(ethers.utils.concat([version, raw.slice(4)]));
+}
+
+/** The account key m/84'/1'/0' of `mnemonic` as a test-network `vpub`, the form a wallet app exports for BIP-84. */
+export function regtestAccountVpub(mnemonic: string): string {
+  const account = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`);
+  return withVersion(account.neuter().extendedKey, VPUB);
+}
+
+/** The private account key m/84'/1'/0' of `mnemonic` as a `vprv`: a secret that must never be sent. */
+export function regtestAccountVprv(mnemonic: string): string {
+  const account = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`);
+  return withVersion(account.extendedKey, VPRV);
+}
+
+/** A new random private key as a test-network WIF (version 0xef, compressed), with its regtest P2WPKH address. */
+export function randomRegtestWif(): { wif: string; privateKeyHex: string; address: string } {
+  const privateKeyHex = ethers.Wallet.createRandom().privateKey;
+  const wif = base58Check(ethers.utils.concat([[0xef], privateKeyHex, [0x01]]));
+  const address = regtestP2wpkhAddress(ethers.utils.computePublicKey(privateKeyHex, true));
+  return { wif, privateKeyHex: privateKeyHex.slice(2), address };
 }

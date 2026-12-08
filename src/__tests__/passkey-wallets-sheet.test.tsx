@@ -722,6 +722,108 @@ describe('PasskeyWalletsSheet', () => {
     expect(screen.getByLabelText('Extended public key')).toHaveValue('');
   });
 
+  describe('a private key never leaves the device unencrypted', () => {
+    const globals = window as unknown as Record<string, unknown>;
+    const saved: Record<string, unknown> = {};
+    const network = {
+      fetch: jest.fn(),
+      sendBeacon: jest.fn(),
+      xhrOpen: jest.fn(),
+      xhrSend: jest.fn(),
+      webSocket: jest.fn(),
+      eventSource: jest.fn(),
+    };
+
+    // Every way a page can send data, replaced by a recorder; none of them may be used by the sheet.
+    beforeEach(() => {
+      Object.values(network).forEach((spy) => spy.mockReset());
+      for (const name of ['fetch', 'WebSocket', 'EventSource']) saved[name] = globals[name];
+      saved.sendBeacon = navigator.sendBeacon;
+      saved.xhrOpen = XMLHttpRequest.prototype.open;
+      saved.xhrSend = XMLHttpRequest.prototype.send;
+      globals.fetch = network.fetch;
+      globals.WebSocket = network.webSocket;
+      globals.EventSource = network.eventSource;
+      Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: network.sendBeacon });
+      XMLHttpRequest.prototype.open = network.xhrOpen as unknown as typeof XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.send = network.xhrSend as unknown as typeof XMLHttpRequest.prototype.send;
+      window.sessionStorage.clear();
+    });
+
+    afterEach(() => {
+      for (const name of ['fetch', 'WebSocket', 'EventSource']) globals[name] = saved[name];
+      Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: saved.sendBeacon });
+      XMLHttpRequest.prototype.open = saved.xhrOpen as typeof XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.send = saved.xhrSend as typeof XMLHttpRequest.prototype.send;
+    });
+
+    function expectNowhereOutside(secret: string): void {
+      for (const [name, spy] of Object.entries(network)) {
+        expect([name, spy.mock.calls.length]).toEqual([name, 0]);
+      }
+      const stored = [
+        ...Object.keys(window.localStorage).map((key) => `${key}=${window.localStorage.getItem(key)}`),
+        ...Object.keys(window.sessionStorage).map((key) => `${key}=${window.sessionStorage.getItem(key)}`),
+        document.cookie,
+      ].join('\n');
+      expect(stored).not.toContain(secret);
+    }
+
+    async function openPrivateKeyForm(wallets: ReturnType<typeof management>): Promise<void> {
+      renderSheet(wallets);
+      await screen.findByRole('list', { name: 'Wallets' });
+      click('Add wallet');
+      click(/Add a private key \(WIF\)/);
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
+      fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: `  ${WIF}  ` } });
+    }
+
+    it('hands the key only to the package, which encrypts it, and keeps no copy after the add', async () => {
+      const wallets = management();
+      wallets.list.mockResolvedValue([passkey]);
+      wallets.addPrivateKey.mockResolvedValue({ id: 'key-4' });
+      await openPrivateKeyForm(wallets);
+      click('Add wallet');
+
+      expect(wallets.addPrivateKey).toHaveBeenCalledTimes(1);
+      expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: `  ${WIF}  `, name: 'Paper key' });
+      // No other method of the package and no request of the wallet client saw it.
+      expect(wallets.addAddresses).not.toHaveBeenCalled();
+      expect(wallets.addExtendedKey).not.toHaveBeenCalled();
+      expect(JSON.stringify(mockWalletAccount.mock.calls)).not.toContain(WIF);
+      await screen.findByRole('list', { name: 'Wallets' });
+      expectNowhereOutside(WIF);
+      // The form is empty again: the key is not left in the page.
+      click('Add wallet');
+      click(/Add a private key \(WIF\)/);
+      expect(screen.getByLabelText('Private key (WIF)')).toHaveValue('');
+      expect(document.body.innerHTML).not.toContain(WIF);
+    });
+
+    it('sends nothing and stores nothing when the package refuses the key', async () => {
+      const wallets = management();
+      wallets.list.mockResolvedValue([passkey]);
+      wallets.addPrivateKey.mockRejectedValue({ code: 'invalid-private-key' });
+      await openPrivateKeyForm(wallets);
+      click('Add wallet');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('This is not a valid private key (WIF).');
+      expectNowhereOutside(WIF);
+      // Leaving the form drops the typed key.
+      click('Back');
+      expect(document.body.innerHTML).not.toContain(WIF);
+    });
+
+    it('never offers the key to a password manager or keeps it in a password field', async () => {
+      const wallets = management();
+      wallets.list.mockResolvedValue([passkey]);
+      await openPrivateKeyForm(wallets);
+      expect(document.querySelector('input[type="password"]')).toBeNull();
+      expect(document.querySelector('form')).toBeNull();
+      expectNowhereOutside(WIF);
+    });
+  });
+
   it('does not reload after an add that finishes once the sheet closed', async () => {
     const wallets = management();
     wallets.list.mockResolvedValue([passkey]);
