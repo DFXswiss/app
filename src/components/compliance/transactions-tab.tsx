@@ -1,11 +1,12 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Dispatch, Fragment, SetStateAction, useRef, useState } from 'react';
+import { Dispatch, Fragment, SetStateAction, useEffect, useRef, useState } from 'react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
 import { RecallModal } from 'src/components/compliance/recall-modal';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
+import { FeatureFlags } from 'src/config/feature-flags';
 import {
   BankDataInfo,
   BankTxInfo,
@@ -46,8 +47,11 @@ interface TransactionsTableProps {
   onExpandBankData: (id: number | undefined) => void;
   onExpandFiatOutput: (id: number | undefined) => void;
   onExpandTxUid: (uid: string | undefined) => void;
-  /** Reloads the list; a returned promise settles once the reloaded list is shown or the reload failed. */
-  onStatusChanged?: () => void | Promise<void>;
+  /**
+   * Reloads the list; a returned promise settles once the newest list load is shown (true) or failed (false). Without a
+   * result the list counts as shown.
+   */
+  onStatusChanged?: () => void | Promise<boolean | void>;
 }
 
 export function TransactionsTable({
@@ -97,7 +101,15 @@ export function TransactionsTable({
   const [refundsInFlight, setRefundsInFlight] = useState<ReadonlySet<number>>(new Set());
   // Every transaction whose route changed on this screen and whose list and detail still reload.
   const [routeChangesInFlight, setRouteChangesInFlight] = useState<ReadonlySet<number>>(new Set());
+  // Every transaction whose list reload after a stop, resume, refund or route change failed: the list on the screen is
+  // older than that action, so the row offers no route change until a later list is shown.
+  const [staleTxIds, setStaleTxIds] = useState<ReadonlySet<number>>(new Set());
   const [isChangingRoute, setIsChangingRoute] = useState(false);
+
+  // A newly shown list is newer than every failed reload.
+  useEffect(() => {
+    setStaleTxIds((prev) => (prev.size > 0 ? new Set() : prev));
+  }, [transactions]);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
   function setTxDetailError(uid: string, message: string): void {
@@ -132,10 +144,11 @@ export function TransactionsTable({
     }
   }
 
-  // After a stop, resume or refund, also a refused one: the API may know a newer status than this screen. Settles once
-  // both the list and the detail have reloaded.
+  // After a stop, resume, refund or route change, also a refused one: the API may know a newer status than this screen.
+  // Settles once both the list and the detail have reloaded; a row whose list reload failed is marked stale.
   async function reloadAfterStatusCall(tx?: TransactionInfo): Promise<void> {
-    await Promise.all([onStatusChanged?.(), tx && refreshTxDetail(tx.uid)]);
+    const [listShown] = await Promise.all([onStatusChanged?.(), tx && refreshTxDetail(tx.uid)]);
+    if (tx && listShown === false) setStaleTxIds((prev) => new Set(prev).add(tx.id));
   }
 
   async function confirmStop(txId: number): Promise<void> {
@@ -198,15 +211,18 @@ export function TransactionsTable({
     });
   }
 
-  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list). While a stop, a refund or a
-  // route change of this row runs or its reloads are pending, the list does not know it yet: the screen waits for the
-  // reload. The open dialog follows the same decision, so a change that is no longer offered cannot be confirmed.
+  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list), and only while the feature
+  // is switched on. While a stop, a refund or a route change of this row runs or its reloads are pending, the list does
+  // not know it yet: the screen waits for the reload, and after a failed list reload for a later one. The open dialog
+  // follows the same decision, so a change that is no longer offered cannot be confirmed.
   function isRouteChangeOffered(tx: TransactionInfo): tx is RouteChangeableTransaction {
     return (
+      FeatureFlags.buyCryptoRouteChange &&
       canPerformActions &&
       !stopsInFlight.has(tx.id) &&
       !refundsInFlight.has(tx.id) &&
       !routeChangesInFlight.has(tx.id) &&
+      !staleTxIds.has(tx.id) &&
       isRouteChangeAllowed(tx)
     );
   }
@@ -822,7 +838,7 @@ export function TransactionsTable({
           {resumeError && <p className="text-xs text-primary-red">{resumeError}</p>}
         </ConfirmDialog>
       )}
-      {routeChangeTx && (
+      {FeatureFlags.buyCryptoRouteChange && routeChangeTx && (
         <ChangeRouteDialog
           buyCryptoId={routeChangeTx.buyCryptoId}
           currentRoute={getCurrentBuyRoute(routeChangeTx, buyRoutes)}
@@ -831,6 +847,7 @@ export function TransactionsTable({
           isLoading={isChangingRoute}
           isOffered={isRouteChangeOffered(routeChangeTx)}
           refusal={routeChangeTx.buyCryptoRouteChangeRefusal}
+          reloadFailed={staleTxIds.has(routeChangeTx.id)}
           error={routeChangeError}
           onConfirm={(buyId) => confirmRouteChange(routeChangeTx, buyId)}
           onCancel={() => setRouteChangeTxId(undefined)}

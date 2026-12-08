@@ -312,7 +312,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `PayoutStarted` in every reloaded dossier. A green run proves how the dialog renders the refusal, the missing
   target, the mail note, the running change and the change that the reloaded transaction no longer allows, not
   that the API refuses that change, that the customer has no other active route, that the change resets the
-  mail send date, that the API is slow, or that a payout started.
+  mail send date, that the API is slow, or that a payout started. `-36` and `-37` answer that `PUT` with the
+  same HTTP 400 and, after it, answer every reload of `/v1/support/1005` with HTTP 500 `Internal server error`; a
+  green run proves how the dialog and the dossier render a failed reload, not that the API fails.
 - **The Compliance-role visual gives the browser an unsigned session and the Admin token to the API.**
   `e2e/compliance.spec.ts` (`compliance-user-23`) gives the browser an unsigned session with role
   Compliance and rewrites the Authorization header of every API request to the Admin token. A green

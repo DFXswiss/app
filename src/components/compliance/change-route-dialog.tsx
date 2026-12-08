@@ -16,6 +16,8 @@ interface ChangeRouteDialogProps {
   isOffered: boolean;
   /** The API's reason why the change is not allowed. */
   refusal?: string;
+  /** The list reload after a change, stop, refund or refusal failed: the shown data are older than that action. */
+  reloadFailed?: boolean;
   error?: string;
   onConfirm: (buyId: number) => void;
   onCancel: () => void;
@@ -29,6 +31,7 @@ export function ChangeRouteDialog({
   isLoading,
   isOffered,
   refusal,
+  reloadFailed,
   error,
   onConfirm,
   onCancel,
@@ -52,7 +55,11 @@ export function ChangeRouteDialog({
         <p className="mb-2 text-sm text-dfxBlue-800">Aktuelle Route: {formatBuyRouteOption(currentRoute)}</p>
       )}
       {!isOffered ? (
-        <p className="mb-2 text-sm text-primary-red">{getRouteChangeRefusalText(refusal)}</p>
+        <p className="mb-2 text-sm text-primary-red">
+          {reloadFailed
+            ? 'Die Kundendaten konnten nicht neu geladen werden. Die Route kann erst nach einem erfolgreichen Neuladen wieder geändert werden.'
+            : getRouteChangeRefusalText(refusal)}
+        </p>
       ) : (
         <>
           {resetsMail && (

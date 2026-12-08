@@ -973,6 +973,55 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     });
 
+    test('shows the route change locked and the dossier reload failure after a refusal whose reload failed', async ({
+      page,
+    }) => {
+      // The refusal is a stub; after it, every dossier reload fails. Nothing on the server changes.
+      let refused = false;
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        refused = true;
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        if (!refused) return route.continue();
+        await route.fulfill({ status: 500, json: { statusCode: 500, message: 'Internal server error' } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText(/Die Kundendaten konnten nicht neu geladen werden/)).toBeVisible({ timeout: 10000 });
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-36-change-route-reload-failed.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText(/^Reload failed:/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-37-dossier-reload-failed.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows the mail reset note and the running route change', async ({ page }) => {
       // The dossier says that the change resets the mail send date of the pending transaction
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {

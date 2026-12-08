@@ -50,7 +50,7 @@ describe('feature configuration files', () => {
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
   });
 
-  // The files hold the same values today, so only identity shows that each environment reads its own file.
+  // Several files can hold the same values, so only identity shows that each environment reads its own file.
   it.each(ENVIRONMENTS)('maps %s to its own file', (environment) => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     expect(FEATURE_CONFIG[environment]).toBe(require(`src/config/features/${environment}.json`));
@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true };
+    const config = { serviceNotice: true, buyCryptoRouteChange: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false };
+    const config = { serviceNotice: false, buyCryptoRouteChange: true };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false });
+    expect(flags).toEqual({ serviceNotice: false, buyCryptoRouteChange: true });
     expect(flags).not.toBe(config);
   });
 

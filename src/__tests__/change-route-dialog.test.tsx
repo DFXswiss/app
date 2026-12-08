@@ -188,6 +188,18 @@ describe('ChangeRouteDialog', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 
+  it('says that the data must reload first, instead of the reason, once the reload failed', () => {
+    renderDialog({ isOffered: false, refusal: 'PayoutStarted', reloadFailed: true });
+
+    expect(
+      screen.getByText(
+        'Die Kundendaten konnten nicht neu geladen werden. Die Route kann erst nach einem erfolgreichen Neuladen wieder geändert werden.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Die Route kann nicht mehr geändert werden/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
+  });
+
   it('says that the change is no longer offered without a reason while the API names none', () => {
     renderDialog({ isOffered: false });
 

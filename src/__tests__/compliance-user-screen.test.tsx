@@ -329,18 +329,26 @@ describe('ComplianceUserScreen', () => {
   it.each([
     {
       name: 'is shown',
+      shown: true,
       settleNewer: (newer: DossierRequest) => newer.resolve(dossier({ users: [{}, {}] })),
-      expectNewer: () => expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument(),
+      expectNewer: () => {
+        expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      },
     },
     {
       name: 'fails',
+      shown: false,
       settleNewer: (newer: DossierRequest) => newer.reject(new Error('Newer reload failed')),
-      // A failed reload of the same customer keeps the dossier on the screen, not the superseded answer.
-      expectNewer: () => expect(screen.getByRole('button', { name: 'Users (1)' })).toBeInTheDocument(),
+      // A failed reload of the same customer keeps the dossier on the screen, not the superseded answer, and says so.
+      expectNewer: () => {
+        expect(screen.getByRole('button', { name: 'Users (1)' })).toBeInTheDocument();
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed: Newer reload failed');
+      },
     },
   ])(
-    'settles a superseded transaction reload only once the newer reload $name',
-    async ({ settleNewer, expectNewer }) => {
+    'settles a superseded transaction reload only once the newer reload $name, with its result',
+    async ({ shown, settleNewer, expectNewer }) => {
       await renderDossier();
       const older = deferred<ComplianceUserData>();
       const newer = deferred<ComplianceUserData>();
@@ -348,32 +356,59 @@ describe('ComplianceUserScreen', () => {
       mockGetUserData.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
       // Two stops reload the dossier one after the other; the first reload is superseded by the second.
-      let olderSettled = false;
-      let newerSettled = false;
-      let olderReload: Promise<void> | undefined;
-      let newerReload: Promise<void> | undefined;
+      let olderResult: boolean | undefined;
+      let newerResult: boolean | undefined;
+      let olderReload: Promise<boolean> | undefined;
+      let newerReload: Promise<boolean> | undefined;
       act(() => {
         olderReload = mockTransactionsTableProps.onStatusChanged();
       });
       act(() => {
         newerReload = mockTransactionsTableProps.onStatusChanged();
       });
-      void olderReload?.then(() => (olderSettled = true));
-      void newerReload?.then(() => (newerSettled = true));
+      void olderReload?.then((result) => (olderResult = result));
+      void newerReload?.then((result) => (newerResult = result));
 
       // The superseded reload answers first and shows nothing: it does not settle yet.
       await act(async () => {
         older.resolve(dossier({ users: [{}, {}, {}] }));
       });
-      expect(olderSettled).toBe(false);
+      expect(olderResult).toBeUndefined();
       expect(screen.queryByRole('button', { name: 'Users (3)' })).not.toBeInTheDocument();
 
       await act(async () => {
         settleNewer(newer);
       });
-      expect(newerSettled).toBe(true);
-      expect(olderSettled).toBe(true);
+      expect(newerResult).toBe(shown);
+      expect(olderResult).toBe(shown);
       expectNewer();
+    },
+  );
+
+  it.each(['a successful route change', 'a stop', 'a refused route change'])(
+    'reports a failed dossier reload after %s, keeps the dossier and clears the failure with the next shown reload',
+    async () => {
+      await renderDossier();
+      mockGetUserData.mockReset();
+      mockGetUserData
+        .mockRejectedValueOnce(new Error('Dossier reload failed'))
+        .mockResolvedValueOnce(dossier({ users: [{}, {}] }));
+
+      let failedReload: boolean | undefined;
+      await act(async () => {
+        failedReload = await mockTransactionsTableProps.onStatusChanged();
+      });
+      expect(failedReload).toBe(false);
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed: Dossier reload failed');
+      expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+
+      let nextReload: boolean | undefined;
+      await act(async () => {
+        nextReload = await mockTransactionsTableProps.onStatusChanged();
+      });
+      expect(nextReload).toBe(true);
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
     },
   );
 

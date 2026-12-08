@@ -76,7 +76,7 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [expandedTxUid, setExpandedTxUid] = useState<string>();
   const latestRequestRef = useRef<number>(0);
   // The newest dossier load; a superseded load settles with it.
-  const latestLoadRef = useRef<Promise<void>>();
+  const latestLoadRef = useRef<Promise<boolean>>(Promise.resolve(false));
   // The account this screen shows; every account switch changes it.
   const currentUserDataIdRef = useRef(userDataId);
   const latestFileRequestRef = useRef<number>(0);
@@ -161,8 +161,9 @@ export default function ComplianceUserScreen(): JSX.Element {
     }
   }
 
-  // Settles once the dossier shown after it is shown or failed, so a caller can wait for the reloaded dossier.
-  const loadData = useCallback((): Promise<void> | undefined => {
+  // Settles once the newest load is shown (true) or failed (false), so a caller can wait for the reloaded dossier and
+  // knows whether the dossier on the screen is newer than its action.
+  const loadData = useCallback((): Promise<boolean> | undefined => {
     // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
     // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
     if (userDataId !== currentUserDataIdRef.current) return;
@@ -170,20 +171,22 @@ export default function ComplianceUserScreen(): JSX.Element {
     const isNewest = (): boolean => request === latestRequestRef.current;
     setFailure(undefined);
     if (!userDataId) {
-      latestLoadRef.current = undefined;
+      latestLoadRef.current = Promise.resolve(false);
       setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    const load: Promise<void> = getUserData(+userDataId)
+    const load: Promise<boolean> = getUserData(+userDataId)
       .then((response) => {
         if (isNewest()) setLoaded({ userDataId, data: response });
+        return true;
       })
       .catch((e: unknown) => {
         if (isNewest()) setFailure({ userDataId, message: e instanceof Error ? e.message : 'Unknown error' });
+        return false;
       })
       // A superseded load shows nothing: it settles only with the newest load, so that its caller does not take the
       // dossier on the screen for its own reload.
-      .then(() => (isNewest() ? undefined : latestLoadRef.current));
+      .then((shown) => (isNewest() ? shown : latestLoadRef.current));
     latestLoadRef.current = load;
     return load;
   }, [userDataId, getUserData]);
@@ -256,6 +259,8 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   return (
     <div className="w-full flex flex-col gap-4">
+      {/* A failed reload keeps the older dossier on the screen and says so */}
+      {error && <ErrorHint message={`Reload failed: ${error}`} />}
       {/* Top Section: (User Data | Middle Panels) | Splitter | (File Preview | Support Overview) */}
       <div ref={containerRef} className="flex min-h-[400px]">
         <div style={{ width: `${showRightPanel ? splitPercent : 100}%` }} className="flex gap-4 min-w-0 pr-2">

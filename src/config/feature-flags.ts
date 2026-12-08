@@ -14,6 +14,7 @@ import stg from './features/stg.json';
 // through FeatureFlags below, never a file directly.
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
+  'buyCryptoRouteChange', // "Change route" of a BuyCrypto in the compliance transactions tab (DFXswiss/backend#6675)
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
