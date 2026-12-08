@@ -467,11 +467,15 @@ describe('TransactionsTable route change', () => {
     expect(dialogConfirmButton()).toBeDisabled();
   });
 
-  it('does not lock a reopened dialog while the details of the previous change still reload', async () => {
+  it('offers no new change after a successful one until the list and the details have reloaded', async () => {
     const refresh = deferred();
+    const list = deferred<void>();
     mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
     mockGetTransactionByUid.mockResolvedValueOnce(detail('Processing')).mockReturnValueOnce(refresh.promise);
-    renderTable({ reload: jest.fn() });
+    renderTable({
+      reload: (setRows) =>
+        list.promise.then(() => setRows([{ ...pendingTx, buyCryptoBuyId: 702, buyCryptoRouteChangeBuyIds: [701] }])),
+    });
 
     await openRouteChangeDialog();
     fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
@@ -481,14 +485,22 @@ describe('TransactionsTable route change', () => {
     });
     expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
 
-    await click(screen.getByRole('button', { name: 'Change route' }));
-    expect(await screen.findByText('Route ändern')).toBeInTheDocument();
-    expect(screen.getByLabelText('Neue Kaufroute')).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    // The list and the detail still show the old route: no change is offered.
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
 
     await act(async () => {
       refresh.resolve(detail('Processing'));
     });
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    // Reloaded, the row offers the change from the new route.
+    await act(async () => {
+      list.resolve();
+    });
+    await click(await screen.findByRole('button', { name: 'Change route' }));
+    expect(screen.getByText('Aktuelle Route: #702 · DDDD-EEEE-FFFF · BTC (Bitcoin)')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '#701 · AAAA-BBBB-CCCC · BTC (Lightning)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /#702/ })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -715,29 +727,31 @@ describe('TransactionsTable route change', () => {
     const older = deferred();
     mockChangeBuyCryptoRoute.mockResolvedValue(undefined);
     mockGetTransactionByUid
-      .mockResolvedValueOnce(detail('Processing'))
+      .mockResolvedValueOnce(detail('Stopped'))
       .mockReturnValueOnce(older.promise)
       .mockResolvedValueOnce(detail('Processing'));
     renderTable({ reload: jest.fn() });
 
-    // First change: its detail reload stays pending.
-    await openRouteChangeDialog();
-    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
-    await click(dialogConfirmButton());
-    await waitFor(() => expect(screen.queryByText('Route ändern')).not.toBeInTheDocument());
+    // A resume succeeds; its detail reload stays pending.
+    await click(screen.getByText(pendingTx.uid));
+    await click(await screen.findByRole('button', { name: 'Resume' }));
+    const resumeButtons = screen.getAllByRole('button', { name: 'Resume' });
+    await click(resumeButtons[resumeButtons.length - 1]);
+    await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2));
 
-    // Second change: its detail reload answers at once.
+    // A route change succeeds; its detail reload answers at once.
     await click(screen.getByRole('button', { name: 'Change route' }));
     fireEvent.change(await screen.findByLabelText('Neue Kaufroute'), { target: { value: '702' } });
     await click(dialogConfirmButton());
     await waitFor(() => expect(mockGetTransactionByUid).toHaveBeenCalledTimes(3));
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
 
     await act(async () => {
       settle(older);
     });
 
     expect(screen.queryByText('Older reload failed')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Resum/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeInTheDocument();
   });
 

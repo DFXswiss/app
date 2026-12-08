@@ -75,6 +75,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [expandedFiatOutputId, setExpandedFiatOutputId] = useState<number>();
   const [expandedTxUid, setExpandedTxUid] = useState<string>();
   const latestRequestRef = useRef<number>(0);
+  // The newest dossier load; a superseded load settles with it.
+  const latestLoadRef = useRef<Promise<void>>();
   // The account this screen shows; every account switch changes it.
   const currentUserDataIdRef = useRef(userDataId);
   const latestFileRequestRef = useRef<number>(0);
@@ -159,26 +161,31 @@ export default function ComplianceUserScreen(): JSX.Element {
     }
   }
 
-  // Settles once the load is shown or failed, so a caller can wait for the reloaded dossier.
+  // Settles once the dossier shown after it is shown or failed, so a caller can wait for the reloaded dossier.
   const loadData = useCallback((): Promise<void> | undefined => {
     // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
     // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
     if (userDataId !== currentUserDataIdRef.current) return;
     const request = ++latestRequestRef.current;
+    const isNewest = (): boolean => request === latestRequestRef.current;
     setFailure(undefined);
     if (!userDataId) {
+      latestLoadRef.current = undefined;
       setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    return getUserData(+userDataId)
+    const load: Promise<void> = getUserData(+userDataId)
       .then((response) => {
-        if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
+        if (isNewest()) setLoaded({ userDataId, data: response });
       })
       .catch((e: unknown) => {
-        if (request === latestRequestRef.current) {
-          setFailure({ userDataId, message: e instanceof Error ? e.message : 'Unknown error' });
-        }
-      });
+        if (isNewest()) setFailure({ userDataId, message: e instanceof Error ? e.message : 'Unknown error' });
+      })
+      // A superseded load shows nothing: it settles only with the newest load, so that its caller does not take the
+      // dossier on the screen for its own reload.
+      .then(() => (isNewest() ? undefined : latestLoadRef.current));
+    latestLoadRef.current = load;
+    return load;
   }, [userDataId, getUserData]);
 
   // Runs before the load below, so the load of a new account is not taken for a previous account's reload.

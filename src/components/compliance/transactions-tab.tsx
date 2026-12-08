@@ -1,6 +1,6 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useRef, useState } from 'react';
+import { Dispatch, Fragment, SetStateAction, useRef, useState } from 'react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
@@ -95,6 +95,8 @@ export function TransactionsTable({
   const [stopsInFlight, setStopsInFlight] = useState<ReadonlySet<number>>(new Set());
   // Every transaction refunded on this screen whose list and detail still reload.
   const [refundsInFlight, setRefundsInFlight] = useState<ReadonlySet<number>>(new Set());
+  // Every transaction whose route changed on this screen and whose list and detail still reload.
+  const [routeChangesInFlight, setRouteChangesInFlight] = useState<ReadonlySet<number>>(new Set());
   const [isChangingRoute, setIsChangingRoute] = useState(false);
   const [routeChangeError, setRouteChangeError] = useState<string>();
 
@@ -182,11 +184,31 @@ export function TransactionsTable({
     }
   }
 
-  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list). While a stop or a refund of
-  // this row runs or its reloads are pending, the list does not know it yet: the screen waits for the reload. The open
-  // dialog follows the same decision, so a change that is no longer offered cannot be confirmed.
+  // Marks the row in the given set until its list and detail have reloaded.
+  async function reloadRowInFlight(
+    tx: TransactionInfo,
+    setInFlight: Dispatch<SetStateAction<ReadonlySet<number>>>,
+  ): Promise<void> {
+    setInFlight((prev) => new Set(prev).add(tx.id));
+    await reloadAfterStatusCall(tx);
+    setInFlight((prev) => {
+      const next = new Set(prev);
+      next.delete(tx.id);
+      return next;
+    });
+  }
+
+  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list). While a stop, a refund or a
+  // route change of this row runs or its reloads are pending, the list does not know it yet: the screen waits for the
+  // reload. The open dialog follows the same decision, so a change that is no longer offered cannot be confirmed.
   function isRouteChangeOffered(tx: TransactionInfo): tx is RouteChangeableTransaction {
-    return canPerformActions && !stopsInFlight.has(tx.id) && !refundsInFlight.has(tx.id) && isRouteChangeAllowed(tx);
+    return (
+      canPerformActions &&
+      !stopsInFlight.has(tx.id) &&
+      !refundsInFlight.has(tx.id) &&
+      !routeChangesInFlight.has(tx.id) &&
+      isRouteChangeAllowed(tx)
+    );
   }
 
   async function handleRefunded(tx: TransactionInfo | undefined): Promise<void> {
@@ -196,13 +218,7 @@ export function TransactionsTable({
       return;
     }
 
-    setRefundsInFlight((prev) => new Set(prev).add(tx.id));
-    await reloadAfterStatusCall(tx);
-    setRefundsInFlight((prev) => {
-      const next = new Set(prev);
-      next.delete(tx.id);
-      return next;
-    });
+    await reloadRowInFlight(tx, setRefundsInFlight);
   }
 
   function openRouteChange(tx: RouteChangeableTransaction): void {
@@ -225,11 +241,11 @@ export function TransactionsTable({
       return;
     }
 
-    // The change is over; the reload below must not keep a reopened dialog locked.
+    // The change is over. Until the list and the detail have reloaded they still show the old route, so the row offers
+    // no new change before then.
     setRouteChangeTxId(undefined);
     setIsChangingRoute(false);
-    onStatusChanged?.();
-    await refreshTxDetail(tx.uid);
+    await reloadRowInFlight(tx, setRouteChangesInFlight);
   }
 
   async function handleDownloadPdf(): Promise<void> {

@@ -222,6 +222,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+interface DossierRequest {
+  resolve: (value: ComplianceUserData) => void;
+  reject: (reason?: unknown) => void;
+}
+
 describe('ComplianceUserScreen', () => {
   beforeAll(() => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: mockCreateObjectURL });
@@ -320,6 +325,57 @@ describe('ComplianceUserScreen', () => {
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(mockUserDataPanelRender).toHaveBeenCalledTimes(rendersBeforeRejection);
   });
+
+  it.each([
+    {
+      name: 'is shown',
+      settleNewer: (newer: DossierRequest) => newer.resolve(dossier({ users: [{}, {}] })),
+      expectNewer: () => expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument(),
+    },
+    {
+      name: 'fails',
+      settleNewer: (newer: DossierRequest) => newer.reject(new Error('Newer reload failed')),
+      // A failed reload of the same customer keeps the dossier on the screen, not the superseded answer.
+      expectNewer: () => expect(screen.getByRole('button', { name: 'Users (1)' })).toBeInTheDocument(),
+    },
+  ])(
+    'settles a superseded transaction reload only once the newer reload $name',
+    async ({ settleNewer, expectNewer }) => {
+      await renderDossier();
+      const older = deferred<ComplianceUserData>();
+      const newer = deferred<ComplianceUserData>();
+      mockGetUserData.mockReset();
+      mockGetUserData.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+
+      // Two stops reload the dossier one after the other; the first reload is superseded by the second.
+      let olderSettled = false;
+      let newerSettled = false;
+      let olderReload: Promise<void> | undefined;
+      let newerReload: Promise<void> | undefined;
+      act(() => {
+        olderReload = mockTransactionsTableProps.onStatusChanged();
+      });
+      act(() => {
+        newerReload = mockTransactionsTableProps.onStatusChanged();
+      });
+      void olderReload?.then(() => (olderSettled = true));
+      void newerReload?.then(() => (newerSettled = true));
+
+      // The superseded reload answers first and shows nothing: it does not settle yet.
+      await act(async () => {
+        older.resolve(dossier({ users: [{}, {}, {}] }));
+      });
+      expect(olderSettled).toBe(false);
+      expect(screen.queryByRole('button', { name: 'Users (3)' })).not.toBeInTheDocument();
+
+      await act(async () => {
+        settleNewer(newer);
+      });
+      expect(newerSettled).toBe(true);
+      expect(olderSettled).toBe(true);
+      expectNewer();
+    },
+  );
 
   it('ignores a late transaction reload of the previous customer while the next one loads', async () => {
     const { rerender } = await renderDossier();
