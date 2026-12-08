@@ -17,6 +17,10 @@ on:
         required: false
         type: string
 
+# Least privilege by default; the analyze job raises only what CodeQL needs.
+permissions:
+  contents: read
+
 # Drafts run this job. GitHub may hold fork runs as action_required; dfx pr
 # guard approves them after an A38 enforce pass. Ready does not start CI.
 concurrency:
@@ -27,6 +31,8 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    # Guard, not a target: both languages analyse without a build (build-mode: none).
+    timeout-minutes: 9
     permissions:
       security-events: write
       packages: read
