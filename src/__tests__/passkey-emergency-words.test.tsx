@@ -132,7 +132,7 @@ describe('PasskeyEmergencyWords', () => {
     await reveal();
 
     expect(screen.getByRole('alert')).toHaveTextContent(message);
-    expect(screen.getByRole('alert')).toHaveClass('scroll-mt-[68px]');
+    expect(screen.getByRole('alert')).toHaveClass('scroll-mt-[84px]');
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     expect(screen.queryByText('boom')).not.toBeInTheDocument();
 

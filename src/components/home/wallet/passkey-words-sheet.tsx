@@ -79,7 +79,8 @@ export default function PasskeyWordsSheet({
     node.focus({ preventScroll: true });
   }, []);
   // The note sits above the warnings while the reveal button is at the bottom, so a note that appears after the
-  // reveal is scrolled into view (as in the revoke sheet; scroll-mt keeps it clear of the sticky title).
+  // reveal is scrolled into view (as in the revoke sheet; scroll-mt keeps it clear of the sticky title, which is
+  // 84px: p-5 around the h-11 close button of passkey-sheet.tsx).
   const scrollIntoViewOnMount = useCallback(
     (node: HTMLParagraphElement | null) => node?.scrollIntoView?.({ block: 'nearest' }),
     [],
@@ -99,7 +100,7 @@ export default function PasskeyWordsSheet({
   return (
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
       {note && (
-        <p ref={scrollIntoViewOnMount} role="alert" className="my-3 scroll-mt-[68px] text-dfxRedBlue-400">
+        <p ref={scrollIntoViewOnMount} role="alert" className="my-3 scroll-mt-[84px] text-dfxRedBlue-400">
           {t(note)}
         </p>
       )}
