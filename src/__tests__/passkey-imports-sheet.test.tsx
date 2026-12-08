@@ -463,6 +463,21 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('Review payment')).toBeTruthy();
   });
 
+  it('shows wallet-api words next to a payment whose outcome is unknown, and offers to submit it again', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown', { userMessage: 'Another payment is still being sent.', retryable: true });
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.getByText('Another payment is still being sent.')).toBeTruthy();
+    expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
   it('offers no new submit of a refusal without retry hint, and shows its cause', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);

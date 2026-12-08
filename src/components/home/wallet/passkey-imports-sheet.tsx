@@ -838,7 +838,11 @@ function ImportDetail(props: {
                 {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
               </p>
               {kept.failure.code === 'submit-unknown' ? (
-                <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
+                <>
+                  {/* wallet-api's reason, when it sent one (for example another payment still being sent). */}
+                  {userMessageOf(kept.failure) && <p>{userMessageOf(kept.failure)}</p>}
+                  <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
+                </>
               ) : (
                 <p>{userMessageOf(kept.failure) ?? refusalDetail(kept.failure)}</p>
               )}

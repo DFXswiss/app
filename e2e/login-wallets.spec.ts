@@ -83,6 +83,10 @@ test.describe('Login wallet selection', () => {
       expect(icon.height, `${icon.src} must decode with a non-zero height`).toBeGreaterThan(0);
     }
 
+    // The header logo loads on its own; a shot before it loaded would commit a page without it.
+    const logo = page.getByRole('link', { name: 'DFX' }).getByRole('img', { name: 'DFX' });
+    await expect(logo).toBeVisible();
+    await logo.evaluate((element) => (element instanceof HTMLImageElement ? element.decode() : undefined));
     await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
   });
 
