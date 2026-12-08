@@ -87,7 +87,8 @@ export function fiatOrderPath(action: FiatAction, currency: FiatBalanceCurrency)
 // One row per currency. notLinked and notSynced come without balances; the row then shows no amounts, but keeps its
 // actions, because the first action links the DFX account.
 function rowsOf(balances: FiatBalances): { currency: FiatBalanceCurrency; balance?: FiatBalance }[] {
-  if (balances.balances.length > 0) return balances.balances.map((balance) => ({ currency: balance.currency, balance }));
+  if (balances.balances.length > 0)
+    return balances.balances.map((balance) => ({ currency: balance.currency, balance }));
   return FIAT_CURRENCIES.map((currency) => ({ currency }));
 }
 

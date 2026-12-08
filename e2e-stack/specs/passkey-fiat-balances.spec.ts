@@ -65,9 +65,10 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     // wallet-api answered notLinked because it holds no link for this account, not because of a failure.
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     expect(account).toBeDefined();
-    const links = await walletDb<{ n: number }>(`SELECT count(*)::int AS n FROM dfx_link WHERE wallet_account_id = $1`, [
-      account!.wallet_account_id,
-    ]);
+    const links = await walletDb<{ n: number }>(
+      `SELECT count(*)::int AS n FROM dfx_link WHERE wallet_account_id = $1`,
+      [account!.wallet_account_id],
+    );
     expect(links[0].n).toBe(0);
     await expect(section.getByRole('alert')).toHaveCount(0);
   });

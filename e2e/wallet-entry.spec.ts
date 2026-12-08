@@ -181,9 +181,9 @@ async function shoot(
   }
   if (prepare) await prepare(page);
   // The header logo is the bundled `DFX` image on the standalone design and the remote `logo` image elsewhere.
-  await page.locator('img[alt="DFX"], img[alt="logo"]').evaluateAll((images: HTMLImageElement[]) =>
-    Promise.all(images.map((image) => image.decode())),
-  );
+  await page
+    .locator('img[alt="DFX"], img[alt="logo"]')
+    .evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((image) => image.decode())));
   await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
