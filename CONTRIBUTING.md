@@ -920,8 +920,8 @@ size), plain `hover:` (v4 applies it only on devices that can hover), the v3
 
 ## React 19 type bridges
 
-The app runs on React 19. Two temporary declaration files keep code that was
-written for the React 18 types compiling. Neither changes anything at run
+The app runs on React 19. Three temporary declaration files keep code that was
+written for the React 18 types compiling. None of them changes anything at run
 time.
 
 - `typings/react19-global-jsx.d.ts` restores the global `JSX` namespace
@@ -929,12 +929,18 @@ time.
   instead: `import type { JSX } from 'react'`.
 - `typings/react19-use-ref.d.ts` restores `useRef<T>()` without an argument.
   New code passes the initial value: `useRef<T | undefined>(undefined)`.
+- `typings/react19-callback-ref.d.ts` lets a callback ref return the element it
+  stores (`ref={(el) => (refs.current[id] = el)}`). React 19 treats such a
+  return value as React 18 did and calls the ref with `null` on unmount;
+  `src/__tests__/react19-callback-ref.test.tsx` checks that. New code writes
+  the callback with a block body: `ref={(el) => { refs.current[id] = el; }}`.
 
-A pull request that touches a file which still relies on one of the two
+A pull request that touches a file which still relies on one of the three
 declaration files migrates that file and covers it fully (see
 [Coverage](#coverage)). Remove a declaration file once no file under `src/`
 needs it: delete it and run `npm run build:dev`; the type check names every
-file that still does.
+file that still does. Remove the callback ref test together with its
+declaration file.
 
 ## API access goes through the SDK
 
