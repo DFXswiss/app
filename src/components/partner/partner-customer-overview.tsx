@@ -26,13 +26,13 @@ interface PartnerCustomerOverviewProps {
   onRemove: (address: string) => void;
 }
 
-const FeeStateLabel: Record<PartnerOnboardingFeeState, string> = {
+const FEE_STATE_LABELS: Record<PartnerOnboardingFeeState, string> = {
   [PartnerOnboardingFeeState.NOT_ASSIGNED]: 'Not assigned',
   [PartnerOnboardingFeeState.ASSIGNED]: 'Assigned, not yet charged',
   [PartnerOnboardingFeeState.CHARGED]: 'Charged',
 };
 
-const TransactionStateLabel: Record<PartnerTransactionState, string> = {
+const TRANSACTION_STATE_LABELS: Record<PartnerTransactionState, string> = {
   [PartnerTransactionState.PENDING]: 'Pending',
   [PartnerTransactionState.PAID_OUT]: 'Paid out',
   [PartnerTransactionState.RETURN_PENDING]: 'Return pending',
@@ -40,7 +40,7 @@ const TransactionStateLabel: Record<PartnerTransactionState, string> = {
   [PartnerTransactionState.FAILED]: 'Failed',
 };
 
-const CommissionStateLabel: Record<PartnerCommissionState, string> = {
+const COMMISSION_STATE_LABELS: Record<PartnerCommissionState, string> = {
   [PartnerCommissionState.CREATED]: 'Created',
   [PartnerCommissionState.PENDING]: 'Pending',
   [PartnerCommissionState.COMPLETE]: 'Complete',
@@ -180,7 +180,7 @@ export function PartnerCustomerOverview({
 
   function feeText(customer: PartnerCustomer): string {
     const { state, amount, charges } = customer.onboardingFee;
-    const label = translate('screens/partner', FeeStateLabel[state]);
+    const label = translate('screens/partner', FEE_STATE_LABELS[state]);
     const charge = charges[charges.length - 1];
     if (state === PartnerOnboardingFeeState.CHARGED && charge)
       return translate('screens/partner', '{{state}}: {{amount}} on transaction {{id}} ({{date}})', {
@@ -197,7 +197,7 @@ export function PartnerCustomerOverview({
   function earlierChargeText(customer: PartnerCustomer): string | undefined {
     const { state, chargeCount, charges } = customer.onboardingFee;
     if (state !== PartnerOnboardingFeeState.ASSIGNED || chargeCount < 1) return undefined;
-    const label = translate('screens/partner', FeeStateLabel[PartnerOnboardingFeeState.CHARGED]);
+    const label = translate('screens/partner', FEE_STATE_LABELS[PartnerOnboardingFeeState.CHARGED]);
     const charge = charges[charges.length - 1];
     if (!charge) return label;
     return translate('screens/partner', '{{state}}: {{amount}} on transaction {{id}} ({{date}})', {
@@ -222,7 +222,7 @@ export function PartnerCustomerOverview({
             </span>
             <span>{chfText(c.amountChf)}</span>
             <span>{amountText(c.amount, c.asset)}</span>
-            <span>{translate('screens/partner', CommissionStateLabel[c.state])}</span>
+            <span>{translate('screens/partner', COMMISSION_STATE_LABELS[c.state])}</span>
           </li>
         ))}
       </ul>
@@ -239,7 +239,7 @@ export function PartnerCustomerOverview({
               <li key={t.id} className="flex flex-wrap justify-between gap-2 text-dfxBlue-800">
                 <span>{formatSwissDate(t.date)}</span>
                 <span>{amountText(t.inputAmount, t.inputAsset)}</span>
-                <span>{translate('screens/partner', TransactionStateLabel[t.state])}</span>
+                <span>{translate('screens/partner', TRANSACTION_STATE_LABELS[t.state])}</span>
                 <span>
                   {translate('screens/partner', 'Fee')}: {amountText(t.feeAmount, t.feeAsset)}
                 </span>

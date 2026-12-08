@@ -284,6 +284,25 @@ describe('PartnerCustomerOverview', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows a fee assigned after an earlier charge whose transaction the API does not report', async () => {
+    const reassignedWithoutCharge: PartnerCustomer = {
+      ...assigned,
+      address: '0xreassignedwithoutcharge',
+      onboardingFee: { state: PartnerOnboardingFeeState.ASSIGNED, amount: 800, chargeCount: 1, charges: [] },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 1, customers: [reassignedWithoutCharge] });
+
+    renderOverview();
+
+    const item = await waitFor(() => customerItem('0xreassignedwithoutcharge'));
+    expect(within(item).getByText('Onboarding fee: Assigned, not yet charged: CHF 800')).toBeInTheDocument();
+    // The earlier charge is known by its count only, so the line names the state without amount or transaction.
+    expect(within(item).getByText('Onboarding fee: Charged')).toHaveTextContent(/^Onboarding fee: Charged$/);
+    expect(within(item).queryByText(/Charged:/)).toBeNull();
+    // One charge is no repeated charge.
+    expect(within(item).queryByText(/was charged/)).toBeNull();
+  });
+
   it('hands the address to the screen for setting and removing the fee, and offers neither while saving', async () => {
     mockGetCustomers.mockResolvedValue({ total: 1, customers: [assigned] });
 
