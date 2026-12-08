@@ -19,11 +19,16 @@ import {
   createSell,
   createUser,
   expect,
+  expectNotMounted,
+  lnurlpRoutes,
   normPath,
+  notMountedPaths,
   openScreen,
   PARTNER_RETURN_URI,
+  paymentLinkRoutes,
   queryOne,
   queryRows,
+  required,
   test,
   TEST_IBAN,
   waitForRow,
@@ -121,6 +126,22 @@ function lnurlEncode(url: string): string {
   return ret.toUpperCase();
 }
 
+const GENERIC_ERROR = 'Something went wrong. Please try again. If the issue persists please reach out to our support.';
+
+/**
+ * /routes while the API mounts no payment-link route (fixtures/payment-links-switch.ts): the screen's context loads
+ * the payment-link configuration (`GET /v1/paymentLink/config`) next to the payment routes, gets the framework's 404
+ * and shows its error hint with that message instead of the screen.
+ */
+async function expectRoutesScreenWithoutPaymentLinks(page: Page, notMounted: () => string[]): Promise<void> {
+  await expect(page.getByText('Payment routes', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(GENERIC_ERROR, { exact: true })).toBeVisible();
+  await expect(page.getByText('Cannot GET /v1/paymentLink/config', { exact: true })).toBeVisible();
+  await expect
+    .poll(notMounted, { message: 'GET /v1/paymentLink/config answered the not-mounted 404', timeout: 10000 })
+    .toContain('/v1/paymentLink/config');
+}
+
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
 async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
   await page.waitForLoadState('networkidle');
@@ -212,7 +233,14 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
     const user = await createUser({ tag: 'pl-routes-empty', language: 'EN', kycLevel: 30, completePersonalData: true });
 
+    const notMounted = notMountedPaths(page, 'paymentLink');
     await openScreen(page, '/routes', user.jwt);
+
+    if ((await paymentLinkRoutes()) === 'not-mounted') {
+      await expectRoutesScreenWithoutPaymentLinks(page, notMounted);
+      await expect(page.getByText('You have no payment routes yet', { exact: true })).toHaveCount(0);
+      return;
+    }
 
     await expect(page.getByText('You have no payment routes yet', { exact: true })).toBeVisible();
     // Title is layout-level copy for this screen.
@@ -243,7 +271,18 @@ test.describe('Payment links / routes / invoice', () => {
     expect(paymentRow.status).toBe('Pending');
     expect(Number(paymentRow.amount)).toBe(18.5);
 
+    const notMounted = notMountedPaths(page, 'paymentLink');
     await openScreen(page, '/routes', user.jwt);
+
+    if ((await paymentLinkRoutes()) === 'not-mounted') {
+      // The error hint replaces the whole screen, so the buy and sell routes are not listed either.
+      await expectRoutesScreenWithoutPaymentLinks(page, notMounted);
+      await expect(page.locator('h2', { hasText: 'Buy' })).toHaveCount(0);
+      await expect(page.locator('h2', { hasText: 'Sell' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Payment Links', exact: true })).toHaveCount(0);
+      await expect(page.getByText('e2e-routes-pl-label', { exact: true })).toHaveCount(0);
+      return;
+    }
 
     // Buy + sell route cards (title is "Route <id>" — numeric id is language-stable).
     await routeVisibleInSection(page, 'Buy', `Route ${buy.buyId}`);
@@ -315,8 +354,14 @@ test.describe('Payment links / routes / invoice', () => {
     // (see api/src/config/config.ts `url()`) -- the tests image runs a socat forwarder on
     // 127.0.0.1:3000 to the real api service, so the browser process, which runs inside that same
     // container, resolves `localhost:3000` correctly too. Not a harness limitation anymore.
-    const dto = await fetchPaymentLinkDto(user.jwt, pl.uniqueId, pl.paymentLinkId);
-    expect(dto.lnurl, 'API must return a bech32 lnurl for the link').toBeTruthy();
+    // Without the payment-link routes (fixtures/payment-links-switch.ts) the API hands out no link and no lnurl.
+    const routes = await paymentLinkRoutes();
+    if (routes === 'mounted') {
+      const dto = await fetchPaymentLinkDto(user.jwt, pl.uniqueId, pl.paymentLinkId);
+      expect(dto.lnurl, 'API must return a bech32 lnurl for the link').toBeTruthy();
+    } else {
+      await expectNotMounted('paymentLink', user.jwt);
+    }
 
     const dbLink = await waitForRow<{ id: number; status: string; uniqueId: string }>(
       `SELECT id, status, "uniqueId" AS "uniqueId" FROM payment_link WHERE id = $1`,
@@ -329,8 +374,16 @@ test.describe('Payment links / routes / invoice', () => {
     // http://api:3000 in this harness). Matching externalId + amount + currency makes
     // PaymentLinkService.createInvoice return this exact existing link instead of creating a
     // new one (see payment-link.service.ts createInvoice `matchingLink` branch).
+    const notMounted = notMountedPaths(page, 'paymentLink');
     await page.goto(`/pl?routeId=${pl.routeId}&externalId=${encodeURIComponent(externalId)}&amount=22&currency=CHF`);
     await waitForPublicPath(page, '/pl');
+    if (routes === 'not-mounted') {
+      // The page reads the framework's 404 of GET /v1/paymentLink/payment like an answer without a quote and shows
+      // the same "NO PAYMENT ACTIVE" state as below.
+      await expect
+        .poll(notMounted, { message: 'GET /v1/paymentLink/payment answered the not-mounted 404', timeout: 20000 })
+        .toContain('/v1/paymentLink/payment');
+    }
 
     // The real, verified rendering in this harness: PaymentLinkService.createPayRequest finds
     // the pending payment and builds a quote, but quote generation needs a live BTC transfer
@@ -368,6 +421,18 @@ test.describe('Payment links / routes / invoice', () => {
     // (Lnurl.prependLnurl(link.lnurl) on /routes), not a self-built substitute.
     const user = await createUser({ tag: 'pl-real-lnurl', language: 'EN', kycLevel: 30, completePersonalData: true });
     const pl = await createPaymentLink(user.jwt, { tag: 'pl-real-lnurl', amount: 19, label: 'e2e-real-lnurl' });
+    if ((await paymentLinkRoutes()) === 'not-mounted') {
+      // Without the payment-link routes (fixtures/payment-links-switch.ts) the API hands out no lightning= URL, so
+      // there is none to open; the link's pending payment stays as the factory wrote it.
+      await expectNotMounted('paymentLink', user.jwt);
+      const pending = await queryOne<{ amount: number; status: string }>(
+        `SELECT amount, status FROM payment_link_payment WHERE id = $1`,
+        [required(pl.paymentId, 'factory should create a pending payment_link_payment')],
+      );
+      expect(Number(pending?.amount)).toBe(19);
+      expect(pending?.status).toBe('Pending');
+      return;
+    }
     const dto = await fetchPaymentLinkDto(user.jwt, pl.uniqueId, pl.paymentLinkId);
     expect(dto.lnurl, 'API must return a bech32 lnurl for the link').toBeTruthy();
 
@@ -563,6 +628,25 @@ test.describe('Payment links / routes / invoice', () => {
     const lightningParam = lnurlEncode(`http://api:3000/v1/lnurlp/${uniqueId}`);
 
     try {
+      if ((await lnurlpRoutes()) === 'not-mounted') {
+        // Without the lnurlp forwarder (fixtures/payment-links-switch.ts) GET /v1/lnurlp/:id answers the framework's
+        // 404, which the page reads like an answer without a quote: it stays on /pl with "NO PAYMENT ACTIVE", never
+        // reaches the assign form, and the link stays unassigned.
+        const notMounted = notMountedPaths(page, 'lnurlp');
+        await page.goto(`/pl?lightning=${encodeURIComponent(lightningParam)}`);
+        await waitForPublicPath(page, '/pl');
+        await expect
+          .poll(notMounted, { message: 'GET /v1/lnurlp/:id answered the not-mounted 404', timeout: 20000 })
+          .toContain(`/v1/lnurlp/${uniqueId}`);
+        await expect(page.getByText('NO PAYMENT ACTIVE', { exact: true })).toBeVisible({ timeout: 20000 });
+        await expect(page.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+        const unchanged = await queryOne<{ status: string }>(`SELECT status FROM payment_link WHERE id = $1`, [
+          link.id,
+        ]);
+        expect(unchanged?.status).toBe('Unassigned');
+        return;
+      }
+
       // Real "not assigned" path: GET /v1/lnurlp/:id -> createPayRequest -> no pending payment
       // -> handleNoPendingPayment -> status Unassigned -> 400 "Payment link not assigned" ->
       // PaymentLinkProvider navigates to /pl/assign.
@@ -650,6 +734,12 @@ test.describe('Payment links / routes / invoice', () => {
     // self-built substitute or raw-SQL route setup needed anymore.
     const user = await createUser({ tag: 'pl-pos', language: 'EN', kycLevel: 30, completePersonalData: true });
     const pl = await createPaymentLink(user.jwt, { tag: 'pl-pos', amount: 15, label: 'e2e-pos' });
+    if ((await paymentLinkRoutes()) === 'not-mounted') {
+      // Without the payment-link routes (fixtures/payment-links-switch.ts) the API hands out no lightning= URL for the
+      // POS page to open.
+      await expectNotMounted('paymentLink', user.jwt);
+      return;
+    }
     const dto = await fetchPaymentLinkDto(user.jwt, pl.uniqueId, pl.paymentLinkId);
     expect(dto.lnurl, 'API must return a bech32 lnurl for the link').toBeTruthy();
 
@@ -798,13 +888,25 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByPlaceholder('Amount')).toBeVisible();
 
     // (a) valid recipient — numeric Lightning route id is accepted by getPaymentRecipient.
+    const notMounted = notMountedPaths(page, 'paymentLink');
     await recipient.fill(String(pl.routeId));
     await recipient.blur();
-    // On success invoiceId/amount enable and currency prefix appears (debounced 500ms + API).
-    await expect(page.getByPlaceholder('Invoice ID')).toBeEnabled({ timeout: 15000 });
-    await expect(page.getByPlaceholder('Amount')).toBeEnabled({ timeout: 5000 });
-    // No "not recognized" error for a real route.
-    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toHaveCount(0);
+    if ((await paymentLinkRoutes()) === 'not-mounted') {
+      // Without the payment-link routes (fixtures/payment-links-switch.ts) GET /v1/paymentLink/recipient answers the
+      // framework's 404, so the screen names the real route as unknown and keeps the invoice fields disabled.
+      await expect
+        .poll(notMounted, { message: 'GET /v1/paymentLink/recipient answered the not-mounted 404', timeout: 15000 })
+        .toContain('/v1/paymentLink/recipient');
+      await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 15000 });
+      await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled();
+      await expect(page.getByPlaceholder('Amount')).toBeDisabled();
+    } else {
+      // On success invoiceId/amount enable and currency prefix appears (debounced 500ms + API).
+      await expect(page.getByPlaceholder('Invoice ID')).toBeEnabled({ timeout: 15000 });
+      await expect(page.getByPlaceholder('Amount')).toBeEnabled({ timeout: 5000 });
+      // No "not recognized" error for a real route.
+      await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toHaveCount(0);
+    }
 
     // (b) invalid recipient
     await recipient.fill('not-a-real-recipient-e2e-xyz');

@@ -7,7 +7,19 @@
  */
 
 import type { Page } from '@playwright/test';
-import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, required, test, waitForRow } from './fixtures';
+import {
+  apiGet,
+  expect,
+  gotoWithSession,
+  loginAs,
+  normPath,
+  notMountedPaths,
+  openScreen,
+  paymentLinkRoutes,
+  required,
+  test,
+  waitForRow,
+} from './fixtures';
 import {
   cleanupCreatedData,
   createPaymentLink,
@@ -465,12 +477,26 @@ test.describe('SEPA + misc e2e', () => {
     const pl = await createPaymentLink(user.jwt, { tag: 'stickers-route', amount: 10 });
     expect(pl.routeId, 'createPaymentLink must return routeId').toBeTruthy();
 
+    const notMounted = notMountedPaths(page, 'paymentLink');
     await page.goto('/stickers');
     await page.waitForLoadState('networkidle');
 
     const routeInput = page.locator('input[name="route"]');
     await routeInput.fill(String(pl.routeId));
     await routeInput.blur();
+
+    if ((await paymentLinkRoutes()) === 'not-mounted') {
+      // Without the payment-link routes (fixtures/payment-links-switch.ts) GET /v1/paymentLink/recipient answers the
+      // framework's 404, so the screen names the real route as unknown and Download stays disabled.
+      await page.locator('input[name="externalIds"]').fill(pl.uniqueId);
+      await page.locator('input[name="externalIds"]').blur();
+      await expect
+        .poll(notMounted, { message: 'GET /v1/paymentLink/recipient answered the not-mounted 404', timeout: 15000 })
+        .toContain('/v1/paymentLink/recipient');
+      await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
+      return;
+    }
 
     // Fill external IDs too -- Download requires BOTH a validated route AND isValid (route +
     // externalIds; see stickers.screen.tsx: disabled={!isValid || !validatedRecipient || ...}), so

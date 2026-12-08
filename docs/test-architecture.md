@@ -615,6 +615,24 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   The swap cases that only render the swap form or compare its assets with `GET /v1/asset` do not depend on that
   answer. A green swap quote or payment-info case does **not** prove a swap quote, a swap route, the swap payment
   panel, the swap hand-off, its reload or its completion redirect, or the swap form submit.
+- **The full-stack payment-link cases follow the API's `paymentLinks` and `lightning` switches.** Production has both
+  on; the API's `loc` environment, like dev and stg, has both off on DFXswiss/backend `develop`
+  (`src/config/environments/loc.ts`), so the API mounts no payment-link controller and no `lnurlp` forwarder and
+  answers HTTP 404 with the framework's `Cannot GET <path>` message (DFXswiss/backend#6628 switches both on in
+  `loc`). `e2e-stack/specs/fixtures/payment-links-switch.ts` reads the state once per run from the API's own answer
+  (`GET /v1/paymentLink/config` and `GET /v1/lnurlp/:id` without a session: 404 `Cannot GET` means not mounted, any
+  other answer mounted). With the routes mounted, the cases of `e2e-stack/specs/payment-links.spec.ts` (`/routes`
+  empty and with a payment link, `/pl` with the invoice parameters and with the real `lightning=` URL, `/pl/assign`,
+  `/pl/pos` without a session and `/invoice` with a valid recipient) and `e2e-stack/specs/sepa-misc.spec.ts`
+  (`/stickers valid Lightning payment route validates and enables Download`) run their real flow unchanged. Without
+  them they assert what a visitor gets: on `/routes` the error hint with `Cannot GET /v1/paymentLink/config` in place
+  of the whole screen (no buy, sell or payment-link list), on `/pl` with the invoice parameters and on `/pl/assign` the
+  "NO PAYMENT ACTIVE" tile after the counted 404 of `GET /v1/paymentLink/payment` or `GET /v1/lnurlp/:id` (the link
+  stays `Unassigned`), on `/invoice` and `/stickers` the not-recognized hint for the real route with the form kept
+  disabled, and for the real `lightning=` URL and `/pl/pos` only the 404 of `GET /v1/paymentLink` (the API hands out
+  no URL to open). A green run without the routes proves only those unavailable states: not that `/routes` lists
+  routes and payment links, not that a payment link resolves, is assigned or reaches the POS page, and not that a
+  real recipient is accepted on `/invoice` or `/stickers`.
 - **The full-stack paused-sell case switches sell off at runtime through the `disabledProcess` setting.**
   `e2e-stack/specs/sell-swap.spec.ts` (`/sell: while sell is paused through the disabledProcess setting, the
 screen shows the paused message and no payment information`) adds `Sell` to the JSON array in the `setting` row
