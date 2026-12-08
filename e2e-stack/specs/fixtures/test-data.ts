@@ -98,6 +98,18 @@ if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
 }
 
 /**
+ * A fresh synthetic Swiss IBAN (clearing number 00000, random account number, valid check digits) for a case that
+ * must own its IBAN alone, for example one that approves its bank data: an IBAN can be approved for one account only,
+ * and an approved TEST_IBAN would make that account the owner of every other spec's credit from it.
+ */
+export function uniqueTestIban(): string {
+  const account = (BigInt(`0x${randomBytes(6).toString('hex')}`) % 10n ** 12n).toString().padStart(12, '0');
+  const bban = `00000${account}`;
+  const check = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
+  return `CH${check}${bban}`;
+}
+
+/**
  * Best-effort defaults from the standard API seed. A consuming test should confirm
  * buyable/sellable via GET /v1/asset and GET /v1/fiat at runtime rather than trusting
  * these constants blindly, since seed data can change.

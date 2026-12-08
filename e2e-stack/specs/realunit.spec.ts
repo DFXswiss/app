@@ -187,17 +187,20 @@ test.describe('RealUnit area', () => {
     },
   );
 
-  // With `realUnit` off the stats controller is not mounted, so GET /v1/realunit/admin/stats/holders answers 404 and
-  // Insights shows its holder-count hint. assertNoErrors already drops the browser's 4xx lines; pageerror stays strict.
+  // With `realUnit` off the stats and referral controllers are not mounted, so GET /v1/realunit/admin/stats/holders and
+  // the promo and redemption lists answer 404: Insights shows its holder-count hint and Promo codes its error hints.
+  // assertNoErrors already drops the browser's 4xx lines; pageerror stays strict.
   test('RealUnit opens treasury and insights from the section nav', async ({ page }) => {
     const { jwt } = await loginAs('RealUnit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
     let holderStats404 = 0;
+    const referral404: string[] = [];
     page.on('response', (response) => {
-      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/realunit/admin/stats/holders') {
-        holderStats404 += 1;
-      }
+      const { pathname } = new URL(response.url());
+      if (response.status() !== 404) return;
+      if (pathname === '/v1/realunit/admin/stats/holders') holderStats404 += 1;
+      if (pathname.startsWith('/v1/realunit/referral/')) referral404.push(pathname);
     });
 
     await openScreen(page, '/realunit/treasury', jwt);
@@ -216,12 +219,19 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('heading', { name: 'Start promo code' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Redeemed promo codes' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Promo codes' })).toHaveAttribute('aria-current', 'page');
-    // redemption table filters: credited-only starts off, a search without a match shows the empty hint
+    // redemption table filters: credited-only starts off. The referral controllers are not mounted while realUnit is
+    // off, so GET /v1/realunit/referral/promo and GET /v1/realunit/referral/admin/relations answer 404 and the promo
+    // list and the redemption table each show the error hint instead of rows or the empty hint.
     await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
-    const promoSearch = page.getByPlaceholder('Search name, guest account or remittance info');
-    await promoSearch.fill('no-such-redemption-e2e');
-    await expect(page.getByText('No entries found')).toBeVisible();
+    await expect(page.getByPlaceholder('Search name, guest account or remittance info')).toBeVisible();
+    await expect(
+      page.getByText('Something went wrong. Please try again. If the issue persists please reach out to our support.'),
+    ).toHaveCount(2);
+    await expect(page.getByText('No entries found')).toHaveCount(0);
+    expect(referral404, 'GET referral/promo and referral/admin/relations answered 404').toEqual(
+      expect.arrayContaining(['/v1/realunit/referral/promo', '/v1/realunit/referral/admin/relations']),
+    );
 
     await page.getByRole('link', { name: 'Referrals' }).click();
     await expect(page.getByRole('checkbox', { name: /Held for review only/ })).not.toBeChecked();

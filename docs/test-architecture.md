@@ -329,9 +329,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `RealUnit opens treasury and insights from the section nav` expects the `404` and `Failed to load holder count.`.
   A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
   quotes list expects the `404` of `GET /v1/realunit/admin/quotes` and its load error with no row, and proves no
-  list. The other RealUnit staff screens of that spec (transactions, support, promo codes, referrals, and the quote
-  detail and compliance dossier with an implausible id) accept an empty state or an error hint and prove no more than
-  that the screen does not crash.
+  list. The Promo codes part of `RealUnit opens treasury and insights from the section nav` expects the `404` of
+  `GET /v1/realunit/referral/promo` and `GET /v1/realunit/referral/admin/relations` (the referral controllers are not
+  mounted either) and the two error hints instead of a promo list or the redemption table's empty hint; it proves
+  neither list nor the redemption search. The other RealUnit staff screens of that spec (transactions, support,
+  referrals, and the quote detail and compliance dossier with an implausible id) accept an empty state or an error
+  hint and prove no more than that the screen does not crash.
+- **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
+  product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no custody controller
+  (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
+  (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
+  the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
+  not that the portfolio, its balances, history or orders load.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
