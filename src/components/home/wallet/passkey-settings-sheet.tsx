@@ -1,4 +1,6 @@
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useNavigation } from '../../../hooks/navigation.hook';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -26,6 +28,7 @@ const icons = {
   diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
   another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
   revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
+  hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -68,6 +71,7 @@ function Chevron(): JSX.Element {
 
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
+  const { navigate } = useNavigation();
   const t = (key: string) => translate('screens/home', key);
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
@@ -142,6 +146,17 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>{t('Export recovery phrase')}</span>
           <Chevron />
         </button>
+        {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
+        {FeatureFlags.hardwareWallets && (
+          <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
+            <Icon path={icons.hardware} />
+            <span className={text}>
+              {t('Hardware wallets')}
+              <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
       </div>
       <h3 className={group}>{t('Help')}</h3>
       <div className={card}>
@@ -157,12 +172,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button
-          className={row}
-          aria-label={t('Check passkey status')}
-          disabled={props.busy}
-          onClick={props.onStatus}
-        >
+        <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
           <Icon path={icons.status} />
           <span className={text}>
             {t('Check passkey status')}

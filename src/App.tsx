@@ -16,6 +16,7 @@ import { RealunitContextProvider } from './contexts/realunit.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
+import { Feature, FeatureFlags } from './config/feature-flags';
 import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
@@ -140,8 +141,18 @@ const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
+const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
 setupLanguages();
+
+// A route behind a feature switch answers like an unknown path while its switch is off: the router shows the error
+// screen and never loads the screen's code. The route stays declared literally for the route-coverage gate.
+export function featureRoute(feature: Feature): () => null {
+  return () => {
+    if (!FeatureFlags[feature]) throw new Response('Not Found', { status: 404 });
+    return null;
+  };
+}
 
 export const Routes = [
   {
@@ -218,6 +229,12 @@ export const Routes = [
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
+      },
+      {
+        // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
+        path: 'wallet/hardware',
+        loader: featureRoute('hardwareWallets'),
+        element: withSuspense(<HardwareWalletScreen />),
       },
       {
         path: 'connect',

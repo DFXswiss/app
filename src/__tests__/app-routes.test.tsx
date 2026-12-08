@@ -89,7 +89,9 @@ for (const { path } of lazyScreenLoads) {
 
 // App is required after the screen stubs above are registered.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Routes, lazyScreenImports } = require('../App') as AppModule;
+const { Routes, lazyScreenImports, featureRoute } = require('../App') as AppModule;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { FeatureFlags } = require('../config/feature-flags') as typeof import('../config/feature-flags');
 
 function searchRoute(routes: RouteObject[], path: string): RouteObject | undefined {
   for (const route of routes) {
@@ -166,8 +168,9 @@ describe('App routes', () => {
   });
 
   it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
+    // /wallet/hardware is a screen of its own behind the switch hardwareWallets (tested below), not a desk page.
     const declared = collectPaths(Routes as RouteObject[]).filter(
-      (path) => path === 'wallet' || path.startsWith('wallet/'),
+      (path) => (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware',
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
@@ -178,6 +181,56 @@ describe('App routes', () => {
       );
     }
     expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
+  });
+
+  describe('hardware wallets route (switch hardwareWallets)', () => {
+    const shipped = FeatureFlags.hardwareWallets;
+
+    afterEach(() => {
+      FeatureFlags.hardwareWallets = shipped;
+    });
+
+    function loadHardware(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/hardware').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens the hardware wallet screen, not the wallet desk', () => {
+      const hardware = findRoute(Routes as RouteObject[], 'wallet/hardware');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect((hardware.element as JSX.Element).type).not.toBe((wallet.element as JSX.Element).type);
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-wallet.screen');
+    });
+
+    it('lets the route through while the switch is on', () => {
+      FeatureFlags.hardwareWallets = true;
+
+      expect(loadHardware()).toBeNull();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.hardwareWallets = false;
+
+      let thrown: unknown;
+      try {
+        loadHardware();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+
+    it('gates any switch the same way', () => {
+      FeatureFlags.serviceNotice = false;
+      try {
+        expect(() => featureRoute('serviceNotice')()).toThrow(Response);
+      } finally {
+        FeatureFlags.serviceNotice = true;
+      }
+      expect(featureRoute('serviceNotice')()).toBeNull();
+    });
   });
 
   describe('hardware-key gate', () => {

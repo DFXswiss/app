@@ -132,7 +132,47 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
+  // The switches of src/config/features/ (no wallet data, no request).
+  'config/feature-flags': new Set(['FeatureFlags']),
+  // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): it opens the
+  // browser's connection to a Ledger, Trezor or BitBox02 and reads no wallet data. Only these names, and only the
+  // device transport: wallet data still comes from wallet-api alone.
+  'hardware/device-transport': new Set([
+    'openDeviceTransport',
+    'closeDeviceTransport',
+    'DeviceTransportError',
+    'DEVICE_ERROR_TEXT',
+  ]),
+  'hardware/hardware-signer': new Set([
+    'hardwareSigner',
+    'HardwareSignerMissing',
+    'HARDWARE_SIGNER_MISSING',
+    'accountKey',
+  ]),
+  'hardware/platform-support': new Set([
+    'readPlatform',
+    'deviceSupport',
+    'HARDWARE_DEVICES',
+    'DEVICE_NAMES',
+    'TRANSPORT_TEXT',
+    'UNSUPPORTED_TEXT',
+  ]),
 };
+
+/**
+ * The device transport module of the hardware wallets (`src/hardware/`). It is not wallet code: it may import exactly
+ * these device SDKs (and its own files), which reach the device over WebHID, WebUSB or Web Bluetooth, and nothing
+ * else. Trezor Connect runs in a popup of connect.trezor.io; docs/hardware-wallets.md names that as an open owner
+ * decision. No file of the module uses a network global.
+ */
+const HARDWARE_DIR = join(__dirname, '../hardware');
+const HARDWARE_PACKAGES = new Set([
+  '@ledgerhq/hw-transport',
+  '@ledgerhq/hw-transport-webhid',
+  '@ledgerhq/hw-transport-web-ble',
+  '@trezor/connect-web',
+  'bitbox-api',
+]);
 
 /**
  * `@dfx.swiss/core`, `@dfx.swiss/react` and `@dfx.swiss/wallet`, also through a subpath (`@dfx.swiss/react/dist/index`):
@@ -857,6 +897,75 @@ export function findViolations(file: string, text: string): string[] {
   visit(source);
   return violations;
 }
+
+/** What a file of the device transport module loads that is neither a device SDK nor a file of the module. */
+export function hardwareModuleViolations(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const violations: string[] = [];
+  const check = (node: ts.Node, specifier: ts.Node | undefined) => {
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+    if (!specifier || !ts.isStringLiteralLike(specifier)) {
+      violations.push(`${file}:${line + 1}: loads a computed module`);
+    } else if (!HARDWARE_PACKAGES.has(specifier.text) && !/^\.\/[a-z-]+$/.test(specifier.text)) {
+      violations.push(`${file}:${line + 1}: imports '${specifier.text}', which is not a device SDK`);
+    }
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) check(node, node.moduleSpecifier);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      check(node, node.arguments[0]);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+      check(node, node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  // The network globals and code from strings, as in the wallet files.
+  const globals = findViolations(file, text).filter((finding) =>
+    /uses the network global|runs code from a string|uses eval|uses Function/.test(finding),
+  );
+  return [...violations, ...globals];
+}
+
+describe('wallet client rule: the device transport module of the hardware wallets', () => {
+  const files = readdirSync(HARDWARE_DIR).filter((name) => SOURCE_FILE.test(name));
+
+  it('finds the module', () => {
+    expect(files).toEqual(expect.arrayContaining(['device-transport.ts', 'hardware-signer.ts', 'platform-support.ts']));
+  });
+
+  it('loads only the device SDKs and its own files, and uses no network global', () => {
+    const violations = files.flatMap((name) =>
+      hardwareModuleViolations(name, readFileSync(join(HARDWARE_DIR, name), 'utf8')),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it.each([
+    ['a.ts', "import axios from 'axios';", "a.ts:1: imports 'axios', which is not a device SDK"],
+    [
+      'a.ts',
+      "const m = await import('@dfx.swiss/react');",
+      "a.ts:1: imports '@dfx.swiss/react', which is not a device SDK",
+    ],
+    ['a.ts', 'const m = await import(name);', 'a.ts:1: loads a computed module'],
+    ['a.ts', "const m = require('../config/api');", "a.ts:1: imports '../config/api', which is not a device SDK"],
+    ['a.ts', "export * from '../hooks/api.hook';", "a.ts:1: imports '../hooks/api.hook', which is not a device SDK"],
+    ['a.ts', 'await fetch(url);', 'a.ts:1: uses the network global fetch'],
+  ])('reports %s: %s', (file, text, finding) => {
+    expect(hardwareModuleViolations(file, text)).toEqual([finding]);
+  });
+
+  it.each([
+    "import TransportWebHID from '@ledgerhq/hw-transport-webhid';",
+    "const m = await import('bitbox-api');",
+    "import { deviceSupport } from './platform-support';",
+    "import type Transport from '@ledgerhq/hw-transport';",
+  ])('accepts %s', (text) => {
+    expect(hardwareModuleViolations('a.ts', text)).toEqual([]);
+  });
+});
 
 describe('wallet client rule: the passkey wallet of this app talks to wallet-api only', () => {
   it('finds the wallet files', () => {

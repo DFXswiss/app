@@ -174,9 +174,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for its one switch:
+sets them), and point 5 for its switches:
 the service notice renders nothing when it is off, it has no route, menu entry or backend request of its own, and
-`src/__tests__/service-notice-banner.test.tsx` tests both positions. Point 7 holds in the files themselves: Staging
+`src/__tests__/service-notice-banner.test.tsx` tests both positions. While `hardwareWallets` is off, `/wallet/hardware`
+answers 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither the screen nor a device SDK loads and no
+wallet-api request is made, and the wallet settings show no entry; `src/__tests__/app-routes.test.tsx` and
+`src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions. Point 7 holds in the files themselves: Staging
 and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
 different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
 not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
@@ -473,7 +476,15 @@ and `DfxData`, which stay out) and the app's modules outside the wallet folder, 
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+`useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `DeviceTransportError`,
+`DEVICE_ERROR_TEXT`, `hardwareSigner`, `HardwareSignerMissing`, `HARDWARE_SIGNER_MISSING`, `accountKey` and the
+platform check of `platform-support.ts`), and the wallet files read a feature switch through `FeatureFlags`. That
+module is device transport only: it opens the browser's connection to a Ledger, Trezor or BitBox02 and reads no wallet
+data; the same test checks that it loads only the device SDKs (`@ledgerhq/hw-transport`,
+`@ledgerhq/hw-transport-webhid`, `@ledgerhq/hw-transport-web-ble`, `@trezor/connect-web`, `bitbox-api`) and its own
+files and uses no network global. Trezor Connect runs in a popup of `connect.trezor.io`; whether that is acceptable is
+an open owner decision, named in `docs/hardware-wallets.md`. These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
