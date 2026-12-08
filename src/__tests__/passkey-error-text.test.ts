@@ -190,12 +190,13 @@ describe('errors without a code', () => {
     expect(passkeyMessage(new ApiException(401, 'Unauthorized'))).not.toBe(PASSKEY_ERROR_SESSION);
   });
 
-  it('treats a failed fetch outside the SDK as unreachable', () => {
-    expect(passkeyMessage(new TypeError('Failed to fetch'))).toBe(PASSKEY_ERROR_UNREACHABLE);
-    expect(passkeyMessage(new TypeError('NetworkError when attempting to fetch resource.'))).toBe(
+  it('chooses no text by the message of a codeless TypeError', () => {
+    // A failed fetch reaches the wallet as @dfx.swiss/core's status 0, never as a bare TypeError.
+    expect(passkeyMessage({ statusCode: 0, message: 'Network error: Failed to fetch' })).toBe(
       PASSKEY_ERROR_UNREACHABLE,
     );
-    expect(passkeyMessage(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(
+    expect(passkeyMessage(new TypeError('Failed to fetch'))).toBe(PASSKEY_ERROR_FALLBACK);
+    expect(passkeyMessage(new TypeError("Cannot read properties of undefined (reading 'network')"))).toBe(
       PASSKEY_ERROR_FALLBACK,
     );
   });
@@ -364,7 +365,10 @@ describe('texts', () => {
       'passkey-dfx-account.ts',
       [PASSKEY_ERROR_LOGIN_MISMATCH, 'The DFX session does not belong to this wallet. Nothing was signed.'],
     ],
-    ['passkey-payment.ts', ['Open your passkey wallet first.', 'Another payment from this wallet is still being sent.']],
+    [
+      'passkey-payment.ts',
+      ['Open your passkey wallet first.', 'Another payment from this wallet is still being sent.'],
+    ],
   ];
 
   it.each(SOURCES)('repeats the texts of %s exactly', (file, texts) => {

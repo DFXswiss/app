@@ -3,6 +3,7 @@ jest.mock('../components/home/wallet/passkey-chart', () => ({
   clearChartCache: () => mockClearChartCache(),
 }));
 
+import { lastUnshownErrorCode, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -35,5 +36,16 @@ describe('lockOpenPasskey', () => {
     lockOpenPasskey();
     expect(getOpenPasskey()).toBeUndefined();
     expect(mockClearChartCache).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets the code of the last error that showed the general sentence, so the next wallet's diagnostic does not carry it", () => {
+    setOpenPasskey({ token: 'token', bitcoinNetwork: 'regtest' });
+    // AddressConflict has no text of its own: it shows the general sentence and is kept for the next diagnostic.
+    passkeyErrorMessage({ statusCode: 409, code: 'AddressConflict', message: 'AddressConflict' });
+    expect(lastUnshownErrorCode()).toBe('AddressConflict');
+
+    lockOpenPasskey();
+
+    expect(lastUnshownErrorCode()).toBeUndefined();
   });
 });

@@ -374,8 +374,8 @@ export function passkeyErrorText(error: unknown): string | undefined {
   if (status !== undefined && has(STATUS_TEXTS, status)) return STATUS_TEXTS[status];
   const own = links.find((item) => item.message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(item.message));
   if (own?.message !== undefined) return own.message;
-  // A failed fetch outside @dfx.swiss/core: the browser could not reach the server.
-  if (error instanceof TypeError && /fetch|network/i.test(error.message)) return PASSKEY_ERROR_UNREACHABLE;
+  // No text is chosen by a message: a failed fetch reaches the wallet only through @dfx.swiss/core, which answers
+  // it with status 0 (STATUS_TEXTS), and the wallet fetches nothing of its own (passkey-wallet-api-only.test.ts).
   if (status !== undefined) lastUnshown = `HTTP ${status}`;
   return undefined;
 }
