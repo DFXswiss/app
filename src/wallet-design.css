@@ -428,7 +428,7 @@
   cursor: not-allowed;
   border-color: #cbd4e1;
   background-color: #e8edf4;
-  color: #748095;
+  color: #748095 !important;
   box-shadow: none;
   opacity: 1;
 }
