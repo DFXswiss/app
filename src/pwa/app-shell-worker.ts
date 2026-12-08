@@ -58,6 +58,10 @@ export const SHELL_FILES = [
 const MAIN_ENTRY = /^\/static\/(js\/main\.[0-9a-f]{8}\.js|css\/main\.[0-9a-f]{8}\.css)$/;
 const OWN_CACHE = /^dfx-app-(shell-|static$)/;
 
+export function isOwnCache(name: string): boolean {
+  return OWN_CACHE.test(name);
+}
+
 export function installAppShellWorker(scope: AppShellWorkerScope, manifest: PrecacheEntry[], enabled: boolean): void {
   if (!enabled) {
     installRemoval(scope);
@@ -74,7 +78,7 @@ export function installAppShellWorker(scope: AppShellWorkerScope, manifest: Prec
   scope.addEventListener('fetch', (event) => {
     const route = routeOf(event.request, origin, staticPaths);
     if (route === 'document') event.respondWith(networkFirst(scope, event.request, shellCache));
-    if (route === 'static') event.respondWith(cacheFirst(scope, event));
+    if (route === 'static') event.respondWith(cacheFirst(scope, event, shellCache));
   });
 }
 
@@ -190,9 +194,10 @@ async function networkFirst(scope: AppShellWorkerScope, request: Request, shellC
   }
 }
 
-async function cacheFirst(scope: AppShellWorkerScope, event: WorkerFetchEvent): Promise<Response> {
+// The main script and style are kept with the shell on install, every other file of the build on first use.
+async function cacheFirst(scope: AppShellWorkerScope, event: WorkerFetchEvent, shellCache: string): Promise<Response> {
   const cache = await scope.caches.open(STATIC_CACHE);
-  const kept = await cache.match(event.request);
+  const kept = (await cache.match(event.request)) ?? (await (await scope.caches.open(shellCache)).match(event.request));
   if (kept) return kept;
   const response = await scope.fetch(event.request);
   if (isAssetResponse(response)) event.waitUntil(cache.put(event.request, response.clone()));

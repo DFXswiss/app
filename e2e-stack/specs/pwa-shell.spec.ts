@@ -79,15 +79,27 @@ test.describe('Installable wallet', () => {
     expect(apiAnswers.filter((answer) => answer.fromWorker)).toEqual([]);
   });
 
+  // Offline, the wallet's data cannot load (it comes from wallet-api only), so the check ends where the app has started:
+  // the document and the main script came from the worker, and the app replaced the static loader of index.html.
   test('the wallet starts offline from the kept shell and loads from the network again online', async ({ page }) => {
     test.setTimeout(120000);
     await startUnderWorker(page);
 
+    const mainScripts: boolean[] = [];
+    page.on('response', (response) => {
+      if (/\/static\/js\/main\.[0-9a-f]{8}\.js$/.test(new URL(response.url()).pathname)) {
+        mainScripts.push(response.fromServiceWorker());
+      }
+    });
     await page.context().setOffline(true);
     try {
       const offline = await page.goto(WALLET_URL);
+      expect(offline?.status()).toBe(200);
       expect(offline?.fromServiceWorker()).toBe(true);
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+      expect(await offline?.text()).toContain('href="/wallet-manifest.json"');
+      await expect(page.getByText('Loading ...')).toHaveCount(0, { timeout: 20000 });
+      await expect(page.locator('#root > *')).not.toHaveCount(0);
+      expect(mainScripts).toEqual([true]);
     } finally {
       await page.context().setOffline(false);
     }

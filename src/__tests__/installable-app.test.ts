@@ -168,17 +168,38 @@ describe('registerAppShellWorker', () => {
     expect(serviceWorker.getRegistrations).not.toHaveBeenCalled();
   });
 
-  it('unregisters the worker of an earlier build with the switch off', async () => {
+  it('unregisters the worker of an earlier build and deletes its caches with the switch off', async () => {
     const serviceWorker = container({});
     const registrations = [{ unregister: jest.fn().mockResolvedValue(true) }, { unregister: jest.fn() }];
     serviceWorker.getRegistrations.mockResolvedValue(registrations);
-    const { win } = fakeWindow({ serviceWorker });
+    const storage = {
+      keys: jest.fn().mockResolvedValue(['dfx-app-shell-0123abcd', 'dfx-app-static', 'another-cache']),
+      delete: jest.fn().mockResolvedValue(true),
+    };
+    const { win, fake } = fakeWindow({ serviceWorker });
+    (fake as unknown as { caches: unknown }).caches = storage;
 
     registerAppShellWorker(false, win);
     await flush();
 
     expect(serviceWorker.register).not.toHaveBeenCalled();
     for (const registration of registrations) expect(registration.unregister).toHaveBeenCalledTimes(1);
+    expect(storage.delete.mock.calls).toEqual([['dfx-app-shell-0123abcd'], ['dfx-app-static']]);
+    expect(storage.delete.mock.invocationCallOrder[0]).toBeGreaterThan(
+      registrations[0].unregister.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('unregisters the worker in a browser without Cache Storage', async () => {
+    const serviceWorker = container({});
+    const registration = { unregister: jest.fn().mockResolvedValue(true) };
+    serviceWorker.getRegistrations.mockResolvedValue([registration]);
+    const { win } = fakeWindow({ serviceWorker });
+
+    registerAppShellWorker(false, win);
+    await flush();
+
+    expect(registration.unregister).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the app as it is when the registrations cannot be read', async () => {

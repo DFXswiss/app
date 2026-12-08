@@ -1,9 +1,10 @@
 import { FeatureFlags } from '../config/feature-flags';
+import { isOwnCache } from './app-shell-worker';
 
 // The page side of the installable app, switched by pwaAppShell of the environment's feature file. With the switch
 // on, a top-level page of a production build registers the app-shell service worker (src/service-worker.ts) and an
 // iPhone or iPad keeps form fields from zooming in. With the switch off, a page registers nothing and changes
-// nothing; only a page that a worker of an earlier build still controls unregisters it. The widget build never runs
+// nothing; only a page that a worker of an earlier build still controls unregisters it and deletes its caches. The widget build never runs
 // this file, and a page in a frame (a partner site that embeds the app) leaves workers alone.
 export const APP_SHELL_WORKER_URL = '/service-worker.js';
 
@@ -28,7 +29,7 @@ export function registerAppShellWorker(enabled: boolean, win: Window): void {
   if (!container || win.self !== win.top) return;
 
   if (!enabled) {
-    if (container.controller) removeWorkers(container);
+    if (container.controller) removeWorkers(container, win.caches);
     return;
   }
 
@@ -40,11 +41,18 @@ export function registerAppShellWorker(enabled: boolean, win: Window): void {
   else win.addEventListener('load', register, { once: true });
 }
 
-function removeWorkers(container: ServiceWorkerContainer): void {
+// Unregisters the worker and deletes the caches it kept, so no file of the shell stays on the device.
+function removeWorkers(container: ServiceWorkerContainer, storage: CacheStorage | undefined): void {
   container
     .getRegistrations()
     .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+    .then(() => (storage ? deleteOwnCaches(storage) : undefined))
     .catch(() => undefined);
+}
+
+async function deleteOwnCaches(storage: CacheStorage): Promise<void> {
+  const names = await storage.keys();
+  await Promise.all(names.filter(isOwnCache).map((name) => storage.delete(name)));
 }
 
 // iOS zooms into a form field whose text is smaller than 16px when it gets the focus, and stays zoomed there; an app

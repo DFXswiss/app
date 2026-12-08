@@ -5,6 +5,7 @@ import {
   installAppShellWorker,
   isAppPage,
   isAssetResponse,
+  isOwnCache,
   isShellResponse,
   PrecacheEntry,
   routeOf,
@@ -263,6 +264,18 @@ describe('installAppShellWorker with the switch on', () => {
     expect(waits).toHaveLength(0);
   });
 
+  it('answers the main script kept with the shell on install from the shell, also before any page loaded it', async () => {
+    const { listeners, fetch, storage, shellCache } = setup();
+    const kept = response('main', 'text/javascript');
+    await (await storage.open(shellCache)).put(`${ORIGIN}${MAIN_JS}`, kept);
+
+    const { answer, waits } = dispatchFetch(listeners.fetch, request(MAIN_JS));
+
+    await expect(answer).resolves.toBe(kept);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(waits).toHaveLength(0);
+  });
+
   it('loads a static file of this build that is not kept yet and keeps a copy', async () => {
     const { listeners, fetch, storage } = setup();
     const loaded = response('loaded', 'font/woff2');
@@ -390,6 +403,17 @@ describe('isAppPage and shellDocumentFor', () => {
     ['/buy', '/'],
   ])('answers %s with the document %s', (path, document) => {
     expect(shellDocumentFor(path)).toBe(document);
+  });
+});
+
+describe('isOwnCache', () => {
+  it.each([
+    ['dfx-app-shell-0123abcd', true],
+    ['dfx-app-static', true],
+    ['dfx-app-static-2', false],
+    ['another-cache', false],
+  ])('%s: %s', (name, own) => {
+    expect(isOwnCache(name)).toBe(own);
   });
 });
 

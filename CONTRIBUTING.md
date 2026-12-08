@@ -584,7 +584,8 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   the network as if there were no worker. An answer under `/static/` is kept only when it is a complete same-origin
   answer that is not HTML, so the app shell that answers a missing file is never kept as a script.
 - **Updates.** A page is always loaded from the network first; the kept `/` and `/wallet` answer only when the network
-  fails (an offline start). The next start after a deploy therefore runs the new version. A new worker waits until no
+  fails (an offline start: the app starts, and the wallet shows its data once wallet-api answers again). The next start
+  after a deploy therefore runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
   when it is missing.
@@ -597,7 +598,7 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
 
 With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
 of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
-earlier build installed. A page that such a worker still controls unregisters it as well.
+earlier build installed. A page that such a worker still controls unregisters it and deletes its caches as well.
 
 The worker and the wallet client rule: the worker is not a wallet file, no wallet file imports it or its
 registration, and it carries no wallet datum, because it never keeps or answers a request to wallet-api or the DFX
