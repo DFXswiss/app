@@ -246,8 +246,9 @@ export function PartnerCustomerOverview({
     );
   }
 
+  // The root carries the gap of the screen's stack (gap 6), so both sections keep their spacing.
   return (
-    <>
+    <div data-testid="partner-customer-overview" className="w-full flex flex-col gap-6">
       <section className="w-full flex flex-col gap-4">
         <h2 className="text-dfxBlue-800 font-semibold text-base">{translate('screens/partner', 'Your commission')}</h2>
         {commissionError && <ErrorHint message={commissionError} />}
@@ -356,6 +357,6 @@ export function PartnerCustomerOverview({
           </button>
         )}
       </section>
-    </>
+    </div>
   );
 }

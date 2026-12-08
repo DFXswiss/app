@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from './visual/fixtures';
+import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: Partner customer overview
@@ -237,6 +237,26 @@ function customerItem(page: Page, address: string) {
   return page.getByTestId('partner-customer').filter({ hasText: address });
 }
 
+// The app scrolls inside its own layout, not the document, so a page screenshot (even fullPage) shows only
+// the forms at the top. Each screenshot therefore photographs the region its test is about.
+function overview(page: Page) {
+  return page.getByTestId('partner-customer-overview');
+}
+
+function formSection(page: Page, heading: string) {
+  return page.locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+}
+
+// A region taller than the visible part of the layout's scroll container would be cut off in its screenshot:
+// the viewport first grows by the hidden part, so the container shows the whole page.
+async function expectRegionScreenshot(page: Page, region: Locator, name: string): Promise<void> {
+  const hidden = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollHeight - node.clientHeight);
+  const viewport = page.viewportSize();
+  if (viewport === null) throw new Error(`viewport is missing before ${name}`);
+  if (hidden > 0) await page.setViewportSize({ width: viewport.width, height: viewport.height + hidden });
+  await expect(region).toHaveScreenshot(name);
+}
+
 test.describe('Partner customer overview - Visual Regression Tests', () => {
   test('1. customers with their fee state, the commission and the details of a customer', async ({ page }) => {
     const { unexpectedRequests, seenGets } = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
@@ -253,13 +273,13 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expect(page.getByText('EUR 21.00', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-01-list.png', { fullPage: true });
+    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-01-list.png');
 
     await charged.getByRole('button', { name: 'Show details', exact: true }).click();
     await expect(charged.getByText('Onboarding fee charged', { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(charged.getByText('Paid out', { exact: true })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-02-details.png', { fullPage: true });
+    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-02-details.png');
 
     expect(seenGets).toEqual(
       expect.arrayContaining(['/v1/partner/customers', '/v1/partner/commission', '/v1/partner/customer']),
@@ -275,9 +295,8 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
 
     const item = customerItem(page, assigned);
     await item.getByRole('button', { name: 'Set fee', exact: true }).click();
-    const assignAddress = page
-      .getByRole('heading', { name: 'Assign onboarding fee', exact: true })
-      .locator('xpath=ancestor::section[1]')
+    const assignSection = formSection(page, 'Assign onboarding fee');
+    const assignAddress = assignSection
       .getByText('Customer address', { exact: true })
       .first()
       .locator('xpath=ancestor::*[.//input][1]')
@@ -285,12 +304,13 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
       .first();
     await expect(assignAddress).toHaveValue(assigned);
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-03-set-fee.png', { fullPage: true });
+    await expectRegionScreenshot(page, assignSection, 'partner-customer-overview-03-set-fee.png');
 
     await item.getByRole('button', { name: 'Remove fee', exact: true }).click();
-    await expect(page.getByText(`Remove the onboarding fee of ${assigned}?`, { exact: true })).toBeVisible();
+    const removeSection = formSection(page, 'Remove onboarding fee');
+    await expect(removeSection.getByText(`Remove the onboarding fee of ${assigned}?`, { exact: true })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-04-remove-confirmation.png', { fullPage: true });
+    await expectRegionScreenshot(page, removeSection, 'partner-customer-overview-04-remove-confirmation.png');
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -307,7 +327,7 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('No commission yet.', { exact: true })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-05-empty.png', { fullPage: true });
+    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-05-empty.png');
 
     expect(unexpectedRequests).toEqual([]);
   });
@@ -325,7 +345,7 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expect(page.getByText('Customers could not be read', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('The onboarding fee API is switched off.', { exact: true })).toBeVisible();
 
-    await expect(page).toHaveScreenshot('partner-customer-overview-06-errors.png', { fullPage: true });
+    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-06-errors.png');
 
     // A failed request is reported to the API; that report is the only other request.
     expect(unexpectedRequests).toEqual([]);
