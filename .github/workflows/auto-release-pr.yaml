@@ -17,6 +17,10 @@ jobs:
   create-release-pr:
     name: Create Release PR
     runs-on: ubuntu-latest
+    # The concurrency group above keeps one run at a time so two pushes cannot open two release
+    # pull requests; a run may wait for the one in progress. Waiting plus running must stay under
+    # 10 minutes, so the limit is 4. The job takes under 30 seconds.
+    timeout-minutes: 4
     steps:
       - name: Checkout
         uses: actions/checkout@v4
