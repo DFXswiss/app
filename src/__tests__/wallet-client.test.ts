@@ -67,6 +67,7 @@ import { createWalletApi, createWalletClient } from '../components/home/wallet/w
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
 
+const switchedOn = FeatureFlags.walletManagement;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -92,7 +93,7 @@ describe('createWalletClient', () => {
 
   afterAll(() => {
     apiConfig.url = originalApiUrl;
-    FeatureFlags.walletManagement = true;
+    FeatureFlags.walletManagement = switchedOn;
   });
 
   it('builds the wallet-api client on <api>/<version> without a customer token', () => {

@@ -113,8 +113,10 @@ export default function PasskeyQrScan({
         };
         void frame();
       },
-      () => {
-        if (alive) setState('denied');
+      (error: unknown) => {
+        // A refused permission can be allowed in the browser; a missing or busy camera cannot.
+        const name = (error as { name?: unknown } | undefined)?.name;
+        if (alive) setState(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable');
       },
     );
     return stop;

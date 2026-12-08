@@ -124,10 +124,19 @@ describe('walletMessage and scannedValue', () => {
     expect(walletMessage({ code: 'extended-private-key' })).toBe(
       'This is a private extended key. It was not sent. Enter the extended public key instead.',
     );
-    expect(walletMessage(new Error('Something else'))).toBe('Something else');
-    expect(walletMessage(Object.assign(new Error('Unknown code'), { code: 'Other' }))).toBe('Unknown code');
-    expect(walletMessage({ code: 5 })).not.toBe('');
-    expect(walletMessage(undefined)).not.toBe('');
+    expect(walletMessage({ code: 'PasskeyWalletNotRemovable' })).toBe('The wallet of your passkey cannot be removed.');
+    expect(walletMessage({ code: 'WalletFamilyDisabled' })).toBe('Further Bitcoin wallets are not available yet.');
+    expect(walletMessage({ code: 'EncryptedSecretInvalid' })).toBe('The wallet could not be added. Please try again.');
+    expect(walletMessage({ code: 'private-key-needs-passkey' })).toBe(
+      'This passkey cannot encrypt keys on this device.',
+    );
+    // Anything else shows the general message, never the untranslated text of the service.
+    const general = 'Something went wrong. Please try again.';
+    expect(walletMessage(new Error('Something else'))).toBe(general);
+    expect(walletMessage(Object.assign(new Error('Unknown code'), { code: 'Other' }))).toBe(general);
+    expect(walletMessage({ code: 'constructor' })).toBe(general);
+    expect(walletMessage({ code: 5 })).toBe(general);
+    expect(walletMessage(undefined)).toBe(general);
   });
 
   it('takes the address of a scanned payment request and trims anything else', () => {
@@ -416,6 +425,147 @@ describe('PasskeyWalletsSheet', () => {
     click(/Add a private key \(WIF\)/);
     click('Paste');
     expect(await screen.findByRole('alert')).toHaveTextContent('Paste is not available in this browser.');
+  });
+
+  it('keeps the newest list when an older one arrives later', async () => {
+    const wallets = management();
+    const first = deferred<ManagedWallet[]>();
+    const firstFails = deferred<ManagedWallet[]>();
+    wallets.list
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce([passkey, seed])
+      .mockReturnValueOnce(firstFails.promise)
+      .mockResolvedValueOnce([passkey]);
+    wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    mockWalletAccount.mockResolvedValue({ balance: { total: 7 } });
+    renderSheet(wallets);
+    // Add while the first list still loads; the reload answers first.
+    click('Add wallet');
+    click(/Watch up to 50 Bitcoin addresses/);
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
+    click('Add wallet');
+    const list = await screen.findByRole('list', { name: 'Wallets' });
+    await waitFor(() => expect(list).toHaveTextContent('Old wallet'));
+    await act(async () => first.resolve([passkey]));
+    expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('Old wallet');
+
+    // The same for a failed older list after a newer one.
+    click('Add wallet');
+    click(/Watch up to 50 Bitcoin addresses/);
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qtwo' } });
+    click('Add wallet');
+    expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+    click('Add wallet');
+    click(/Watch up to 50 Bitcoin addresses/);
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qthree' } });
+    click('Add wallet');
+    await waitFor(() => expect(wallets.list).toHaveBeenCalledTimes(4));
+    await act(async () => firstFails.reject({ code: 'WalletsRateLimited' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the newest balance of a wallet and asks again while wallet-api still syncs', async () => {
+    jest.useFakeTimers();
+    try {
+      const wallets = management();
+      wallets.list.mockResolvedValue([seed]);
+      const older = deferred<unknown>();
+      mockWalletAccount
+        .mockReturnValueOnce(older.promise)
+        .mockResolvedValueOnce({ balance: { total: 100000000 }, complete: false })
+        .mockResolvedValueOnce({ balance: { total: 200000000 }, complete: true });
+      wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+      renderSheet(wallets);
+      await act(async () => undefined);
+      // A reload asks for the same balance again before the first answer came.
+      click('Add wallet');
+      click(/Watch up to 50 Bitcoin addresses/);
+      fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
+      click('Add wallet');
+      await act(async () => undefined);
+      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('1 BTC · Syncing');
+      await act(async () => older.resolve({ balance: { total: 5 }, complete: true }));
+      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('1 BTC · Syncing');
+
+      // The last known balance stays while it asks again.
+      await act(async () => {
+        jest.advanceTimersByTime(15000);
+      });
+      expect(mockWalletAccount).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('2 BTC');
+      expect(screen.getByRole('list', { name: 'Wallets' })).not.toHaveTextContent('Syncing');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks no more balances once the sheet closed', async () => {
+    jest.useFakeTimers();
+    try {
+      const wallets = management();
+      wallets.list.mockResolvedValue([seed]);
+      const late = deferred<unknown>();
+      mockWalletAccount.mockResolvedValueOnce({ balance: { total: 1 }, complete: false });
+      const view = renderSheet(wallets);
+      await act(async () => undefined);
+      view.unmount();
+      await act(async () => {
+        jest.advanceTimersByTime(15000);
+      });
+      expect(mockWalletAccount).toHaveBeenCalledTimes(1);
+
+      // An incomplete answer that arrives after the close starts no new question either.
+      mockWalletAccount.mockReturnValueOnce(late.promise);
+      const second = renderSheet(wallets);
+      await act(async () => undefined);
+      second.unmount();
+      await act(async () => late.resolve({ balance: { total: 1 }, complete: false }));
+      await act(async () => {
+        jest.advanceTimersByTime(15000);
+      });
+      expect(mockWalletAccount).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('moves the cursor into each step and keeps the sheet open while an add runs', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    const adding = deferred<{ id: string }>();
+    wallets.addPrivateKey.mockReturnValue(adding.promise);
+    const onClose = jest.fn();
+    renderSheet(wallets, onClose);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    click(/Add a private key \(WIF\)/);
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: 'cVwif' } });
+    click('Add wallet');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => adding.reject({ code: 'wallet-locked' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This passkey cannot encrypt keys on this device.');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a typed private key when the form is left', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    renderSheet(wallets);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Add a private key \(WIF\)/);
+    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: 'cVwif' } });
+    click('Back');
+    click(/Add a private key \(WIF\)/);
+    expect(screen.getByLabelText('Private key (WIF)')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Private key (WIF)'), { target: { value: 'cVwif' } });
+    click('Back');
+    click(/Watch a whole account/);
+    expect(screen.getByLabelText('Extended public key')).toHaveValue('');
   });
 
   it('does not reload after an add that finishes once the sheet closed', async () => {

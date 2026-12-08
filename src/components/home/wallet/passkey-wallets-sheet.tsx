@@ -2,7 +2,7 @@ import type { ManagedWallet, WalletManagement } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
-import { passkeyMessage } from './passkey-host';
+import { PASSKEY_GENERIC_ERROR } from './passkey-host';
 import PasskeyQrScan from './passkey-qr-scan';
 import type { OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
@@ -70,13 +70,28 @@ const MESSAGES: Record<string, string> = {
   TooManyAddresses: 'This account watches too many addresses already.',
   WalletsRateLimited: 'Too many changes. Please try again later.',
   WalletNotFound: 'This wallet no longer exists.',
+  'wallet-not-found': 'This wallet no longer exists.',
   WalletFeatureDisabled: 'Further wallets are not available yet.',
+  WalletFamilyDisabled: 'Further Bitcoin wallets are not available yet.',
+  EsploraNotConfigured: 'Further Bitcoin wallets are not available yet.',
+  PasskeyWalletNotRemovable: 'The wallet of your passkey cannot be removed.',
+  'private-key-needs-passkey': 'This passkey cannot encrypt keys on this device.',
+  CredentialNotOwned: 'This passkey cannot encrypt keys on this device.',
+  SlotKindNotSupported: 'The wallet could not be added. Please try again.',
+  EncryptedSecretInvalid: 'The wallet could not be added. Please try again.',
+  EncryptedSecretIdTaken: 'The wallet could not be added. Please try again.',
+  BadRequest: 'The wallet could not be added. Please try again.',
 };
 
+// A code this table does not know (or none) shows the general message, never an untranslated text of the service.
 export function walletMessage(error: unknown): string {
   const code = (error as { code?: unknown } | undefined)?.code;
-  return typeof code === 'string' && code in MESSAGES ? MESSAGES[code] : passkeyMessage(error);
+  return typeof code === 'string' && Object.prototype.hasOwnProperty.call(MESSAGES, code)
+    ? MESSAGES[code]
+    : PASSKEY_GENERIC_ERROR;
 }
+
+export const SYNC_RETRY_MS = 15000;
 
 // A scanned payment request (`bitcoin:<address>?amount=…`) carries its address before the query.
 export function scannedValue(text: string): string {
@@ -101,6 +116,12 @@ export default function PasskeyWalletsSheet({
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const mounted = useRef(true);
+  // Only the newest list and the newest balance of each wallet are shown; an older answer that arrives later is dropped.
+  const listAttempt = useRef(0);
+  const balanceAttempts = useRef<Record<string, number>>({});
+  const retries = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const content = useRef<HTMLDivElement>(null);
+  const [client] = useState(() => createWalletClient());
   const [view, setView] = useState<View>({ name: 'list' });
   const [items, setItems] = useState<ManagedWallet[]>();
   const [labels, setLabels] = useState<Record<string, string>>(() => walletLabels());
@@ -110,29 +131,39 @@ export default function PasskeyWalletsSheet({
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
 
+  // wallet-api answers `complete: false` while it still syncs the wallet's addresses and asks the client to ask again.
   async function loadBalance(id: string): Promise<void> {
-    setBalances((current) => ({ ...current, [id]: { state: 'loading' } }));
+    clearTimeout(retries.current[id]);
+    const attempt = (balanceAttempts.current[id] ?? 0) + 1;
+    balanceAttempts.current[id] = attempt;
+    setBalances((current) => (current[id]?.state === 'ok' ? current : { ...current, [id]: { state: 'loading' } }));
     let next: Balance;
     try {
-      const account = await createWalletClient().walletAccount(session, id);
+      const account = await client.walletAccount(session, id);
       next = { state: 'ok', total: account.balance.total, complete: account.complete !== false };
     } catch (caught) {
       next = { state: 'error', message: walletMessage(caught) };
     }
+    if (attempt !== balanceAttempts.current[id]) return;
     setBalances((current) => ({ ...current, [id]: next }));
+    if (next.state === 'ok' && !next.complete && mounted.current) {
+      retries.current[id] = setTimeout(() => void loadBalance(id), SYNC_RETRY_MS);
+    }
   }
 
   // A list that arrives after the sheet closed starts no balance request.
   async function load(): Promise<void> {
+    const attempt = ++listAttempt.current;
     setItems(undefined);
     setError(undefined);
     try {
       const list = await wallets.list();
+      if (attempt !== listAttempt.current) return;
       setItems(list);
       if (!mounted.current) return;
       list.filter((item) => item.wallet.kind !== 'passkey').forEach((item) => void loadBalance(item.wallet.id));
     } catch (caught) {
-      setError(walletMessage(caught));
+      if (attempt === listAttempt.current) setError(walletMessage(caught));
     }
   }
 
@@ -141,8 +172,20 @@ export default function PasskeyWalletsSheet({
     void load();
     return () => {
       mounted.current = false;
+      Object.values(retries.current).forEach((timer) => clearTimeout(timer));
     };
   }, []);
+
+  // Each step replaces the content: the cursor goes to its first field, else to the dialog, so it stays in the sheet.
+  const firstView = useRef(true);
+  useEffect(() => {
+    if (firstView.current) {
+      firstView.current = false;
+      return;
+    }
+    const node = content.current as HTMLDivElement;
+    (node.querySelector<HTMLElement>('input') ?? (node.closest('[role="dialog"]') as HTMLElement)).focus();
+  }, [view]);
 
   function show(next: View): void {
     setError(undefined);
@@ -335,7 +378,16 @@ export default function PasskeyWalletsSheet({
           >
             {busy ? t('Adding…') : t('Add wallet')}
           </button>
-          <button type="button" className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'add' })}>
+          <button
+            type="button"
+            className={`${secondary} mt-3`}
+            disabled={busy}
+            onClick={() => {
+              // A private key typed in does not stay in memory after the form is left.
+              setValue('');
+              show({ name: 'add' });
+            }}
+          >
             {t('Back')}
           </button>
         </div>
@@ -459,9 +511,17 @@ export default function PasskeyWalletsSheet({
     input: 'Add wallet',
     scan: 'Scan QR code',
   };
+  // Escape and the backdrop do not close the sheet while an add or a removal runs: its result stays visible.
   return (
-    <PasskeySheet title={t(titles[view.name])} busy={busy} returnFocus={returnFocus} onClose={onClose}>
-      {body()}
+    <PasskeySheet
+      title={t(titles[view.name])}
+      busy={busy}
+      returnFocus={returnFocus}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div ref={content}>{body()}</div>
     </PasskeySheet>
   );
 }

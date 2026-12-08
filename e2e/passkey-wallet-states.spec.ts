@@ -576,7 +576,7 @@ test.describe('Passkey wallet list', () => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
         configurable: true,
-        value: { getUserMedia: () => Promise.reject(new Error('NotAllowedError')) },
+        value: { getUserMedia: () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')) },
       });
     });
     const dialog = await openWallets(page);

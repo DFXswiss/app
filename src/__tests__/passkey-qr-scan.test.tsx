@@ -138,11 +138,21 @@ describe('PasskeyQrScan', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('says when the camera is not allowed', async () => {
-    setMediaDevices({ getUserMedia: jest.fn().mockRejectedValue(new Error('NotAllowedError')) });
+  it.each(['NotAllowedError', 'SecurityError'])('says when the camera is not allowed (%s)', async (name) => {
+    setMediaDevices({ getUserMedia: jest.fn().mockRejectedValue(new DOMException('refused', name)) });
     render(<PasskeyQrScan onResult={jest.fn()} onCancel={jest.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent('Starting the camera…');
     expect(await screen.findByRole('alert')).toHaveTextContent('The camera is not allowed.');
+  });
+
+  it.each([
+    ['a missing camera', new DOMException('none', 'NotFoundError')],
+    ['a busy camera', new DOMException('busy', 'NotReadableError')],
+    ['no error object', undefined],
+  ])('says the camera cannot be used for %s', async (_case, error) => {
+    setMediaDevices({ getUserMedia: jest.fn().mockRejectedValue(error) });
+    render(<PasskeyQrScan onResult={jest.fn()} onCancel={jest.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This browser cannot use the camera here.');
   });
 
   it('hands over the first code it reads and stops the camera', async () => {

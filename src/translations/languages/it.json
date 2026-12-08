@@ -947,7 +947,10 @@
     "Remove wallet": "Rimuovi wallet",
     "Wallets": "Wallet",
     "Manage wallets": "Gestisci i wallet",
-    "Add addresses, extended public keys and private keys": "Aggiungi indirizzi, chiavi pubbliche estese e chiavi private"
+    "Add addresses, extended public keys and private keys": "Aggiungi indirizzi, chiavi pubbliche estese e chiavi private",
+    "Further Bitcoin wallets are not available yet.": "Altri wallet Bitcoin non sono ancora disponibili.",
+    "The wallet of your passkey cannot be removed.": "Il wallet della tua passkey non può essere rimosso.",
+    "The wallet could not be added. Please try again.": "Non è stato possibile aggiungere il wallet. Riprova."
   },
   "screens/buy": {
     "You spend": "Si spende",
