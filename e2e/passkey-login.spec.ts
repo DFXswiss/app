@@ -375,12 +375,21 @@ test.describe('Passkey login', () => {
       if (request.method() === 'POST') {
         const body = JSON.parse(request.postData() ?? '{}') as { slots: Record<string, unknown>[] };
         const createdAt = '2026-12-08T09:00:00.000Z';
-        state.seed = { ...body, purpose: 'wallet-seed', createdAt, slots: body.slots.map((s) => ({ ...s, credentialId: null, createdAt })) };
+        state.seed = {
+          ...body,
+          purpose: 'wallet-seed',
+          createdAt,
+          slots: body.slots.map((s) => ({ ...s, credentialId: null, createdAt })),
+        };
         return fulfillJson(route, state.seed, 201);
       }
       // wallet-api's limit of seed reads per account.
       if (state.rateLimited) {
-        return fulfillJson(route, { statusCode: 429, code: 'WalletSeedRateLimited', message: 'Too many requests' }, 429);
+        return fulfillJson(
+          route,
+          { statusCode: 429, code: 'WalletSeedRateLimited', message: 'Too many requests' },
+          429,
+        );
       }
       return fulfillJson(route, { seedProtection: 'password', walletSeed: state.seed });
     });
