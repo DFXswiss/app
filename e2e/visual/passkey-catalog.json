@@ -1001,6 +1001,72 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "wallets-list",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list",
+      "description": "The wallets of the account with kinds, watch-only marks and balances, one still syncing"
+    },
+    {
+      "id": "wallets-list-loading",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-loading",
+      "description": "The wallet list while GET /v1/wallet/wallets runs"
+    },
+    {
+      "id": "wallets-list-error",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-error",
+      "description": "wallet-api refused the list, with Try again"
+    },
+    {
+      "id": "wallets-detail",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail",
+      "description": "A watch-only wallet with its balance, account key and first address"
+    },
+    {
+      "id": "wallets-remove",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove",
+      "description": "The confirmation to remove a watch-only wallet"
+    },
+    {
+      "id": "wallets-add",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-add",
+      "description": "The kinds of a new wallet: addresses, extended public key, private key"
+    },
+    {
+      "id": "wallets-input-address",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-address",
+      "description": "Addresses typed in, with a name kept on the device"
+    },
+    {
+      "id": "wallets-input-error",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-error",
+      "description": "A key the wallet package refuses on the device"
+    },
+    {
+      "id": "wallets-input-private-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-private-key",
+      "description": "The private key form with its masked field and the encryption note"
+    },
+    {
+      "id": "qr-scan-live",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan",
+      "description": "The camera stage of the import while it reads"
+    },
+    {
+      "id": "qr-scan-denied",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-denied",
+      "description": "The camera stage when the camera is not allowed"
     }
   ]
 }

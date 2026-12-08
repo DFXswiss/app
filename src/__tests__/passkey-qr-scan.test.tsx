@@ -8,7 +8,7 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
 }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PasskeyQrScan, { qrDecoder } from '../components/home/wallet/passkey-qr-scan';
 
 type Scope = { BarcodeDetector?: unknown };
@@ -171,6 +171,27 @@ describe('PasskeyQrScan', () => {
     expect(track.stop).toHaveBeenCalledTimes(1);
     expect(window.cancelAnimationFrame).toHaveBeenCalledWith(2);
     expect(frames).toHaveLength(0);
+  });
+
+  it('keeps reading when the browser refuses the stream on the video element', async () => {
+    const { media } = stream();
+    setMediaDevices({ getUserMedia: jest.fn().mockResolvedValue(media) });
+    scope.BarcodeDetector = detector(jest.fn().mockResolvedValue([{ rawValue: 'zpub-read' }]));
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+      configurable: true,
+      set() {
+        throw new TypeError('not a MediaStream');
+      },
+    });
+    const onResult = jest.fn();
+    try {
+      render(<PasskeyQrScan onResult={onResult} onCancel={jest.fn()} />);
+      await waitFor(() => expect(onResult).toHaveBeenCalledWith('zpub-read'));
+    } finally {
+      if (descriptor) Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', descriptor);
+      else Reflect.deleteProperty(HTMLMediaElement.prototype, 'srcObject');
+    }
   });
 
   it('stops a camera that opens after the stage closed', async () => {

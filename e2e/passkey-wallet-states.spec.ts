@@ -413,3 +413,178 @@ test.describe('Passkey transaction page', () => {
     await shot(page, 'passkey-tx-missing-capped.png');
   });
 });
+
+// Further wallets (switch walletManagement, on in loc): GET /v1/wallet/wallets and the balance of each wallet
+// (POST account with its importId) are fixtures. These shots do not prove what wallet-api stores, encrypts or syncs.
+test.describe('Passkey wallet list', () => {
+  function walletEntry(id: string, kind: string, patch: Record<string, unknown> = {}) {
+    return {
+      id,
+      kind,
+      createdAt: '2026-12-08T08:00:00.000Z',
+      blockchains: ['BitcoinRegtest'],
+      watchOnly: false,
+      spendableScriptTypes: [],
+      readOnlyReason: null,
+      syncState: 'synced',
+      descriptor: null,
+      descriptors: [],
+      addresses: [],
+      secret: null,
+      ...patch,
+    };
+  }
+
+  const WALLETS = {
+    items: [
+      walletEntry('passkey', 'passkey', { spendableScriptTypes: ['wpkh'] }),
+      walletEntry('3f0c1c5e-2d1b-4e0a-9a51-6d5c4c3b2a10', 'xpub', {
+        watchOnly: true,
+        readOnlyReason: 'WatchOnly',
+        descriptor: "wpkh([00000000/84'/1'/0']tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XBWsVF9ZVg8M6A1B2C3/0/*)",
+        addresses: [
+          {
+            blockchain: 'BitcoinRegtest',
+            address: SEND_DESTINATION,
+            scriptType: 'wpkh',
+            descriptor: null,
+            chain: 0,
+            index: 0,
+            syncing: false,
+          },
+        ],
+      }),
+      walletEntry('5b8e2f40-7c1d-4b9e-8f0a-1e2d3c4b5a69', 'address', { watchOnly: true, readOnlyReason: 'WatchOnly' }),
+    ],
+  };
+
+  const BALANCES: Record<string, { total: number; complete: boolean }> = {
+    '3f0c1c5e-2d1b-4e0a-9a51-6d5c4c3b2a10': { total: 50000000, complete: true },
+    '5b8e2f40-7c1d-4b9e-8f0a-1e2d3c4b5a69': { total: 120000, complete: false },
+  };
+
+  async function openWallets(page: Page, list: (route: Route) => Promise<void> = (route) => fulfillJson(route, WALLETS)) {
+    await openLoadedWallet(page);
+    await page.route('**/v1/wallet/wallets', (route) =>
+      route.request().method() === 'GET' ? list(route) : route.fallback(),
+    );
+    await page.route('**/v1/wallet/bitcoin/BitcoinRegtest/account', (route) => {
+      const body = JSON.parse(route.request().postData() ?? '{}') as { importId?: string };
+      const balance = body.importId ? BALANCES[body.importId] : undefined;
+      if (!balance) return route.fallback();
+      return fulfillJson(route, {
+        blockchain: 'BitcoinRegtest',
+        tipHeight: 120,
+        balance: { confirmed: balance.total, unconfirmed: 0, total: balance.total },
+        addresses: [],
+        utxos: [],
+        history: [],
+        historyLimit: 1,
+        historyComplete: true,
+        complete: balance.complete,
+      });
+    });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Manage wallets/ }).click();
+    return page.getByRole('dialog', { name: 'Wallets' });
+  }
+
+  test('shows the wallets with their watch-only marks and balances', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await expect(dialog.getByText('Addresses · 0.0012 BTC · Syncing')).toBeVisible();
+    await shot(page, 'passkey-wallets-list.png');
+  });
+
+  test('shows the list while it loads', async ({ page }) => {
+    const dialog = await openWallets(page, () => new Promise<void>(() => undefined));
+    await expect(dialog.getByRole('status')).toHaveText('Loading…');
+    await shot(page, 'passkey-wallets-list-loading.png');
+  });
+
+  test('shows a list that wallet-api refuses', async ({ page }) => {
+    const dialog = await openWallets(page, (route) =>
+      fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'Disabled' }, 403),
+    );
+    await expect(dialog.getByRole('alert')).toHaveText('Further wallets are not available yet.');
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shot(page, 'passkey-wallets-list-error.png');
+  });
+
+  test('shows a watch-only wallet and the confirmation to remove it', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Wallet' }).getByText('0.5 BTC', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-wallets-detail.png');
+    await page.getByRole('button', { name: 'Remove wallet' }).click();
+    await expect(page.getByRole('dialog', { name: 'Remove wallet' })).toBeVisible();
+    await shot(page, 'passkey-wallets-remove.png');
+  });
+
+  test('shows the kinds of a new wallet and their forms', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await expect(add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ })).toBeVisible();
+    await shot(page, 'passkey-wallets-add.png');
+
+    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await add.getByLabel('Name').fill('Shop till');
+    await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
+    await expect(add.getByRole('button', { name: 'Add wallet' })).toBeEnabled();
+    await shot(page, 'passkey-wallets-input-address.png');
+
+    // The wallet package checks the key on the device; nothing is sent for a key it refuses.
+    await add.getByRole('button', { name: 'Back' }).click();
+    await add.getByRole('button', { name: /Watch a whole account/ }).click();
+    await add.getByLabel('Extended public key').fill('tpub-not-a-key');
+    await add.getByRole('button', { name: 'Add wallet' }).click();
+    await expect(add.getByRole('alert')).toHaveText('This is not an account extended public key.');
+    await shot(page, 'passkey-wallets-input-error.png');
+
+    await add.getByRole('button', { name: 'Back' }).click();
+    await add.getByRole('button', { name: /Add a private key \(WIF\)/ }).click();
+    await add.getByLabel('Name').fill('Paper key');
+    await expect(add.getByLabel('Private key (WIF)')).toHaveAttribute('type', 'password');
+    await shot(page, 'passkey-wallets-input-private-key.png');
+  });
+
+  test('shows the camera stage of the import', async ({ page }) => {
+    await page.addInitScript(() => {
+      class BarcodeDetectorStub {
+        detect() {
+          return Promise.resolve([]);
+        }
+      }
+      Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: BarcodeDetectorStub });
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop() {} }] }) },
+      });
+    });
+    const dialog = await openWallets(page);
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await add.getByRole('button', { name: /Watch a whole account/ }).click();
+    await add.getByRole('button', { name: 'Scan QR code' }).click();
+    await expect(page.getByText('Hold the QR code in front of the camera.')).toBeVisible();
+    await shot(page, 'passkey-wallets-scan.png');
+  });
+
+  test('shows the camera stage when the camera is not allowed', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: () => Promise.reject(new Error('NotAllowedError')) },
+      });
+    });
+    const dialog = await openWallets(page);
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await add.getByRole('button', { name: 'Scan QR code' }).click();
+    await expect(page.getByRole('alert')).toContainText('The camera is not allowed.');
+    await shot(page, 'passkey-wallets-scan-denied.png');
+  });
+});

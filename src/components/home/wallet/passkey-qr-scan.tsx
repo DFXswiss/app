@@ -88,7 +88,11 @@ export default function PasskeyQrScan({
         }
         stream = media;
         const element = video.current as HTMLVideoElement;
-        element.srcObject = media;
+        try {
+          element.srcObject = media;
+        } catch {
+          // A browser that refuses the stream on the element can still hand its frames to the detector.
+        }
         void Promise.resolve(element.play()).catch(() => undefined);
         setState('live');
         const decode = qrDecoder();
