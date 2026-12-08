@@ -205,9 +205,15 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   async function remember(
     result: OpenPasskey,
     initialSession: OpenPasskey | undefined,
+    step: number,
     registered = false,
   ): Promise<SheetView | undefined> {
-    if (abandonedRef.current || getOpenPasskey() !== initialSession) {
+    // A ceremony that was given up, or one during which a session opened (still open, or closed again since: the step
+    // counter `step` was taken when run() started it), ends here and after every later wait: its keys are wiped and
+    // nothing shows, as for its failure in run(). The direct look at the open session covers a session that opened
+    // just now and that the effect on `open`, which runs after the next render, has not counted yet.
+    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
+    if (stale()) {
       result.keys?.wipe();
       return undefined;
     }
@@ -224,11 +230,6 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       setPasswordNotice(undefined);
       return 'password-set';
     }
-    // A ceremony that was given up, or a session that opened meanwhile (also one that closed again since), ends this one
-    // after every wait: every session that opens invalidates the password step (passwordStepRef).
-    // The direct look at the open session covers a session that opened since and that the effect has not counted yet.
-    const step = passwordStepRef.current;
-    const stale = () => abandonedRef.current || passwordStepRef.current !== step || getOpenPasskey() !== initialSession;
     if (FeatureFlags.passwordWallet && result.accountId) {
       const client = createWalletClient();
       // wallet-api with its switch passwordWallet off answers 403 WalletFeatureDisabled (404 before the route
@@ -392,7 +393,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   async function run(
     nextEntry: CeremonyEntry,
-    action: (initialSession: OpenPasskey | undefined) => Promise<SheetView | undefined>,
+    action: (initialSession: OpenPasskey | undefined, step: number) => Promise<SheetView | undefined>,
   ): Promise<void> {
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
@@ -405,7 +406,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     setNotice(undefined);
     setSheetError(undefined);
     try {
-      const next = await action(initialSession);
+      const next = await action(initialSession, step);
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
       // on to the password step of a password account.
       if (unmountedRef.current) return;
@@ -429,11 +430,15 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   }
 
   function startLogin(): void {
-    void run('login', async (initialSession) => remember(await createWalletClient().login(), initialSession));
+    void run('login', async (initialSession, step) =>
+      remember(await createWalletClient().login(), initialSession, step),
+    );
   }
 
   function startAuthenticate(): void {
-    void run('authenticate', async (initialSession) => remember(await createWalletClient().login(), initialSession));
+    void run('authenticate', async (initialSession, step) =>
+      remember(await createWalletClient().login(), initialSession, step),
+    );
   }
 
   // "Open a new account" first shows the welcome step; the passkey prompt only opens from its button.
@@ -454,8 +459,8 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
     registerNameRef.current = name;
     // With the switch passwordWallet, a passkey without PRF registers a password account instead of failing; the
     // password step then sets up its seed. A PRF passkey stays password-free.
-    void run('register', async (initialSession) =>
-      remember(await createWalletClient().register(name, FeatureFlags.passwordWallet), initialSession, true),
+    void run('register', async (initialSession, step) =>
+      remember(await createWalletClient().register(name, FeatureFlags.passwordWallet), initialSession, step, true),
     );
   }
 

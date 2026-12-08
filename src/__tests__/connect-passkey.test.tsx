@@ -1226,6 +1226,31 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     },
   );
 
+  it.each(['keys', 'password account'])(
+    'drops a login that succeeds with %s after another session opened and closed again during its prompt',
+    async (answer) => {
+      let finish: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      await renderReady();
+      await click('Log in');
+      act(() => setOpenPasskey(unlocked()));
+      act(() => setOpenPasskey(undefined));
+      const ring = keys();
+      await act(async () => finish(answer === 'keys' ? session(ring) : locked()));
+      // Like its failure: nothing opens, nothing shows, the keys are wiped.
+      expect(getOpenPasskey()).toBeUndefined();
+      if (answer === 'keys') expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(mockSeedState).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
   it('ignores a seed read that answers after another session opened and closed again', async () => {
     let answer: (value: unknown) => void = () => undefined;
     mockLogin.mockResolvedValue(locked());
