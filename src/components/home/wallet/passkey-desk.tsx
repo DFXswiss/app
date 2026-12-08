@@ -226,6 +226,8 @@ export default function PasskeyDesk({
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
+  // Raised by every reload of the wallet, so the merged history (walletBusinessHistory) loads its first page again too.
+  const [historyReload, setHistoryReload] = useState(0);
   // The source whose answers the chart cache holds; a newer source starts without them.
   const cachedSource = useRef<ChartSource>();
   const [expanded, setExpanded] = useState(false);
@@ -414,6 +416,7 @@ export default function PasskeyDesk({
     cachedSource.current = undefined;
     setChartSource(undefined);
     setChart(undefined);
+    setHistoryReload((count) => count + 1);
     try {
       await loadWallet(session);
     } catch (caught) {
@@ -959,6 +962,7 @@ export default function PasskeyDesk({
       )}
       <PasskeyBusinessHistory
         onOpen={(id) => navigate(walletTxPath(id))}
+        reload={historyReload}
         fallback={<PasskeyWalletHistory history={shownHistory} onOpen={(txid) => navigate(walletTxPath(txid))} />}
       />
       {toastView}

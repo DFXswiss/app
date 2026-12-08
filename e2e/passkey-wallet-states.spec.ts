@@ -418,8 +418,13 @@ test.describe('Passkey transaction page', () => {
 // yet, so window.__dfxHandbookBusinessHistory answers in place of wallet-api (GET wallet/history, history/:id, its
 // receipt and the CoinTracking export). Each call reads window.__businessMode: 'hold' keeps it open, 'fail' refuses
 // it, any other mode refuses it with that wallet-api code (TransactionDropped, PricesNotSynced, ReceiptRateLimited); an unknown
-// entry answers HistoryEntryNotFound. These shots prove no wallet-api answer.
-type BusinessWindow = { __businessMode?: Record<string, string> };
+// entry answers HistoryEntryNotFound. window.__businessHistory picks the answered history: 'linked' (the default, the
+// DFX account is linked), 'chain-only' (not linked: only the wallet's own chain transactions) or 'empty'. These shots
+// prove no wallet-api answer.
+type BusinessWindow = {
+  __businessMode?: Record<string, string>;
+  __businessHistory?: 'linked' | 'chain-only' | 'empty';
+};
 
 async function installBusinessHistory(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -469,7 +474,8 @@ async function installBusinessHistory(page: Page): Promise<void> {
         dfxReference: null,
       },
       {
-        id: 'h-receive',
+        // A chain transaction of the wallet itself, the only kind a history without the DFX account holds.
+        id: `c-bitcoin-${'b'.repeat(64)}`,
         kind: 'receive',
         state: 'completed',
         time: '2026-11-25T12:00:00.000Z',
@@ -517,8 +523,19 @@ async function installBusinessHistory(page: Page): Promise<void> {
         chainTransactions: [],
       },
     };
+    const shownHistory = () => scope.__businessHistory ?? 'linked';
     scope.__dfxHandbookBusinessHistory = {
-      getHistory: () => answer('getHistory', () => ({ entries, nextCursor: null })),
+      getDfxLink: () => answer('getDfxLink', () => ({ state: shownHistory() === 'chain-only' ? 'none' : 'active' })),
+      getHistory: () =>
+        answer('getHistory', () => ({
+          entries:
+            shownHistory() === 'empty'
+              ? []
+              : shownHistory() === 'chain-only'
+                ? entries.filter((entry) => entry.id.startsWith('c-'))
+                : entries,
+          nextCursor: null,
+        })),
       getHistoryEntry: (id: string) =>
         answer('getHistoryEntry', () => {
           if (!details[id]) throw { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
@@ -562,6 +579,32 @@ test.describe('Passkey business history', () => {
     await expect(page.getByText('Unassigned bank deposit', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'CoinTracking connection of your DFX account' })).toBeVisible();
     await shot(page, 'passkey-business-history.png');
+  });
+
+  test('shows the chain transactions only while the DFX account is not linked', async ({ page }) => {
+    await installBusinessHistory(page);
+    await page.addInitScript(() => {
+      (window as unknown as BusinessWindow).__businessHistory = 'chain-only';
+    });
+    await openWallet(page);
+    await expect(
+      page.getByText('Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Received', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-history-chain-only.png');
+  });
+
+  test('shows an empty merged history', async ({ page }) => {
+    await installBusinessHistory(page);
+    await page.addInitScript(() => {
+      (window as unknown as BusinessWindow).__businessHistory = 'empty';
+    });
+    await openWallet(page);
+    await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
+    await shot(page, 'passkey-business-history-empty.png');
   });
 
   test('shows the loading and the failed history', async ({ page }) => {

@@ -185,6 +185,13 @@ sets them), and point 5 as follows:
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
+  wallet-api for none of `GET /v1/wallet/dfx-link`, `GET /v1/wallet/history`, `GET /v1/wallet/history/:id`, the
+  receipt of an entry or the CoinTracking export; no export button and no link to the CoinTracking connection show.
+  The same holds while the installed `@dfx.swiss/react` offers no history calls, and when wallet-api answers 403
+  `WalletFeatureDisabled` (its switches `dfxHistory` and `businessReceipts`).
+  `src/__tests__/passkey-business-history.test.tsx` and `src/__tests__/passkey-business-detail.test.tsx` test both
+  positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

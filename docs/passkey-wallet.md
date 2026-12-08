@@ -90,6 +90,26 @@ Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das L
 
 ![Hinweis beim fehlgeschlagenen Laden weiterer Transaktionen und Schaltfläche Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-error-chromium-darwin.png)
 
+### Zusammengeführter Verlauf mit Belegen
+
+Mit dem Schalter `walletBusinessHistory` (heute nur in Develop und lokal an) zeigt **History** den Verlauf, den
+wallet-api zusammenführt: Käufe, Verkäufe, Tausche, Bankeinzahlungen und die Blockchain-Transaktionen der Wallet. Ein
+Tausch steht als ein Eintrag mit beiden Beträgen da; eine Bankeinzahlung, die DFX noch keinem Auftrag zuordnen konnte,
+heisst **Unassigned bank deposit**. Ist das DFX-Konto nicht mit der Wallet verknüpft, enthält der Verlauf nur die
+Transaktionen der Wallet selbst, und ein Hinweis über der Liste sagt das.
+
+Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
+**Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der
+CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt wird.
+
+![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf, einer nicht zugeordneten Einzahlung und den CoinTracking-Exporten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
+
+Ein Eintrag öffnet seine eigene Seite mit Status, Zeiten, Beträgen, Gebühren, Kursen, Zahlungsart, DFX-Referenz und
+den Blockchain-Transaktionen. **Download receipt (PDF)** lädt den Beleg in der Währung der Wallet und der Sprache der
+Seite. Kann wallet-api keinen Beleg erstellen, nennt die Seite den Grund, zum Beispiel einen fehlenden Kurs.
+
+![Seite eines Tauschs mit Gebühren, Kurs, Zeiten und beiden Blockchain-Transaktionen](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-swap-chromium-linux.png)
+
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
 Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die

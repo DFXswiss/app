@@ -637,6 +637,18 @@
       "description": "Merged history: a swap as one entry, a pending buy, an unassigned deposit, the CoinTracking export and link"
     },
     {
+      "id": "business-history-chain-only",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-chain-only",
+      "description": "Merged history while the DFX account is not linked: the notice and only the wallet's own chain transactions"
+    },
+    {
+      "id": "business-history-empty",
+      "source": "src/components/home/wallet/passkey-business-history.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-empty",
+      "description": "Merged history without entries, with the CoinTracking export"
+    },
+    {
       "id": "business-history-loading",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-loading",

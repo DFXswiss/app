@@ -7,12 +7,14 @@ import {
   businessHistoryClient,
   businessRefusal,
   businessRow,
+  dfxLinkNotice,
   fileName,
   HISTORY_PAGE_SIZE,
   saveFile,
   type BusinessEntry,
   type BusinessHistoryClient,
   type CoinTrackingScope,
+  type DfxLinkState,
 } from './passkey-business';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -41,18 +43,32 @@ export function useBusinessClient(): { client?: BusinessHistoryClient; token?: s
   return { client: handbook ?? businessHistoryClient(walletApi), token: open?.token };
 }
 
-type Loaded = { status: 'loaded'; entries: BusinessEntry[]; nextCursor?: string | null };
+type Loaded = { status: 'loaded'; entries: BusinessEntry[]; nextCursor?: string | null; link?: DfxLinkState };
+
+// The link state of the DFX account, read beside the first page; a package without the call or a failed read shows the
+// history without a notice.
+function readLink(api: BusinessHistoryClient): Promise<DfxLinkState | undefined> {
+  if (!api.getDfxLink) return Promise.resolve(undefined);
+  return api.getDfxLink().then(
+    (link) => link.state,
+    () => undefined,
+  );
+}
 type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error' } | Loaded;
 
 // The merged history of buys, sells, swaps, bank deposits, payouts and chain transactions (wallet-api).
 // Every entry opens its detail page; the list keeps the order and the pages wallet-api answers. Without
-// the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`.
+// the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`. A new `reload` (the
+// desk's «Reload data» and its reload after a send) loads the first page again and keeps the shown list until the answer
+// is in.
 export default function PasskeyBusinessHistory({
   onOpen,
   fallback,
+  reload = 0,
 }: {
   onOpen: (id: string) => void;
   fallback: JSX.Element;
+  reload?: number;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -66,23 +82,27 @@ export default function PasskeyBusinessHistory({
   const [exportError, setExportError] = useState(false);
   // Raised on every new load, so a late page of an earlier session or attempt never lands in this list.
   const generation = useRef(0);
+  // The session and attempt of the last load: a load for the same ones is a reload, which keeps a shown list.
+  const loadedFor = useRef<string>();
 
   useEffect(() => {
     const current = ++generation.current;
     const api = clientRef.current;
     if (!api) return;
-    setView({ status: 'loading' });
-    api
-      .getHistory({ limit: HISTORY_PAGE_SIZE })
-      .then((page) => {
+    const key = `${token}|${attempt}`;
+    const reloading = loadedFor.current === key;
+    loadedFor.current = key;
+    setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
+    Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }), readLink(api)])
+      .then(([page, link]) => {
         if (current === generation.current)
-          setView({ status: 'loaded', entries: page.entries, nextCursor: page.nextCursor });
+          setView({ status: 'loaded', entries: page.entries, nextCursor: page.nextCursor, link });
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
         setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
       });
-  }, [token, available, attempt]);
+  }, [token, available, attempt, reload]);
 
   async function loadMore(cursor: string): Promise<void> {
     const current = generation.current;
@@ -91,7 +111,7 @@ export default function PasskeyBusinessHistory({
     if (current !== generation.current) return;
     // Only a loaded list offers more pages, and every other state starts a new generation.
     setView((shown) => ({
-      status: 'loaded',
+      ...(shown as Loaded),
       entries: [...(shown as Loaded).entries, ...page.entries],
       nextCursor: page.nextCursor,
     }));
@@ -134,10 +154,16 @@ export default function PasskeyBusinessHistory({
   }
 
   const cursor = view.nextCursor;
+  const linkNotice = dfxLinkNotice(view.link);
   const button =
     'flex min-h-[48px] w-full items-center justify-center rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2';
   return (
     <>
+      {linkNotice && (
+        <p role="status" className="mt-[32px] rounded-[12px] bg-dfxGray-300 px-4 py-3 text-left text-sm text-dfxBlue-800">
+          {t(linkNotice)}
+        </p>
+      )}
       <PasskeyWalletHistory
         history={{
           items: view.entries.map((entry) => businessRow(entry, t, locale)),

@@ -3,6 +3,8 @@ import {
   businessHistoryClient,
   businessRefusal,
   businessRow,
+  DFX_LINK_NOTICES,
+  dfxLinkNotice,
   fiatLegsText,
   fileName,
   formatTime,
@@ -33,6 +35,17 @@ function entry(patch: Partial<BusinessEntry> = {}): BusinessEntry {
     ...patch,
   };
 }
+
+describe('dfxLinkNotice', () => {
+  it('names no notice for an active link or an unknown state', () => {
+    expect(dfxLinkNotice('active')).toBeUndefined();
+    expect(dfxLinkNotice(undefined)).toBeUndefined();
+  });
+
+  it.each(['none', 'revoking', 'revoked', 'refused'] as const)('names the notice of the link state %s', (state) => {
+    expect(dfxLinkNotice(state)).toBe(DFX_LINK_NOTICES[state]);
+  });
+});
 
 describe('businessHistoryClient', () => {
   const calls = {
