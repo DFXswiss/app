@@ -103,7 +103,8 @@ export default function PasskeyWordsSheet({
 
   return (
     <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
-      {note && (
+      {/* With the password field, a failure shows under that field instead, next to the button that caused it. */}
+      {note && !(askPassword && !shown) && (
         <p role="alert" className="my-3 text-dfxRedBlue-400">
           {t(note)}
         </p>
@@ -195,6 +196,11 @@ export default function PasskeyWordsSheet({
                 onChange={(event) => setPassword(event.target.value)}
                 className="h-[52px] rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
               />
+              {note && (
+                <p role="alert" className="text-sm leading-[1.43] text-dfxRedBlue-400">
+                  {t(note)}
+                </p>
+              )}
             </div>
           ) : null}
           <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">

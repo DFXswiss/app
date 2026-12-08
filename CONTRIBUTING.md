@@ -174,20 +174,23 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files (no runtime override reads or
-sets them), and point 5 for both switches:
+sets them), and point 5 as follows:
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
 - `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
-  unlock the wallet" without asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a password
-  account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When the app has
-  it on and wallet-api has its own switch `passwordWallet` off (for example a local run against Staging), wallet-api
-  answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 7 holds in the files themselves: Staging
-  and Production differ only for a while during an explicitly ordered release, by deploying different commits, never by
-  different values in `stg.json` and `prd.json`. The functions that the URL flag and the page host decide (below) are
-  not in the files: the URL flag misses points 4, 5 and 6, the page host points 4, 5, 6 and 7.
-  The deviations below keep their behaviour; each needs a pull request of its own, and changing what a person can see
-  needs the owner's order.
+  unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
+  password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
+  the app has it on and wallet-api has its own switch `passwordWallet` off (for example a local run against Staging),
+  wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
+  is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
+  login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+
+Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
+release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
+the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5 and 6, the page
+host points 4, 5, 6 and 7. The deviations below keep their behaviour; each needs a pull request of its own, and
+changing what a person can see needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`

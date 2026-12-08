@@ -193,6 +193,24 @@
       "description": "Settings of a password wallet: change the password, with until when this device keeps it unlocked"
     },
     {
+      "id": "password-change-wrong",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-change-wrong",
+      "description": "Password change with a wrong current password: its message, the current field empty"
+    },
+    {
+      "id": "password-changed",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-changed",
+      "description": "The password was changed after the passkey step-up"
+    },
+    {
+      "id": "words-password-wrong",
+      "source": "src/components/home/wallet/passkey-words-sheet.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-password-words-wrong",
+      "description": "Recovery words of a password wallet after a wrong password: its message, the field empty"
+    },
+    {
       "id": "password-device-forgotten",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-password-device-forgotten",

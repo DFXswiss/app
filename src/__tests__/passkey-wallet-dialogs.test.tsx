@@ -197,12 +197,20 @@ describe('Passkey wallet dialogs', () => {
       fireEvent.click(revealButton());
       expect(props.onReveal).toHaveBeenCalledWith('correct horse battery');
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+      // A message while the words show stays at the top of the sheet, as for a PRF wallet.
+      view.rerender(<PasskeyWordsSheet {...props} askPassword words={['one']} note="Copied" />);
+      expect(screen.getByRole('alert')).toHaveTextContent('Copied');
+      expect(screen.getByRole('alert').compareDocumentPosition(screen.getByTestId('passkey-recovery-words'))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
 
       // A wrong password: the desk drops the words and names it; the field is empty for the next try.
       view.rerender(
         <PasskeyWordsSheet {...props} askPassword words={undefined} note="This password is not correct." />,
       );
       expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
+      // Next to the field, not at the top of the sheet.
+      expect(screen.getByLabelText('Password').parentElement).toContainElement(screen.getByRole('alert'));
       expect(screen.getByLabelText('Password')).toHaveValue('');
       expect(revealButton()).toBeDisabled();
       view.rerender(<PasskeyWordsSheet {...props} askPassword busy words={undefined} />);

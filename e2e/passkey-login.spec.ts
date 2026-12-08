@@ -434,6 +434,32 @@ test.describe('Passkey login', () => {
     await expect(sheet.getByText('This device now asks for the password at the next sign-in.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-password-device-forgotten.png', { fullPage: true });
 
+    // The change re-wraps every secret with a password slot: this account has no import, and wallet management is
+    // off. The step-up and the new slots go to wallet-api as one change.
+    await page.route('**/v1/wallet/imported-seeds', (route) => fulfillJson(route, { items: [] }));
+    await page.route('**/v1/wallet/wallets', (route) =>
+      fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'off' }, 403),
+    );
+    await page.route('**/v1/wallet/seed/password/begin', (route) => fulfillJson(route, DESK_CHALLENGE));
+    await page.route('**/v1/wallet/seed/password', (route) => fulfillJson(route, { updated: 1 }));
+
+    // A wrong current password fails on this device before the passkey is asked.
+    await sheet.getByLabel('Current password').fill('not the password 0');
+    await sheet.getByLabel('New password').fill('another long password 7');
+    await sheet.getByLabel('Confirm password').fill('another long password 7');
+    await sheet.getByRole('button', { name: 'Change password' }).click();
+    await expect(sheet.getByText('This password is not correct.')).toBeVisible({ timeout: 30000 });
+    await expect(sheet.getByLabel('Current password')).toHaveValue('');
+    await expect(page).toHaveScreenshot('passkey-login-password-change-wrong.png', { fullPage: true });
+
+    // The change itself: every slot re-wrapped on this device, the passkey step-up, one request with the new slots.
+    await sheet.getByLabel('Current password').fill('correct horse battery');
+    await sheet.getByLabel('New password').fill('another long password 7');
+    await sheet.getByLabel('Confirm password').fill('another long password 7');
+    await sheet.getByRole('button', { name: 'Change password' }).click();
+    await expect(sheet.getByText('The password was changed.')).toBeVisible({ timeout: 30000 });
+    await expect(page).toHaveScreenshot('passkey-login-password-changed.png', { fullPage: true });
+
     // The recovery words of a password wallet open with its password instead of the passkey. The words themselves
     // are random and not photographed.
     await sheet.getByRole('button', { name: 'Close' }).last().click();
@@ -445,6 +471,12 @@ test.describe('Passkey login', () => {
     await expect(words.getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
     await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
     await expect(page).toHaveScreenshot('passkey-login-password-words.png', { fullPage: true });
+    // The stored slot still holds the first password: the route above answered the change without storing it.
+    await words.getByLabel('Password', { exact: true }).fill('not the password 0');
+    await words.getByRole('button', { name: 'Show recovery phrase' }).click();
+    await expect(words.getByRole('alert')).toHaveText('This password is not correct.', { timeout: 30000 });
+    await words.getByRole('button', { name: 'Show recovery phrase' }).scrollIntoViewIfNeeded();
+    await expect(page).toHaveScreenshot('passkey-login-password-words-wrong.png', { fullPage: true });
     await words.getByLabel('Password', { exact: true }).fill('correct horse battery');
     await words.getByRole('button', { name: 'Show recovery phrase' }).click();
     await expect(words.getByTestId('passkey-recovery-words').locator('li')).toHaveCount(12, { timeout: 30000 });
