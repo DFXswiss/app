@@ -2778,6 +2778,33 @@ describe('PasskeySendPanel after a failed submit', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('drops the kept payment when the resubmit fails on this device, so Try again is gone', async () => {
+    const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+    const { send } = await failAfterConfirm(submitError('submit-unknown'), resubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your passkey wallet first.'),
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-send-confirmed-error')).not.toHaveTextContent(
+      'Try again submits this same payment again.',
+    );
+    expect(resubmit).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows wallet-api's sentence of the last attempt when the outcome stays unknown", async () => {
+    const busy = 'The service is busy. Please try again in a few seconds.';
+    const { notice } = await failAfterConfirm(
+      submitError('submit-unknown', { userMessage: busy, retryable: true }),
+      jest.fn(),
+    );
+    expect(notice).toHaveTextContent(busy);
+    expect(notice).not.toHaveTextContent('The payment may have been sent.');
+    expect(notice).toHaveTextContent('Try again submits this same payment again.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
   it('ignores a resubmit that settles after the panel unmounted', async () => {
     const success = deferred<SendResult>();
     const failure = deferred<SendResult>();

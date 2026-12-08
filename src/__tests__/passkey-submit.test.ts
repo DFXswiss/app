@@ -49,9 +49,15 @@ describe('passkey submit failure', () => {
 
   it('offers the kept signed payment again when the outcome is not known', () => {
     expect(paymentFailure(submitError('submit-unknown'))).toEqual({ text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true });
-    // Also when it carries a refusal (a retryable one that outlasted the attempts): the outcome stays unknown.
+    // Also when it carries a refusal (a retryable one that outlasted the attempts): the outcome stays unknown, so the
+    // same payment is offered again, and the text is wallet-api's sentence, as the package asks.
     expect(paymentFailure(submitError('submit-unknown', { userMessage: 'Busy.', retryable: true }))).toEqual({
-      text: PAYMENT_MAY_HAVE_BEEN_SENT,
+      text: 'Busy.',
+      retry: true,
+    });
+    // A final refusal on the last attempt does not end the offer: the outcome of the earlier attempt is still unknown.
+    expect(paymentFailure(submitError('submit-unknown', { userMessage: 'Wait.', retryable: false }))).toEqual({
+      text: 'Wait.',
       retry: true,
     });
   });

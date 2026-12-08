@@ -38,13 +38,17 @@ export function paymentRefusal(error: unknown): PaymentRefusal | undefined {
 
 // An answer of the API (it names an HTTP status), as opposed to an error of this device.
 function apiAnswer(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && typeof (error as { statusCode?: unknown }).statusCode === 'number';
+  return (
+    typeof error === 'object' && error !== null && typeof (error as { statusCode?: unknown }).statusCode === 'number'
+  );
 }
 
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api
 // decides both: the text is its `userMessage` and the retry its `retryable`. The app decides nothing from a code, and
 // shows none: an answer of the API without a user message gets the generic text.
 // - `submit-unknown`: the outcome is not known. The kept signed payment is submitted again (the package's protocol).
+//   When wallet-api answered the last attempt (for example a retryable refusal that outlasted the attempts), its
+//   sentence is shown, as the package asks ("Show `refusal.userMessage` when there is one").
 // - `submit-refused`: wallet-api's stored answer for this payment.
 // - anything else (a refused prepare, an error of this device): no signed payment exists, so there is nothing to
 //   submit again; the caller starts over.
@@ -55,8 +59,8 @@ export interface PaymentFailure {
 
 export function paymentFailure(error: unknown): PaymentFailure {
   const code = submitFailureCode(error);
-  if (code === 'submit-unknown') return { text: PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   const refusal = paymentRefusal(error);
+  if (code === 'submit-unknown') return { text: refusal?.userMessage ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
   if (code === 'submit-refused') return { text: PAYMENT_REFUSED, retry: false };
   return { text: apiAnswer(error) ? PASSKEY_GENERIC_ERROR : passkeyMessage(error), retry: false };
