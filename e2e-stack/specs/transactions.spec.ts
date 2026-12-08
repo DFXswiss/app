@@ -8,6 +8,7 @@ import {
   cleanupCreatedData,
   TEST_IBAN,
 } from './fixtures/factories';
+import { uniqueTestIban } from './fixtures/test-data';
 
 const ACTION_SECRET = 'ab'.repeat(32);
 
@@ -590,7 +591,11 @@ test('assign route opens list with unassigned row and assigns to single buy targ
     kycLevel: 30,
     completePersonalData: true,
   });
-  const ba = await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Assign IBAN' });
+  const ba = await createBankAccount(user.jwt, { iban: uniqueTestIban(), label: 'Assign IBAN' });
+  // GET /transaction/unassigned shows a credit only to the owner of its sender IBAN, and a customer-entered IBAN
+  // proves ownership only once it is approved (DFXswiss/backend BankTxService.getUserDataForBankTx). The row stands
+  // for an IBAN compliance has approved; it gets an IBAN of its own, because an IBAN is approved for one account only.
+  await queryRows('UPDATE bank_data SET approved = true WHERE id = $1', [ba.bankAccountId]);
   const baRow = await queryOne<{ iban: string }>('SELECT iban FROM bank_data WHERE id = $1', [ba.bankAccountId]);
   const buy = await createBuy(user.jwt);
   const unassigned = await createTransaction({
@@ -638,7 +643,10 @@ test('public uid assign route opens the guest assign form and assigns to the sin
     kycLevel: 30,
     completePersonalData: true,
   });
-  const ba = await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Assign UID IBAN' });
+  const ba = await createBankAccount(user.jwt, { iban: uniqueTestIban(), label: 'Assign UID IBAN' });
+  // The guest form finds the owner of the credit only through approved bank data of its sender IBAN (see the
+  // assign route case above), so the row stands for an IBAN compliance has approved.
+  await queryRows('UPDATE bank_data SET approved = true WHERE id = $1', [ba.bankAccountId]);
   const baRow = await queryOne<{ iban: string }>('SELECT iban FROM bank_data WHERE id = $1', [ba.bankAccountId]);
   const buy = await createBuy(user.jwt);
   const unassigned = await createTransaction({
