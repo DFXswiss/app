@@ -1,0 +1,436 @@
+const mockWalletAccount = jest.fn();
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ walletAccount: (...args: unknown[]) => mockWalletAccount(...args) }),
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, params?: Record<string, string>) =>
+      text.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => params?.[key] ?? ''),
+  }),
+}));
+
+// The camera stage has its own tests; here it only hands over what it read.
+jest.mock('../components/home/wallet/passkey-qr-scan', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    __esModule: true,
+    default: ({ onResult, onCancel }: { onResult: (text: string) => void; onCancel: () => void }) =>
+      createElement(
+        'div',
+        null,
+        createElement('button', { onClick: () => onResult('bitcoin:bc1qscanned?amount=0.1') }, 'Read code'),
+        createElement('button', { onClick: () => onResult(' xpub-scanned ') }, 'Read key'),
+        createElement('button', { onClick: onCancel }, 'Leave camera'),
+      ),
+  };
+});
+
+import type { ManagedWallet, WalletManagement } from '@dfx.swiss/wallet';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import { WALLET_LABELS_KEY } from '../components/home/wallet/passkey-wallet-labels';
+import PasskeyWalletsSheet, { scannedValue, walletMessage } from '../components/home/wallet/passkey-wallets-sheet';
+
+type Entry = ManagedWallet['wallet'];
+
+function entry(patch: Partial<Entry>): Entry {
+  return {
+    id: 'id',
+    kind: 'address',
+    createdAt: '2026-12-08T00:00:00.000Z',
+    blockchains: ['BitcoinRegtest'],
+    watchOnly: false,
+    spendableScriptTypes: [],
+    readOnlyReason: null,
+    syncState: 'synced',
+    descriptor: null,
+    descriptors: [],
+    addresses: [],
+    secret: null,
+    ...patch,
+  } as Entry;
+}
+
+const passkey: ManagedWallet = { wallet: entry({ id: 'passkey', kind: 'passkey' }), name: null, readable: true };
+const seed: ManagedWallet = {
+  wallet: entry({ id: 'seed-1', kind: 'seed', readOnlyReason: 'ScriptTypeNotSpendable' }),
+  name: 'Old wallet',
+  readable: true,
+};
+const lockedKey: ManagedWallet = { wallet: entry({ id: 'key-1', kind: 'private-key' }), name: null, readable: false };
+const xpub: ManagedWallet = {
+  wallet: entry({
+    id: 'xpub-1',
+    kind: 'xpub',
+    watchOnly: true,
+    readOnlyReason: 'WatchOnly',
+    descriptor: 'wpkh([00000000/84h/1h/0h]tpubDCaccountkeyaccountkeyaccountkey/0/*)',
+    addresses: [
+      {
+        blockchain: 'BitcoinRegtest',
+        address: 'bcrt1qfirstaddressfirstaddress',
+        scriptType: 'wpkh',
+        descriptor: null,
+        chain: 0,
+        index: 0,
+        syncing: false,
+      },
+    ],
+  }),
+  name: null,
+  readable: true,
+};
+const broken: ManagedWallet = {
+  wallet: entry({ id: 'addr-1', kind: 'address', watchOnly: true, syncState: 'error' }),
+  name: null,
+  readable: true,
+};
+
+const session: OpenPasskey = { token: 'wallet-token', bitcoinNetwork: 'regtest' };
+
+function management() {
+  return {
+    list: jest.fn(),
+    addAddresses: jest.fn(),
+    addExtendedKey: jest.fn(),
+    addPrivateKey: jest.fn(),
+    remove: jest.fn(),
+  };
+}
+
+function renderSheet(wallets: ReturnType<typeof management>, onClose = jest.fn()) {
+  return render(
+    <PasskeyWalletsSheet session={session} wallets={wallets as unknown as WalletManagement} onClose={onClose} />,
+  );
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (reason: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+describe('walletMessage and scannedValue', () => {
+  it('names what to do for the codes of wallet-api and of the wallet package', () => {
+    expect(walletMessage({ code: 'AddressInvalid' })).toBe('Enter 1 to 50 valid Bitcoin addresses.');
+    expect(walletMessage({ code: 'extended-private-key' })).toBe(
+      'This is a private extended key. It was not sent. Enter the extended public key instead.',
+    );
+    expect(walletMessage(new Error('Something else'))).toBe('Something else');
+    expect(walletMessage(Object.assign(new Error('Unknown code'), { code: 'Other' }))).toBe('Unknown code');
+    expect(walletMessage({ code: 5 })).not.toBe('');
+    expect(walletMessage(undefined)).not.toBe('');
+  });
+
+  it('takes the address of a scanned payment request and trims anything else', () => {
+    expect(scannedValue('bitcoin:bc1qabc?amount=1')).toBe('bc1qabc');
+    expect(scannedValue('BITCOIN:bc1qabc')).toBe('bc1qabc');
+    expect(scannedValue('  zpub123  ')).toBe('zpub123');
+  });
+});
+
+describe('PasskeyWalletsSheet', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    mockWalletAccount.mockReset();
+  });
+
+  it('lists the wallets with their names, kinds, watch-only marks and balances', async () => {
+    window.localStorage.setItem(WALLET_LABELS_KEY, JSON.stringify({ 'xpub-1': 'Cold storage' }));
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey, seed, lockedKey, xpub, broken]);
+    const pending = deferred<unknown>();
+    mockWalletAccount.mockImplementation((_session: unknown, id: string) => {
+      if (id === 'seed-1') return Promise.resolve({ balance: { total: 150000000 }, complete: true });
+      if (id === 'key-1') return Promise.reject({ code: 'TooManyAddresses' });
+      if (id === 'xpub-1') return Promise.resolve({ balance: { total: 2500 }, complete: false });
+      return pending.promise;
+    });
+    renderSheet(wallets);
+
+    expect(screen.getByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+    const list = await screen.findByRole('list', { name: 'Wallets' });
+    const rows = within(list).getAllByRole('button');
+    await waitFor(() => expect(rows[1]).toHaveTextContent('1.5 BTC'));
+    expect(rows[0]).toHaveTextContent('Passkey wallet');
+    expect(rows[0]).toHaveTextContent('Shown on the wallet home');
+    expect(rows[1]).toHaveTextContent('Old wallet');
+    expect(rows[1]).toHaveTextContent('Recovery words · 1.5 BTC');
+    expect(rows[2]).toHaveTextContent('Not readable with this passkey');
+    expect(rows[2]).toHaveTextContent('This account watches too many addresses already.');
+    expect(rows[3]).toHaveTextContent('Cold storage');
+    expect(rows[3]).toHaveTextContent('Watch-only');
+    expect(rows[3]).toHaveTextContent('0.000025 BTC · Syncing');
+    expect(rows[4]).toHaveTextContent('Addresses');
+    expect(rows[4]).toHaveTextContent('Sync error');
+    expect(mockWalletAccount).toHaveBeenCalledTimes(4);
+    expect(mockWalletAccount).toHaveBeenCalledWith(session, 'seed-1');
+    expect(mockWalletAccount).not.toHaveBeenCalledWith(session, 'passkey');
+  });
+
+  it('shows a balance that is still loading', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([seed]);
+    mockWalletAccount.mockReturnValue(new Promise(() => undefined));
+    renderSheet(wallets);
+    const list = await screen.findByRole('list', { name: 'Wallets' });
+    expect(within(list).getByRole('button')).toHaveTextContent('Recovery words · Loading…');
+  });
+
+  it('reports a list that failed and loads it again', async () => {
+    const wallets = management();
+    wallets.list.mockRejectedValueOnce({ code: 'WalletFeatureDisabled' }).mockResolvedValueOnce([passkey]);
+    renderSheet(wallets);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Further wallets are not available yet.');
+    click('Try again');
+    expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('Passkey wallet');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('starts no balance request for a list that arrives after the sheet closed', async () => {
+    const wallets = management();
+    const answer = deferred<ManagedWallet[]>();
+    wallets.list.mockReturnValue(answer.promise);
+    const view = renderSheet(wallets);
+    view.unmount();
+    await act(async () => answer.resolve([seed]));
+    expect(mockWalletAccount).not.toHaveBeenCalled();
+  });
+
+  it('shows a watch-only wallet with its key, addresses and read-only reason', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([xpub]);
+    mockWalletAccount.mockResolvedValue({ balance: { total: 0 } });
+    renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Extended public key/ }));
+
+    expect(screen.getByRole('heading', { name: 'Wallet' })).toBeInTheDocument();
+    expect(screen.getByText('Watch-only')).toBeInTheDocument();
+    expect(screen.getByText('0 BTC')).toBeInTheDocument();
+    expect(screen.getByText('This wallet only shows its coins. Nothing can be sent from it.')).toBeInTheDocument();
+    expect(screen.getByText('wpkh([00000000/84h/1h/0h…ountkey/0/*)')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Addresses' })).getByRole('listitem')).toHaveTextContent(
+      'bcrt1qfirs…taddress',
+    );
+    click('Back');
+    expect(screen.getByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+  });
+
+  it('shows the passkey wallet without a remove action and a wallet whose coins are only partly spendable', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey, seed]);
+    mockWalletAccount.mockResolvedValue({ balance: { total: 1 } });
+    renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Shown on the wallet home/ }));
+    expect(screen.queryByRole('button', { name: 'Remove wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Addresses' })).not.toBeInTheDocument();
+    click('Back');
+    fireEvent.click(screen.getByRole('button', { name: /Old wallet/ }));
+    expect(
+      screen.getByText('Some coins of this wallet are shown but cannot be sent from here yet.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Watch-only')).not.toBeInTheDocument();
+  });
+
+  it('removes a wallet after the confirmation and drops its name on the device', async () => {
+    window.localStorage.setItem(WALLET_LABELS_KEY, JSON.stringify({ 'xpub-1': 'Cold storage' }));
+    const wallets = management();
+    wallets.list.mockResolvedValueOnce([passkey, xpub]).mockResolvedValueOnce([passkey]);
+    mockWalletAccount.mockResolvedValue({ balance: { total: 0 } });
+    const removal = deferred<void>();
+    wallets.remove.mockReturnValue(removal.promise);
+    renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Cold storage/ }));
+    click('Remove wallet');
+
+    expect(screen.getByRole('heading', { name: 'Remove wallet' })).toBeInTheDocument();
+    expect(screen.getByText('Remove Cold storage from this account?')).toBeInTheDocument();
+    expect(screen.getByText('Its coins stay on the blockchain. Only this view is removed.')).toBeInTheDocument();
+    click('Cancel');
+    expect(screen.getByRole('heading', { name: 'Wallet' })).toBeInTheDocument();
+    click('Remove wallet');
+    click('Remove');
+    expect(wallets.remove).toHaveBeenCalledWith('xpub-1');
+    expect(screen.getByRole('button', { name: 'Removing…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await act(async () => removal.resolve());
+
+    expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+    await waitFor(() => expect(wallets.list).toHaveBeenCalledTimes(2));
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBe('{}');
+  });
+
+  it('warns before removing a private key and keeps it when a payment is not final', async () => {
+    const key: ManagedWallet = { wallet: entry({ id: 'key-2', kind: 'private-key' }), name: 'Paper key', readable: true };
+    const wallets = management();
+    wallets.list.mockResolvedValue([key]);
+    mockWalletAccount.mockResolvedValue({ balance: { total: 0 } });
+    wallets.remove.mockRejectedValue({ code: 'wallet-payment-pending' });
+    renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Paper key/ }));
+    click('Remove wallet');
+    expect(
+      screen.getByText(
+        'Its coins stay on the blockchain. Without your own backup of the key or the recovery words you can no longer reach them.',
+      ),
+    ).toBeInTheDocument();
+    click('Remove');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A payment of this wallet is not final yet. Please try again later.',
+    );
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled();
+    expect(wallets.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload after a removal that finishes once the sheet closed', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([seed]);
+    mockWalletAccount.mockResolvedValue({ balance: { total: 0 } });
+    const removal = deferred<void>();
+    wallets.remove.mockReturnValue(removal.promise);
+    const view = renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Old wallet/ }));
+    click('Remove wallet');
+    click('Remove');
+    view.unmount();
+    await act(async () => removal.resolve());
+    expect(wallets.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds addresses by typing, pasting and scanning, with a name kept on the device', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValueOnce([passkey]).mockResolvedValueOnce([passkey, broken]);
+    wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    const readText = jest.fn().mockResolvedValue('  bcrt1qpasted  ');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } });
+    const onClose = jest.fn();
+    renderSheet(wallets, onClose);
+    await screen.findByRole('list', { name: 'Wallets' });
+
+    click('Add wallet');
+    expect(screen.getByText('Keys and recovery words never leave this device unencrypted.')).toBeInTheDocument();
+    click('Back');
+    click('Add wallet');
+    click(/Watch up to 50 Bitcoin addresses/);
+    expect(screen.getByRole('heading', { name: 'Add wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add wallet' })).toBeDisabled();
+
+    click('Paste');
+    const field = screen.getByLabelText('Addresses, one per line');
+    await waitFor(() => expect(field).toHaveValue('bcrt1qpasted'));
+    click('Scan QR code');
+    expect(screen.getByRole('heading', { name: 'Scan QR code' })).toBeInTheDocument();
+    click('Leave camera');
+    click('Scan QR code');
+    click('Read code');
+    expect(screen.getByLabelText('Addresses, one per line')).toHaveValue('bcrt1qpasted\nbc1qscanned');
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), {
+      target: { value: 'bcrt1qpasted\n\nbc1qscanned  bcrt1qthird' },
+    });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  Shop till  ' } });
+    click('Add wallet');
+
+    expect(wallets.addAddresses).toHaveBeenCalledWith(['bcrt1qpasted', 'bc1qscanned', 'bcrt1qthird']);
+    expect(await screen.findByRole('list', { name: 'Wallets' })).toHaveTextContent('Shop till');
+    expect(JSON.parse(window.localStorage.getItem(WALLET_LABELS_KEY) as string)).toEqual({ 'addr-1': 'Shop till' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds an extended public key from a scan without keeping an empty name', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    const adding = deferred<{ id: string }>();
+    wallets.addExtendedKey.mockReturnValue(adding.promise);
+    renderSheet(wallets);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Watch a whole account/);
+    click('Scan QR code');
+    click('Read key');
+    expect(screen.getByLabelText('Extended public key')).toHaveValue('xpub-scanned');
+    click('Add wallet');
+    expect(wallets.addExtendedKey).toHaveBeenCalledWith('xpub-scanned');
+    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await act(async () => adding.resolve({ id: 'xpub-2' }));
+    expect(await screen.findByRole('list', { name: 'Wallets' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+  });
+
+  it('refuses a secret in a watch-only field with the package message and keeps the input', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    wallets.addExtendedKey.mockRejectedValue({ code: 'extended-private-key' });
+    renderSheet(wallets);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Watch a whole account/);
+    fireEvent.change(screen.getByLabelText('Extended public key'), { target: { value: 'xprv-pasted' } });
+    click('Add wallet');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This is a private extended key. It was not sent.');
+    expect(screen.getByLabelText('Extended public key')).toHaveValue('xprv-pasted');
+    click('Back');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('adds a private key with its name inside the encrypted wallet, not on the device', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    wallets.addPrivateKey.mockResolvedValue({ id: 'key-3' });
+    renderSheet(wallets);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Add a private key \(WIF\)/);
+    expect(
+      screen.getByText('The key is encrypted on this device with your passkey. DFX never sees it.'),
+    ).toBeInTheDocument();
+    const key = screen.getByLabelText('Private key (WIF)');
+    expect(key).toHaveAttribute('type', 'password');
+    expect(key).toHaveAttribute('autocomplete', 'off');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Paper key' } });
+    fireEvent.change(key, { target: { value: 'cVwif' } });
+    click('Add wallet');
+    expect(wallets.addPrivateKey).toHaveBeenCalledWith({ wif: 'cVwif', name: 'Paper key' });
+    expect(await screen.findByRole('list', { name: 'Wallets' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+  });
+
+  it('says when paste is not available', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    renderSheet(wallets);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Add a private key \(WIF\)/);
+    click('Paste');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Paste is not available in this browser.');
+  });
+
+  it('does not reload after an add that finishes once the sheet closed', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey]);
+    const adding = deferred<{ id: string }>();
+    wallets.addAddresses.mockReturnValue(adding.promise);
+    const view = renderSheet(wallets);
+    await screen.findByRole('list', { name: 'Wallets' });
+    click('Add wallet');
+    click(/Watch up to 50 Bitcoin addresses/);
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
+    click('Add wallet');
+    view.unmount();
+    await act(async () => adding.resolve({ id: 'addr-9' }));
+    expect(wallets.list).toHaveBeenCalledTimes(1);
+  });
+});

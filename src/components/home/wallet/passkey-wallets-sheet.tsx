@@ -14,8 +14,8 @@ type WalletKind = ManagedWallet['wallet']['kind'];
 
 type View =
   | { name: 'list' }
-  | { name: 'detail'; id: string }
-  | { name: 'remove'; id: string }
+  | { name: 'detail'; item: ManagedWallet }
+  | { name: 'remove'; item: ManagedWallet }
   | { name: 'add' }
   | { name: 'input'; kind: AddKind }
   | { name: 'scan'; kind: AddKind };
@@ -119,23 +119,25 @@ export default function PasskeyWalletsSheet({
     } catch (caught) {
       next = { state: 'error', message: walletMessage(caught) };
     }
-    if (mounted.current) setBalances((current) => ({ ...current, [id]: next }));
+    setBalances((current) => ({ ...current, [id]: next }));
   }
 
+  // A list that arrives after the sheet closed starts no balance request.
   async function load(): Promise<void> {
     setItems(undefined);
     setError(undefined);
     try {
       const list = await wallets.list();
-      if (!mounted.current) return;
       setItems(list);
+      if (!mounted.current) return;
       list.filter((item) => item.wallet.kind !== 'passkey').forEach((item) => void loadBalance(item.wallet.id));
     } catch (caught) {
-      if (mounted.current) setError(walletMessage(caught));
+      setError(walletMessage(caught));
     }
   }
 
   useEffect(() => {
+    mounted.current = true;
     void load();
     return () => {
       mounted.current = false;
@@ -172,10 +174,9 @@ export default function PasskeyWalletsSheet({
 
   async function paste(): Promise<void> {
     try {
-      const text = await navigator.clipboard.readText();
-      if (mounted.current) setValue(text.trim());
+      setValue((await navigator.clipboard.readText()).trim());
     } catch {
-      if (mounted.current) setError(t('Paste is not available in this browser.'));
+      setError('Paste is not available in this browser.');
     }
   }
 
@@ -190,16 +191,15 @@ export default function PasskeyWalletsSheet({
             ? await wallets.addExtendedKey(value)
             : await wallets.addPrivateKey({ wif: value, name });
       if (kind !== 'private-key' && name.trim() !== '') storeWalletLabel(created.id, name.trim());
-      if (!mounted.current) return;
       setLabels(walletLabels());
       setValue('');
       setName('');
       show({ name: 'list' });
-      void load();
+      if (mounted.current) void load();
     } catch (caught) {
-      if (mounted.current) setError(walletMessage(caught));
+      setError(walletMessage(caught));
     } finally {
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -209,14 +209,13 @@ export default function PasskeyWalletsSheet({
     try {
       await wallets.remove(id);
       dropWalletLabel(id);
-      if (!mounted.current) return;
       setLabels(walletLabels());
       show({ name: 'list' });
-      void load();
+      if (mounted.current) void load();
     } catch (caught) {
-      if (mounted.current) setError(walletMessage(caught));
+      setError(walletMessage(caught));
     } finally {
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -238,7 +237,6 @@ export default function PasskeyWalletsSheet({
       {t(error)}
     </p>
   ) : null;
-  const selected = (id: string) => items?.find((item) => item.wallet.id === id);
 
   function body(): JSX.Element {
     if (view.name === 'scan') {
@@ -344,19 +342,7 @@ export default function PasskeyWalletsSheet({
       );
     }
     if (view.name === 'detail' || view.name === 'remove') {
-      const item = selected(view.id);
-      if (!item) {
-        return (
-          <>
-            <p role="alert" className="my-3 text-dfxRedBlue-400">
-              {t('This wallet no longer exists.')}
-            </p>
-            <button className={secondary} onClick={() => show({ name: 'list' })}>
-              {t('Back')}
-            </button>
-          </>
-        );
-      }
+      const { item } = view;
       const { wallet } = item;
       if (view.name === 'remove') {
         return (
@@ -379,7 +365,7 @@ export default function PasskeyWalletsSheet({
             >
               {busy ? t('Removing…') : t('Remove')}
             </button>
-            <button className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'detail', id: wallet.id })}>
+            <button className={`${secondary} mt-3`} disabled={busy} onClick={() => show({ name: 'detail', item })}>
               {t('Cancel')}
             </button>
           </>
@@ -411,11 +397,10 @@ export default function PasskeyWalletsSheet({
               ))}
             </ul>
           )}
-          {alert}
           {wallet.kind !== 'passkey' && (
             <button
               className={`${secondary} mt-6 text-dfxRedBlue-400`}
-              onClick={() => show({ name: 'remove', id: wallet.id })}
+              onClick={() => show({ name: 'remove', item })}
             >
               {t('Remove wallet')}
             </button>
@@ -429,21 +414,21 @@ export default function PasskeyWalletsSheet({
     return (
       <>
         {alert}
-        {items === undefined && !error && (
-          <p role="status" className="my-3 text-dfxBlue-400">
-            {t('Loading…')}
-          </p>
-        )}
-        {error && items === undefined && (
-          <button className={secondary} onClick={() => void load()}>
-            {t('Try again')}
-          </button>
-        )}
-        {items !== undefined && (
+        {items === undefined ? (
+          error ? (
+            <button className={secondary} onClick={() => void load()}>
+              {t('Try again')}
+            </button>
+          ) : (
+            <p role="status" className="my-3 text-dfxBlue-400">
+              {t('Loading…')}
+            </p>
+          )
+        ) : (
           <ul className={card} aria-label={t('Wallets')}>
             {items.map((item) => (
               <li key={item.wallet.id} className="[&+li]:border-t [&+li]:border-dfxGray-400">
-                <button className={row} onClick={() => show({ name: 'detail', id: item.wallet.id })}>
+                <button className={row} onClick={() => show({ name: 'detail', item })}>
                   <span className="min-w-0 flex-1 text-base font-medium">
                     {walletName(item)}
                     {item.wallet.watchOnly && <span className={badge}>{t('Watch-only')}</span>}

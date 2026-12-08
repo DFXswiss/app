@@ -302,6 +302,36 @@ describe('Passkey wallet dialogs', () => {
     screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
   });
 
+  it('shows the wallets entry only with its handler and opens the wallet list', () => {
+    const onWallets = jest.fn();
+    const props = {
+      busy: false,
+      currency: 'CHF' as const,
+      onCurrencyChange: jest.fn(),
+      onWords: jest.fn(),
+      onRefresh: jest.fn(),
+      onStatus: jest.fn(),
+      onDiagnostics: jest.fn(),
+      onAnotherPasskey: jest.fn(),
+      onRevoke: jest.fn(),
+      onCancel: jest.fn(),
+      onClose: jest.fn(),
+    };
+    const view = render(<PasskeySettingsSheet {...props} />);
+    expect(screen.queryByRole('heading', { name: 'Wallets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Manage wallets/ })).not.toBeInTheDocument();
+
+    view.rerender(<PasskeySettingsSheet {...props} onWallets={onWallets} />);
+    expect(screen.getByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+    const entry = screen.getByRole('button', { name: /Manage wallets/ });
+    expect(entry).toHaveTextContent('Add addresses, extended public keys and private keys');
+    fireEvent.click(entry);
+    expect(onWallets).toHaveBeenCalledTimes(1);
+
+    view.rerender(<PasskeySettingsSheet {...props} onWallets={onWallets} busy />);
+    expect(screen.getByRole('button', { name: /Manage wallets/ })).toBeDisabled();
+  });
+
   it('chooses the wallet currency and the app language in the settings', () => {
     const onCurrencyChange = jest.fn();
     const props = {
