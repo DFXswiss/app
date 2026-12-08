@@ -32,7 +32,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerVariant: { LIGHT_MODE: 'LIGHT_MODE' },
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
-  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
   checkPasskeyPlatform: (...args: unknown[]) => mockCheckPasskeyPlatform(...args),
   passkeyDiagnostic: (input: Record<string, unknown>) => ({ ...input, recorded: true }),
   bitcoinAccountDescriptor: (keys: { bitcoinAccount: () => { fingerprint: string; xpub: string } }) => {

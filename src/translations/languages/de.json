@@ -752,7 +752,6 @@
     "Descriptor, change addresses only": "Descriptor, nur Wechselgeldadressen",
     "SegWit account public key (Electrum, BlueWallet)": "Öffentlicher SegWit-Kontoschlüssel (Electrum, BlueWallet)",
     "Account public key": "Öffentlicher Kontoschlüssel",
-    "Copy": "Kopieren",
     "Show QR code": "QR-Code zeigen",
     "QR code: {{label}}": "QR-Code: {{label}}",
     "If an app does not accept {{multipath}}, use the two single descriptors. Electrum and BlueWallet need the SegWit account public key; with the plain account public key they show other addresses.": "Akzeptiert eine App {{multipath}} nicht, nimm die beiden einzelnen Descriptoren. Electrum und BlueWallet brauchen den öffentlichen SegWit-Kontoschlüssel; mit dem einfachen öffentlichen Kontoschlüssel zeigen sie andere Adressen.",

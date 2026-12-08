@@ -1,4 +1,6 @@
+import { readFileSync } from 'fs';
 import i18n from 'i18next';
+import { join } from 'path';
 import { setupLanguages } from '../translations';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
@@ -86,6 +88,20 @@ it('resolves every text of the exit sheet through the app i18next setup', async 
     }
   } finally {
     await i18n.changeLanguage('en');
+  }
+});
+
+// JSON.parse keeps the last of two equal keys, so a text added twice would silently replace the earlier
+// translation of another screen. The catalogs are read as text to see every key of `screens/home`.
+it('adds no text twice to the screens/home catalog', () => {
+  for (const language of ['de', 'fr', 'it']) {
+    const text = readFileSync(join(__dirname, '../translations/languages', `${language}.json`), 'utf8');
+    const start = text.indexOf('\n  "screens/home": {');
+    const end = text.indexOf('\n  },', start);
+    expect(start).toBeGreaterThan(-1);
+    const keys = Array.from(text.slice(start, end).matchAll(/^ {4}"((?:[^"\\]|\\.)*)":/gm), (match) => match[1]);
+    expect(keys.length).toBeGreaterThan(exitKeys.length);
+    expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
   }
 });
 
