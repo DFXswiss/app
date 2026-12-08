@@ -344,7 +344,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(items).toHaveCount(12, { timeout: 30_000 });
     const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
 
-    // The check runs on the device only: from here on the page makes no request at all.
+    // The check runs on the device only: once the desk's own loading (config, accounts, address sync, chart) has
+    // settled, the page makes no request at all.
+    await page.waitForLoadState('networkidle');
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
 
