@@ -381,6 +381,14 @@ describe('texts', () => {
       'passkey-payment.ts',
       ['Open your passkey wallet first.', 'Another payment from this wallet is still being sent.'],
     ],
+    [
+      'passkey-password.tsx',
+      [
+        'This password is not correct.',
+        'The password needs at least {{min}} characters.',
+        'Too many attempts. Please wait a while and try again.',
+      ],
+    ],
   ];
 
   it.each(SOURCES)('repeats the texts of %s exactly', (file, texts) => {

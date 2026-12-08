@@ -53,6 +53,10 @@ export const PASSKEY_ERROR_WALLET_NAME = 'This wallet name cannot be used. Pleas
 export const PASSKEY_ERROR_PAYMENT_MISMATCH = 'The prepared payment does not match your request. Nothing was signed.';
 export const PASSKEY_ERROR_PAYMENT_IN_FLIGHT = 'Another payment from this wallet is still being sent.';
 export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not match this wallet. Nothing was signed.';
+// The refusals of a password wallet (passkey-password.ts passkeyPasswordError); the desk throws them for the words.
+export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
+export const PASSKEY_ERROR_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
+export const PASSKEY_ERROR_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -65,6 +69,9 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
+  PASSKEY_ERROR_PASSWORD_WRONG,
+  PASSKEY_ERROR_PASSWORD_TOO_SHORT,
+  PASSKEY_ERROR_PASSWORD_RATE_LIMITED,
 ];
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
