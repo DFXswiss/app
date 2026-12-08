@@ -29,4 +29,5 @@ export type WalletSlotKey = WalletManagementSession['slotKey'];
 export type WalletSelector = WalletBitcoinWalletSelector;
 
 // What the sheet reads of such a balance: the total, and `complete: false` while wallet-api still syncs the wallet.
-export type WalletBalanceAnswer = Pick<WalletBitcoinAccount, 'balance'> & Partial<Pick<WalletBitcoinAccount, 'complete'>>;
+export type WalletBalanceAnswer = Pick<WalletBitcoinAccount, 'balance'> &
+  Partial<Pick<WalletBitcoinAccount, 'complete'>>;

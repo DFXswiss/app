@@ -154,7 +154,11 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await expect(row).toContainText('Watch-only');
 
     // wallet-api stored an address wallet with both addresses, and no name: the name stays on this device.
-    const [stored] = await waitFor('the address wallet', () => accountWallets(walletAccountId), (r) => r.length === 1);
+    const [stored] = await waitFor(
+      'the address wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
     expect(stored).toMatchObject({ kind: 'address', blockchain: 'BitcoinRegtest', descriptor: null });
     expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
     const [{ text }] = await walletDb<{ text: string }>(
@@ -200,7 +204,11 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await submitAdd(page);
     await expect(walletRow(page, 'Cold storage')).toContainText('Watch-only');
 
-    const [stored] = await waitFor('the xpub wallet', () => accountWallets(walletAccountId), (r) => r.length === 1);
+    const [stored] = await waitFor(
+      'the xpub wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
     expect(stored.kind).toBe('xpub');
     expect(stored.descriptor).toMatch(/^wpkh\(/);
     // wallet-api derived the same first receive address as BIP-84 computed here from the words.
@@ -236,7 +244,11 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await expect(row).not.toContainText('Watch-only');
 
     // wallet-api holds a private-key wallet with the address of the key's public key and a ciphertext of 'private-key'.
-    const [stored] = await waitFor('the private-key wallet', () => accountWallets(walletAccountId), (r) => r.length === 1);
+    const [stored] = await waitFor(
+      'the private-key wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
     expect(stored.kind).toBe('private-key');
     expect(await walletAddresses(stored.id)).toContain(key.address);
     const secrets = await walletDb<{ ciphertext: Buffer; purpose: string }>(
@@ -251,7 +263,10 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     // No request of the page carried the key, its raw bytes or the wallet's name in plaintext.
     for (const secret of [key.wif, key.privateKeyHex, name]) {
-      expect(sent.filter((request) => request.includes(secret)), `a request carried ${secret.slice(0, 6)}…`).toEqual([]);
+      expect(
+        sent.filter((request) => request.includes(secret)),
+        `a request carried ${secret.slice(0, 6)}…`,
+      ).toEqual([]);
     }
 
     // After a new login the name comes back from the ciphertext, opened with the same passkey on this device.

@@ -566,7 +566,13 @@ describe('createWalletClient', () => {
 
     it('opens an unlocked session with its further wallets on the same api, account and slot key', async () => {
       const slotKey = { credentialId: 'cred', key: {} };
-      mockAuth.login.mockResolvedValue({ token: 'login-token', accountId: 'account-1', slotKey, keys, state: 'unlocked' });
+      mockAuth.login.mockResolvedValue({
+        token: 'login-token',
+        accountId: 'account-1',
+        slotKey,
+        keys,
+        state: 'unlocked',
+      });
       const client = createWalletClient();
 
       await expect(client.login()).resolves.toEqual({
