@@ -37,8 +37,7 @@ export const PASSKEY_PASSWORD_REMEMBER =
 export const PASSKEY_PASSWORD_DEVICE_UNTIL = 'Unlocked on this device until {{date}}.';
 export const PASSKEY_PASSWORD_DEVICE_FORGET = 'Ask for the password on this device';
 export const PASSKEY_PASSWORD_DEVICE_FORGOTTEN = 'This device now asks for the password at the next sign-in.';
-export const PASSKEY_PASSWORD_SET_ELSEWHERE =
-  'Another device has just set the password of this wallet. Enter that password to open it.';
+export const PASSKEY_PASSWORD_ALREADY_SET = 'The password of this wallet is already set. Enter it to open the wallet.';
 
 export type PasskeyPasswordMode = 'set' | 'unlock' | 'change';
 
