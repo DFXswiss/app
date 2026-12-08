@@ -1,0 +1,121 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import PasskeyFiatBalances, {
+  FIAT_BALANCES_DISABLED,
+  fiatOrderPath,
+  loadFiatBalances,
+  type FiatBalances,
+} from '../components/home/wallet/passkey-fiat-balances';
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string) => text,
+    locale: 'en-US',
+  }),
+}));
+
+function balances(state: FiatBalances['state'] = 'ok'): FiatBalances {
+  return {
+    state,
+    syncedAt: '2026-12-08T08:00:00.000Z',
+    balances: [
+      { currency: 'EUR', available: '1234.50', reserved: '100.00', pending: '20.25', total: '1334.50', state },
+      { currency: 'CHF', available: '0.00', reserved: '0.00', pending: '0.00', total: '0.00', state },
+    ],
+  };
+}
+
+describe('PasskeyFiatBalances', () => {
+  it('shows each currency with its available, reserved and pending amount, as wallet-api sends them', () => {
+    render(<PasskeyFiatBalances balances={balances()} onAction={jest.fn()} />);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Cash balances' })).toBeVisible();
+    const eur = screen.getByRole('listitem', { name: 'EUR' });
+    expect(within(eur).getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 1,234.50');
+    expect(within(eur).getByText('Reserved').nextSibling).toHaveTextContent('€ 100.00');
+    expect(within(eur).getByText('Pending').nextSibling).toHaveTextContent('€ 20.25');
+    expect(within(eur).getByText('Available').nextSibling).toHaveTextContent('€ 1,234.50');
+    const chf = screen.getByRole('listitem', { name: 'CHF' });
+    expect(within(chf).getByTestId('passkey-fiat-available-CHF')).toHaveTextContent('CHF 0.00');
+    expect(screen.queryByTestId('passkey-fiat-state')).not.toBeInTheDocument();
+  });
+
+  it('hands each action with its currency to the desk', () => {
+    const onAction = jest.fn();
+    render(<PasskeyFiatBalances balances={balances()} onAction={onAction} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deposit EUR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Buy EUR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sell CHF' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pay out CHF' }));
+
+    expect(onAction.mock.calls).toEqual([
+      ['deposit', 'EUR'],
+      ['buy', 'EUR'],
+      ['sell', 'CHF'],
+      ['payout', 'CHF'],
+    ]);
+  });
+
+  it('disables the actions while the desk is busy', () => {
+    render(<PasskeyFiatBalances balances={balances()} busy onAction={jest.fn()} />);
+
+    for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled();
+  });
+
+  it.each([
+    ['stale', 'These balances may not be up to date.'],
+    ['notLinked', 'Your DFX account is linked when you use one of the actions below.'],
+    ['notSynced', 'Your balances are being loaded.'],
+  ] as const)('explains the state %s', (state, text) => {
+    render(<PasskeyFiatBalances balances={balances(state)} onAction={jest.fn()} />);
+
+    expect(screen.getByTestId('passkey-fiat-state')).toHaveTextContent(text);
+  });
+
+  it('shows a loading line before wallet-api answers', () => {
+    render(<PasskeyFiatBalances balances={undefined} onAction={jest.fn()} />);
+
+    expect(screen.getByText('Loading balances…')).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('shows an alert when wallet-api did not answer with balances', () => {
+    render(<PasskeyFiatBalances balances="failed" onAction={jest.fn()} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Balances are not available right now.');
+  });
+
+  it('renders nothing while wallet-api has the balances switched off', () => {
+    const view = render(<PasskeyFiatBalances balances="off" onAction={jest.fn()} />);
+
+    expect(view.container).toBeEmptyDOMElement();
+  });
+});
+
+describe('loadFiatBalances', () => {
+  it('returns the answer of wallet-api', async () => {
+    const answer = balances();
+
+    await expect(loadFiatBalances({ getFiatBalances: () => Promise.resolve(answer) })).resolves.toBe(answer);
+  });
+
+  it('reads the switched-off code as off', async () => {
+    const off = Object.assign(new Error('Not Found'), { statusCode: 404, code: FIAT_BALANCES_DISABLED });
+
+    await expect(loadFiatBalances({ getFiatBalances: () => Promise.reject(off) })).resolves.toBe('off');
+  });
+
+  it.each([
+    ['another code', Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' })],
+    ['no code', new Error('offline')],
+    ['undefined', undefined],
+  ])('passes on a failure with %s', async (_name, failure) => {
+    await expect(loadFiatBalances({ getFiatBalances: () => Promise.reject(failure) })).rejects.toBe(failure);
+  });
+});
+
+describe('fiatOrderPath', () => {
+  it('names the action and the currency of the order page', () => {
+    expect(fiatOrderPath('payout', 'CHF')).toBe('/fiat-balance?action=payout&currency=CHF');
+  });
+});

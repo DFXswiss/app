@@ -3,6 +3,7 @@ import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
@@ -26,6 +27,7 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
+import PasskeyFiatBalances, { fiatOrderPath, loadFiatBalances, type ShownFiatBalances } from './passkey-fiat-balances';
 import { passkeyMessage, walletEnvForHost } from './passkey-host';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import { fiatKey, formatWalletAmount, readWalletCurrency, storeWalletCurrency, type WalletCurrency } from './passkey-price';
@@ -89,7 +91,7 @@ const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
 // Old /wallet/buy and /wallet/sell addresses sign in the same way, then replace themselves.
 const HANDOFF_TARGET: Partial<Record<WalletPage, '/buy' | '/sell'>> = { buy: '/buy', sell: '/sell' };
 
-type DfxPath = '/buy' | '/sell';
+type DfxPath = '/buy' | '/sell' | ReturnType<typeof fiatOrderPath>;
 type DfxMode = 'push' | 'replace';
 
 const TOAST_DURATION_MS = 4000;
@@ -229,6 +231,7 @@ export default function PasskeyDesk({
   const [words, setWords] = useState<string[]>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   const [account, setAccount] = useState<BitcoinAccount>();
+  const [fiat, setFiat] = useState<ShownFiatBalances>();
   const busyRef = useRef(false);
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet>();
@@ -387,6 +390,19 @@ export default function PasskeyDesk({
     setChartSource({ blockchain, addresses: found.addresses, session });
   }
 
+  // EUR and CHF balances from wallet-api, only while the fiat balance switch is on. A failure stays in this section
+  // and does not touch the Bitcoin balance or the chart.
+  async function loadFiat(session: OpenPasskey): Promise<void> {
+    if (!FeatureFlags.fiatBalances) return;
+    setFiat(undefined);
+    try {
+      const loaded = await loadFiatBalances(walletApiRef.current);
+      if (isLive(session)) setFiat(loaded);
+    } catch {
+      if (isLive(session)) setFiat('failed');
+    }
+  }
+
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
   // Only for the session that is still open; a later one shows its own state.
   function markChartFailed(session: OpenPasskey): boolean {
@@ -403,6 +419,7 @@ export default function PasskeyDesk({
     cachedSource.current = undefined;
     setChartSource(undefined);
     setChart(undefined);
+    void loadFiat(session);
     try {
       await loadWallet(session);
     } catch (caught) {
@@ -455,6 +472,7 @@ export default function PasskeyDesk({
     setAccount(undefined);
     setChartSource(undefined);
     setChart(undefined);
+    void loadFiat(session);
     loadWallet(session).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
     });
@@ -867,6 +885,13 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
+      {FeatureFlags.fiatBalances && (
+        <PasskeyFiatBalances
+          balances={fiat}
+          busy={busy || submissionPending}
+          onAction={(action, currency) => startDfx(fiatOrderPath(action, currency), 'push')}
+        />
+      )}
       {expanded && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>

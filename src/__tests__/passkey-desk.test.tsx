@@ -4,6 +4,7 @@ const mockGetAccount = jest.fn();
 const mockGetFees = jest.fn();
 const mockGetBalanceHistory = jest.fn();
 const mockGetPriceHistory = jest.fn();
+const mockGetFiatBalances = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
@@ -145,7 +146,9 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
+import { FeatureFlags } from '../config/feature-flags';
 
+const SHIPPED_FIAT_BALANCES = FeatureFlags.fiatBalances;
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
@@ -339,7 +342,12 @@ describe('PasskeyDesk', () => {
       getBitcoinFees: mockGetFees,
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+      getFiatBalances: () => mockGetFiatBalances(),
     }));
+    // wallet-api has the fiat balances switched off unless a case says otherwise, so the section stays away.
+    mockGetFiatBalances.mockReset();
+    mockGetFiatBalances.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 'FIAT_BALANCES_DISABLED' }));
+    FeatureFlags.fiatBalances = SHIPPED_FIAT_BALANCES;
     mockGetBalanceHistory.mockReset();
     mockGetBalanceHistory.mockImplementation(balanceHistory);
     mockGetPriceHistory.mockReset();
@@ -2771,5 +2779,96 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(keys.wipe).toHaveBeenCalledTimes(1));
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  describe('fiat balances', () => {
+    const fiat = {
+      state: 'ok',
+      balances: [
+        { currency: 'EUR', available: '50.00', reserved: '10.00', pending: '0.00', total: '60.00', state: 'ok' },
+        { currency: 'CHF', available: '0.00', reserved: '0.00', pending: '5.00', total: '0.00', state: 'ok' },
+      ],
+    };
+
+    it('shows the EUR and CHF balances of wallet-api while the switch is on', async () => {
+      FeatureFlags.fiatBalances = true;
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      open();
+      await renderDesk();
+
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+      expect(within(section).getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00');
+      expect(within(section).getByTestId('passkey-fiat-available-CHF')).toHaveTextContent('CHF 0.00');
+    });
+
+    it('signs in to DFX with the passkey and then opens the order page of the action', async () => {
+      FeatureFlags.fiatBalances = true;
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      const session = open();
+      await renderDesk();
+
+      await click('Pay out EUR');
+
+      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockNavigate).toHaveBeenCalledWith('/fiat-balance?action=payout&currency=EUR');
+      expect(routerLocation.pathname).toBe('/fiat-balance');
+      expect(routerLocation.search).toBe('?action=payout&currency=EUR');
+    });
+
+    it('shows a failed load in the section only and loads again on Reload data', async () => {
+      FeatureFlags.fiatBalances = true;
+      mockGetFiatBalances.mockRejectedValueOnce(new Error('wallet-api offline'));
+      open();
+      await renderDesk();
+
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+      expect(within(section).getByRole('alert')).toHaveTextContent('Balances are not available right now.');
+      expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
+
+      mockGetFiatBalances.mockResolvedValueOnce(fiat);
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+    });
+
+    it('hides the section while wallet-api has the balances switched off', async () => {
+      FeatureFlags.fiatBalances = true;
+      open();
+      await renderDesk();
+
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+    });
+
+    it('drops an answer that arrives after the desk is gone', async () => {
+      FeatureFlags.fiatBalances = true;
+      let answer: (value: unknown) => void = () => undefined;
+      let fail: (reason: unknown) => void = () => undefined;
+      mockGetFiatBalances
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+      open();
+      const first = await renderDesk();
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+      first.unmount();
+      await act(async () => answer(fiat));
+
+      const second = await renderDesk();
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+      second.unmount();
+      await act(async () => fail(new Error('late')));
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+    });
+
+    it('neither asks wallet-api nor shows the section while the switch is off', async () => {
+      FeatureFlags.fiatBalances = false;
+      open();
+      await renderDesk();
+
+      expect(mockGetFiatBalances).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Loading balances…')).not.toBeInTheDocument();
+    });
   });
 });

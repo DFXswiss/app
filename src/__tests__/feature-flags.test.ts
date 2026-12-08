@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true };
+    const config = { serviceNotice: true, fiatBalances: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false };
+    const config = { serviceNotice: false, fiatBalances: false };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false });
+    expect(flags).toEqual({ serviceNotice: false, fiatBalances: false });
     expect(flags).not.toBe(config);
   });
 
@@ -134,8 +134,13 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
+      'a missing fiat balance switch',
+      { serviceNotice: true },
+      'Feature configuration of test does not set fiatBalances to true or false',
+    ],
+    [
       'an unknown switch',
-      { serviceNotice: true, passkey: true },
+      { serviceNotice: true, fiatBalances: false, passkey: true },
       'Feature configuration of test has the unknown switch passkey',
     ],
     ['null', null, 'Feature configuration of test is not an object'],

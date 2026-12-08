@@ -1,0 +1,156 @@
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { formatMoney } from './passkey-price';
+
+// EUR and CHF balances of the linked DFX account, as wallet-api answers GET /v1/wallet/fiat from its own database
+// (the DFX API order routes place the orders behind them; nothing here reads a balance from the DFX API). Amounts
+// arrive as decimal strings with two places and are only formatted here; available, reserved and pending stay apart,
+// as wallet-api sends them.
+
+export type FiatBalanceCurrency = 'EUR' | 'CHF';
+
+// ok: synced; stale: the last sync is older than its limit; notLinked: no DFX account is linked yet; notSynced: the
+// account is linked and the first sync has not finished.
+export type FiatBalanceState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
+
+export interface FiatBalance {
+  currency: FiatBalanceCurrency;
+  available: string;
+  reserved: string;
+  pending: string;
+  total: string;
+  state: FiatBalanceState;
+  syncedAt?: string;
+}
+
+export interface FiatBalances {
+  state: FiatBalanceState;
+  syncedAt?: string;
+  balances: FiatBalance[];
+}
+
+export type FiatAction = 'deposit' | 'buy' | 'sell' | 'payout';
+
+export const FIAT_ACTIONS: FiatAction[] = ['deposit', 'buy', 'sell', 'payout'];
+
+const ACTION_LABELS: Record<FiatAction, string> = {
+  deposit: 'Deposit',
+  buy: 'Buy',
+  sell: 'Sell',
+  payout: 'Pay out',
+};
+
+const STATE_NOTES: Record<Exclude<FiatBalanceState, 'ok'>, string> = {
+  stale: 'These balances may not be up to date.',
+  notLinked: 'Your DFX account is linked when you use one of the actions below.',
+  notSynced: 'Your balances are being loaded.',
+};
+
+// wallet-api answers 404 with this code while its own fiatBalances switch is off; the section then shows nothing.
+export const FIAT_BALANCES_DISABLED = 'FIAT_BALANCES_DISABLED';
+
+// undefined: still loading; 'failed': wallet-api did not answer with balances; 'off': wallet-api has them switched off.
+export type ShownFiatBalances = FiatBalances | 'failed' | 'off' | undefined;
+
+export interface FiatBalanceReader {
+  getFiatBalances: () => Promise<FiatBalances>;
+}
+
+export async function loadFiatBalances(api: FiatBalanceReader): Promise<FiatBalances | 'off'> {
+  try {
+    return await api.getFiatBalances();
+  } catch (caught) {
+    if ((caught as { code?: unknown } | undefined)?.code === FIAT_BALANCES_DISABLED) return 'off';
+    throw caught;
+  }
+}
+
+// The DFX order page of one action for one currency (fiat-balance.screen.tsx). The wallet opens it after the DFX login,
+// like the buy and sell pages.
+export function fiatOrderPath(action: FiatAction, currency: FiatBalanceCurrency): `/fiat-balance?${string}` {
+  return `/fiat-balance?action=${action}&currency=${currency}`;
+}
+
+interface PasskeyFiatBalancesProps {
+  balances: ShownFiatBalances;
+  busy?: boolean;
+  onAction: (action: FiatAction, currency: FiatBalanceCurrency) => void;
+}
+
+export default function PasskeyFiatBalances({
+  balances,
+  busy,
+  onAction,
+}: PasskeyFiatBalancesProps): JSX.Element | null {
+  const { translate, locale } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+
+  if (balances === 'off') return null;
+
+  function body(balances: Exclude<ShownFiatBalances, 'off'>): JSX.Element {
+    if (balances === undefined) {
+      return <p className="px-4 py-3 text-dfxGray-800">{t('Loading balances…')}</p>;
+    }
+    if (balances === 'failed') {
+      return (
+        <p role="alert" className="px-4 py-3 text-dfxRed-150">
+          {t('Balances are not available right now.')}
+        </p>
+      );
+    }
+    return (
+      <>
+        {balances.state !== 'ok' && (
+          <p data-testid="passkey-fiat-state" className="px-4 pt-3 text-sm text-dfxGray-800">
+            {t(STATE_NOTES[balances.state])}
+          </p>
+        )}
+        <ul>
+          {balances.balances.map((balance) => (
+            <li
+              key={balance.currency}
+              aria-label={balance.currency}
+              className="border-b border-dfxGray-400 px-4 py-3 last:border-b-0"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <b className="font-semibold">{balance.currency}</b>
+                <span className="text-[20px] font-bold" data-testid={`passkey-fiat-available-${balance.currency}`}>
+                  {formatMoney(Number(balance.available), balance.currency, locale)}
+                </span>
+              </div>
+              <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-2 text-sm leading-[1.43] text-dfxBlue-400">
+                <dt>{t('Available')}</dt>
+                <dd className="text-right">{formatMoney(Number(balance.available), balance.currency, locale)}</dd>
+                <dt>{t('Reserved')}</dt>
+                <dd className="text-right">{formatMoney(Number(balance.reserved), balance.currency, locale)}</dd>
+                <dt>{t('Pending')}</dt>
+                <dd className="text-right">{formatMoney(Number(balance.pending), balance.currency, locale)}</dd>
+              </dl>
+              <div className="mt-3 grid grid-cols-4 gap-2">
+                {FIAT_ACTIONS.map((action) => (
+                  <button
+                    key={action}
+                    disabled={busy}
+                    aria-label={`${t(ACTION_LABELS[action])} ${balance.currency}`}
+                    className="min-h-[44px] rounded-[12px] bg-white px-1 text-sm font-medium text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:text-dfxGray-700"
+                    onClick={() => onAction(action, balance.currency)}
+                  >
+                    {t(ACTION_LABELS[action])}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+
+  return (
+    <section aria-labelledby="passkey-fiat-title" className="mt-6">
+      <h2 id="passkey-fiat-title" className="mb-2 text-[20px] font-bold leading-[1.3]">
+        {t('Cash balances')}
+      </h2>
+      <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">{body(balances)}</div>
+    </section>
+  );
+}
