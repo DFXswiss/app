@@ -85,8 +85,48 @@ jobs:
       - name: Run linter
         run: npm run lint
 
+      # Every catalog carries the same texts with the same placeholders. Runs on every pull
+      # request: a text added in one language only is a mistake whichever file triggers it.
+      - name: Check translation catalogs
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
+          node scripts/checks/translation-catalogs.mjs
+
+      # The visual gate (visual.yml) compares in one pinned Playwright image, and every passkey wallet
+      # state of e2e/visual/passkey-catalog.json has its committed baseline. See CONTRIBUTING.md,
+      # "Visual regression tests (Playwright)".
+      - name: Check the visual baselines setup
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/visual-image.mjs' --test-coverage-include='scripts/checks/passkey-visual-catalog.mjs' --test-coverage-include='scripts/visual/commit-baselines.mjs' --test-coverage-include='scripts/visual/gate.cjs' --test-coverage-include='scripts/visual/external-images.cjs' --test-coverage-include='scripts/visual/keep-matching.cjs' scripts/checks/visual-image.test.mjs scripts/checks/passkey-visual-catalog.test.mjs scripts/visual/commit-baselines.test.mjs scripts/visual/gate.node-test.cjs scripts/visual/external-images.node-test.cjs scripts/visual/keep-matching.node-test.cjs
+          node scripts/checks/visual-image.mjs
+          node scripts/checks/passkey-visual-catalog.mjs
+
+      - name: Test the PRD deploy by hand
+        run: bash scripts/deploy-prd-by-hand.test.sh
+
+      # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
+      # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
+      # pull request that only adds a spec under e2e/.
+      - name: Check handbook metadata
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs
+          node scripts/handbook/metadata-check.js
+
       - name: Check Markdown formatting
         run: npm run format:md:check
+
+      # The ownership half of the route-coverage gate (e2e-stack/specs/route-coverage.spec.ts):
+      # every route in src/App.tsx is claimed by exactly one entry in e2e-stack/specs/registry/
+      # and every claim names an existing suite. It needs no stack and no browser, so it runs on
+      # every pull request; a full-stack run adds the check that each claimed route was opened.
+      - name: Check route ownership
+        working-directory: e2e-stack
+        env:
+          # Ownership only: with E2E_FULL_RUN=1 the gate would also require a navigation log.
+          E2E_FULL_RUN: ''
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright test --project=coverage-gate --no-deps --reporter=list
 
   build:
     name: Build and test

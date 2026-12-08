@@ -2,6 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import {
   ADDRESS_GAP,
   MAX_ADDRESSES,
+  bitcoinAddressHint,
   bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
@@ -18,6 +19,7 @@ import {
   receiveAddresses,
   satsFromBtc,
   sendAddresses,
+  shortMiddle,
   walletTxPath,
 } from '../components/home/wallet/passkey-bitcoin';
 
@@ -201,5 +203,18 @@ describe('passkey bitcoin helpers', () => {
       'en-US',
     );
     expect(items.map((item) => item.fiatValue)).toEqual(['', '']);
+  });
+
+  it('names the address hint for each network', () => {
+    expect(bitcoinAddressHint('mainnet')).toBe('Starts with bc1, 1 or 3.');
+    expect(bitcoinAddressHint('testnet4')).toBe('Starts with tb1, m, n or 2.');
+    expect(bitcoinAddressHint('regtest')).toBe('Starts with bcrt1.');
+  });
+
+  it('shortens a long value in the middle and keeps a short one whole', () => {
+    expect(shortMiddle('a'.repeat(20))).toBe('a'.repeat(20));
+    expect(shortMiddle('a'.repeat(21))).toBe(`${'a'.repeat(10)}…${'a'.repeat(8)}`);
+    expect(shortMiddle('abcdef', 2, 2)).toBe('abcdef');
+    expect(shortMiddle('abcdefg', 2, 2)).toBe('ab…fg');
   });
 });

@@ -11,6 +11,7 @@ import {
   COMPANION_PATH,
   PairingError,
   STATUS_CONTEXT,
+  appCompanionNamesItself,
   attestationStateForRun,
   buildPairDescription,
   buildRunningDescription,
@@ -34,6 +35,7 @@ const PULL_FILES_LIMIT = 3000;
 const RERUN_POLL_INTERVAL_MS = 30_000;
 const RERUN_POLL_TIMEOUT_MS = 60 * 60_000;
 const STALE_PENDING_MS = 140 * 60_000;
+const APP_SELF_REASON = `${COMPANION_PATH} of the open app pull request does not name it as app_pull_request`;
 
 function repositoryLabel(repo) {
   return repo === APP_REPO ? 'app' : 'backend';
@@ -660,6 +662,11 @@ export async function inspectPair({ client, startRepo, startPr }) {
   });
   if (!result.mutual) {
     return invalidateResult(result, 'companion files do not point at each other');
+  }
+  // Checked once the pair is mutual, so the invalid result covers both open
+  // heads and the backend side is re-pended and rerun as well.
+  if (result.app_pull.state === 'open' && !appCompanionNamesItself(appCompanion, result.app_pr)) {
+    return invalidateResult(result, APP_SELF_REASON);
   }
   if (result.app_pull.base?.ref !== 'develop') {
     return invalidateResult(result, `${APP_REPO}#${result.app_pr} base is ${result.app_pull.base?.ref || 'unknown'}`);

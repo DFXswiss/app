@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 const MASTER_ID = 322301;
 const OTHER_ID = 322302;
@@ -67,6 +67,7 @@ function jwt(): string {
     account: STAFF_ID,
     user: 1,
     role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -181,7 +182,6 @@ test.describe('Compliance account merge form', () => {
     await sectionHeading.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(page).toHaveScreenshot('compliance-account-merge-01-preview.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
     expect(unexpectedRequests).toEqual([]);
 
@@ -198,7 +198,6 @@ test.describe('Compliance account merge form', () => {
     await sectionHeading.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(page).toHaveScreenshot('compliance-account-merge-02-name-mismatch.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
     expect(unexpectedRequests).toEqual([]);
   });

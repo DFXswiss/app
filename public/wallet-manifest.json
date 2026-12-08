@@ -1,0 +1,21 @@
+{
+  "id": "/wallet",
+  "short_name": "DFX Wallet",
+  "name": "DFX Wallet",
+  "icons": [
+    {
+      "src": "favicon.ico",
+      "sizes": "256x256",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "logo.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ],
+  "start_url": "/wallet",
+  "display": "standalone",
+  "theme_color": "#000000",
+  "background_color": "#072440"
+}

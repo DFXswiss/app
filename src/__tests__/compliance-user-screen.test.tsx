@@ -83,6 +83,7 @@ jest.mock('src/components/compliance/file-preview-panel', () => ({
   FilePreviewPanel: ({ preview, onClose, onDownload }: any) => (
     <div data-testid="file-preview-panel">
       <span>{preview?.name ?? 'no preview'}</span>
+      <span data-testid="preview-source">{preview ? `${preview.url ?? 'no url'}|${preview.contentType}` : ''}</span>
       <button type="button" onClick={onClose}>
         close preview
       </button>
@@ -165,6 +166,11 @@ jest.mock('src/util/utils', () => ({ saveBufferedFile: (...args: unknown[]) => m
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComplianceUserData } from 'src/hooks/compliance.hook';
 import ComplianceUserScreen from 'src/screens/compliance-user.screen';
+
+const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
+const SVG_WITH_SCRIPT = Array.from(
+  Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>'),
+);
 
 function dossier(overrides: Record<string, unknown> = {}): ComplianceUserData {
   return {
@@ -416,7 +422,7 @@ describe('ComplianceUserScreen', () => {
   it('resets the preview, active tab, file error and expanded rows when the route id changes', async () => {
     mockGetKycFile
       .mockResolvedValueOnce({
-        content: { type: 'Buffer', data: [1] },
+        content: { type: 'Buffer', data: JPEG },
         contentType: 'image/jpeg',
       })
       .mockRejectedValueOnce(new Error('Preview failed'));
@@ -442,7 +448,7 @@ describe('ComplianceUserScreen', () => {
 
   it('keeps the preview, active tab and expanded rows during a same-id reload', async () => {
     mockGetKycFile.mockResolvedValue({
-      content: { type: 'Buffer', data: [1] },
+      content: { type: 'Buffer', data: JPEG },
       contentType: 'image/jpeg',
     });
     await renderDossier();
@@ -598,7 +604,7 @@ describe('ComplianceUserScreen', () => {
   });
 
   it('opens, downloads, closes and revokes a valid file preview', async () => {
-    const viewContent = { type: 'Buffer', data: [1, 2, 3] };
+    const viewContent = { type: 'Buffer', data: JPEG };
     const downloadContent = { type: 'Buffer', data: [4, 5, 6] };
     mockGetKycFile
       .mockResolvedValueOnce({ content: viewContent, contentType: 'image/jpeg' })
@@ -618,7 +624,7 @@ describe('ComplianceUserScreen', () => {
 
   it('closes a displayed file preview', async () => {
     mockGetKycFile.mockResolvedValue({
-      content: { type: 'Buffer', data: [1] },
+      content: { type: 'Buffer', data: JPEG },
       contentType: 'image/jpeg',
     });
     await renderDossier();
@@ -669,7 +675,7 @@ describe('ComplianceUserScreen', () => {
   it('clears a file error after the next successful preview', async () => {
     mockGetKycFile
       .mockRejectedValueOnce(new Error('Preview failed'))
-      .mockResolvedValueOnce({ content: { type: 'Buffer', data: [1] }, contentType: 'image/jpeg' });
+      .mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG }, contentType: 'image/jpeg' });
     await renderDossier();
 
     fireEvent.click(screen.getByRole('button', { name: 'open file' }));
@@ -679,6 +685,56 @@ describe('ComplianceUserScreen', () => {
     await waitFor(() => expect(screen.getByText('selfie.jpg')).toBeInTheDocument());
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(screen.getByTestId('user-data-panel')).toBeInTheDocument();
+  });
+
+  describe('SEC-073: customer file content decides the preview, not the declared type', () => {
+    // Compared by type: a failing diff of jsdom Blob objects crashes Jest's matcher output
+    function createdBlobTypes(): string[] {
+      return mockCreateObjectURL.mock.calls.map(([blob]) => (blob as Blob).type);
+    }
+
+    it.each(['image/svg+xml', 'image/png', 'text/html', ''])(
+      'creates no blob URL for an SVG with script declared as "%s"',
+      async (contentType) => {
+        mockGetKycFile.mockResolvedValueOnce({ content: { type: 'Buffer', data: SVG_WITH_SCRIPT }, contentType });
+        await renderDossier();
+
+        fireEvent.click(screen.getByRole('button', { name: 'open file' }));
+
+        await waitFor(() =>
+          expect(screen.getByTestId('preview-source')).toHaveTextContent('no url|application/octet-stream'),
+        );
+        expect(createdBlobTypes()).toEqual([]);
+      },
+    );
+
+    it('downloads an SVG through a second API fetch instead of showing it', async () => {
+      const downloadContent = { type: 'Buffer', data: SVG_WITH_SCRIPT };
+      mockGetKycFile
+        .mockResolvedValueOnce({ content: { type: 'Buffer', data: SVG_WITH_SCRIPT }, contentType: 'image/svg+xml' })
+        .mockResolvedValueOnce({ content: downloadContent, contentType: 'image/svg+xml' });
+      const { unmount } = await renderDossier();
+
+      fireEvent.click(screen.getByRole('button', { name: 'open file' }));
+      await waitFor(() => expect(screen.getByTestId('preview-source')).toHaveTextContent('no url'));
+      fireEvent.click(screen.getByRole('button', { name: 'download preview' }));
+
+      await waitFor(() =>
+        expect(mockSaveBufferedFile).toHaveBeenCalledWith(downloadContent, 'image/svg+xml', 'selfie.jpg'),
+      );
+      unmount();
+      expect(mockRevokeObjectURL).not.toHaveBeenCalled();
+    });
+
+    it('shows a real JPEG with its sniffed type even when the declared type is SVG', async () => {
+      mockGetKycFile.mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG }, contentType: 'image/svg+xml' });
+      await renderDossier();
+
+      fireEvent.click(screen.getByRole('button', { name: 'open file' }));
+
+      await waitFor(() => expect(screen.getByTestId('preview-source')).toHaveTextContent('blob:preview|image/jpeg'));
+      expect(createdBlobTypes()).toEqual(['image/jpeg']);
+    });
   });
 
   it('does not download when no preview uid exists', async () => {
@@ -696,7 +752,7 @@ describe('ComplianceUserScreen', () => {
     [{ type: 'Buffer', data: 'not-an-array' }, 'wrong data shape'],
   ])('rejects an invalid download: %s', async (downloadContent) => {
     mockGetKycFile
-      .mockResolvedValueOnce({ content: { type: 'Buffer', data: [1] }, contentType: 'image/jpeg' })
+      .mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG }, contentType: 'image/jpeg' })
       .mockResolvedValueOnce({ content: downloadContent, contentType: 'image/jpeg' });
     await renderDossier();
 
@@ -717,7 +773,7 @@ describe('ComplianceUserScreen', () => {
     { failure: 'failure', expectedMessage: 'Error downloading file' },
   ])('handles a thrown download error', async ({ failure, expectedMessage }) => {
     mockGetKycFile
-      .mockResolvedValueOnce({ content: { type: 'Buffer', data: [1] }, contentType: 'image/jpeg' })
+      .mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG }, contentType: 'image/jpeg' })
       .mockRejectedValueOnce(failure);
     await renderDossier();
 
@@ -734,7 +790,7 @@ describe('ComplianceUserScreen', () => {
   it('clears a file error after the next successful download', async () => {
     const downloadContent = { type: 'Buffer', data: [2] };
     mockGetKycFile
-      .mockResolvedValueOnce({ content: { type: 'Buffer', data: [1] }, contentType: 'image/jpeg' })
+      .mockResolvedValueOnce({ content: { type: 'Buffer', data: JPEG }, contentType: 'image/jpeg' })
       .mockRejectedValueOnce(new Error('Download failed'))
       .mockResolvedValueOnce({ content: downloadContent, contentType: 'image/jpeg' });
     await renderDossier();
@@ -752,7 +808,7 @@ describe('ComplianceUserScreen', () => {
 
   describe('stale file requests', () => {
     const fileResponse = (byte: number, contentType = 'image/png') => ({
-      content: { type: 'Buffer' as const, data: [byte] },
+      content: { type: 'Buffer' as const, data: [...JPEG, byte] },
       contentType,
     });
 

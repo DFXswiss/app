@@ -2,7 +2,7 @@ import BigNumber from 'bignumber.js';
 import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import type { PreparedBitcoinSend } from './wallet-client';
 
-// Highest share of the paid amount a payment without a review screen (sell, swap) may spend as fee.
+// Highest share of the paid amount a payment without a review screen (a DFX sell) may spend as fee.
 export const MAX_FEE_SHARE = 0.1;
 export const FEE_RATE_TOO_HIGH = 'The network fee rate of this payment is above the current fast rate.';
 export const FEE_TOO_HIGH = 'The network fee of this payment is too high for its amount.';
@@ -166,10 +166,10 @@ export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest):
   };
 }
 
-// Sell and swap sign without the desk's review screen, so the PSBT must stay inside what wallet-api
+// A sell signs without the desk's review screen, so the PSBT must stay inside what wallet-api
 // itself quotes. Both limits are taken from the PSBT, not from the prepare response: its fee may not
 // exceed `fast` × transactionVsize() with 72-byte signatures, and it may not exceed MAX_FEE_SHARE of
-// the amount. The 72-byte vsize is the one wallet-api prices on (sell and swap prepare at `normal`,
+// the amount. The 72-byte vsize is the one wallet-api prices on (a sell prepares at `normal`,
 // often equal to `fast` on mainnet), so a fee wallet-api quotes at a rate up to `fast` passes. The cap
 // is on that upper bound, so the rate the signed transaction really pays can be above `fast`: every
 // byte a signature comes out shorter than 72 makes the transaction 0.25 vB smaller, per input. A

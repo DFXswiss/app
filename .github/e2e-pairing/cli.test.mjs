@@ -55,7 +55,15 @@ function backendPull(number = 34, options = {}) {
   return pull({ number, sha: BACKEND_SHA, ...options });
 }
 
-function companion(repository, pullRequest) {
+// The app file names its own pull request; the backend file has two keys.
+function companion(repository, pullRequest, appPr = 12) {
+  if (repository === BACKEND_REPO) {
+    return JSON.stringify({ repository, pull_request: pullRequest, app_pull_request: appPr });
+  }
+  return JSON.stringify({ repository, pull_request: pullRequest });
+}
+
+function twoKeyCompanion(repository, pullRequest) {
   return JSON.stringify({ repository, pull_request: pullRequest });
 }
 
@@ -303,6 +311,43 @@ test('inspectPair marks an open start whose companion file is inactive', async (
   assert.equal(closedResult.start_companion_inactive, false);
 });
 
+test('inspectPair requires an open app file to name its own pull request', async () => {
+  const { GitHubClient } = await import('./github.mjs');
+  const inspect = async (routes, startRepo, startPr) => {
+    const fake = new FakeGitHub({ ...validPairRoutes(), ...routes });
+    return inspectPair({ client: new GitHubClient({ token: 't', fetchImpl: fake.fetch.bind(fake) }), startRepo, startPr });
+  };
+  const appFile = `GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${APP_SHA}`;
+  for (const text of [twoKeyCompanion(BACKEND_REPO, 34), companion(BACKEND_REPO, 34, 13)]) {
+    const fromApp = await inspect({ [appFile]: content(text) }, APP_REPO, 12);
+    assert.equal(fromApp.valid, false);
+    assert.equal(fromApp.paired, true);
+    assert.equal(fromApp.backend_pr, 34);
+    assert.equal(fromApp.mutual, true);
+    assert.match(fromApp.reason, /does not name it as app_pull_request/);
+
+    const fromBackend = await inspect({ [appFile]: content(text) }, BACKEND_REPO, 34);
+    assert.equal(fromBackend.valid, false);
+    assert.equal(fromBackend.app_pr, 12);
+    assert.match(fromBackend.reason, /does not name it as app_pull_request/);
+  }
+
+  // A merged app side is read at its merge commit; a two-key file merged
+  // before the rule stays valid there.
+  const merged = appPull(12, { state: 'closed', merged: true });
+  const mergedFile = `GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${MERGE_SHA}`;
+  for (const startRepo of [APP_REPO, BACKEND_REPO]) {
+    const fake = new FakeGitHub({ ...validPairRoutes({ app: merged }), [mergedFile]: content(twoKeyCompanion(BACKEND_REPO, 34)) });
+    const result = await inspectPair({
+      client: new GitHubClient({ token: 't', fetchImpl: fake.fetch.bind(fake) }),
+      startRepo,
+      startPr: startRepo === APP_REPO ? 12 : 34,
+    });
+    assert.equal(result.mutual, true, startRepo);
+    assert.doesNotMatch(result.reason, /app_pull_request/, startRepo);
+  }
+});
+
 test('inspectPair rejects bad inputs and non-object pull responses', async () => {
   const { GitHubClient } = await import('./github.mjs');
   const fake = new FakeGitHub({ 'GET /repos/DFXswiss/app/pulls/12': [] });
@@ -447,6 +492,27 @@ test('truncation propagates from companion checks and previous-companion invalid
     true,
   );
   assert.match(previousErrors[0], /truncated/);
+});
+
+test('an app push that drops app_pull_request re-pends and reruns the backend head too', async () => {
+  const fake = new FakeGitHub({
+    ...openPairWithLocalRuns(),
+    ...appStatuses(APP_SHA, [status({ description: pairDescription() })]),
+    ...backendStatuses(BACKEND_SHA, [status({ description: pairDescription() })]),
+    [`GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${APP_SHA}`]: content(twoKeyCompanion(BACKEND_REPO, 34)),
+    [`GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${PREVIOUS_SHA}`]: content(companion(BACKEND_REPO, 34)),
+    [`POST /repos/DFXswiss/app/statuses/${APP_SHA}`]: { id: 1 },
+    [`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`]: { id: 2 },
+  });
+  const { deps: injected } = deps(fake);
+  assert.equal(
+    await main(['invalidate'], { ...injected, env: { ...injected.env, START_REPO: APP_REPO, START_PR: '12', PREVIOUS_SHA, RUN_URL } }),
+    0,
+  );
+  const posted = fake.statusPosts().map((post) => post.key);
+  assert.ok(posted.includes(`POST /repos/DFXswiss/app/statuses/${APP_SHA}`), posted.join('\n'));
+  assert.ok(posted.includes(`POST /repos/DFXswiss/backend/statuses/${BACKEND_SHA}`), posted.join('\n'));
+  assert.ok(fake.reruns().some((call) => call.key === 'POST /repos/DFXswiss/backend/actions/jobs/201/rerun'));
 });
 
 test('a truncated companion file list is an invalid pair', async () => {
@@ -5216,7 +5282,7 @@ test('reconcile logs an error for one pull request and continues with the next',
     'GET /repos/DFXswiss/app/pulls/13': appPull(13, { sha: OTHER_APP_SHA }),
     'GET /repos/DFXswiss/app/pulls/12/files?per_page=100': { status: 500 },
     'GET /repos/DFXswiss/app/pulls/13/files?per_page=100': [{ filename: 'e2e-companion.json', status: 'modified' }],
-    [`GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${OTHER_APP_SHA}`]: content(companion(BACKEND_REPO, 34)),
+    [`GET /repos/DFXswiss/app/contents/e2e-companion.json?ref=${OTHER_APP_SHA}`]: content(companion(BACKEND_REPO, 34, 13)),
     [`GET /repos/DFXswiss/app/commits/${OTHER_APP_SHA}/statuses?per_page=100`]: [
       status({ description: `pair app#13@${OTHER_APP_SHA} backend#34@${BACKEND_SHA} run 78` }),
     ],

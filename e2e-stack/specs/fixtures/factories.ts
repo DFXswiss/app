@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { apiPost, apiPut } from './api-client';
 import { queryOne, queryRows, withDb } from './db';
 import { signatureLogin, testWallet, type TestRole, type TestWallet } from './auth';
+import { proveStaffSession } from './hardware-key-proof';
 import { swapCall } from './paused';
 import { TEST_IBAN } from './test-data';
 
@@ -186,10 +187,10 @@ async function ensureFactoryTagCounterSeeded(): Promise<void> {
 // uniqueTag()/e2eMail() remain synchronous public exports and cannot await themselves.
 void ensureFactoryTagCounterSeeded().catch(() => {});
 
-// TEST_IBAN lives in ./test-data — the single place for shared constants. Re-exported here so
-// callers can keep importing it alongside the factories, but not redeclared: two `export const`s
+// Test IBANs live in ./test-data — the single place for shared constants. Re-exported here so
+// callers can keep importing them alongside the factories, but not redeclared: two `export const`s
 // of the same name would make `export *` from the barrel drop the name as ambiguous.
-export { TEST_IBAN } from './test-data';
+export { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
 
 interface CreatedRef {
   table: string;
@@ -800,8 +801,9 @@ export async function createUser(options: CreateUserOptions = {}): Promise<Creat
   if (options.role) {
     // Role elevation is admin/support only; SQL for e2e staff-like users without staff login.
     await updateById('user', userRow.id, { role: options.role });
-    // Re-login so the returned JWT carries the elevated role claim (tokens bake role at mint time).
-    jwt = await signatureLogin(wallet);
+    // Re-login so the returned JWT carries the elevated role claim (tokens bake role at mint time). While the API
+    // requires the hardware-key proof, a staff role gets a pending token first; it is proven as the starting session.
+    jwt = await proveStaffSession(await signatureLogin(wallet));
   }
 
   // Sell routes require isDataComplete; also fill when caller asks or KYC ≥ 30.

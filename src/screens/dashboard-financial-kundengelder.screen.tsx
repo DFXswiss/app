@@ -273,7 +273,7 @@ function errorMessage(error: unknown): string {
 
 export default function DashboardFinancialKundengelderScreen(): JSX.Element {
   useAdminGuard();
-  useLayoutOptions({ title: 'Kundengelder', noMaxWidth: true });
+  useLayoutOptions({ title: 'Kundengelder', noMaxWidth: true, hasPageHeading: true });
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -766,7 +766,7 @@ export function DashboardFinancialKundengelderLinesScreen(): JSX.Element {
   }
 
   useAdminGuard();
-  useLayoutOptions({ title: 'Kundengelder', backButton: true, onBack, noMaxWidth: true });
+  useLayoutOptions({ title: 'Kundengelder', backButton: true, onBack, noMaxWidth: true, hasPageHeading: true });
 
   useEffect(() => {
     if (!isLoggedIn) return;

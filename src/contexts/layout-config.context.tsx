@@ -2,6 +2,7 @@ import { createContext, PropsWithChildren, useContext, useState } from 'react';
 
 export interface LayoutConfig {
   title?: string;
+  hasPageHeading?: boolean;
   backButton?: boolean;
   onBack?: () => void;
   textStart?: boolean;

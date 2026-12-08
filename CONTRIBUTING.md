@@ -121,6 +121,83 @@ app or handbook code may live under `app.dfx.swiss` other than PRD itself; the h
 they only answer with a 301 redirect to the new host, keeping path and query. Passkeys created on the retired
 hosts do not work on the new ones; test users create new passkeys on DEV and STG.
 
+### When the PRD workflow cannot run
+
+`PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
+`dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
+`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps:
+
+```bash
+# Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
+# ~/dfx-app-prd-out, must neither lie inside the checkout nor contain it, and is replaced only when it is
+# empty or the output of an earlier build
+bash scripts/deploy-prd-by-hand.sh build              # origin/main; deploys nothing; prints the fingerprint
+EXPECTED_FINGERPRINT=<fingerprint> bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh publish
+```
+
+`build` clones the repository into a fresh temporary directory, so no `.env.local` or other ignored file of
+the checkout reaches the build, and runs npm with a fixed environment (`env -i` with `PATH`, `HOME`,
+`TMPDIR`, `LANG`, proxies, `NODE_OPTIONS` and `CI=true` as on GitHub Actions), so no `REACT_APP_*`,
+`PUBLIC_URL`, `CUSTOM_CHUNK_PATH` or other build variable of the shell reaches it. It runs what `prd.yml`
+runs on `origin/main`: `npm ci`, lint, the Jest suite, `npm run build` with the build id
+`manual-<random>-<commit>` and `npm run widget`, and copies the widget the same way. It writes the build id
+to `deploy-id.txt`, copies `build/`, `functions/` and the script of the built commit (`tools/`; the running
+script must be identical to it) to `$OUT` and writes `SHA256SUMS`. A commit older than the script (as `main`
+is until the first release with it) has no copy; then `build` takes the script of the checkout, only when it
+is committed and unchanged, and says so. `build <ref>` builds another ref (for example the head of a
+release pull request) for checks only: `publish` refuses every build whose source commit is not the head of
+`main` on GitHub, so what goes to PRD is the reviewed release, never a `develop` or feature head.
+
+`check` (also run by `build`, `pack` and `publish`) refuses the output when `SHA256SUMS` does not match or
+does not list every file of `build/`, `functions/` and `tools/`, when `$OUT` holds anything else (a
+`wrangler.toml`, for example) or a symlink, when `version.json` does not name the source commit, when the
+build id is not in the bundle, when the bundle names any API address other than `https://api.dfx.swiss`,
+when `index.html` is not built for `https://app.dfx.swiss`, or when `_headers`, `_routes.json`, the widget
+or `functions/[[path]].js` is missing. It prints the fingerprint, the SHA-256 of `SHA256SUMS`.
+
+The machine that builds need not be the one that publishes. `pack` writes the checked build as
+`dfx-app-prd-<build id>.tar.gz` next to `$OUT`, with a `.sha256` file. The person who publishes needs no
+checkout and no build, only `curl`, `tar`, `shasum` (or `sha256sum`) and Node 20 or later for `wrangler`.
+The builder reports the fingerprint on another channel than the archive. The person who publishes checks the
+archive with their own tools first, so that not even a changed script can hide a difference:
+
+```bash
+shasum -a 256 -c dfx-app-prd-<build id>.tar.gz.sha256 && tar -xzf dfx-app-prd-<build id>.tar.gz
+(cd dfx-app-prd-<build id> && shasum -a 256 -c SHA256SUMS >/dev/null && shasum -a 256 SHA256SUMS)
+EXPECTED_FINGERPRINT=<reported fingerprint> bash dfx-app-prd-<build id>/tools/deploy-prd-by-hand.sh publish
+```
+
+`publish` runs `check`, refuses without `EXPECTED_FINGERPRINT` or with another one, refuses a source commit
+that is not the head of `main`, refuses a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc` in `$OUT` or
+any directory above it (wrangler would read it), signs in with `wrangler login` (or uses `CLOUDFLARE_API_TOKEN` together with
+`CLOUDFLARE_ACCOUNT_ID`), saves the list of production deployments to `$OUT/deployments-before.txt`, runs
+`wrangler pages deploy build --project-name=dfx-app-prd --branch=main` from `$OUT` (so the Pages Functions in
+`functions/` go along), and then runs the smoke test of `prd.yml`: the deploy marker is live, and a missing
+`/static/*` asset answers a bare 404. It waits up to 24 times 5 seconds for the marker (`prd.yml`: 12 times),
+because a deploy by hand has no runner time to lose. Last, it checks that `https://app.dfx.swiss/version.json`
+names the source commit. It signs out again when it signed in.
+
+`bash scripts/deploy-prd-by-hand.test.sh` tests `build` (with `npm` and `node` replaced by stubs), `check`,
+`pack`, `publish`, the smoke test and `rollback` against a local git repository in place of GitHub, a fake
+`wrangler` and a local HTTP server in place of app.dfx.swiss, the GitHub API and the Cloudflare API; nothing
+leaves the machine. Its `DEPLOY_TEST_*` variables work only all together: with one of them missing the script
+refuses to run. The PR workflow runs the test file in its lint job.
+
+Rollback: the earlier production deployment stays in Cloudflare Pages. Its id is the top production entry of
+`$OUT/deployments-before.txt`.
+
+```bash
+bash ~/dfx-app-prd-out/tools/deploy-prd-by-hand.sh rollback <deployment-id>
+```
+
+With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, this calls the Pages rollback API; without them it
+prints the way in the dashboard (Workers & Pages > `dfx-app-prd` > Deployments > Rollback). A rollback takes
+effect at once and needs no build.
+
+The person who publishes needs a Cloudflare account membership with Pages edit rights on the account of
+`dfx-app-prd` (or an API token with `Account > Cloudflare Pages > Edit`). Building needs only read access to this
+repository. What goes to `main` still goes through the release pull request and its review.
+
 ### Report every bug you find, including pre-existing ones
 
 A defect in code a pull request touches is reported as a bug — with the same
@@ -133,28 +210,203 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+## Local development against STG
+
+Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
+wallet; the STG wallet-api accepts `http://localhost:3001` as a second relying party with the RP ID `localhost`. The
+steps and limits are in the README, [Developing against STG](README.md#developing-against-stg). Running localhost
+against the production API is not allowed; tests never call a hosted environment (see
+[What 100 % means](#what-100--means)).
+
 ## Where the logic lives
 
-This repository stays a thin client for the wallet. Wallet logic, data preparation, and calculations belong in
-[DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what that API returns and sends the
-user's intent back. It does not talk to a chain node. A pull request that does that work here is incomplete, including
-work the service does not expose yet.
+**Logic and control belong in the API; the frontend holds only what must be there.** This is binding for the whole
+app, decided by the owner on 2026-12-06. State machines, locks, retries, idempotency, validation, calculations, data
+preparation and decisions about what the user may do belong in the API that owns the data: wallet-api for the wallet,
+the DFX API for the app's own screens. The frontend contains only what cannot live anywhere else: keys and signing on
+the device, rendering, collecting the user's intent and sending it, and showing what the API returns. Where a package
+documents a client protocol, the frontend follows it and adds nothing (see
+[Contracts with wallet-api and the DFX packages](#contracts-with-wallet-api-and-the-dfx-packages)). A pull request
+that puts such logic into the frontend is incomplete, also when the API does not expose it yet: instead of building
+it, the pull request states in its body what the API must provide (what it stores, which endpoint answers what, its
+error codes) and what the frontend then only shows. Such logic that is already in the frontend may stay until the API
+provides it; a pull request that changes it, other than removing it, declares that as a deviation and names the API
+work that replaces it.
+
+For the wallet, that API is [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api). The screen shows what it
+returns and sends the user's intent back. It does not talk to a chain node.
 
 For Bitcoin and EVM, balances, prices, fees, input selection, destination checks, history, the unsigned payment, and
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
 challenge, and signs the unsigned payment. It returns the signed payment.
 
-Any Spark step that needs `WALLET_BREEZ_API_KEY` or the seed stays on the device. That service may store the Spark
-address and return destination checks and prices. Lightning-address and LNURL lookup belong in that service. A pull
-request that moves the seed or the private key off the device is incomplete.
+Spark is merged and switched off by configuration; it is completed rule-conforming, with its network traffic through
+wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
+Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
+through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
+that moves the seed or the private key off the device is incomplete.
 
-Buy, sell, swap, KYC, and banking stay on the DFX API. This rule does not move that work.
+The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
+existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
+
+### Wallet client rule
+
+**The passkey wallet talks to wallet-api only.** This is binding and comes before the other sections of this file.
+The rule, decided by the owner on 2026-12-01:
+
+1. The passkey wallet (this app and `@dfx.swiss/wallet`) talks to wallet-api only. The client calls no other service
+   directly: no Esplora, no mempool.space, no CoinGecko, no RPC.
+2. Every endpoint of wallet-api reads and writes only the internal database of wallet-api. No endpoint reaches an
+   external service or another program while it answers a request: no HTTP, no RPC, no websocket, no forwarding.
+3. Only a separate sync service reaches external providers and other programs, in both directions. What has to go
+   out, for example a signed transaction to be sent, the endpoint puts into the database, and the sync service takes
+   it out.
+
+In this app:
+The wallet code (`src/components/home/wallet/passkey-*`, `wallet-client.ts`, `connect-passkey.tsx`) gets every wallet
+datum through `WalletApi` of `@dfx.swiss/core` (built in `wallet-client.ts`) or `useWalletApi` of `@dfx.swiss/react`,
+both below `<api>/v1/wallet/`. It calls no other service directly: no Esplora, no mempool.space, no CoinGecko, no RPC
+node, no third-party SDK with its own connections, no other DFX API client or hook, and no `fetch`, `WebSocket`, or
+socket of its own. wallet-api answers from its own database; only its separate sync service talks to providers. Links
+the user opens (for example a transaction on a block explorer) are not calls.
+
+There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
+not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
+sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
+fees, the blocklist) never comes through the DFX API, only from wallet-api.
+
+There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
+off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
+sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
+not allowed in the wallet, and Spark code in the wallet files is not exempt from the check below.
+
+The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
+[docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
+`develop` branch. `src/__tests__/passkey-wallet-api-only.test.ts` checks it in this app. It checks that
+`createWalletApi` builds its `WalletApi` on the versioned DFX API URL and that only `wallet-client.ts` constructs a
+`DfxHttpClient` or `WalletApi`; that `WalletApi` addresses only `wallet/` below that URL is checked in
+DFXswiss/packages (`packages/core/src/__tests__/wallet-api-base-url.test.ts`), and the URL `useWalletApi` uses is for
+the review. It allows the wallet files only a fixed list of named imports from `@dfx.swiss/core`, `@dfx.swiss/react`,
+`@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
+and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
+wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
+`BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `WalletApiAuth`, `walletApiBitcoinNetwork`), and
+`passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
+`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
+`WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
+`return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
+`wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and
+`@dfx.swiss/react-components`; any other package fails. Type-only imports are free. `import()` and `require` may load
+only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
+computed module name. Also failing are `require` used other than as a direct call (`require.context`),
+`module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
+name, `webpackChunk*`), `import.meta`, workers (`Worker`, `SharedWorker`, `importScripts`, `navigator.serviceWorker`),
+the network globals `fetch`, `fetchLater`, `WebSocket`, `WebSocketStream`, `XMLHttpRequest`, `EventSource`,
+`sendBeacon`, `RTCPeerConnection` (also `webkitRTCPeerConnection`), `WebTransport`, `caches`, `Image`, `Audio`,
+`PaymentRequest` and `PresentationRequest` in any use, each also reached through a global object (`window['fetch']`,
+`window.navigator.sendBeacon`, through `globalThis`, `window`, `self`, `global`, `top`, `parent`, `frames`, `opener`,
+a frame `window[0]` or `window['0']`, the `defaultView` of any document, `(0, window)` or `ok ? window : self`) or
+destructured from one (in a declaration, also nested; in an assignment, also nested and element by element from an
+array), copying a global object (`{ ...window }`, `const { ...all } = window`), a computed property of a global
+object, code from a string (`eval` and `Function` in any use except `instanceof Function`, also `(0, eval)` and
+through a global object; `constructor` in any use except reading its `.name` or comparing it, also destructured; a
+timer given a string written out, built, chosen by `?:`, `||`, `&&` or `??`, spread in or taken from an array literal,
+also `window.setTimeout`, and a timer used other than as a direct call, `setTimeout.call(…)`), HTML
+written or parsed from a string in any use (`innerHTML`, `outerHTML`, `srcdoc`, `insertAdjacentHTML`,
+`setHTMLUnsafe`, `createContextualFragment`, `parseFromString`, and `write`, `writeln` and `open` of an expression
+named like a document: `document`, `el.ownerDocument`, `frame.contentDocument`, `Document.prototype`; also through
+brackets, and `dangerouslySetInnerHTML`, also as an object key), `<script>`, `<iframe>`, `<frame>`, `<object>`,
+`<embed>`, `<link>`, `<portal>`, `<form>`, `<base>` and `<meta>`, media elements (`img`, `audio`, `video`, `source`,
+`track`, `input`, `image`, `feImage`) whose URL may leave the app (allowed are app paths, `#` fragments, `blob:` and
+`data:` URLs, for `srcSet` in every candidate; `/\` counts as leaving), spread attributes on media elements other than
+`<input>`, and `createElement` of such elements other than `input` (also React's `createElement` imported by name).
+Every wallet file is checked, whatever its script extension (JSX also in `.js`, platform files such as
+`wallet-client.web.ts`) and also in a subfolder of a wallet name (`passkey-*/`); no other file may carry a wallet name
+or sit in such a subfolder (a `package.json` there could redirect the import), and a symbolic link with a wallet name
+fails (webpack resolves imports from its target), so an import of a wallet name always reaches a checked source file.
+The check is by name: a local name equal to a checked global (`const caches = new Map()`) is reported, so rename it. A
+syntax check cannot follow every indirection, and the review rejects these: a global object or a document under
+another name, `Reflect.get`, `Reflect.set`, `Object.getOwnPropertyDescriptor` or `Object.assign` on a global object
+or an element, destructuring in a `for … of` assignment or from nested arrays, a wrapper that hands a per-file
+exception on (`export const useX = () => useWalletContext()`), a computed object key spread into JSX, a tag name or a
+string for a timer passed through a variable, setting `.src` or `setAttribute` on an existing element, an
+`<input type="image">` whose `src` comes through a spread or is set later, `cloneElement` with a new URL, components
+of the allowed packages that render such elements (`StyledVideoGrid` of `@dfx.swiss/react-components`,
+`<Form reloadDocument>` of `react-router-dom`), `FontFace`, `Notification` with an icon, worklets, a link's `ping`,
+navigation by script that carries wallet data (`window.open`, `location`), and styles (a CSS `url(…)` outside the
+app). A pull request that breaks it is rejected.
+
+## Contracts with wallet-api and the DFX packages
+
+Code that talks to wallet-api or uses `@dfx.swiss/core`, `@dfx.swiss/react` or
+`@dfx.swiss/wallet` follows what the service and the package actually do, not
+what a call looks like it should return. Three corrections after the passkey
+wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
+`staging`, brought to `develop` with #1723):
+
+- **Optional fields and error codes.** Type a response field as optional when
+  the service may leave it out, and handle every documented error code by its
+  `code`, for example `register/finish` and `authenticate/finish` without a
+  credential ID, and HTTP 404 with `PasskeyCredentialNotFound` for a passkey the
+  service never registered. Test each of these shapes.
+- **Use the package's protocol.** When the package offers the flow (for example
+  `LoginAutoSigner` for the DFX login signature, or `BitcoinSend.submit()` of the
+  kept signed payment after a failed submit, never a new `send()`), use it and
+  handle its errors instead of rebuilding the flow from lower-level calls.
+- **Data the previous code wrote.** Before code reads a storage key, find out
+  what earlier versions — of this app or of a package that uses the same key —
+  stored there, and handle that shape: a legacy entry under the same key as the
+  SDK's `CredentialCache` broke registration until it was migrated.
+
+## Launch state
+
+A launch is a standalone page load whose URL brings login credentials:
+`?session=`, or `?address=` together with `&signature=`. Before React starts,
+such a load clears what an earlier visit stored — the session token, the active
+wallet, the stored parameters and the redirect target — and only then stores
+what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
+`redirect-uri` is not a launch: it replaces the stored redirect target and keeps
+the session.
+
+- A redirect target never outlives the launch it came with. A target that
+  survives into a later launch hands that launch's order to the wrong wallet
+  (#1689).
+- Launch credentials are dropped when another login or a session start replaces
+  the session, and a session that the API rejects after an account merge is
+  renewed once for the current launch instead of logging the partner out
+  (#1700).
+- Test both: a launch after one with a target, and the return after the change
+  that invalidates the session.
 
 ## Compliance AML UI
 
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
 (`canManuallySetAmlPass`); the API is the source of truth and rejects Pass fail-closed for
 Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-decide.
+
+## Staff screens
+
+- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
+  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
+  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
+  operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
+  and the change as two browser requests: a browser that switches customers, reloads or closes
+  between them leaves a change without its log entry (#1682).
+- **Late answers.** An answer to a request that updates a form (save, load, delete) can arrive
+  after the screen has moved on to another account, or back to the same one (A → B → A). Such an
+  answer must not close a form, release a lock or show a message. Comparing the account id is not
+  enough, because after A → B → A an old answer matches again (#1684). The existing staff screens
+  use an attempt number that the screen raises on every account switch, with a lock that keeps a
+  second save from overlapping the first; an equivalent means, for example cancelling the request
+  on the switch, is fine as well. When a late save succeeded and its account is shown again, the
+  reload of that account still runs (#1686).
+- **Amounts in the shown notation.** An amount field accepts the notation the screens show,
+  including the Swiss thousands separator (`1’000`), and keeps rejecting wrong grouping, fractions
+  where none are allowed, signs and exponents. Test the round trip: what the screen formats, the
+  field parses back to the same value. A field shared by several screens is tested on each (#1692,
+  #1697).
 
 ## Testing
 
@@ -291,6 +543,13 @@ have tested the function is a fake test and is forbidden.
 npm run test
 ```
 
+A test that acts after a load waits for what the screen shows once that load
+has started or finished, not for the first paint. A mock that answers at once
+hides the order: the screen can paint before the effect that starts the request
+has run, and a test that settles or rejects "the" request then hits a
+placeholder (#1702). Hold the answer in a deferred promise, wait until the
+request was made, then settle it and assert the result.
+
 Draft pull requests run the PR CI jobs. GitHub holds fork runs from external
 contributors as `action_required`. Ready does not start CI. After a fresh A38
 enforce pass on
@@ -327,9 +586,9 @@ guard clauses and the state combinations a screen only reaches in production. If
 a line genuinely cannot be exercised, delete it rather than excluding it from the
 measurement.
 
-CI runs the Jest suite without a coverage gate; the pairing Node suite is
-enforced at 100 % lines, branches and functions, and the review-gate Python
-suite at 100 % lines and branches.
+CI runs the Jest suite without a coverage gate; the Node suites of the pairing
+coordinator and of the lint-job checks are enforced at 100 % lines, branches
+and functions, and the review-gate Python suite at 100 % lines and branches.
 The rule is still mandatory for every file (see
 [Complete test coverage is mandatory](#complete-test-coverage-is-mandatory)) and
 reviewers reject a pull request that leaves a touched file below 100 %: state
@@ -340,48 +599,165 @@ for it rather than discovering it in review.
 
 ### Visual regression tests (Playwright)
 
-The Playwright end-to-end tests under `e2e/` render the app and compare
-screenshots against committed baselines in `e2e/screenshots/baseline/`.
+The Playwright specs under `e2e/` render the app and compare screenshots with
+the committed baselines in `e2e/screenshots/baseline/`. **Every pull request
+runs the comparison in GitHub Actions** (`.github/workflows/visual.yml`, check
+`Visual regression`). A difference or a missing baseline fails the check, and
+the `visual-diff-*` artifact of the run holds the expected, actual and diff
+images.
 
-**These tests are a local development and code-review aid. They intentionally do
-NOT run in CI.**
+#### One environment
 
-Their purpose is review quality: when a change affects the UI, the author
-regenerates the affected screenshots locally and commits them together with the
-change. The reviewer then sees the visual difference (before → after) directly in
-the pull-request diff, instead of having to infer it from the code. Running them
-in CI would add no value for that purpose and would be flaky — the baselines are
-platform-, font- and data-dependent — needlessly blocking PRs.
+Baselines are made and compared only in CI, in one pinned environment: the
+official Playwright image (`mcr.microsoft.com/playwright`, the version of
+`@playwright/test` in `package-lock.json`, pinned by digest) on a GitHub-hosted
+`ubuntu-24.04-arm` runner. Their names end in `-chromium-linux.png`. A run on
+macOS or in another image has no baselines to compare with; do not commit
+screenshots from your machine. `node scripts/checks/visual-image.mjs` (lint
+job) keeps both workflows on the same pinned image of the lock file. A new
+Playwright version changes the image and every baseline in the same pull
+request. The digest names a multi-architecture image; the runner uses its
+`linux/arm64` variant, so a run to reproduce CI uses that variant too
+(`docker run --platform linux/arm64 …`). The workflows install with
+`npm ci --ignore-scripts`: the image has no compiler for the native modules
+without an arm64 build, and the dev server needs none of their install scripts.
 
-#### Workflow
+`playwright.config.ts` fixes everything else a screenshot depends on: viewport
+1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light
+colour scheme, disabled animations and a hidden caret (a spec that needs
+`prefers-reduced-motion` sets it itself; the gate does not force it). The gate
+reaches no deployed environment: the API address of the dev server is a closed
+local port (`http://127.0.0.1:9`), every request to another host fails at once,
+and each spec answers the API calls it needs with `page.route`. Gate specs import
+`test` and `expect` from `e2e/visual/fixtures.ts`: it answers pictures of other
+hosts (the DFX logo, the wallet card background, tiles, partner logos) from the
+copies in `e2e/fixtures/external/<host>/<path>`. A picture without a copy fails
+the test with its address, so a broken picture never becomes a baseline: add the
+copy (`VISUAL_RECORD_EXTERNAL=<file>` lists every missing one in a full run
+instead of failing). The fixture also fails a test when the dev server's error
+overlay ("Uncaught runtime errors") is open at its end: the app threw, and a
+baseline of the overlay would test no page. A spec that shows the date of today,
+or a time span up to now (for example how long a customer has waited), fixes the
+clock (`page.clock`) at an instant, so the result depends neither on the
+runner's time zone nor on the hour of the run. `e2e/visual/screenshot.css` is
+applied to every screenshot: it hides what differs between runner machines
+although the page is the same (the moving arc of the loading spinner, frozen as
+a dot of a few pixels), each rule with its reason. Before its screenshot a gate
+spec waits for the last part of the page to appear (a text or field of the
+loaded page), never only for something that already shows while the page loads
+(a banner, the URL, the header): on a busy runner the update run would otherwise
+commit the loading page as the baseline.
 
-1. Start the local stack. See the API repository's README quick start (local
-   database via `docker compose up -d`, then `npm run setup`). The API and this
-   repository must be checked out as sibling folders.
-2. Run the relevant test(s) against the local API:
-   ```
-   REACT_APP_API_URL=http://localhost:3000 npx playwright test <spec> --project=chromium
-   ```
-   Specs that log in by mail against the local API reuse the full-stack harness
-   fixtures: install their dependencies with `npm ci --prefix e2e-stack` and set
-   the `E2E_*` variables the spec lists in its header.
-3. When your change affects the UI, regenerate the affected screenshots and commit
-   them with the change:
-   ```
-   npx playwright test <spec> -g "<test title>" --update-snapshots
-   ```
+#### What runs where
 
-#### Rules
+- **Gate** (project `chromium`): every spec directly under `e2e/` whose own
+  source takes a screenshot, except the specs in
+  `e2e/visual/live-backend-specs.json`. Six shards run side by side, each with
+  `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
+  passes only when every shard passed. A cancelled shard (timeout or cancelled
+  run) is reported as such and still fails the check. The only tolerance is
+  Playwright's per-pixel colour threshold of 0.2 (written out in
+  `playwright.config.ts`), which absorbs anti-aliasing noise: one pixel beyond
+  it fails the check. A gate spec sets no tolerance of its own (`maxDiffPixels`,
+  `maxDiffPixelRatio`, `threshold`, or its own `toHaveScreenshot`
+  configuration), and the lint job refuses a gate spec that does. A colour
+  change smaller than that threshold can pass, so check colours in the updated
+  images as well.
+- **Live backend** (project `local`, not in CI): the specs listed in
+  `e2e/visual/live-backend-specs.json`, each with its reason. They sign in
+  against a running DFX API or read its database, so they cannot be
+  deterministic in CI. The one exception is `spar-place-map.spec.ts`: it
+  answers the API itself, but its map renders a live third-party map style with
+  WebGL, a declared deviation named in the list. A test that needs no live
+  backend belongs in a gate spec of its own, not in one of these files. Their
+  baselines keep the old macOS names
+  (`*-chromium-darwin.png`) and are not compared anywhere. Moving such a spec
+  into the gate means answering its API calls with `page.route` and taking it
+  off the list. The specs that take no screenshot are in this project as well.
+  Run them by hand against the local API (see the API repository's README quick
+  start; the API and this repository are sibling folders):
+  ```
+  REACT_APP_API_URL=http://localhost:3000 npx playwright test <spec> --project=local
+  ```
+  Specs that log in by mail reuse the full-stack harness fixtures: install them
+  with `npm ci --prefix e2e-stack` and set the `E2E_*` variables the spec names.
 
-- Regenerate only the screenshots your change actually affects — never update all
-  baselines at once.
-- Baselines are platform-specific (`*-chromium-darwin.png`); generate them on the
-  same platform as the existing ones (macOS).
-- Baselines for screens you did not touch may not match the current app, because
-  the screen or the local seed data has drifted since the baseline was taken. That
-  is expected — these tests are not a regression gate and do not fail the build.
-- For a clean, reviewable diff, regenerate on a realistic data set so the
-  screenshot isolates your actual UI change rather than seed-data noise.
+#### Updating baselines
+
+When your change affects the UI, regenerate the baselines in CI and keep the
+commit in your pull request:
+
+- Add the label `visual:update` to the pull request (its branch must be in
+  this repository), or run
+  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`.
+- `.github/workflows/visual-update.yml` renders every gate screenshot of the
+  branch in the pinned image and commits the changed and new baselines, removes
+  the ones no test takes any more, and removes the macOS baselines of every gate
+  spec. A screenshot that the gate would still accept as its committed baseline
+  keeps the committed file (`scripts/visual/keep-matching.cjs` with Playwright's
+  comparator at the gate's threshold), so a few pixels of noise between runner
+  machines never rewrite the baseline of a screen you did not touch. It commits through the GitHub API, so the commit is signed and verified,
+  and it moves the branch only from the commit it rendered. The branch and its
+  commit come from the event, never from the rendering jobs, and `main`,
+  `develop` and `staging` are refused. The rendering jobs run the branch's code
+  and npm packages with a read-only token and no secret; only the commit job
+  writes, and no npm package or app code runs there (only
+  `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
+  workflow file, only people with write access change). It removes the label
+  when it starts, so adding the label again starts the next update whatever the
+  outcome.
+- GitHub does not run the workflows of the baseline commits by itself: their
+  runs wait for a maintainer's approval ("requires action"). Push your next
+  commit (or run `gh workflow run visual.yml --ref <branch>`) to run the gate on
+  the new head.
+- A pull request from a fork cannot use the label. Its author runs the same
+  workflow in the fork
+  (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
+  renders in the same image and commits to the fork's branch.
+
+Review the updated images in the pull-request diff: only the screens your
+change touches may differ.
+
+#### Passkey wallet coverage
+
+Every user-visible state of the passkey wallet (the files
+`src/components/home/wallet/passkey-*.tsx` and `connect-passkey.tsx`, and every
+route of `passkey-wallet-routes.ts`) has a baseline, listed in
+`e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
+reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
+(lint job) fails when a UI file, a route or a state has no committed baseline,
+or when a baseline of a catalogued spec (`passkey-login.spec.ts`,
+`passkey-wallet.spec.ts`, `passkey-wallet-states.spec.ts`,
+`wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+takes disappears with the next update run, and its state then fails as not
+committed. A new passkey screen or state therefore comes with a screenshot in
+the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
+entry.
+
+## No forced backup in the passkey wallet
+
+Creating a passkey wallet does **not** offer, require or chase a backup of the
+recovery words. This is a deliberate business decision of the product owner,
+not a bug. The user can start right away and is not patronised: whether to make
+a first transaction of any size without a backup is solely the user's decision
+and responsibility. The words stay available on request under Settings →
+"Export recovery phrase" (`passkey-words-sheet.tsx`), behind the warnings that
+sheet shows.
+
+- Reviews do not report a missing forced backup, a missing backup reminder or a
+  missing backup step at creation as a defect.
+- A pull request that adds such a step, a reminder or a block before the first
+  transaction changes this decision and needs the product owner's written
+  approval on the pull request.
+
+Possible later, **not implemented** and not to be implemented without a
+decision of the product owner:
+
+1. A strong, amount-dependent warning later in the flow when no backup exists:
+   nothing at about 100 EUR, a clear "You have no backup yet. Are you sure?" at
+   about 1000 EUR.
+2. DFX delivers bought coins to a passkey wallet above an amount X only when the
+   receiving wallet has a sufficient backup.
 
 ## Handbook
 
@@ -400,21 +776,60 @@ changes has to be represented there:
   description.
 
 If the screen you touched has no baseline yet, create one. That is the case this
-rule exists for, and it does not conflict with "regenerate only the screenshots
-your change actually affects" above: a screen you changed is affected, whether or
-not it had a baseline before. `--update-snapshots` writes missing baselines as
-well as changed ones, so the same command covers both. If the screen has no spec
+rule exists for: a screen you changed is affected, whether or not it had a
+baseline before. The update workflow (see
+[Updating baselines](#updating-baselines)) writes missing baselines as well as
+changed ones, so the same run covers both, and the review of the updated images
+still applies. If the screen has no spec
 at all, add one next to the existing specs in `e2e/` — a spec that navigates to
 the screen and takes one `toHaveScreenshot` per visual variant. That spec is
 only the handbook baseline. It is not the real test of the function.
+
+A visual variant is every state a visitor can see after the change: the resting
+view of a loaded form or panel with its new lines, each error message a save
+can show, and the confirmation. An existing full-page baseline that shows the
+changed area is affected by the change too; regenerate it. Name every variant
+you leave out, one by one, in the declared deviation of the pull request (#1682
+added the save's not-enabled error as `compliance-user-20`; #1731 had to name
+the loaded form's new line in its deviation, not only the confirmation).
+
+A handbook spec that answers the API itself (`page.route(…)`) only brings the
+screen into the state it photographs and takes the screenshot; clicking Save to
+show a save error answered by a fixture is fine. It does not assert the outcome
+of a change against the intercepted answer: checking what a save, reset or other
+change did is the real test's job in `e2e-stack/` (#1724).
 
 The build itself does not enforce any of this: it guards a global screenshot and
 document floor, and a missing `metadata.json` entry is accepted silently, falling
 back to a title derived from the file name — only an orphaned entry, one with no
 matching screenshots, produces a stderr warning (see `docs/handbook/README.md`).
-Completeness is therefore checked in review, and `handbook-check.yaml` does not
-even run on a pull request that touches application code under `src/` and nothing
-else: its path filter covers `src/static/assets/**` and no other path below `src/`.
+
+The registration is enforced by `node scripts/handbook/metadata-check.js`, which
+the lint job runs on every pull request. It fails when a screenshot group the
+build renders has no `metadata.json` entry, when a spec under `e2e/` whose own
+source calls `toHaveScreenshot` or `toMatchSnapshot` has none, when an entry
+lacks a title or a description, and when an entry has no committed baselines.
+The specs listed in its `KNOWN_ORPHANS` had no committed baseline when the check
+was introduced. A spec that leaves the list never returns to it. Adding a new
+spec to the list is a declared deviation that needs the reviewer's written
+grant; a test pins the list, so the addition shows in the diff. Baselines of a
+gate spec come from the update workflow, never from your machine. Whether every
+changed screen and every visual variant has a baseline is still checked in
+review: the check sees files, not screens.
+
+## Translations
+
+The catalogs in `src/translations/languages/` (German, French and Italian) carry
+the same texts. A pull request that adds, renames or removes a text does so in
+every catalog, with a real translation in each, and keeps the `{{placeholders}}`
+of the text in every language (#1720, #1722, #1740).
+
+The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
+it fails when a catalog lacks a text another one has, when a translation is
+empty or not a string, or when the placeholders of one text differ between the
+languages or drop a placeholder of an English key. Run it locally before you
+push a catalog change. Whether each text is really translated, and not copied
+from another language, is still checked in review.
 
 ## Colours come from the Tailwind theme
 
@@ -450,13 +865,22 @@ into this repository, where it goes stale silently: the SDK gets updated, the ca
 site does not, and `call<T>()` type-checks against the generic you asserted
 yourself, so nothing fails at build time.
 
+The rule covers the route families the SDK encapsulates. Staff routes for which
+the SDK has no hook family — the compliance and support lists, the `userData`
+operator routes, the onboarding-fee and risk-status routes — go through
+`useGuardedApi().call` in a hook under `src/hooks/`, like the existing staff
+hooks (`risk-status.hook.ts`, `user-data-operator-mutation.hook.ts`). Check
+`packages/react/src/hooks/` in DFXswiss/packages, or the installed
+`@dfx.swiss/react`, before you ask for an SDK change: demanding a new
+SDK family for one staff route is not a finding (#1696, #1699).
+
 ## Full-stack E2E tests
 
 The full-stack harness under `e2e-stack/` runs the real frontend, API, and
 Postgres together (external providers are mocked). Unlike the visual-regression
-suite under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
-above, which does not run in CI — this harness is called from PR CI after Build
-and test succeed. Draft pull requests run the job after Build and test. GitHub
+gate under `e2e/` — see [Visual regression tests (Playwright)](#visual-regression-tests-playwright)
+above, which answers the API itself — this harness runs the real API and is
+called from PR CI after Build and test succeed. Draft pull requests run the job after Build and test. GitHub
 also holds fork runs from external contributors as `action_required`. Ready
 does not start CI. After a
 fresh A38 enforce pass on
@@ -487,9 +911,13 @@ was never actually opened by any test. The browser records every navigation it
 makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
 therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
-navigates there. That gate runs only when the stack comes up (`ci:full`, a PR
-into `main`, a bare `workflow_dispatch`, or a verified paired run); a standard
-develop PR without `ci:full` and without a pair does not enforce it. Opening a
+navigates there. The ownership half — one claim per route, and every claim
+naming an existing suite — needs no stack, so the lint job runs it on every pull
+request (step `Check route ownership`); a route added without its claim fails
+there (#1686, #1699, #1717, #1719). The navigation half runs only when the stack
+comes up (`ci:full`, a PR into `main`, a bare `workflow_dispatch`, or a verified
+paired run); a standard develop PR without `ci:full` and without a pair does not
+enforce it. Opening a
 route satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests). A green check on a run that records `mode=none` does
 not satisfy that rule either; a paired run enforces the same full-run route
@@ -503,6 +931,18 @@ npm run e2e:stack
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
 
+A paused answer is not a run of the function. When the harness switches a
+product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
+and proves only the paused state; switch the product on in
+`e2e-stack/env/api.env` and let its cases fail when the answer is paused, and
+keep one separate case that pauses it on purpose (#1677, #1698). Assert the
+paused state on the status and the `code`, not on the wording of the message:
+the API sends one shared message for every product (#1687). A product the
+harness cannot switch on — swap today, which the API's `loc` environment keeps
+off through a feature flag — is the exception: its cases accept the unavailable
+answer only with an entry in the reality declaration of
+`docs/test-architecture.md` that says what a green run of them does not prove.
+
 ### Paired backend and app pull requests
 
 A feature that needs one backend pull request and one app pull request is
@@ -510,16 +950,26 @@ declared as a pair in code. Add `e2e-companion.json` at the root of each pull
 request's repository:
 
 ```json
-{ "repository": "DFXswiss/backend", "pull_request": 6140 }
+{ "repository": "DFXswiss/backend", "pull_request": 6140, "app_pull_request": 1685 }
 ```
 
-The app file names `DFXswiss/backend`; the backend file names `DFXswiss/app`.
-The object must contain exactly `repository` and `pull_request`, and the number
-must be a positive integer. The file is active when the pull request's own diff
-changes it, including `added`, `modified`, `renamed`, `copied`, and `changed`
-rows. A row with status `removed` or `unchanged` is inactive. An unchanged copy
-inherited from `develop` does not pair anything, and deleting it removes the
-pairing.
+The app file names `DFXswiss/backend` and, as `app_pull_request`, its own app
+pull request. The backend file names `DFXswiss/app` and contains exactly
+`repository` and `pull_request`. Every number must be a positive integer. The
+file is active when the pull request's own diff changes it, including `added`,
+`modified`, `renamed`, `copied`, and `changed` rows. A row with status
+`removed` or `unchanged` is inactive. An unchanged copy inherited from
+`develop` does not pair anything, and deleting it removes the pairing.
+
+The coordinator marks the pair invalid while the open app pull request's file
+does not name that pull request as `app_pull_request`. A file on `develop`
+therefore names a pull request that is already merged, or, if it was merged
+before this rule, has no `app_pull_request`. Neither equals a file that names
+its own open app pull request, so a rebase or a merge of the base keeps that
+file in the diff (#1685). A merged app
+side is read at its merge commit; a file merged there without
+`app_pull_request` stays valid. On a conflict with another pointer on
+`develop`, keep this pull request's companion.
 
 Both companion files must be active and name each other's pull request. Both
 pull requests must target `develop`. Every **open** side's exact head must
