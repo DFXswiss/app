@@ -375,6 +375,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   A green run proves nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice`
   or `/stickers` with a real route. DFXswiss/backend#6669 turns both on in `loc`, and DFXswiss/app#1809
   removes the marks together with the fixes those runs need.
+- **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
+  `api` service. The
+  stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
+  pool thread that long; with Node's default of 4 threads such lookups delayed the lookup of the database host when
+  the pool reopened a connection, and `GET /v1/fiat` answered after up to 22 s late in a full run. A green run does
+  not prove how the API behaves with the default pool of 4 threads when outbound name lookups hang.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
