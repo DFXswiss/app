@@ -224,6 +224,12 @@
 }
 
 .dfx-wallet-shell .dfx-wallet-auth-choice-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dfx-wallet-shell .dfx-wallet-auth-choice-icon > img.dfx-wallet-auth-choice-logo {
   width: 28px;
   height: 28px;
   object-fit: contain;
@@ -811,7 +817,7 @@
     border-radius: 10px;
   }
 
-  .dfx-wallet-shell .dfx-wallet-auth-choice-icon > img {
+  .dfx-wallet-shell .dfx-wallet-auth-choice-icon > img.dfx-wallet-auth-choice-logo {
     width: 26px;
     height: 26px;
   }

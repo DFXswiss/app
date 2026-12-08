@@ -105,8 +105,6 @@ const WalletChoiceLogos: Record<string, readonly string[]> = {
   cake: ['/images/wallets/cake.svg'],
   'monero-wallet': ['/images/wallets/monero.png'],
   'dfx-wallet': ['/images/wallets/dfx.svg'],
-  'dfx-passkey-wallet': ['/images/wallets/dfx.svg'],
-  'login-with-passkey': ['/images/wallets/dfx.svg'],
 };
 
 function authTileLabel(tile: Tile): string {
@@ -349,7 +347,7 @@ function HomeScreenContent(): JSX.Element {
       currentPage?.id === 'login' ||
       specialMode === SpecialMode.LOGIN ||
       specialMode === SpecialMode.LOGIN_MAIL
-      ? 'Login to DFX'
+      ? 'Log in to DFX'
       : 'Connect your wallet',
   );
   const authDescription = translate(
@@ -499,7 +497,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
           {logos.map((logo, index) => (
             <img
               key={logo}
-              className={index === 0 ? 'is-primary' : 'is-secondary'}
+              className={`dfx-wallet-auth-choice-logo ${index === 0 ? 'is-primary' : 'is-secondary'}`}
               src={logo}
               alt=""
               onError={() => setImageFailed(true)}
@@ -508,8 +506,16 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
         </span>
       );
     }
-    return <img src={logos[0]} alt="" onError={() => setImageFailed(true)} />;
+    return (
+      <img
+        className="dfx-wallet-auth-choice-logo"
+        src={logos[0]}
+        alt=""
+        onError={() => setImageFailed(true)}
+      />
+    );
   }
+  if (isWallet(tile) && !imageFailed) return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
   return (
     <span className="dfx-wallet-auth-choice-fallback-icon">
       <DfxIcon icon={IconVariant.WALLET} />

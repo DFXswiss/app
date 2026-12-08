@@ -1,7 +1,8 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
-// selection renders without a live API; the wallet logos are the app's own files under public/images/wallets/.
+// selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
+// DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
 // The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
 // ?feature=Passkey. A green run does not prove the PRD rule (tile only with ?feature=Passkey); the Jest
 // suite feature-tree.test.tsx covers that, and e2e-stack/specs/auth.spec.ts runs on a non-test host.
@@ -90,7 +91,6 @@ test.describe('Login wallet selection', () => {
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
 
     await expectLocalWalletLogos(page, [
-      'dfx.svg',
       'metamask.svg',
       'rabby.svg',
       'phantom.svg',
@@ -98,6 +98,8 @@ test.describe('Login wallet selection', () => {
       'tronlink.png',
       'walletconnect.svg',
     ]);
+    await expect(options.nth(0).locator('img')).toHaveCount(0);
+    await expect(options.nth(0).locator('.dfx-wallet-auth-choice-fallback-icon svg')).toBeVisible();
     const metamaskOrRabby = page.getByRole('button', { name: 'MetaMask or Rabby', exact: true }).locator('img');
     await expect(metamaskOrRabby).toHaveCount(2);
     await expect(metamaskOrRabby.nth(0)).toHaveAttribute('src', '/images/wallets/metamask.svg');
@@ -113,7 +115,6 @@ test.describe('Login wallet selection', () => {
     await page.goto('/login/wallet?lang=en');
 
     await expectLocalWalletLogos(page, [
-      'dfx.svg',
       'metamask.svg',
       'rabby.svg',
       'phantom.svg',
@@ -121,17 +122,6 @@ test.describe('Login wallet selection', () => {
       'tronlink.png',
       'walletconnect.svg',
     ]);
-
-    const dfxButton = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
-    const dfxIconBox = await dfxButton.locator('.dfx-wallet-auth-choice-icon').boundingBox();
-    if (!dfxIconBox) throw new Error('DFX Bitcoin Wallet icon box is not rendered');
-    expect(Math.round(dfxIconBox.width)).toBe(40);
-    expect(Math.round(dfxIconBox.height)).toBe(40);
-
-    const dfxLogo = await dfxButton.locator('.dfx-wallet-auth-choice-icon > img').boundingBox();
-    if (!dfxLogo) throw new Error('DFX Bitcoin Wallet logo is not rendered');
-    expect(Math.round(dfxLogo.width)).toBe(26);
-    expect(Math.round(dfxLogo.height)).toBe(26);
 
     const combinedLogo = page
       .getByRole('button', { name: 'MetaMask or Rabby', exact: true })

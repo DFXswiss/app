@@ -285,7 +285,7 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.getByText('Login to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
@@ -296,7 +296,7 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.getByText('Login to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible();
@@ -868,7 +868,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
-    await expect(page.getByText('Login to DFX', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
@@ -891,7 +891,7 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe(`/wallet/tx/${txid}`);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await expect(page.getByText('Login to DFX', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
   test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
@@ -1056,8 +1056,8 @@ test.describe('Auth area e2e', () => {
     await page.waitForLoadState('networkidle');
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/login/wallet');
-    // Distinct from /login: no "Login to DFX", wallets page tiles instead.
-    await expect(page.getByText('Login to DFX', { exact: true })).toHaveCount(0);
+    // Distinct from /login: no "Log in to DFX", wallets page tiles instead.
+    await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="walletconnect"]')).toBeVisible();
     // Neither the DFX Bitcoin app nor Alby is offered any more.
@@ -1253,7 +1253,7 @@ test.describe('Auth area e2e', () => {
     ).toBeVisible({ timeout: 20000 });
     await expect(
       page
-        .getByRole('region', { name: 'Login to DFX' })
+        .getByRole('region', { name: 'Log in to DFX' })
         .getByRole('button', { name: 'Back', exact: true }),
     ).toBeVisible();
 
@@ -1370,7 +1370,7 @@ test.describe('Auth area e2e', () => {
       { timeout: 15000 },
     );
 
-    await expect(page.getByText('Login to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await page.locator('[data-dfx-tile="login-with-mail"]').first().click();
 
     await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });

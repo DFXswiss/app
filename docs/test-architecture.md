@@ -1390,17 +1390,21 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The
-  image-backed wallet choices use the app's own files under `public/images/wallets/`; the hardware-wallet choice
-  shows a `DfxIcon`, and the command-line choice shows `>_`. The phone case opens `/login/wallet` at 390×844. The
+  image-backed wallet choices use the app's own files under `public/images/wallets/`; the passkey-backed
+  `DFX Bitcoin Wallet` keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it has no
+  `wallet` field), so the choice does not render the tile image,
+  the hardware-wallet choice shows the same fallback, and the command-line choice shows `>_`. The phone case opens
+  `/login/wallet` at 390×844. The
   Monero and TRON cases start on `/?lang=en` and click the feature-tree paths Buy → Monero and Buy → TRON → TRX,
   so the final choice lists inherit the wallet design. Remote tile pictures on those unphotographed intermediate
   pages are served by the shared visual fixture from each picture's own committed copy under
   `e2e/fixtures/external/dfx.swiss/images/app/`. A green run proves that the first three buttons have the accessible
   names `DFX Bitcoin Wallet`, `MetaMask or Rabby` and `Hardware wallet` in that order, that no button contains `Alby`,
-  that no `dfx-wallet` tile is rendered, that exactly seven images use `/images/wallets/` and decode with non-zero
+  that no `dfx-wallet` tile is rendered, that `DFX Bitcoin Wallet` has no image and shows the wallet fallback icon,
+  that exactly six images use `/images/wallets/` and decode with non-zero
   dimensions, that `MetaMask or Rabby` contains exactly `metamask.svg` and `rabby.svg`, that no image uses
-  `dfx.swiss/images/app/`, and that at phone width the DFX icon box, its image, the combined MetaMask/Rabby logo and
-  each of its images measure 40, 26, 32 and 20 px respectively. It also proves that the hardware sub-page shows
+  `dfx.swiss/images/app/`, and that at phone width the combined MetaMask/Rabby logo and each of its images measure
+  32 and 20 px respectively. It also proves that the hardware sub-page shows
   BitBox, Ledger and Trezor, the Monero sub-page shows Cake Wallet, Monero Wallet and the command-line wallet, and the
   TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
   decoding, and that clicking `DFX Bitcoin Wallet` opens `/wallet` with the `feature` parameter kept and the idle

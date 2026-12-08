@@ -598,7 +598,7 @@ describe('HomeScreen', () => {
     ];
 
     const styled = setup('/login', true);
-    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
@@ -614,7 +614,7 @@ describe('HomeScreen', () => {
     ).toHaveTextContent('@');
 
     fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
-    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
     styled.unmount();
 
@@ -633,7 +633,7 @@ describe('HomeScreen', () => {
 
     setup('/', true);
 
-    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
@@ -658,7 +658,8 @@ describe('HomeScreen', () => {
     const metaMaskChoice = screen.getByRole('button', { name: 'MetaMask or Rabby' });
     expect(image(root.container, '/images/wallets/metamask.svg')).not.toBeNull();
     expect(image(root.container, '/images/wallets/rabby.svg')).not.toBeNull();
-    const failedProviderImage = image(root.container, '/images/wallets/metamask.svg') as HTMLImageElement;
+    const failedProviderImage = image(root.container, '/images/wallets/metamask.svg');
+    if (failedProviderImage == null) throw new Error('MetaMask image missing');
     fireEvent.error(failedProviderImage);
     expect(image(root.container, '/images/wallets/metamask.svg')).toBeNull();
     expect(image(root.container, '/images/wallets/rabby.svg')).toBeNull();
@@ -685,8 +686,8 @@ describe('HomeScreen', () => {
         { id: 'cake', img: 'old.jpg', wallet: { type: 'Cake' } },
         { id: 'monero-wallet', img: 'old.jpg', wallet: { type: 'Monero' } },
         { id: 'dfx-wallet', img: 'old.jpg', wallet: { type: 'Passkey' } },
-        { id: 'dfx-passkey-wallet', img: 'old.jpg', wallet: { type: 'Passkey' } },
-        { id: 'login-with-passkey', img: 'old.jpg', wallet: { type: 'Passkey' } },
+        { id: 'dfx-passkey-wallet', img: 'passkey-wallet.jpg', wallet: { type: 'Passkey' } },
+        { id: 'login-with-passkey', img: 'login-passkey.jpg', wallet: { type: 'Passkey' } },
         { id: 'cli', img: 'old.jpg', wallet: { type: 'Cli' } },
       ],
     });
@@ -709,12 +710,23 @@ describe('HomeScreen', () => {
       expect(image(root.container, src)).not.toBeNull();
     }
     expect(root.container.querySelectorAll('img[src="/images/wallets/trust-wallet.svg"]')).toHaveLength(2);
-    expect(root.container.querySelectorAll('img[src="/images/wallets/dfx.svg"]')).toHaveLength(3);
+    expect(root.container.querySelectorAll('img[src="/images/wallets/dfx.svg"]')).toHaveLength(1);
+    expect(image(root.container, 'passkey-wallet.jpg')).not.toBeNull();
+    expect(image(root.container, 'login-passkey.jpg')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');
     expect(image(root.container, 'old.jpg')).toBeNull();
 
+    const passkeyChoice = screen.getAllByRole('button', { name: 'DFX Bitcoin Wallet' })[1];
+    const passkeyImage = image(root.container, 'passkey-wallet.jpg');
+    if (passkeyImage == null) throw new Error('passkey image missing');
+    fireEvent.error(passkeyImage);
+    expect(image(root.container, 'passkey-wallet.jpg')).toBeNull();
+    expect(passkeyChoice.querySelector('[data-testid="icon-wallet"]')).not.toHaveAttribute('data-color');
+
     const phantomChoice = screen.getByRole('button', { name: 'Phantom' });
-    fireEvent.error(image(root.container, '/images/wallets/phantom.svg') as HTMLImageElement);
+    const phantomImage = image(root.container, '/images/wallets/phantom.svg');
+    if (phantomImage == null) throw new Error('Phantom image missing');
+    fireEvent.error(phantomImage);
     expect(image(root.container, '/images/wallets/phantom.svg')).toBeNull();
     expect(phantomChoice.querySelector('[data-testid="icon-wallet"]')).not.toHaveAttribute('data-color');
   });
@@ -737,7 +749,7 @@ describe('HomeScreen', () => {
 
   it('keeps mail and wallet provider states inside the shared auth surface', () => {
     const mail = setup('/login/mail', true);
-    expect(screen.getByRole('heading', { name: 'Login to DFX' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
     expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
     mail.unmount();

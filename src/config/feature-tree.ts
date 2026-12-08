@@ -1617,7 +1617,7 @@ export const FeatureTree: Page[] = [
     id: 'login',
     header: 'Login',
     dfxStyle: true,
-    description: 'Login to DFX',
+    description: 'Log in to DFX',
     tiles: [
       {
         id: 'login-with-crypto-wallet',
