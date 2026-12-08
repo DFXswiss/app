@@ -36,8 +36,6 @@ const RESERVED_KEYS = new Set(['docs']);
 const KNOWN_ORPHANS = [
   'compliance-bank-tx-return',
   'compliance-pending-merges',
-  // declared deviation of #1758: no baselines until visual-update.yml renders them in the pinned CI image
-  'special-code-confirmation',
   'support-kyc-file-transfer',
   'test-simulation',
 ];
