@@ -290,7 +290,7 @@ test.describe('Real Sepolia USDT Sell', () => {
 
     // Check if we need to login (should always need to after clearing session)
     const pageContent = await appPage.textContent('body').catch(() => '');
-    if (pageContent?.includes('Login to DFX') || pageContent?.includes('WALLET') || pageContent?.includes('Connect')) {
+    if (pageContent?.includes('Log in to DFX') || pageContent?.includes('WALLET') || pageContent?.includes('Connect')) {
       console.log('   Need to login - clicking WALLET...');
 
       // Click WALLET tile to start login

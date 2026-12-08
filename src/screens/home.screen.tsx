@@ -332,7 +332,7 @@ function HomeScreenContent(): JSX.Element {
       currentPage?.id === 'login' ||
       specialMode === SpecialMode.LOGIN ||
       specialMode === SpecialMode.LOGIN_MAIL
-      ? 'Login to DFX Services'
+      ? 'Log in to DFX'
       : 'Connect your wallet',
   );
   const authDescription = translate(
