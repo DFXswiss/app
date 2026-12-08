@@ -1367,7 +1367,8 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-confirmed-error"
             title={t(sendError as string)}
-            hint={retryable ? t(PAYMENT_RESUBMIT_HINT) : undefined}
+            // The hint explains Try again where the outcome is unknown; wallet-api's own sentence says what to do.
+            hint={submitFailureCode(submitFailure) === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
           />
         ) : null}
         {review ? (

@@ -2728,6 +2728,8 @@ describe('PasskeySendPanel after a failed submit', () => {
     );
     expect(notice).toHaveTextContent(unresolved);
     expect(notice).not.toHaveTextContent('PaymentUnresolved');
+    // wallet-api's sentence says what to do; the resubmit hint belongs to an unknown outcome only.
+    expect(notice).not.toHaveTextContent('Try again submits this same payment again.');
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent(expired));
