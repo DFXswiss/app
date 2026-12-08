@@ -183,7 +183,7 @@ describe('ConnectMail login redirect', () => {
   });
 
   it('does not carry the redirect URI in the code login target when embedded', async () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/done');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/done');
     mockIsWidget.mockReturnValue(true);
     mockRedirectPath.mockReturnValue('/sell');
 
@@ -268,7 +268,7 @@ describe('ConnectMail login redirect', () => {
   });
 
   it('uses /account as the callback path without a login target when a redirect-uri is stored', async () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/return/');
     mockRedirectPath.mockReturnValue(undefined);
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/' });
 
@@ -277,11 +277,11 @@ describe('ConnectMail login redirect', () => {
 
     const redirectUri = new URL(mockSignInWithMail.mock.calls[0][1] as string);
     expect(redirectUri.pathname).toBe('/account');
-    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://partner.example/return/');
+    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://app.coinsnap.io/return/');
   });
 
   it('keeps the login target as the callback path when a redirect-uri is stored', async () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/return/');
     mockRedirectPath.mockReturnValue('/buy');
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/' });
 
@@ -290,7 +290,7 @@ describe('ConnectMail login redirect', () => {
 
     const redirectUri = new URL(mockSignInWithMail.mock.calls[0][1] as string);
     expect(redirectUri.pathname).toBe('/buy');
-    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://partner.example/return/');
+    expect(redirectUri.searchParams.get('redirect-uri')).toBe('https://app.coinsnap.io/return/');
   });
 
   it('uses /buy as redirectUri on /login when redirectPath is undefined', async () => {

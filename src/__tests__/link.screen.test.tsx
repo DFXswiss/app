@@ -285,7 +285,7 @@ describe('LinkScreen handleMergedError', () => {
 });
 
 describe('LinkScreen redirectUri', () => {
-  const PARTNER_URI = 'https://partner.example/return';
+  const PARTNER_URI = 'https://app.coinsnap.io/return';
 
   async function sentContactData(): Promise<unknown> {
     render(<LinkScreen />);

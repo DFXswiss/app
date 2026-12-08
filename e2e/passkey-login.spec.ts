@@ -69,7 +69,7 @@ test.describe('Passkey login', () => {
     const originalViewport = page.viewportSize();
     if (originalViewport === null) throw new Error('passkey visual test requires a viewport');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'Login to DFX Services', exact: true })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeInViewport();
     await expect(page.locator('.dfx-wallet-auth-content')).toBeInViewport();
     await page.setViewportSize(originalViewport);
     await page
@@ -84,7 +84,7 @@ test.describe('Passkey login', () => {
     await installLoginRoutes(page);
     await installRegisterErrorRoutes(page);
     await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await waitForPlatform(page);
     await registerThroughGuidance(page);
@@ -100,7 +100,7 @@ test.describe('Passkey login', () => {
     await installLoginRoutes(page);
     await installRegisterErrorRoutes(page);
     await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await waitForPlatform(page);
     await registerThroughGuidance(page);
@@ -282,7 +282,7 @@ test.describe('Passkey login', () => {
       return fulfillJson(route, []);
     });
     await page.goto('/login?feature=Passkey&lang=en');
-    await expect(page.getByText('Login to DFX Services', { exact: true })).toBeVisible();
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await page.waitForFunction(
       () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
