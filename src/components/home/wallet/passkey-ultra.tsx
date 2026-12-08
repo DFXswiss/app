@@ -96,7 +96,7 @@ export default function PasskeyUltra(): JSX.Element {
         </h2>
         <p className="mt-2">
           {t(
-            'DFX Ultra is a separate wallet for Bitcoin and Ethereum with the highest security DFX offers. Your passkey wallet stays as it is.',
+            'DFX Ultra is a separate high-security wallet for Bitcoin and Ethereum. Your passkey wallet stays as it is.',
           )}
         </p>
         <div className={`mt-4 ${card}`}>

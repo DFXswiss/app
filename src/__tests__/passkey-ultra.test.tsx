@@ -23,13 +23,17 @@ describe('PasskeyUltra', () => {
 
     const intro = screen.getByTestId('passkey-ultra-intro');
     expect(within(intro).getByRole('heading', { name: 'A separate high-security wallet' })).not.toHaveFocus();
-    expect(within(intro).getByText(/separate wallet for Bitcoin and Ethereum/)).toBeInTheDocument();
+    expect(
+      within(intro).getByText(
+        /separate high-security wallet for Bitcoin and Ethereum\. Your passkey wallet stays as it is\./,
+      ),
+    ).toBeInTheDocument();
     const keys = within(intro).getByRole('list', { name: 'The three keys' });
-    expect(within(keys).getAllByRole('listitem').map((key) => key.textContent)).toEqual([
-      'Your key 1',
-      'Your key 2',
-      'DFX key',
-    ]);
+    expect(
+      within(keys)
+        .getAllByRole('listitem')
+        .map((key) => key.textContent),
+    ).toEqual(['Your key 1', 'Your key 2', 'DFX key']);
     expect(within(intro).getByText(/Any two of them are needed to move funds/)).toBeInTheDocument();
     expect(within(intro).getByRole('heading', { name: 'Who signs what' })).toBeInTheDocument();
     expect(within(intro).getByText('Receiving needs no signature.', { exact: false })).toBeInTheDocument();
@@ -67,7 +71,11 @@ describe('PasskeyUltra', () => {
     expect(within(summary).getByRole('heading', { name: 'Your setup' })).toHaveFocus();
     expect(within(summary).getByText('DFX key + two hardware wallets')).toBeInTheDocument();
     expect(within(summary).queryByRole('note')).not.toBeInTheDocument();
-    expect(within(summary).getAllByRole('listitem').map((key) => key.textContent)).toEqual([
+    expect(
+      within(summary)
+        .getAllByRole('listitem')
+        .map((key) => key.textContent),
+    ).toEqual([
       'Hardware wallet 1 (Ledger, Trezor or BitBox)',
       'Hardware wallet 2 (Ledger, Trezor or BitBox)',
       'DFX key',
@@ -86,11 +94,11 @@ describe('PasskeyUltra', () => {
     expect(within(summary).getByRole('note')).toHaveTextContent(
       'This setup does not meet the recommended maximum security standard.',
     );
-    expect(within(summary).getAllByRole('listitem').map((key) => key.textContent)).toEqual([
-      'Hardware wallet (Ledger, Trezor or BitBox)',
-      'Your passkey wallet',
-      'DFX key',
-    ]);
+    expect(
+      within(summary)
+        .getAllByRole('listitem')
+        .map((key) => key.textContent),
+    ).toEqual(['Hardware wallet (Ledger, Trezor or BitBox)', 'Your passkey wallet', 'DFX key']);
 
     click('Change setup');
     expect(screen.getByRole('heading', { name: 'Choose your setup' })).toHaveFocus();
