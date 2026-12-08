@@ -191,10 +191,10 @@ test.describe.configure({ mode: 'serial' });
 
 // The e2e API runs DFXswiss/backend with ENVIRONMENT=loc, whose product switches `paymentLinks` and `lightning` are
 // off on develop: the payment-link routes are unmounted and GET /paymentLink answers 404. Production has both on, so
-// these cases get real runs once DFXswiss/backend#6669 switches them on in loc; DFXswiss/app#1809 removes this mark
+// these cases get real runs once DFXswiss/backend#6730 switches them on in loc; DFXswiss/app#1809 removes this mark
 // with the fixes those runs need. Declared in docs/test-architecture.md (reality declaration, payment links).
 const PAYMENT_LINKS_PENDING =
-  'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6669; DFXswiss/app#1809 runs this case';
+  'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case';
 
 test.describe('Payment links / routes / invoice', () => {
   test.afterAll(async () => {
