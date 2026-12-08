@@ -301,14 +301,15 @@ test.describe('DFX Ultra states', () => {
     await expect(continueButton).toBeDisabled();
     await shot(page, 'passkey-ultra-setup.png');
 
-    await ultra.getByRole('radio', { name: /two hardware wallets/ }).click();
+    const setups = ultra.getByRole('group', { name: 'Choose your setup' }).getByRole('button');
+    await setups.nth(0).click();
     await continueButton.click();
     await expect(ultra.getByRole('button', { name: 'Activate DFX Ultra' })).toBeDisabled();
     await shot(page, 'passkey-ultra-summary.png');
 
     await ultra.getByRole('button', { name: 'Change setup' }).click();
-    await ultra.getByRole('radio', { name: /your passkey wallet/ }).click();
-    await expect(ultra.getByRole('radio', { name: /your passkey wallet/ })).toHaveAttribute('aria-checked', 'true');
+    await setups.nth(1).click();
+    await expect(setups.nth(1)).toHaveAttribute('aria-pressed', 'true');
     await shot(page, 'passkey-ultra-setup-alternative.png');
 
     await ultra.getByRole('button', { name: 'Continue', exact: true }).click();

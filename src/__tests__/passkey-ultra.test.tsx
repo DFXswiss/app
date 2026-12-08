@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyUltra from '../components/home/wallet/passkey-ultra';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
@@ -12,12 +13,16 @@ function click(name: string): void {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
+function setups(): HTMLElement[] {
+  return within(screen.getByRole('group', { name: 'Choose your setup' })).getAllByRole('button');
+}
+
 describe('PasskeyUltra', () => {
   it('explains the 2-of-3 model and who signs what', () => {
     render(<PasskeyUltra />);
 
     const intro = screen.getByTestId('passkey-ultra-intro');
-    expect(within(intro).getByRole('heading', { name: 'A separate high-security wallet' })).toBeInTheDocument();
+    expect(within(intro).getByRole('heading', { name: 'A separate high-security wallet' })).not.toHaveFocus();
     expect(within(intro).getByText(/separate wallet for Bitcoin and Ethereum/)).toBeInTheDocument();
     const keys = within(intro).getByRole('list', { name: 'The three keys' });
     expect(within(keys).getAllByRole('listitem').map((key) => key.textContent)).toEqual([
@@ -36,12 +41,12 @@ describe('PasskeyUltra', () => {
     ).toBeInTheDocument();
   });
 
-  it('chooses the recommended setup with two hardware wallets', () => {
+  it('chooses the recommended setup with two hardware wallets and moves the focus to each new step', () => {
     render(<PasskeyUltra />);
     click('Choose your setup');
+    expect(screen.getByRole('heading', { name: 'Choose your setup' })).toHaveFocus();
 
-    const setups = screen.getByRole('radiogroup', { name: 'Choose your setup' });
-    const [recommended, alternative] = within(setups).getAllByRole('radio');
+    const [recommended, alternative] = setups();
     expect(recommended).toHaveTextContent('DFX key + two hardware wallets');
     expect(recommended).toHaveTextContent('Recommended');
     expect(recommended).toHaveTextContent('Two devices from the same maker are allowed too.');
@@ -49,15 +54,17 @@ describe('PasskeyUltra', () => {
     expect(alternative).toHaveTextContent('DFX key + one hardware wallet + your passkey wallet');
     expect(alternative).not.toHaveTextContent('Recommended');
     expect(alternative).toHaveTextContent('This setup does not meet the recommended maximum security standard.');
-    expect(recommended).toHaveAttribute('aria-checked', 'false');
-    expect(alternative).toHaveAttribute('aria-checked', 'false');
+    expect(recommended).toHaveAttribute('aria-pressed', 'false');
+    expect(alternative).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
 
     fireEvent.click(recommended);
-    expect(screen.getByRole('radio', { name: /two hardware wallets/ })).toHaveAttribute('aria-checked', 'true');
+    expect(setups()[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(setups()[1]).toHaveAttribute('aria-pressed', 'false');
     click('Continue');
 
     const summary = screen.getByTestId('passkey-ultra-summary');
+    expect(within(summary).getByRole('heading', { name: 'Your setup' })).toHaveFocus();
     expect(within(summary).getByText('DFX key + two hardware wallets')).toBeInTheDocument();
     expect(within(summary).queryByRole('note')).not.toBeInTheDocument();
     expect(within(summary).getAllByRole('listitem').map((key) => key.textContent)).toEqual([
@@ -72,7 +79,7 @@ describe('PasskeyUltra', () => {
   it('marks the passkey setup as below the recommended standard and lets the customer change it', () => {
     render(<PasskeyUltra />);
     click('Choose your setup');
-    fireEvent.click(screen.getByRole('radio', { name: /your passkey wallet/ }));
+    fireEvent.click(setups()[1]);
     click('Continue');
 
     const summary = screen.getByTestId('passkey-ultra-summary');
@@ -86,8 +93,33 @@ describe('PasskeyUltra', () => {
     ]);
 
     click('Change setup');
-    expect(screen.getByRole('radio', { name: /your passkey wallet/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('heading', { name: 'Choose your setup' })).toHaveFocus();
+    expect(setups()[1]).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('walks Back of the page through the steps and leaves Ultra only from the explanation', () => {
+    const onBack = jest.fn();
+    render(
+      <PasskeyWalletPage title="DFX Ultra" onBack={onBack}>
+        <PasskeyUltra />
+      </PasskeyWalletPage>,
+    );
+    click('Choose your setup');
+    fireEvent.click(setups()[1]);
+    click('Continue');
+    expect(screen.getByTestId('passkey-ultra-summary')).toBeInTheDocument();
+
+    click('Back');
+    expect(screen.getByRole('heading', { name: 'Choose your setup' })).toHaveFocus();
+    expect(setups()[1]).toHaveAttribute('aria-pressed', 'true');
+    click('Back');
+    expect(screen.getByTestId('passkey-ultra-intro')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'A separate high-security wallet' })).toHaveFocus();
+    expect(onBack).not.toHaveBeenCalled();
+
+    click('Back');
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('has every text in German, French and Italian', () => {
@@ -110,6 +142,22 @@ describe('PasskeyUltra', () => {
         expect(home[text].trim()).not.toBe('');
         if (text !== 'DFX Ultra') expect(home[text]).not.toBe(text);
       }
+    }
+  });
+
+  it('names a hardware wallet with the word the catalogs already use for it', () => {
+    const keys = [
+      'DFX key + two hardware wallets',
+      'Hardware wallet 1 (Ledger, Trezor or BitBox)',
+      'Hardware wallet (Ledger, Trezor or BitBox)',
+      'Your passkey wallet takes the place of the second hardware wallet.',
+    ];
+    const word: [Record<string, string>, RegExp][] = [
+      [fr['screens/home'] as Record<string, string>, /portefeuilles? matériels?/i],
+      [italian['screens/home'] as Record<string, string>, /portafogli[o]? hardware/i],
+    ];
+    for (const [home, pattern] of word) {
+      for (const key of keys) expect(home[key]).toMatch(pattern);
     }
   });
 });

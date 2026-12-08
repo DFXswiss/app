@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useSendPageStep } from './passkey-wallet-page';
 
 // DFX Ultra: the separate high-security wallet of the passkey wallet (Bitcoin and Ethereum), a 2-of-3 multisig.
 // This page explains the model and lets the customer choose a setup. It holds no rule of its own: who may sign
@@ -45,6 +46,7 @@ const RULES: { title: string; text: string }[] = [
 ];
 
 const card = 'rounded-[16px] bg-dfxGray-300 p-4';
+const stepHeading = 'mt-2 text-[20px] font-bold leading-[1.3] focus:outline-none';
 const primary =
   'mt-6 min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
 const secondary =
@@ -58,15 +60,40 @@ function KeyChip({ label }: { label: string }): JSX.Element {
   );
 }
 
+// The step before this one, for the Back button of the page; the explanation has none, so Back leaves Ultra.
+function previousStep(step: UltraStep): UltraStep | undefined {
+  if (step.name === 'summary') return { name: 'setup', setup: step.setup };
+  if (step.name === 'setup') return { name: 'intro' };
+  return undefined;
+}
+
 export default function PasskeyUltra(): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
+  const pageStep = useSendPageStep();
   const [step, setStep] = useState<UltraStep>({ name: 'intro' });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const opened = useRef(false);
+
+  // On the first render the page heading takes the focus; each later step names itself by its own heading,
+  // which every step renders.
+  useEffect(() => {
+    if (opened.current) (heading.current as HTMLHeadingElement).focus();
+    opened.current = true;
+  }, [step.name]);
+
+  // Back on the page returns to the step before this one.
+  useEffect(() => {
+    const previous = previousStep(step);
+    pageStep?.setBack(previous && (() => setStep(previous)));
+  }, [pageStep, step]);
 
   if (step.name === 'intro') {
     return (
       <div className="px-4" data-testid="passkey-ultra-intro">
-        <h2 className="mt-2 text-[20px] font-bold leading-[1.3]">{t('A separate high-security wallet')}</h2>
+        <h2 ref={heading} tabIndex={-1} className={stepHeading}>
+          {t('A separate high-security wallet')}
+        </h2>
         <p className="mt-2">
           {t(
             'DFX Ultra is a separate wallet for Bitcoin and Ethereum with the highest security DFX offers. Your passkey wallet stays as it is.',
@@ -105,18 +132,18 @@ export default function PasskeyUltra(): JSX.Element {
     const { setup } = step;
     return (
       <div className="px-4" data-testid="passkey-ultra-setup">
-        <h2 id="passkey-ultra-setup-title" className="mt-2 text-[20px] font-bold leading-[1.3]">
+        <h2 id="passkey-ultra-setup-title" ref={heading} tabIndex={-1} className={stepHeading}>
           {t('Choose your setup')}
         </h2>
-        <div role="radiogroup" aria-labelledby="passkey-ultra-setup-title" className="mt-4 flex flex-col gap-3">
+        {/* One pressed button per setup, like the currency and language choices of the settings. */}
+        <div role="group" aria-labelledby="passkey-ultra-setup-title" className="mt-4 flex flex-col gap-3">
           {SETUPS.map((option) => {
             const selected = setup === option;
             const recommended = option === 'two-devices';
             return (
               <button
                 key={option}
-                role="radio"
-                aria-checked={selected}
+                aria-pressed={selected}
                 className={`${card} border-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 ${
                   selected ? 'border-dfxBlue-800' : 'border-transparent'
                 }`}
@@ -155,7 +182,9 @@ export default function PasskeyUltra(): JSX.Element {
   const { setup } = step;
   return (
     <div className="px-4" data-testid="passkey-ultra-summary">
-      <h2 className="mt-2 text-[20px] font-bold leading-[1.3]">{t('Your setup')}</h2>
+      <h2 ref={heading} tabIndex={-1} className={stepHeading}>
+        {t('Your setup')}
+      </h2>
       <div className={`mt-4 ${card}`}>
         <b className="block font-semibold">{t(SETUP_TITLE[setup])}</b>
         {setup === 'device-and-passkey' && (
