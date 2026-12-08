@@ -1001,6 +1001,72 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "hardware-closed",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed",
+      "description": "/wallet/hardware before the wallet is open: the devices this browser reaches and the way to open the wallet"
+    },
+    {
+      "id": "hardware-open",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "description": "/wallet/hardware of an open wallet, opened from the settings, while the wallet-api client has no wallet management"
+    },
+    {
+      "id": "hardware-unsupported",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-unsupported",
+      "description": "/wallet/hardware in Firefox: the reason instead of a connect button"
+    },
+    {
+      "id": "hardware-devices",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
+      "description": "The connect buttons of the devices this browser reaches"
+    },
+    {
+      "id": "hardware-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "description": "A device is asked to unlock and confirm"
+    },
+    {
+      "id": "hardware-pairing",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "description": "The BitBox02 pairing code to compare"
+    },
+    {
+      "id": "hardware-connect-error",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "description": "A device did not connect, or signing is not available yet"
+    },
+    {
+      "id": "hardware-accounts",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
+      "description": "The device accounts wallet-api holds"
+    },
+    {
+      "id": "hardware-load-error",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
+      "description": "The device accounts could not be loaded"
+    },
+    {
+      "id": "hardware-receive",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs getWallets and createXpubWallet of @dfx.swiss/react (DFXswiss/packages#310, not released yet): until then an open wallet shows hardware-open.",
+      "description": "The receive address of a device account"
+    },
+    {
+      "id": "hardware-receive-check",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs the signers of @dfx.swiss/wallet/hardware (DFXswiss/packages#312) and the wallet management calls of DFXswiss/packages#310, both not released yet.",
+      "description": "The address check on the device: comparing, same address, another address"
     }
   ]
 }

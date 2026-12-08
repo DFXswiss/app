@@ -113,11 +113,11 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.getByText('Open your wallet first to add a hardware wallet.')).toBeInTheDocument();
     // The devices this browser reaches are named, but nothing connects before the wallet is open.
     const devices = screen.getByRole('list', { name: 'Devices' });
-    expect(within(devices).getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
-      'Ledger',
-      'Trezor',
-      'BitBox02',
-    ]);
+    expect(
+      within(devices)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent),
+    ).toEqual(['Ledger', 'Trezor', 'BitBox02']);
     expect(within(devices).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open wallet' }));

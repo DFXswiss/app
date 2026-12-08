@@ -413,3 +413,42 @@ test.describe('Passkey transaction page', () => {
     await shot(page, 'passkey-tx-missing-capped.png');
   });
 });
+
+// /wallet/hardware (switch hardwareWallets, on in loc.json). The installed @dfx.swiss/react has no wallet management
+// calls yet (DFXswiss/packages#310), so an open wallet shows the not-available note; the states with accounts, a
+// connected device and the address check are listed as unreachable in e2e/visual/passkey-catalog.json until then.
+test.describe('Hardware wallets', () => {
+  test('shows the hardware wallets before the wallet is open', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await installLoginRoutes(page);
+    await page.goto('/wallet/hardware?lang=en');
+    await expect(page.getByText('Open your wallet first to add a hardware wallet.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'BitBox02' })).toBeVisible();
+    await shot(page, 'passkey-hardware-closed.png');
+  });
+
+  test('opens the hardware wallets of an open wallet from the settings', async ({ page }) => {
+    await openLoadedWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Hardware wallets/ }).click();
+    await expect(
+      page.getByText('Hardware wallets are not available in this version of the wallet yet.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'BitBox02' })).toBeVisible();
+    await shot(page, 'passkey-hardware-open.png');
+  });
+
+  test.describe('in a browser without device access', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' });
+
+    test('explains why no device can connect', async ({ page }) => {
+      await page.setViewportSize(MOBILE);
+      await installLoginRoutes(page);
+      await page.goto('/wallet/hardware?lang=en');
+      await expect(
+        page.getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
+      ).toHaveCount(3);
+      await shot(page, 'passkey-hardware-unsupported.png');
+    });
+  });
+});

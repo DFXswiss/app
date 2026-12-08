@@ -193,20 +193,20 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
                 </button>
               )
             )}
-                {connect.step === 'connecting' && connect.device === entry.device && (
-                  <p role="status" className="mt-3 text-sm leading-[1.43]">
-                    {connect.pairingCode
-                      ? t('Check that your device shows this pairing code, then confirm it there: {{code}}', {
-                          code: connect.pairingCode,
-                        })
-                      : t('Unlock your device, open the Bitcoin app and confirm on the device.')}
-                  </p>
-                )}
-                {connect.step === 'error' && connect.device === entry.device && (
-                  <p role="alert" className="mt-3 text-sm leading-[1.43] text-dfxRed-100">
-                    {t(connect.message)}
-                  </p>
-                )}
+            {connect.step === 'connecting' && connect.device === entry.device && (
+              <p role="status" className="mt-3 text-sm leading-[1.43]">
+                {connect.pairingCode
+                  ? t('Check that your device shows this pairing code, then confirm it there: {{code}}', {
+                      code: connect.pairingCode,
+                    })
+                  : t('Unlock your device, open the Bitcoin app and confirm on the device.')}
+              </p>
+            )}
+            {connect.step === 'error' && connect.device === entry.device && (
+              <p role="alert" className="mt-3 text-sm leading-[1.43] text-dfxRed-100">
+                {t(connect.message)}
+              </p>
+            )}
           </li>
         ))}
       </ul>
