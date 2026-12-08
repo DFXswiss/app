@@ -149,6 +149,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
+import { FeatureFlags } from '../config/feature-flags';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -2661,6 +2662,25 @@ describe('PasskeyDesk', () => {
       expect(screen.getByRole('dialog', { name: 'Block passkey' })).toBeInTheDocument();
       await act(async () => finish());
       expect(onRevoked).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocks without warning, list or confirmation while lastPasskeyWarning is off', async () => {
+      const original = FeatureFlags.lastPasskeyWarning;
+      FeatureFlags.lastPasskeyWarning = false;
+      try {
+        const session = { ...open(), receiveIndex: 2 };
+        mockClient.revoke.mockResolvedValue(undefined);
+        const dialog = await openBlockSheet();
+        expect(within(dialog).queryByTestId('passkey-revoke-last')).not.toBeInTheDocument();
+        expect(within(dialog).queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
+        expect(mockClient.credentials).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+        await click('Block');
+        expect(mockClient.revoke).toHaveBeenCalledWith(session, { confirmLast: false });
+        expect(onRevoked).toHaveBeenCalledTimes(1);
+      } finally {
+        FeatureFlags.lastPasskeyWarning = original;
+      }
     });
 
     it('keeps the warning without the words button for a session that cannot show them', async () => {

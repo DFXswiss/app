@@ -6,10 +6,11 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
+ * The frontend is built with the feature configuration loc, where the app's switch `lastPasskeyWarning` is on.
  * wallet-api runs with ENVIRONMENT=loc, where its feature `lastPasskeyConfirmation` is off until it is released
  * (wallet-api README, "Features"; loc follows Production). So this file checks what holds with the switch off:
- * - the last active passkey: the block sheet warns and offers the recovery words, and the block sends
- *   `confirmLast: true` and revokes the passkey;
+ * - the last active passkey: the block sheet warns and its words button opens the recovery words (the ticked
+ *   confirmation does not survive it); the block then sends `confirmLast: true` and revokes the passkey;
  * - an app that shows no warning (a request without `confirmLast`) still blocks the last passkey, so wallet-api can be
  *   deployed before the app;
  * - two active passkeys: no warning, the block goes without `confirmLast`, and only the signing passkey is revoked.
@@ -59,6 +60,23 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     const warning = page.getByTestId('passkey-revoke-last');
     await expect(warning).toContainText(ONLY_ONE, { timeout: 30_000 });
     await expect(warning.getByRole('button', { name: 'Show recovery words now' })).toBeEnabled();
+
+    // The words button opens the recovery words of this wallet; the confirmation ticked before it does not survive.
+    await page.getByLabel('I understand that this cannot be undone.').check();
+    await warning.getByRole('button', { name: 'Show recovery words now' }).click();
+    const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+    await expect(warnings).toHaveCount(6, { timeout: 30_000 });
+    for (const box of await warnings.all()) await box.check();
+    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
+    await expect(page.getByTestId('passkey-recovery-words').getByRole('listitem')).toHaveCount(12, { timeout: 30_000 });
+    expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await expect(warning).toContainText(ONLY_ONE, { timeout: 30_000 });
+    await expect(page.getByLabel('I understand that this cannot be undone.')).not.toBeChecked();
 
     const finish = page.waitForRequest(REVOKE_FINISH);
     await page.getByLabel('I understand that this cannot be undone.').check();

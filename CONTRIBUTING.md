@@ -185,6 +185,12 @@ sets them), and point 5 as follows:
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet is the one without M-05: no warning for
+  the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens, and the
+  block sends no `confirmLast`; `src/__tests__/passkey-desk.test.tsx` tests both positions. It is switched on in
+  `stg.json` and `prd.json` no later than wallet-api's switch `lastPasskeyConfirmation`: with that one on and this one
+  off, a block of the last passkey is refused with 409 `LastCredential`, and the sheet then shows the warning and
+  asks again.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that

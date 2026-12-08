@@ -15,6 +15,7 @@ import stg from './features/stg.json';
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
+  'lastPasskeyWarning', // passkey wallet: the block sheet warns for the last passkey and sends confirmLast (M-05)
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

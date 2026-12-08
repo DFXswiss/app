@@ -1,4 +1,5 @@
 {
   "serviceNotice": true,
-  "passwordWallet": true
+  "passwordWallet": true,
+  "lastPasskeyWarning": true
 }

@@ -4,6 +4,7 @@ import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformRep
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
@@ -569,13 +570,19 @@ export default function PasskeyDesk({
     if (!busyRef.current) closeSheet();
   };
   // The block sheet opens with the warning for the last passkey and drops it only when wallet-api lists another
-  // active passkey of this account. A failed list keeps the warning: it is the safe side.
+  // active passkey of this account. A failed list keeps the warning: it is the safe side. While the feature
+  // lastPasskeyWarning is off, the sheet is the one of develop: no warning, no list request, no confirmLast.
   const openRevoke = () => {
     // The confirmation itself can revoke the session. Do not open it over an outstanding send.
     if (busyRef.current || getDeskSend()?.operation) return;
     setRevokeAcknowledged(false);
-    setRevokeLast(true);
+    const warn = FeatureFlags.lastPasskeyWarning;
+    setRevokeLast(warn);
     openSheet('revoke');
+    if (!warn) {
+      revokeList.current = undefined;
+      return;
+    }
     const generation = sheetGeneration.current;
     revokeList.current = generation;
     createWalletClient()
