@@ -20,9 +20,29 @@ services:
       # be a mapping; a bare key fails schema validation and takes the entire stack with it.
       frontend-widget:
         condition: service_healthy
+      # The browser's API host (localhost:3000 in the bundle) is the gateway, which also carries /v1/wallet/*.
+      gateway:
+        condition: service_healthy
+      # wallet-api is healthy before the sync service starts (compose.yml), and the sync service is healthy only
+      # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
+      wallet-sync:
+        condition: service_healthy
     environment:
       E2E_FRONTEND_URL: ${E2E_FRONTEND_URL:-http://frontend.e2e.test}
       E2E_API_URL: ${E2E_API_URL:-http://api:3000}
+      # Where images/playwright/entrypoint.sh forwards the browser's localhost:3000: the gateway, which routes
+      # /v1/wallet/* to wallet-api and every other path to the API (the role of front-api).
+      E2E_LOOPBACK_UPSTREAM: ${E2E_LOOPBACK_UPSTREAM:-http://gateway:3000}
+      # The passkey wallet's backend (specs/fixtures/wallet-api.ts, specs/fixtures/regtest.ts).
+      E2E_WALLET_API_URL: ${E2E_WALLET_API_URL:-http://wallet-api:3000}
+      E2E_GATEWAY_CONTROL_URL: ${E2E_GATEWAY_CONTROL_URL:-http://gateway:3999}
+      E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
+      E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
+      E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
+      E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
+      # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
+      E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
+      E2E_BITCOIND_RPC_PASSWORD: ${E2E_BITCOIND_RPC_PASSWORD:-e2e-regtest}
       # images/playwright/entrypoint.sh reads this to pick the socat listen port; without the
       # passthrough the variable never reaches the container and an override is silently ignored.
       # It must stay 3000 unless the frontend image is rebuilt with a matching

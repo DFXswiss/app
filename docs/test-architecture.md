@@ -80,7 +80,9 @@ skipped and 1 failed, in 9.6 minutes on a single worker. The failure was the rou
 the merge target had gained a route the registry did not claim yet. Re-measure after any change to the
 suite; the number of tests is not pinned anywhere.
 
-The harness runs the following for real: Postgres, the API, this frontend, a browser. It fakes every
+The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
+wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
+regtest chain (see the reality-declaration entry "wallet-api in the harness"). It fakes every
 external provider through two independent mechanisms: the API mocks its own outbound calls, and the
 Docker network it sits on has no route to the internet at all. The second is what carries the guarantee,
 and `e2e-stack/env/api.env` says so itself: the `loc` mock "only covers calls made through the API's
@@ -1090,7 +1092,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: route parameter and transaction page substitutes.**
   `useParams` from `react-router-dom` returns a test-controlled `txid`, and the transaction page is a stub that shows the txid and a back button. A green run does not prove the real router passes `/wallet/tx/:txid` to the form or the real page inside it (tested in `src/__tests__/passkey-tx-detail.test.tsx`).
 - **`e2e-stack/specs/auth.spec.ts`: the transaction route case stops at the unlock form.**
-  The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. The stack does not start wallet-api, so a green run does not prove that a login on that URL opens the transaction page, that a real history contains the txid, or the not-found state against real data.
+  The `/wallet/tx/:txid` case opens a synthetic 64-character txid without a passkey session and checks only that the unlock form appears on that URL. A green run of it does not prove that a login on that URL opens the transaction page or the not-found state against real data; `e2e-stack/specs/passkey-wallet.spec.ts` opens the page of a real regtest payment from the history.
 - **`src/__tests__/passkey-transfer.test.tsx`: send callback substitute.**
   The send callback is a test function that calls `confirm` with a fixed summary, and the resubmit callback is a `jest.fn`; a failed submit is an `Error` with the `code` (`submit-unknown`, `submit-refused`), a placeholder `prepared` and `signed`, and for a refusal a cause with a fixed message; a refusal for missing funds is an `Error` with wallet-api's code `InsufficientFunds` and a placeholder message. A green run proves the review, confirm, back, error, Try again and result states of the panel, and that Try again calls the resubmit with the kept failure and never the send callback again; it does not prove that the SDK verified the summary, signed the PSBT, that wallet-api broadcast it, or that the published SDK throws exactly that shape.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
@@ -1143,21 +1145,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/auth.spec.ts` opens each wallet subpage (`/wallet/receive`, `/wallet/receive/address`,
   `/wallet/buy`, `/wallet/send`, `/wallet/send/address`, `/wallet/sell`) signed out with the
   virtual authenticator installed and checks the unlock form, the kept route and the kept `feature` parameter
-  and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run does not
-  prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX hand-off, because this
-  stack does not start wallet-api.
+  and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
+  cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
+  hand-off; the unlocked desk, Receive and Send against the real wallet-api are in
+  `e2e-stack/specs/passkey-wallet.spec.ts`.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
   The creating shots open the welcome step and press Create wallet while `navigator.credentials.create` returns a promise that never settles. A green run does not prove a real passkey prompt or a real authenticator.
-- **No full-stack case runs the passkey ceremony.**
-  The passkey wallet runs against DFXswiss/wallet-api, which the stack does not start, so
-  `e2e-stack/specs/auth.spec.ts` has no case that registers or unlocks a passkey. A green
-  full-stack run does not prove passkey registration, login, the desk, the wallet-api routes or the
-  DFX sign-in of the passkey address. The earlier case against the retired DFX API passkey routes
-  (`/v1/auth/passkey/*`) was removed together with its harness configuration; starting wallet-api in
-  the stack is a declared follow-up. The only passkey ceremony a full-stack case runs is the local recovery-word
-  export of `e2e-stack/specs/passkey-emergency-words.spec.ts` (next entry), which needs no wallet-api.
 - **The emergency recovery-word full-stack cases plant a passkey and refuse wallet-api.**
   `e2e-stack/specs/passkey-emergency-words.spec.ts` (M-03 part A) opens `/wallet` on the loc relying party through
   the forwarder with a Chromium virtual authenticator, creates a resident passkey with `navigator.credentials.create`
@@ -1170,11 +1165,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   same passkey gives the same words again; that the export sends no request to wallet-api; that a login without an
   answer from wallet-api highlights the link; that a prompt which ends without a passkey (no passkey on the device;
   the browser answers NotAllowedError) shows the closed-prompt message, no words, and reaches the words on the next
-  try; and that an authenticator without PRF output shows the no-PRF message and no words. It does not prove the
-  words a real authenticator's PRF output derives, a cancel click in the browser's own passkey dialog, that a
-  gateway in front of a real wallet-api answers an outage with one of the statuses the app treats as no answer (0,
-  408, 502, 503, 504), or the confirmed-address and other-seed messages, which need a credential cache written by a
-  login against wallet-api (handbook shots and unit tests only).
+  try; and that an authenticator without PRF output shows the no-PRF message and no words. A further case runs
+  against the harness's wallet-api (see "wallet-api in the harness"): the visitor creates a wallet with the PRF
+  authenticator of `e2e-stack/specs/fixtures/passkey-wallet.ts`, reloads, and logs in while the gateway refuses the
+  connection to wallet-api; a green run proves that this outage highlights the link, that the words derive the
+  wallet's shown receive address, that the address is confirmed from the credential cache the registration wrote,
+  and that the export sends wallet-api nothing. It does not prove the words a real phone or laptop authenticator's
+  PRF output derives, a cancel click in the browser's own passkey dialog, a slow or half-answering wallet-api, or the
+  other-seed message, which needs a cache entry of another seed (handbook shots and unit tests only).
 - **`e2e/passkey-emergency-words.spec.ts`: fixtures, refused wallet-api and the fixed authenticator.**
   The handbook shots of the emergency words answer bootstrap GETs with fixtures, `/v2/**` with 401 and refuse every
   `/v1/wallet/*` request; the passkey is the in-page authenticator of `e2e/passkey-desk-authenticator.ts` (also
@@ -1197,6 +1195,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `WalletApiAuth`, `CredentialCache`, `PasskeyCeremonies`, `BitcoinSend`, `DfxHttpClient`, `WalletApi` and
   `walletEnvForHost` are replaced. A green run proves that the client hands the emergency export to
   `WalletApiAuth.exportRecovery` without a session or a credential; it does not prove the real SDK.
+- **wallet-api in the harness: a regtest chain, a price mock, a gateway and a virtual authenticator.**
+  `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the commit
+  pinned in `e2e-stack/wallet-api.ref`, with its own Postgres, its real migration chain and its sync service.
+  What is replaced: the Bitcoin network is a local regtest chain (bitcoind and electrs; the tests pay the wallet
+  from a funding wallet and mine blocks), the price source is `e2e-stack/images/price-mock` with fixed BTC
+  prices, front-api is `e2e-stack/images/gateway`, and the device is a Chromium virtual authenticator with PRF.
+  A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
+  answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, the
+  real front-api, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
+  Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
+  every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
+  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
+  wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

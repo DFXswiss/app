@@ -2,26 +2,41 @@
  * M-03 part A: the recovery words without wallet-api.
  *
  * The visitor opens /wallet (route owned by auth.spec.ts) in the real frontend, confirms the six warnings, confirms
- * with the passkey and reads the 12 words and the first receive address. This stack does not start wallet-api, and
- * every request to `/v1/wallet/*` is refused at the network level here as well, so a green run proves that the
- * export works with wallet-api down and sends it nothing. The cases of the source of truth: export without network,
- * a passkey prompt that ends without a passkey (the browser answers NotAllowedError, as for a closed prompt), and an
- * authenticator without PRF.
+ * with the passkey and reads the 12 words and the first receive address.
  *
- * The passkey is Chromium's virtual authenticator: with the PRF wrapper of passkey-virtual-authenticator.ts (fixed
- * PRF bytes), or without it for the case without PRF. The passkey is created in the page before the visit (the
- * visitor's starting state, not the outcome). A green run does not prove that a real authenticator returns PRF
- * output, which words a real passkey derives, or a cancel click in the browser's own passkey dialog.
+ * First group: every request to `/v1/wallet/*` is refused at the network level (`page.route`), so a green run proves
+ * that the export works with wallet-api down and sends it nothing. The cases of the source of truth: export without
+ * network, a passkey prompt that ends without a passkey (the browser answers NotAllowedError, as for a closed
+ * prompt), and an authenticator without PRF. The passkey is Chromium's virtual authenticator with the PRF wrapper of
+ * passkey-virtual-authenticator.ts (fixed PRF bytes), or without it for the case without PRF, created in the page
+ * before the visit (the visitor's starting state, not the outcome).
+ *
+ * Second group: against the real wallet-api of the harness (fixtures/passkey-wallet.ts, fixtures/wallet-api.ts). The
+ * visitor creates a wallet with a PRF authenticator, wallet-api then becomes unreachable at the gateway, and the
+ * login's failure highlights the way to the words; the words, the confirmed first address and the wallet's receive
+ * address agree, and the export sends wallet-api nothing.
+ *
+ * A green run does not prove that a real phone or laptop authenticator returns PRF output, a cancel click in the
+ * browser's own passkey dialog, or a slow or half-answering wallet-api.
  */
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { regtestReceiveAddress } from './fixtures/bip84';
+import {
+  installPrfAuthenticator,
+  openReceiveAddress,
+  openWallet as openWalletWithApi,
+  registerWallet,
+} from './fixtures/passkey-wallet';
+import { whileWalletApiUnreachable } from './fixtures/wallet-api';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const LINK = 'Emergency: show recovery words';
 const SERVICE_DOWN = 'The DFX service is not reachable right now. Your Bitcoin is safe. You can still show your words.';
 const COMPARE =
   'Compare this address with the receive address of your wallet. If it is different, these words belong to another passkey.';
+const CHECKED = 'This passkey opened this wallet on this device before. This is its first receive address.';
 
 /** Refuses every wallet-api request like a wallet-api that is down, and records each one. */
 async function walletApiDown(page: Page): Promise<string[]> {
@@ -196,5 +211,49 @@ test.describe('passkey wallet: recovery words without wallet-api (M-03 part A)',
 
     await expectNoWords(page, 'This passkey cannot hold a wallet on this device.');
     expect(requests).toEqual([]);
+  });
+});
+
+test.describe('passkey wallet with wallet-api: the emergency words of a real wallet (M-03 part A)', () => {
+  test('wallet-api unreachable at login: the highlighted way shows the words of the wallet the passkey opened', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await installPrfAuthenticator(page);
+    await openWalletWithApi(page);
+    // The starting state: a wallet the visitor created with this passkey on this device, which also wrote the
+    // passkey's seed check address into the device's credential cache.
+    await registerWallet(page, 'E2E emergency wallet');
+    const address = await openReceiveAddress(page);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+
+    const walletRequests: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/v1/wallet/')) walletRequests.push(path);
+    });
+
+    await whileWalletApiUnreachable(async () => {
+      // The login meets the gateway's answer for an unreachable wallet-api: the way to the words is highlighted.
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page.getByText(SERVICE_DOWN)).toBeVisible({ timeout: 30_000 });
+      expect(walletRequests.length, 'the login tried wallet-api').toBeGreaterThan(0);
+
+      const before = walletRequests.length;
+      await confirmAndReveal(page);
+      const list = page.getByTestId('passkey-recovery-words');
+      await expect(list.locator('li')).toHaveCount(12, { timeout: 30_000 });
+      const mnemonic = (await list.locator('li').allTextContents())
+        .map((text) => text.replace(/^\s*\d+\s*/, '').trim())
+        .join(' ');
+      const box = page.getByTestId('passkey-emergency-address');
+      // The cache entry of this passkey holds the seed check address of the wallet it opened: confirmed, not compared.
+      await expect(box).toContainText(CHECKED);
+      expect((await box.locator('code').textContent())?.trim()).toBe(address);
+      // Computed here from the words alone: the first receive address of BIP-84 account 0 on regtest.
+      expect(regtestReceiveAddress(mnemonic, 0)).toBe(address);
+      expect(walletRequests, 'the emergency export must not call wallet-api').toHaveLength(before);
+    });
   });
 });

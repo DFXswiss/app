@@ -6,7 +6,7 @@ WORKDIR /work
 # Environment.LOC, assuming frontend and API share one machine. Inside this multi-container
 # harness that assumption is false, so browser calls to localhost would hit this container
 # itself. The socat forwarder below (started by entrypoint.sh) makes localhost:3000 reach the
-# real API service. Remove this workaround if the API ever makes that base URL configurable.
+# gateway, which sends /v1/wallet/* to wallet-api and every other path to the API.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends socat \
   && rm -rf /var/lib/apt/lists/*
