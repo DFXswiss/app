@@ -989,6 +989,24 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "home-outgoing",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
+      "description": "Payments wallet-api still sends or could not send, on the home page"
+    },
+    {
+      "id": "tx-sending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sending",
+      "description": "A payment wallet-api still sends, on its transaction page"
+    },
+    {
+      "id": "receive-pending",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-pending",
+      "description": "Receive before wallet-api named a receive index: no address"
     }
   ]
 }

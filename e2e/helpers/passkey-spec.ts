@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { DESK_CREDENTIAL_BYTES, deskBase64Url, installDeskAuthenticator } from '../passkey-desk-authenticator';
 import { installPasskeyBrandAssets } from './passkey-brand-assets';
+import { receiveScan } from './passkey-wallet';
 
 // The desk runs against wallet-api (front-api /v1/wallet/*). On localhost walletApiBitcoinNetwork()
 // answers regtest, so every Bitcoin address the device derives from DESK_PRF_BYTES starts with bcrt1q.
@@ -253,6 +254,28 @@ function postedAddresses(raw: string | null): string[] {
   }
 }
 
+// The account answer for BitcoinSend.receiveAccount(): wallet-api's receive scan of the sent addresses (the first one
+// is used), or the asked addresses as they are.
+function deskAccountAnswer(raw: string | null): Record<string, unknown> {
+  let sent: string[] | undefined;
+  try {
+    const body = JSON.parse(raw ?? '{}') as { receiveAddresses?: unknown };
+    if (Array.isArray(body.receiveAddresses)) {
+      sent = body.receiveAddresses.filter((item): item is string => typeof item === 'string');
+    }
+  } catch {
+    sent = undefined;
+  }
+  if (!sent) return deskAccount(postedAddresses(raw));
+  const scan = receiveScan(sent, 1);
+  return {
+    ...deskAccount(scan.watched),
+    receiveIndex: scan.receiveIndex,
+    receiveAddress: scan.receiveAddress,
+    receiveAddressReused: scan.receiveAddressReused,
+  };
+}
+
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 async function installDeskRoutes(page: Page): Promise<void> {
@@ -274,7 +297,7 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
-      return fulfillJson(route, deskAccount(postedAddresses(request.postData())));
+      return fulfillJson(route, deskAccountAnswer(request.postData()));
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
@@ -560,9 +583,15 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       // The shape of a BitcoinSubmitError after signing: its documented code and, when refused, wallet-api's answer.
       if (next === 'submit-unknown') throw Object.assign(new Error('submit failed'), { code: 'submit-unknown' });
       if (next === 'submit-refused') {
+        // A BitcoinSubmitError with wallet-api's refusal as the package reads it: retryable PaymentUnresolved.
         throw Object.assign(new Error('wallet-api refused the transaction'), {
           code: 'submit-refused',
-          cause: new Error('PrepareExpired'),
+          refusal: {
+            statusCode: 409,
+            code: 'PaymentUnresolved',
+            userMessage: 'Another payment from this wallet is still being sent. Please wait until it is sent or has failed.',
+            retryable: true,
+          },
         });
       }
       if (next === 'sending') return new Promise(() => undefined);

@@ -5,6 +5,7 @@ import {
   DESK_UNCONFIRMED,
   SEND_AMOUNT,
   SEND_DESTINATION,
+  deskOutgoing,
   fulfillJson,
   installLoginRoutes,
   openDesk,
@@ -229,6 +230,16 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-receive-evm.png');
   });
 
+  test('shows no address on the receive page before wallet-api named a receive index', async ({ page }) => {
+    await openWallet(page, { account: { noReceiveIndex: true } });
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await expect(
+      page.getByText('The receive address is not known yet. Please try again in a few seconds.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+    await shot(page, 'passkey-receive-pending.png');
+  });
+
   test('shows the reused-address hint on the receive page', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
@@ -411,5 +422,26 @@ test.describe('Passkey transaction page', () => {
     await navigateInApp(page, `/wallet/tx/${'0'.repeat(64)}?feature=Passkey`);
     await expect(page.getByText(/not in the loaded history/)).toBeVisible();
     await shot(page, 'passkey-tx-missing-capped.png');
+  });
+
+  test('shows a payment wallet-api still sends on its transaction page', async ({ page }) => {
+    const queued = deskOutgoing('9'.repeat(64), 'queued');
+    await openLoadedWallet(page, { account: { unresolvedPayment: queued, outgoing: [queued] } });
+    await navigateInApp(page, `/wallet/tx/${'9'.repeat(64)}?feature=Passkey`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
+    await shot(page, 'passkey-tx-sending.png');
+  });
+});
+
+test.describe('Passkey outgoing payments', () => {
+  test('lists the payments wallet-api still sends or could not send on the home page', async ({ page }) => {
+    const queued = deskOutgoing('9'.repeat(64), 'queued');
+    await openLoadedWallet(page, {
+      account: { unresolvedPayment: queued, outgoing: [queued, deskOutgoing('8'.repeat(64), 'rejected')] },
+    });
+    const list = page.getByTestId('passkey-outgoing');
+    await expect(list.getByText('Being sent', { exact: true })).toBeVisible();
+    await expect(list.getByText('Refused by the Bitcoin network', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-home-outgoing.png');
   });
 });

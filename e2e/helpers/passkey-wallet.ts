@@ -170,8 +170,31 @@ export interface DeskAccountOptions {
   history?: DeskHistoryRow[];
   historyComplete?: boolean;
   empty?: boolean;
-  // Every asked address is used, so discovery runs to its address limit and the desk reuses the last one.
+  // Every sent address is used, so wallet-api's scan names the last one as reused.
   allUsed?: boolean;
+  // The payments wallet-api still sends (`unresolvedPayment`, `outgoing` of the account answer).
+  unresolvedPayment?: Record<string, unknown>;
+  outgoing?: Record<string, unknown>[];
+  // An answer without the receive fields (a wallet-api without the receive scan).
+  noReceiveIndex?: boolean;
+}
+
+// A payment wallet-api received, as its account answer lists it.
+export function deskOutgoing(txid: string, status: string): Record<string, unknown> {
+  return {
+    txid,
+    prepareId: `prep-${txid.slice(0, 8)}`,
+    status,
+    amount: SEND_AMOUNT,
+    fee: 282,
+    destination: SEND_DESTINATION,
+    createdAt: '2026-11-28T10:00:00.000Z',
+    broadcastAt: null,
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: status === 'queued' ? 0 : 1,
+    reason: status === 'rejected' ? 'txn-mempool-conflict' : null,
+  };
 }
 
 // POST /account echoes the asked addresses; the first one received the account's balance.
@@ -194,6 +217,8 @@ export function deskAccount(addresses: string[], options: DeskAccountOptions = {
     history: options.empty ? [] : (options.history ?? [DESK_RECEIVED]),
     historyLimit: 50,
     historyComplete: options.historyComplete ?? true,
+    ...(options.unresolvedPayment ? { unresolvedPayment: options.unresolvedPayment } : {}),
+    ...(options.outgoing ? { outgoing: options.outgoing } : {}),
   };
 }
 
@@ -202,12 +227,46 @@ export function postedAddresses(raw: string | null): string[] {
   return Array.isArray(body.addresses) ? body.addresses.filter((item): item is string => typeof item === 'string') : [];
 }
 
+// wallet-api's receive scan (POST account with `receiveAddresses`): of the addresses the device sends it watches
+// max(5, used + 5), at most all of them, and names the receive index after the last used one (at most the last sent)
+// and whether every address sent is used. `used` is how many addresses from index 0 hold a transaction.
+export function receiveScan(
+  sent: string[],
+  used: number,
+): { watched: string[]; receiveIndex: number; receiveAddress: string; receiveAddressReused: boolean } {
+  const watched = sent.slice(0, Math.min(sent.length, Math.max(5, used + 5)));
+  const receiveIndex = Math.min(used, sent.length - 1);
+  return { watched, receiveIndex, receiveAddress: sent[receiveIndex], receiveAddressReused: used >= sent.length };
+}
+
+function postedReceiveAddresses(raw: string | null): string[] | undefined {
+  const body = parseBody(raw);
+  return Array.isArray(body.receiveAddresses)
+    ? body.receiveAddresses.filter((item): item is string => typeof item === 'string')
+    : undefined;
+}
+
+// The account answer of the desk: the receive scan for `receiveAddresses` (BitcoinSend.receiveAccount), or the
+// asked `addresses` as they are.
+export function deskAccountAnswer(raw: string | null, options: DeskAccountOptions = {}): Record<string, unknown> {
+  const sent = postedReceiveAddresses(raw);
+  if (!sent) return deskAccount(postedAddresses(raw), options);
+  const used = options.empty ? 0 : options.allUsed === true ? sent.length : 1;
+  const scan = receiveScan(sent, used);
+  if (options.noReceiveIndex) return deskAccount(scan.watched, options);
+  return {
+    ...deskAccount(scan.watched, options),
+    receiveIndex: scan.receiveIndex,
+    receiveAddress: scan.receiveAddress,
+    receiveAddressReused: scan.receiveAddressReused,
+  };
+}
+
 // The payment of the send flow shots: 50 000 sats to SEND_DESTINATION at the `normal` rate of 2 sat/vB.
 export const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 export const SEND_AMOUNT = 50000;
 const SEND_FEE = 282; // 2 sat/vB × 141 vB: one P2WPKH input, two P2WPKH outputs.
 const SEND_VSIZE = 141;
-const SEND_INPUT_TXID = DESK_RECEIVED.txid;
 const REGTEST = bitcoin.networks.regtest;
 
 // A wallet-api prepare answer the SDK verifies: one input of the first offered address holding the
@@ -219,11 +278,19 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   const changeAddress = String(request.changeAddress);
   const destination = String(request.destination);
   const change = DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE;
+  // The payment that funded the input: the wallet package checks every input against its previous transaction.
+  const script = bitcoin.address.toOutputScript(from, REGTEST);
+  const previous = new bitcoin.Transaction();
+  previous.version = 2;
+  previous.addInput(Buffer.alloc(32, 7), 0);
+  previous.addOutput(script, BigInt(DESK_BALANCE_SATS));
+  const inputTxid = previous.getId();
   const psbt = new bitcoin.Psbt({ network: REGTEST });
   psbt.addInput({
-    hash: SEND_INPUT_TXID,
+    hash: inputTxid,
     index: 0,
-    witnessUtxo: { script: bitcoin.address.toOutputScript(from, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    witnessUtxo: { script, value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: previous.toBuffer(),
   });
   psbt.addOutput({ address: destination, value: BigInt(SEND_AMOUNT) });
   psbt.addOutput({ address: changeAddress, value: BigInt(change) });
@@ -235,7 +302,7 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
     txid,
     destination,
     amount: String(SEND_AMOUNT),
-    inputs: [{ txid: SEND_INPUT_TXID, vout: 0, value: String(DESK_BALANCE_SATS), address: from }],
+    inputs: [{ txid: inputTxid, vout: 0, value: String(DESK_BALANCE_SATS), address: from }],
     outputs: [
       { address: destination, value: String(SEND_AMOUNT), kind: 'destination' },
       { address: changeAddress, value: String(change), kind: 'change' },
@@ -292,7 +359,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
-      return fulfillJson(route, deskAccount(postedAddresses(request.postData()), options.account));
+      return fulfillJson(route, deskAccountAnswer(request.postData(), options.account));
     }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {
