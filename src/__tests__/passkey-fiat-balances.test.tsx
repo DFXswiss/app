@@ -106,6 +106,16 @@ describe('loadFiatBalances', () => {
   });
 
   it.each([
+    ['an empty list', []],
+    ['null', null],
+    ['an object without balances', { state: 'ok' }],
+  ])('refuses %s as an answer', async (_name, answer) => {
+    await expect(
+      loadFiatBalances({ getFiatBalances: () => Promise.resolve(answer as unknown as FiatBalances) }),
+    ).rejects.toThrow('wallet-api answered without balances');
+  });
+
+  it.each([
     ['another code', Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' })],
     ['no code', new Error('offline')],
     ['undefined', undefined],

@@ -1056,6 +1056,36 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Some of the stubs above return a promise the test answers or rejects later (`getConfig`, `getBitcoinAccount`, `getBitcoinBalanceHistory`, `syncAddresses`, `credentials`, `diagnostics`), `disconnect` rejects once, and `dfx.wallet.currency` is preset in jsdom's `localStorage`. One test clicks three settings rows inside one `act()`, so the later clicks land before React renders the busy state, and one clicks the card's Settings button behind the open words sheet, which jsdom does not make inert. A green run proves the desk's guards against a second run, a closed sheet, a replaced session and a changed ring in these orders, that «Reload data» and the reload after a send show no total or fiat row from before them from the moment they start (also while `getConfig` and discovery are still open) until the fresh balance history arrives, that such a reload which fails shows «Chart not available» and still no older total, and that the in-memory chart cache is empty after «Use another passkey» and takes no late answer of an older source or an ended session; it does not prove that a real browser can deliver such clicks, the real timing of wallet-api answers, or real browser storage.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
+- **`src/__tests__/passkey-desk.test.tsx`: fiat balance substitute.**
+  `getFiatBalances` of the replaced wallet-api hook resolves fixed EUR and CHF balances, rejects with an error or with
+  the code `FIAT_BALANCES_DISABLED`, or stays pending, and the test sets the `fiatBalances` switch itself. A green run
+  proves that the desk asks only while the switch is on, shows the section, hides it for the switched-off code, keeps a
+  failure in the section, reloads it and opens the order page after the replaced DFX sign-in; it does not prove what
+  the real wallet-api answers, its sync, or a real DFX login.
+- **`src/__tests__/passkey-fiat-balances.test.tsx`: settings-context substitute and hand-written answers.**
+  `translate` returns the key and `locale` is fixed to `en-US`; the balances are hand-written wallet-api answers. A
+  green run does not prove a real translation, the number format of another locale, or the real shape of
+  `GET /v1/wallet/fiat`.
+- **`src/__tests__/fiat-balance.screen.test.tsx`: DFX API, session, asset, bank-account and payment substitutes.**
+  `useFiatBalance`, `useAuthContext`, `useAssetContext`, `useBankAccountContext`, `useTxHelper`, the navigation, the
+  layout options, the settings context and the component library are replaced. A green run proves which order the page
+  sends for the visitor's input and how it shows each answer and code; it does not prove the real DFX API, a real
+  order, a real session or a real wallet payment (the real orders are in `e2e-stack/specs/fiat-balance.spec.ts`).
+- **`src/__tests__/fiat-balance.hook.test.ts`: SDK client substitute.**
+  `useApi().call` is replaced. A green run proves the route, method and body of each fiat balance call; it does not
+  prove the DFX API's answer.
+- **`e2e/passkey-wallet-states.spec.ts`: fiat balance fixtures.**
+  `GET /v1/wallet/fiat` answers hand-written balances in each state, a 500, or never; every other desk baseline
+  (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers 404
+  `FIAT_BALANCES_DISABLED`, so those baselines show no balance section. A green run does not prove a wallet-api answer.
+- **`e2e/fiat-balance.spec.ts`: offline order fixtures.**
+  The session is an unsigned token and every API answer of `/fiat-balance` is a fixture. A green run does not prove a
+  login, an order, a refusal of the DFX API or a payment.
+- **`e2e-stack/specs/fiat-balance.spec.ts`: no wallet-api and no credited balance.**
+  The stack does not start wallet-api and credits no balance, so the cases open `/fiat-balance` with a real signed-in
+  session and stop at the API's refusal of a buy and a payout from an empty balance. A green run does not prove the
+  wallet's balance section, the hand-off from the wallet, a buy or payout the API accepts, the payment of a sale from
+  the passkey wallet, or the paused answer of the fiat balance routes.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: wallet-api account substitute.**
   `useWalletApi` is a stub whose `getConfig` and `getBitcoinAccount` answer fixed rows with `txid`, `confirmed`, `height`, `time`, `confirmations`, `netAmount`, `fee` and `direction`, with `historyComplete` true, false or left out, and the key ring derives fake `bc1qaddress<n>` addresses. A green run does not prove that the real wallet-api caps a history and sets `historyComplete: false`, nor that the real wallet-api returns those fields, those types or that confirmation count, nor that the published SDK types the history row that way.
 - **`src/__tests__/passkey-tx-detail.test.tsx`: settings-context and clipboard substitutes.**

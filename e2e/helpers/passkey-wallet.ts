@@ -264,7 +264,17 @@ export interface DeskRouteOptions {
   feesFail?: boolean;
   // The account holds an address of another seed.
   foreignAddress?: boolean;
+  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all. Without it wallet-api answers that
+  // the fiat balances are switched off, and the desk shows no balance section.
+  fiat?: Record<string, unknown> | 'fail' | 'hold';
 }
+
+// wallet-api's answer while its fiatBalances switch is off.
+export const FIAT_BALANCES_OFF = {
+  statusCode: 404,
+  code: 'FIAT_BALANCES_DISABLED',
+  message: 'Fiat balances are not available.',
+};
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
@@ -320,6 +330,13 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         txid: preparedTxid,
         ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
       });
+    }
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      if (options.fiat === 'hold') return;
+      if (options.fiat === 'fail') {
+        return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
+      }
+      return options.fiat ? fulfillJson(route, options.fiat) : fulfillJson(route, FIAT_BALANCES_OFF, 404);
     }
     if (method === 'GET' && /price/i.test(path)) return fulfillJson(route, deskPriceHistory());
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);

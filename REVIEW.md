@@ -80,8 +80,9 @@ its own connections, another DFX API client or hook, or its own `fetch`, `WebSoc
 leaves `<api>/v1/wallet/`. Reject wallet code that takes data through an app context or hook that wraps the DFX API;
 `src/__tests__/passkey-wallet-api-only.test.ts` must stay green, and its list of allowed imports only grows with a
 reason that the module reads no wallet data from the DFX API. The only exception is the DFX login
-(`passkey-dfx-account.ts`) and the existing buy and sell flows; swap, KYC, and banking are not part of it, and wallet
-data (balances, history, prices, fees, the blocklist) taken from the DFX API is rejected. There is no exception for
+(`passkey-dfx-account.ts`), the existing buy and sell flows and the orders of the EUR and CHF balances on `/fiat-balance`
+(owner's order for the fiat balances); swap, KYC, and other banking are not part of it, and wallet data (balances, history,
+prices, fees, the blocklist) taken from the DFX API is rejected, the EUR and CHF balances included. There is no exception for
 Spark: Spark is merged and switched off by configuration; reject Spark code in the wallet that talks to other services
 itself, and reject switching Spark on before it runs through wallet-api and its sync service. LNURL and
 Lightning-address lookups go through wallet-api and its sync service only.

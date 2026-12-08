@@ -29,8 +29,11 @@ import { Api } from '../config/api';
 // `<api>/v1/wallet/`.
 //
 // The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
-// for the app's existing buy and sell flows and reads the DFX session contexts for it. Wallet data (balances, history,
-// prices, fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is
+// for the app's existing buy and sell flows and reads the DFX session contexts for it; the owner's order for the fiat
+// balances extends it to the orders of the EUR and CHF balances, which the page /fiat-balance places outside the
+// wallet files.
+// Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes through
+// the DFX API. There is no exception for Spark: the Breez SDK is
 // reported like any SDK with its own connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');

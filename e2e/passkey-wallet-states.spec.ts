@@ -413,3 +413,76 @@ test.describe('Passkey transaction page', () => {
     await shot(page, 'passkey-tx-missing-capped.png');
   });
 });
+
+type FiatState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
+
+// GET /v1/wallet/fiat as wallet-api answers it (amounts as decimal strings with two places). The fixture shows a
+// reservation in EUR and pending sale proceeds in CHF; a balance that is not linked or not synced yet is empty.
+function fiatBalances(state: FiatState): Record<string, unknown> {
+  const empty = state === 'notLinked' || state === 'notSynced';
+  const amount = (value: string) => (empty ? '0.00' : value);
+  return {
+    state,
+    syncedAt: '2026-12-08T08:00:00.000Z',
+    balances: [
+      {
+        currency: 'EUR',
+        available: amount('1250.00'),
+        reserved: amount('200.00'),
+        pending: '0.00',
+        total: amount('1450.00'),
+        state,
+      },
+      {
+        currency: 'CHF',
+        available: amount('80.50'),
+        reserved: '0.00',
+        pending: amount('120.00'),
+        total: amount('80.50'),
+        state,
+      },
+    ],
+  };
+}
+
+const FIAT_NOTES: { state: Exclude<FiatState, 'ok'>; text: string; name: string }[] = [
+  { state: 'stale', text: 'These balances may not be up to date.', name: 'passkey-fiat-stale.png' },
+  {
+    state: 'notLinked',
+    text: 'Your DFX account is linked when you use one of the actions below.',
+    name: 'passkey-fiat-not-linked.png',
+  },
+  { state: 'notSynced', text: 'Your balances are being loaded.', name: 'passkey-fiat-not-synced.png' },
+];
+
+test.describe('Passkey fiat balances', () => {
+  test('shows the EUR and CHF balances with their actions', async ({ page }) => {
+    await openLoadedWallet(page, { fiat: fiatBalances('ok') });
+    const section = region(page, 'Cash balances');
+    await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
+    await expect(section.getByRole('button', { name: 'Pay out CHF' })).toBeVisible();
+    await shot(page, 'passkey-fiat-balances.png');
+  });
+
+  for (const note of FIAT_NOTES) {
+    test(`explains the state ${note.state}`, async ({ page }) => {
+      await openLoadedWallet(page, { fiat: fiatBalances(note.state) });
+      const section = region(page, 'Cash balances');
+      await expect(section.getByTestId('passkey-fiat-state')).toHaveText(note.text);
+      await expect(section.getByRole('button', { name: 'Pay out CHF' })).toBeVisible();
+      await shot(page, note.name);
+    });
+  }
+
+  test('shows the section while wallet-api has not answered', async ({ page }) => {
+    await openLoadedWallet(page, { fiat: 'hold' });
+    await expect(region(page, 'Cash balances').getByText('Loading balances…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-fiat-loading.png');
+  });
+
+  test('shows balances that wallet-api could not answer', async ({ page }) => {
+    await openLoadedWallet(page, { fiat: 'fail' });
+    await expect(region(page, 'Cash balances').getByRole('alert')).toHaveText('Balances are not available right now.');
+    await shot(page, 'passkey-fiat-failed.png');
+  });
+});

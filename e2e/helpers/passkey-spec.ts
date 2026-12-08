@@ -280,6 +280,14 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
+    // wallet-api with its fiatBalances switch off: the desk shows no balance section in these baselines.
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      return fulfillJson(
+        route,
+        { statusCode: 404, code: 'FIAT_BALANCES_DISABLED', message: 'Fiat balances are not available.' },
+        404,
+      );
+    }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });
 }

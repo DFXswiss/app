@@ -73,6 +73,7 @@ jest.mock('../hooks/fiat-balance.hook', () => ({
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import FiatBalanceScreen, {
+  ASSET_DECIMALS,
   fiatErrorCode,
   parseFiatAction,
   parseFiatAmount,
@@ -162,6 +163,11 @@ describe('parsers', () => {
 
   it.each(['', '0', '0.00', '-5', '1e3', '1.234', "1'0000", "1'000’000", '1,000.50', 'abc'])('refuses %p', (input) => {
     expect(parseFiatAmount(input)).toBeUndefined();
+  });
+
+  it('reads up to eight decimals of an asset amount', () => {
+    expect(parseFiatAmount('0.00012345', ASSET_DECIMALS)).toBe(0.00012345);
+    expect(parseFiatAmount('0.000000001', ASSET_DECIMALS)).toBeUndefined();
   });
 
   it('reads the code of an API failure', () => {
@@ -312,11 +318,11 @@ describe('FiatBalanceScreen', () => {
 
       expect(mockGetAssets).toHaveBeenCalledWith(['Bitcoin'], { sellable: true, comingSoon: false });
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
-      type('Amount of the asset', '0.001');
+      type('Amount of the asset', '0.000000001');
       expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-      type('Amount of the asset', '1');
+      type('Amount of the asset', '0.001');
       await press('Continue');
-      expect(mockSell).toHaveBeenCalledWith({ assetId: 1, currency: 'CHF', amount: 1 });
+      expect(mockSell).toHaveBeenCalledWith({ assetId: 1, currency: 'CHF', amount: 0.001 });
 
       const details = screen.getByTestId('fiat-sell-details');
       expect(details).toHaveTextContent('0.001 BTC');

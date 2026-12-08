@@ -73,13 +73,14 @@ export function fiatErrorCode(caught: unknown): string | undefined {
 }
 
 // An amount as the customer types it: digits, optionally with Swiss grouping (1'000 or 1’000, one kind of apostrophe
-// throughout, groups of three), and up to two decimals after a point or a comma. Anything else is not an amount; the
-// API checks the range, the limit and the balance.
-const AMOUNT = /^(?:\d+|\d{1,3}(['’])\d{3}(?:\1\d{3})*)(?:[.,]\d{1,2})?$/;
+// throughout, groups of three), and up to `decimals` decimals after a point or a comma (two for EUR and CHF, eight for
+// the asset of a sale). Anything else is not an amount; the API checks the range, the limit and the balance.
+export const ASSET_DECIMALS = 8;
 
-export function parseFiatAmount(input: string): number | undefined {
+export function parseFiatAmount(input: string, decimals = 2): number | undefined {
   const trimmed = input.trim();
-  if (!AMOUNT.test(trimmed)) return undefined;
+  const pattern = new RegExp(`^(?:\\d+|\\d{1,3}(['’])\\d{3}(?:\\1\\d{3})*)(?:[.,]\\d{1,${decimals}})?$`);
+  if (!pattern.test(trimmed)) return undefined;
   const amount = Number(trimmed.replace(/['’]/g, '').replace(',', '.'));
   return amount > 0 ? amount : undefined;
 }
@@ -365,7 +366,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const [assetId, setAssetId] = useState('');
   const order = useOrder<FiatBalanceSell>();
   const payment = useOrder<string>();
-  const parsed = parseFiatAmount(amount);
+  const parsed = parseFiatAmount(amount, ASSET_DECIMALS);
   const info = order.result;
 
   if (info && payment.result) {

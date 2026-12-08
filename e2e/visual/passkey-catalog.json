@@ -1001,6 +1001,42 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "fiat-balances",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-balances",
+      "description": "The EUR and CHF balances with available, reserved and pending amounts"
+    },
+    {
+      "id": "fiat-stale",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-stale",
+      "description": "Fiat balances whose last sync is older than its limit"
+    },
+    {
+      "id": "fiat-not-linked",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-linked",
+      "description": "Fiat balances before a DFX account is linked"
+    },
+    {
+      "id": "fiat-not-synced",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-synced",
+      "description": "Fiat balances before the first sync has finished"
+    },
+    {
+      "id": "fiat-loading",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-loading",
+      "description": "The fiat balance section while wallet-api has not answered"
+    },
+    {
+      "id": "fiat-failed",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-failed",
+      "description": "The fiat balance section when wallet-api did not answer with balances"
     }
   ]
 }

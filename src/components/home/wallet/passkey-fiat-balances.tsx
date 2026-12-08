@@ -55,13 +55,19 @@ export interface FiatBalanceReader {
   getFiatBalances: () => Promise<FiatBalances>;
 }
 
+// An answer without a list of balances is no answer of GET /v1/wallet/fiat; the section then shows it as failed.
 export async function loadFiatBalances(api: FiatBalanceReader): Promise<FiatBalances | 'off'> {
+  let answer: FiatBalances;
   try {
-    return await api.getFiatBalances();
+    answer = await api.getFiatBalances();
   } catch (caught) {
     if ((caught as { code?: unknown } | undefined)?.code === FIAT_BALANCES_DISABLED) return 'off';
     throw caught;
   }
+  if (!Array.isArray((answer as Partial<FiatBalances> | null)?.balances)) {
+    throw new Error('wallet-api answered without balances');
+  }
+  return answer;
 }
 
 // The DFX order page of one action for one currency (fiat-balance.screen.tsx). The wallet opens it after the DFX login,

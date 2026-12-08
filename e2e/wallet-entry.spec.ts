@@ -41,6 +41,14 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     if (request.method() === 'GET' && path === '/v1/wallet/config') {
       return fulfillJson(route, { families: { bitcoin: true, evm: false, spark: false } });
     }
+    // wallet-api with its fiatBalances switch off: the desk shows no balance section in these baselines.
+    if (request.method() === 'GET' && path === '/v1/wallet/fiat') {
+      return route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 404, code: 'FIAT_BALANCES_DISABLED', message: 'Not available' }),
+      });
+    }
     if (request.method() === 'GET' && path === '/v1/fiat') {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
