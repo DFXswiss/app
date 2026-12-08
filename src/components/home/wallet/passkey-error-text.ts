@@ -67,7 +67,8 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 ];
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
-// src/common/wallet-error.ts, wallet-exception.filter.ts). `null`: known, but the person can do nothing specific, so
+// src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
+// test checks the installed package). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -125,6 +126,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
+  // No longer answered by wallet-api (it became PricesNotSynced), still listed in @dfx.swiss/core's WalletApiErrorCode:
+  // the price history has no source, so this part of the wallet is not there.
+  PriceSourceNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
   PsbtTooLarge: PASSKEY_ERROR_TOO_MANY_INPUTS,
   RegistrationRateLimited: PASSKEY_ERROR_RATE_LIMITED,

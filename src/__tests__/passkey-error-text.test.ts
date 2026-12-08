@@ -152,6 +152,18 @@ describe('wallet package codes', () => {
     const missing = [...codes].filter((code) => !(code in WALLET_PACKAGE_ERROR_TEXTS));
     expect(missing).toEqual([]);
   });
+
+  it("has a text for every code of the installed @dfx.swiss/core's WalletApiErrorCode", () => {
+    const definitions = readFileSync(
+      join(__dirname, '../../node_modules/@dfx.swiss/core/dist/definitions/wallet-api.d.ts'),
+      'utf8',
+    );
+    const union = /export type WalletApiErrorCode\s*=([^;]+);/.exec(definitions)?.[1] ?? '';
+    const codes = [...union.matchAll(/'([A-Za-z]+)'/g)].map((match) => match[1]);
+    expect(codes.length).toBeGreaterThan(30);
+    const missing = codes.filter((code) => !(code in WALLET_API_ERROR_TEXTS));
+    expect(missing).toEqual([]);
+  });
 });
 
 describe('errors without a code', () => {
