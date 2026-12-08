@@ -60,6 +60,7 @@ import { useAddressGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { Lnurl } from 'src/util/lnurl';
+import { depositBlockchainsText, depositItems as routeDepositItems } from 'src/util/route-deposit.util';
 import { blankedAddress, formatLocationAddress, isEmpty, removeNullFields, url } from 'src/util/utils';
 import { ErrorHint } from '../components/error-hint';
 import { StyledLinkButton } from '../components/styled-link-button';
@@ -198,22 +199,21 @@ export default function PaymentRoutesScreen(): JSX.Element {
     return `${type}/${id}`;
   }
 
-  // The API sends no deposit for a route on a chain that is switched off at the moment (Lightning, Spark): the card
-  // then shows the route without a deposit address instead of breaking the screen.
+  // A route without a deposit (switched-off chain, see route-deposit.util) shows no deposit address.
   function depositBlockchains(deposit?: SellRoute['deposit']): string {
-    return deposit?.blockchains.map(toString).join(', ') ?? '';
+    return depositBlockchainsText(deposit, toString);
   }
 
   function depositItems(deposit?: SellRoute['deposit']): { label: string; text: string }[] {
-    if (!deposit) return [];
-
-    return [
+    return routeDepositItems(
+      deposit,
       {
-        label: translate('screens/payment', 'Deposit address'),
-        text: blankedAddress(deposit.address, { width: width && width * 0.8 }),
+        address: translate('screens/payment', 'Deposit address'),
+        blockchains: translate('screens/payment', 'Deposit blockchains'),
       },
-      { label: translate('screens/payment', 'Deposit blockchains'), text: depositBlockchains(deposit) },
-    ];
+      (address) => blankedAddress(address, { width: width && width * 0.8 }),
+      toString,
+    );
   }
 
   function downloadQrCode(link: PaymentLink) {

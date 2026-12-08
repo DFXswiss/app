@@ -144,6 +144,10 @@ async function waitForPublicPath(page: Page, expectedPath: string, timeout = 200
  * buy id and a sell id can collide on a fresh stack (both may legitimately be "1"). Scope the
  * "Route <id>" text lookup to its section heading ("Buy" / "Sell" / "Swap") to disambiguate.
  */
+function sellCard(page: Page, idText: string) {
+  return page.locator('h2', { hasText: 'Sell' }).locator('xpath=following-sibling::div').filter({ hasText: idText }).first();
+}
+
 async function routeVisibleInSection(page: Page, heading: string, idText: string): Promise<void> {
   const card = page
     .locator('h2', { hasText: heading })
@@ -249,9 +253,14 @@ test.describe('Payment links / routes / invoice', () => {
     // Buy + sell route cards (title is "Route <id>" — numeric id is language-stable).
     await routeVisibleInSection(page, 'Buy', `Route ${buy.buyId}`);
     await routeVisibleInSection(page, 'Sell', `Route ${sellId}`);
-    // Payment link's own Lightning sell route is also a sell card (same section).
+    // The Ethereum sell route has its deposit, so its card names the deposit blockchain.
+    await expect(sellCard(page, `Route ${sellId}`)).toContainText('Ethereum');
+    // Payment link's own Lightning sell route is also a sell card (same section). The stack keeps the Lightning
+    // process off, so the API sends this route without a deposit (a chain switched off at runtime): the card shows
+    // the route without deposit blockchains instead of breaking the screen.
     if (pl.routeId) {
       await routeVisibleInSection(page, 'Sell', `Route ${pl.routeId}`);
+      await expect(sellCard(page, `Route ${pl.routeId}`)).not.toContainText('Lightning');
     }
 
     // Payment Links section + card content unique to this screen.

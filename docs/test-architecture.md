@@ -1910,8 +1910,10 @@ All five points below concern the full-stack harness.
   Five processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
   risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
-  `PaymentLinkPayment` only opens the pay requests of payment links (`GET /v1/lnurlp/:id`,
-  `GET /v1/paymentLink/payment`); none of the five runs a job, so the processing chain stays off; no payment-link
+  `PaymentLinkPayment` only opens the request gate of payment-link payments: the pay request (`GET /v1/lnurlp/:id`,
+  `GET /v1/paymentLink/payment`), creating and confirming a payment (`POST /v1/paymentLink/payment`,
+  `PUT /v1/paymentLink/payment/confirm`, which sets `isConfirmed`) and the lnurlp callback, tx, wait and cancel routes
+  with their activation requests; none of the five runs a job, so the processing chain stays off; no payment-link
   payment is settled. A process added to the API later is off
   under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
