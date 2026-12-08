@@ -9,6 +9,7 @@ import { join } from 'path';
 import { PropsWithChildren } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
 import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { FeatureFlags } from '../config/feature-flags';
 
 type AppModule = typeof import('../App');
 
@@ -156,6 +157,21 @@ describe('App routes', () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
+  });
+
+  it('opens the fiat balance orders only while their switch is on', async () => {
+    const shipped = FeatureFlags.fiatBalances;
+    try {
+      FeatureFlags.fiatBalances = true;
+      expect(await load('fiat-balance', 'https://app.example/fiat-balance?action=deposit&currency=EUR')).toBeNull();
+
+      FeatureFlags.fiatBalances = false;
+      const response = await load('fiat-balance', 'https://app.example/fiat-balance?action=deposit&currency=EUR');
+      expect(response.status).toBe(302);
+      expect(response.headers.get('Location')).toBe('/');
+    } finally {
+      FeatureFlags.fiatBalances = shipped;
+    }
   });
 
   it('opens a passkey transaction page on the same home screen as /wallet', () => {

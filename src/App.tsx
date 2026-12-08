@@ -7,6 +7,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
+import { FeatureFlags } from './config/feature-flags';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
 import { BalanceContextProvider } from './contexts/balance.context';
 import { OrderUIContextProvider } from './contexts/order-ui.context';
@@ -117,6 +118,7 @@ const RealunitReferralScreen = lazyScreen(() => import('./screens/realunit-refer
 const RealunitPromoScreen = lazyScreen(() => import('./screens/realunit-promo.screen'));
 const RealunitReferralDetailScreen = lazyScreen(() => import('./screens/realunit-referral-detail.screen'));
 const PersonalIbanScreen = lazyScreen(() => import('./screens/personal-iban.screen'));
+const FiatBalanceScreen = lazyScreen(() => import('./screens/fiat-balance.screen'));
 const BuyCryptoUpdateScreen = lazyScreen(() => import('./screens/buy-crypto-update.screen'));
 const DashboardScreen = lazyScreen(() => import('./screens/dashboard.screen'));
 const DashboardFinancialScreen = lazyScreen(() => import('./screens/dashboard-financial.screen'));
@@ -142,6 +144,11 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 
 setupLanguages();
+
+// The fiat balance orders exist only while their switch is on; otherwise the route answers with the home page.
+export function fiatBalanceLoader(): Response | null {
+  return FeatureFlags.fiatBalances ? null : redirect('/');
+}
 
 export const Routes = [
   {
@@ -246,6 +253,13 @@ export const Routes = [
       {
         path: 'buy/personal-iban',
         element: withSuspense(<PersonalIbanScreen />),
+      },
+      {
+        // Orders of the EUR and CHF balances of the passkey wallet. While the fiatBalances switch is off the page
+        // does not exist: the route sends every visit home.
+        path: 'fiat-balance',
+        loader: fiatBalanceLoader,
+        element: withSuspense(<FiatBalanceScreen />),
       },
       {
         path: 'sell',
