@@ -1452,6 +1452,12 @@ export async function createTransaction(options: CreateTransactionOptions = {}):
  * Inserts a large completed-buy starting set with one SQL statement per payment table. This is
  * reserved for pagination states that would be unreasonable to create through thousands of API calls.
  */
+export function completedBuyBatchUidPrefix(): string {
+  // Pure randomness prevents same-millisecond and cross-process collisions; with the row number,
+  // the uid remains within uid()'s length (at most 15 characters for 30,001 rows).
+  return `T${randomBytes(6).readUIntBE(0, 6).toString(36).padStart(10, '0').slice(-9).toUpperCase()}`;
+}
+
 export async function createCompletedBuyBatch(
   options: CreateCompletedBuyBatchOptions,
 ): Promise<CreateCompletedBuyBatchResult> {
@@ -1462,10 +1468,7 @@ export async function createCompletedBuyBatch(
   const inputAsset = options.inputAsset ?? 'CHF';
   const buy = await createBuy(options.jwt);
   const outputAssetId = requireId(buy.assetId, 'createCompletedBuyBatch', 'assetId');
-  const uidPrefix = `T${uniqueRef(options.tag)
-    .replace(/[^a-zA-Z0-9]/gu, '')
-    .slice(0, 9)
-    .toUpperCase()}`;
+  const uidPrefix = completedBuyBatchUidPrefix();
 
   await withDb(async (client) => {
     const tracked: CreatedRef[] = [];

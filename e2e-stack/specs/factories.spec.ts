@@ -12,6 +12,7 @@ import { expectSwapUnavailable, orSwapUnavailable, required, SwapUnavailableErro
 import { queryOne, withDb } from './fixtures/db';
 import {
   cleanupCreatedData,
+  completedBuyBatchUidPrefix,
   createBankAccount,
   createBankTx,
   createBuy,
@@ -50,6 +51,22 @@ test.describe('e2e factories', () => {
         () => trackRow('table_that_does_not_exist_for_require_id_test', value),
         `${label} id must be rejected`,
       ).toThrow(/expected a finite positive integer/);
+    }
+  });
+
+  test('completed buy batch uid prefixes stay unique within the same millisecond', () => {
+    const originalDateNow = Date.now;
+    Date.now = () => 1_700_000_000_000;
+
+    try {
+      const prefixes = Array.from({ length: 1_000 }, () => completedBuyBatchUidPrefix());
+
+      for (const prefix of prefixes) {
+        expect(prefix).toMatch(/^T[0-9A-Z]{9}$/u);
+      }
+      expect(new Set(prefixes).size).toBe(prefixes.length);
+    } finally {
+      Date.now = originalDateNow;
     }
   });
 

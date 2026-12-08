@@ -174,6 +174,8 @@ the "level 50 but no limit granted" case instead.
 - **Path:** SQL bulk inserts into `transaction`, `bank_tx` and `buy_crypto`, one statement per table;
   resize deletes rows above the retained count in foreign-key order.
 - **Returns:** `{ uidPrefix, buyId, count }`.
+- The uid prefix is `T` plus nine random base-36 characters, so batches created in the same
+  millisecond do not collide.
 - **Options:** `tag`, `userId`, `userDataId`, `jwt`, `count`, optional `amount`, `inputAsset`,
   `sameDate`, `subMillisecondTie` (default `false`; `sameDate` and `subMillisecondTie` are mutually
   exclusive).
