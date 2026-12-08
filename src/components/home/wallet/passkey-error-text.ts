@@ -190,10 +190,46 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TooManyImportedSeeds: null,
   TooManySlots: null,
   WalletSelectorInvalid: null,
+  // Listed by @dfx.swiss/core 1.0.0-beta.4: a feature switched off in this environment, and the rate limits of the
+  // portfolio, receipts, wallets, wallet seed, DFX history and co-signature routes.
+  WalletFeatureDisabled: PASSKEY_ERROR_UNAVAILABLE,
+  DfxLinkNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  DfxHistoryRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  PortfolioRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ReceiptRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  SignatureRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  WalletSeedRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  WalletsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // Receipts, history pages, password and private-key wallets, several wallets per account, the DFX history link and
+  // co-signed payments (core 1.0.0-beta.4): the app does not offer these yet; their own texts come with those changes.
+  // Until then the general sentence shows and the code goes to the diagnostic.
+  AddressInOtherWallet: null,
+  DfxCredentialInvalid: null,
+  DfxLinkActive: null,
+  ExtendedKeyInvalid: null,
+  HistoryCursorInvalid: null,
+  HistoryEntryNotFound: null,
+  KdfParametersTooWeak: null,
+  LanguageInvalid: null,
+  PassphraseSlotsMismatch: null,
+  PasskeyWalletNotRemovable: null,
+  PlaintextSecretRefused: null,
+  PsbtCountInvalid: null,
+  PublicKeyInvalid: null,
+  ScopeInvalid: null,
+  SeedProtectionInvalid: null,
+  SeedProtectionMismatch: null,
+  TooManyWallets: null,
+  TransactionDropped: null,
+  TransactionNotFound: null,
+  TxidInvalid: null,
+  WalletNotFound: null,
+  WalletPaymentPending: null,
+  WalletSeedExists: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.5 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.8 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -302,6 +338,28 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-imported-seed': null,
   'last-credential': null,
   'webcrypto-unavailable': null,
+  // Password wallets, private-key and extended-key wallets and the wallet management of @dfx.swiss/wallet
+  // 1.0.0-beta.8: the app does not offer these yet; their own texts come with those changes.
+  'extended-key-script-type-conflict': null,
+  'extended-key-wrong-network': null,
+  'extended-private-key': null,
+  'invalid-extended-key': null,
+  'invalid-kdf': null,
+  'invalid-password': null,
+  'invalid-private-key': null,
+  'invalid-private-key-wallet': null,
+  'invalid-wallet-seed': null,
+  'kdf-too-weak': null,
+  'plaintext-secret-refused': null,
+  'private-key-needs-passkey': null,
+  'private-key-wrong-network': null,
+  'seed-protection-mismatch': null,
+  'wallet-locked': null,
+  'wallet-not-found': null,
+  'wallet-payment-pending': null,
+  'wallet-seed-exists': null,
+  'wallet-seed-missing': null,
+  'weak-password': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

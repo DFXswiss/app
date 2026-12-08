@@ -14,10 +14,16 @@ This harness runs the full application in one pass: the frontend, a real API, an
   container is recreated.
 - The API
 - The frontend
+- wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there),
+  its sync service, and a gateway that forwards `/v1/wallet/*` to it as front-api does (see
+  [wallet-api](#wallet-api) below)
+- A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
+  sends to; regtest is the network the passkey wallet uses on the `localhost` relying party
 
 **Mocked**
 
 - All external providers: banks, KYC/AML (for example SumSub, Dilisense, Scorechain), exchanges, blockchain nodes, pricing, storage, and similar outbound integrations
+- The price source of the wallet-api sync service (CoinGecko behind DFXswiss/pricing-proxy): `images/price-mock`
 
 Mocking happens on two levels at once:
 
@@ -73,8 +79,9 @@ Open `http://localhost:3001` (default `E2E_PORT_FRONTEND`) in a host browser to 
 frontend. The frontend's API base URL is baked into its JS bundle at build time
 (`REACT_APP_API_URL`, default `http://localhost:3000`) — the **same** address works for a
 host browser and for the browser running inside the `tests` container: on the host it hits
-the published proxy port that forwards to the API; inside `tests` it hits the `socat`
-loopback forwarder described below that relays to the same API. One address, two networks,
+the published proxy port that forwards to the gateway; inside `tests` it hits the `socat`
+loopback forwarder described below that relays to the same gateway. The gateway sends
+`/v1/wallet/*` to wallet-api and every other path to the API. One address, two networks,
 no branching needed.
 
 That base URL is fixed at `http://localhost:3000` and cannot be changed from the outside:
@@ -83,10 +90,10 @@ default, and `up.sh` rebuilds the frontend image on every run, so an image you b
 with a different `--build-arg` is overwritten before the stack starts.
 
 Overriding `E2E_PORT_API` therefore does not move the API for anyone but the host. The tests are
-unaffected — they run inside the container network and reach the API through the `socat`
+unaffected — they run inside the container network and reach the gateway through the `socat`
 forwarder on `127.0.0.1:3000` described under "Writing tests", never through a published host
 port. A host browser is affected: the bundle it loads still calls `http://localhost:3000`, which
-no longer forwards to the API once you move the published port elsewhere. Leave `E2E_PORT_API`
+no longer forwards to the gateway once you move the published port elsewhere. Leave `E2E_PORT_API`
 at its default when you want to explore the app from a host browser; override it only to dodge a
 port conflict when you are not doing so.
 
@@ -98,19 +105,98 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 - Docker with Compose v2
 - Node 20
+- git, and internet access while `up.sh` fetches and builds DFXswiss/wallet-api the first time (the stack
+  itself runs without it)
 - Either:
   - the API repository checked out as a sibling directory (default `../api`, overridable via `E2E_API_REPO`), or
   - `E2E_API_IMAGE` set to a pre-built API image (skips building from a local checkout)
 
 Relevant environment variables:
 
-| Variable            | Role                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| `E2E_API_IMAGE`     | If set, use this pre-built API image instead of building one                           |
-| `E2E_API_REPO`      | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set) |
-| `E2E_PORT_API`      | Host port for the API (default `3000`) — debugging only                                |
-| `E2E_PORT_FRONTEND` | Host port for the frontend (default `3001`) — debugging only                           |
-| `E2E_WIDGET_URL`    | Internal URL of the widget host (default `http://frontend-widget`)                     |
+| Variable                | Role                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                    |
+| `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
+| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one                                             |
+| `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default: the commit in `wallet-api.ref`, fetched into `.cache/`      |
+| `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
+| `E2E_LOOPBACK_UPSTREAM` | Where the tests container forwards the browser's `localhost:3000` (default `http://gateway:3000`)               |
+| `E2E_PORT_API`          | Host port of the gateway (default `3000`): the API, and wallet-api for `/v1/wallet/*` — debugging only          |
+| `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                    |
+| `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                              |
+
+## wallet-api
+
+The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
+`<api>/v1/wallet/` (`src/components/home/wallet/wallet-client.ts`). The harness runs it the way it runs in
+the deployed environments, with every outside party replaced inside the `sandbox` network:
+
+| Service       | What it is                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `gateway`     | front-api's role: `/v1/wallet` and below to `wallet-api`, every other path to `api` (`images/gateway`)       |
+| `wallet-api`  | wallet-api with `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                      |
+| `wallet-sync` | its sync service (same image, command `sync`), the only process that reaches electrs and the price source    |
+| `wallet-db`   | Postgres of wallet-api with the roles `wallet_api` and `wallet_sync` and one login each (`images/wallet-db`) |
+| `bitcoind`    | Bitcoin Core on regtest, the image and digest of wallet-api's `docker-compose.yml`                           |
+| `electrs`     | romanz/electrs v0.12.1 from wallet-api's `docker/electrs`, the sync service's only chain source              |
+| `price-mock`  | the price source, CoinGecko's `simple/price` and `market_chart` with fixed prices (`images/price-mock`)      |
+
+wallet-api's entrypoint runs its real migration chain as the schema owner and then serves as the
+`wallet_api` login, as on PRD. The sync service is healthy only when its `/health` says `ok`, so the tests
+start once electrs has indexed the chain.
+
+**Which wallet-api.** `scripts/up.sh` builds wallet-api and electrs from the commit in `wallet-api.ref`
+(DFXswiss/wallet-api is public; the commit is fetched into `.cache/`), from `E2E_WALLET_API_REPO` when set,
+or uses `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`. The first electrs build compiles Rust for several
+minutes; Docker's layer cache keeps it afterwards. In CI the Full-stack E2E job builds both with the GitHub
+Actions cache, which the E2E images workflow warms on every push to `develop`.
+
+**Paired with a wallet-api pull request.** An app pull request that needs a wallet-api change sets
+`wallet-api.ref` to the head commit of its wallet-api pull request; a full run of its branch then builds
+exactly that commit. Before the app pull request is merged, the pin moves to the merged commit on
+wallet-api's `develop`; a full run of `develop` or `main` (the nightly run, and the run a release needs) and a
+run with `base_ref=main` fail while the pin is not on wallet-api's `develop`. A manual run of the Full-stack
+E2E workflow takes `wallet_api_ref` (a branch, tag, commit or `refs/pull/<n>/head`) instead of the pin, except
+in a run of `develop` or `main` or with `base_ref=main`.
+
+**What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
+every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
+the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does not resolve them yet (step
+7b of its sync migration plan). There is no LNURL server to mock until wallet-api's sync service contacts
+one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
+rates there.
+
+### Writing passkey wallet tests
+
+- `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
+  platform authenticator with resident keys, user verification and PRF) and returns the device, whose
+  passkeys a test can read, add, or clear. `openWallet`, `registerWallet`, `loginWallet`,
+  `openReceiveAddress` and `openSendAmount` drive the screens. Do not combine it with `installVirtualPasskey`
+  of `passkey-virtual-authenticator.ts`, which adds a fixed PRF result for the specs that never reach
+  wallet-api.
+- `fixtures/regtest.ts`: `payTo(address, sats)` pays from the funding wallet `e2e-funding` (up.sh mines its
+  first 101 blocks), `mineBlocks(n)` confirms, `receiverAddress()` and `receivedSats(address)` give an
+  address outside the wallet and what arrived there.
+- `fixtures/wallet-api.ts`: reads wallet-api's database (`walletDb`, `walletAccountOfCredential`,
+  `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
+  `waitForAccountSynced`, `waitForSyncJobError`), and switches the outside world:
+  `whileWalletApiUnreachable(run)` makes the gateway's connection to wallet-api fail for the duration of
+  `run` (the browser gets the gateway's 502 for a refused upstream connection), and
+  `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
+  (`setPriceMockMode` sets it without a callback). Switch back in a `finally`; the helpers that take a
+  callback do it themselves.
+- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
+  recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
+  wallet it opened.
+
+The desk loads the wallet when it opens and when the visitor chooses Settings › Reload data; it does not
+poll. `reloadUntilShown(page, locator)` does what a visitor would do until a payment shows up. wallet-api
+answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
+refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
+`waitForAccountSynced` before it sends.
+
+A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
+starting state; it does not write wallet-api's tables.
 
 ## Frontend widget service
 
@@ -126,9 +212,9 @@ Specs live under `e2e-stack/specs/`.
 
 Fixtures cover common setup needs such as signature login, email login, and database queries. For the authoritative, up-to-date list of fixtures (names, signatures, import paths), see `e2e-stack/specs/fixtures/` — that directory is the source of truth and may grow as the harness matures.
 
-The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` otherwise requires for API access: the SDK is a React hooks package built around the component lifecycle and cannot run outside a mounted component tree, while this code runs as plain Node.js in the Playwright test process. It builds requests with raw `fetch` instead. That reasoning covers the whole harness, and the harness uses it accordingly: raw `fetch` is called from 15 places across 10 files — `fixtures/api-client.ts`, `fixtures/auth.ts`, `fixtures/mail.ts`, `global.setup.ts`, `cross-cutting.spec.ts`, `kyc.spec.ts`, `kyc-continue-race.spec.ts`, `screen-sync.spec.ts`, `sell-swap.spec.ts` and `smoke.spec.ts`. `fixtures/api-client.ts` is the preferred entry point for authenticated calls, not the only permitted one; the exception to the SDK rule is scoped to `e2e-stack/` and does not extend to application code under `src/`.
+The harness does not use the `@dfx.swiss/react` SDK that `CONTRIBUTING.md` otherwise requires for API access: the SDK is a React hooks package built around the component lifecycle and cannot run outside a mounted component tree, while this code runs as plain Node.js in the Playwright test process. It builds requests with raw `fetch` instead. That reasoning covers the whole harness, and the harness uses it accordingly: raw `fetch` is called from 20 places across 13 files in the test process — `fixtures/api-client.ts`, `fixtures/auth.ts`, `fixtures/mail.ts`, `fixtures/regtest.ts` (bitcoind's JSON-RPC), `fixtures/wallet-api.ts` (wallet-api, its sync service's health and the control ports of the gateway and the price mock), `global.setup.ts`, `compliance.spec.ts`, `cross-cutting.spec.ts`, `kyc.spec.ts`, `kyc-continue-race.spec.ts`, `screen-sync.spec.ts`, `sell-swap.spec.ts` and `smoke.spec.ts`. `fixtures/api-client.ts` is the preferred entry point for authenticated calls, not the only permitted one; the exception to the SDK rule is scoped to `e2e-stack/` and does not extend to application code under `src/`.
 
-The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_API_URL`) that relays to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
+The tests container starts a `socat`-based TCP forwarder on `127.0.0.1:3000` (override listen port with `E2E_LOOPBACK_PORT`, upstream with `E2E_LOOPBACK_UPSTREAM`, default `http://gateway:3000`; `E2E_API_URL` is the upstream only when `E2E_LOOPBACK_UPSTREAM` is unset) that relays to the gateway, which sends `/v1/wallet/*` to wallet-api and every other path to the real API service. Under `Environment.LOC` the API builds some URLs (notably KYC-step endpoints) as `http://localhost:3000/...` because it assumes frontend and API share a host; without the forwarder, the browser inside the Playwright container would hit itself and fail with `net::ERR_CONNECTION_REFUSED`.
 
 The `/wallet` unlock-form cases and the payment simulation cases start a second forwarder on `127.0.0.1:3001` to the frontend. That page has to be the relying party `localhost`. The shared address `http://frontend.e2e.test` is a different host, and the ceremony form stays hidden there. The other specs keep using `http://frontend.e2e.test`.
 
@@ -186,16 +272,19 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on every pull request in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
 
 This harness checks function, not appearance. Draft pull requests run the
-job after Build and test. GitHub may hold fork runs as `action_required`.
+job after the three parts of Build and test. GitHub may hold fork runs as `action_required`.
 Ready does not start CI. After a fresh A38 enforce pass, `dfx pr guard`
-approves those waiting initial runs. A develop PR
-without `ci:full` and without a pair records `mode=none` and does
-not bring the stack up. There is no selected/partial mode: `ci:full`, PRs
-into `main`, and a bare `workflow_dispatch` (empty `base_ref`) force a full
-run. A develop pull request that declares a pair instead records
+approves those waiting initial runs. In PR CI a pull request without a pair
+records `mode=none` and does not bring the stack up, whatever its base or
+labels: no run started by a pull request, a comment or a push may take 10
+minutes or more. There is no selected/partial mode. The stack comes up in
+every `workflow_dispatch` run (any `base_ref`) unless its `pr_number` names a
+paired pull request, and every night at 02:00 UTC on `develop`; a release pull request
+into `main` is merged only after such a run on its head (see "Starting the
+long runs by hand" in CONTRIBUTING.md). A develop pull request that declares a
+pair instead records
 `mode=paired-attested`; the local job verifies the newest App status, and the
-coordinator reruns the local job once the shared run posts its result. A release
-pull request into `main` always runs the full stack. Both
+coordinator reruns the local job once the shared run posts its result. Both
 suites exist side by side and serve different purposes.
 
 ## Paired app and backend pull requests
@@ -242,19 +331,42 @@ an attestation. The coordinator polls that local run every 30 seconds for at
 most 60 minutes after posting the result, then reruns its `Full-stack E2E` job
 once the run has completed. After the deadline it warns without replacing the
 posted status. It never falls back to an older success and never matches by
-wildcard, so no second stack is started. A develop pull request that declares a
-pair also takes precedence over `ci:full`: the local stack scope checks the pair
-first and records `mode=paired-attested`.
+wildcard, so no second stack is started. The local stack scope checks the pair
+first and records `mode=paired-attested`. The run job refuses an app head from
+a fork before it checks anything of it out, because it holds the backend deploy
+key.
 
-A push to either side posts `pending`, reruns the local jobs, and invalidates
-the old result. Review comments do not cancel a running shared run. A backend
+Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
+schedule only reconciles. A pull-request event or a comment never starts one. A
+push to the app side posts `pending` and invalidates the old result without
+waiting: it reruns the local jobs whose runs have completed and cancels a
+companion's local run that is still in progress, so that check ends as
+cancelled instead of staying green (the pushed head's own run reads the new
+`pending` status); a maintainer then starts the new run with
+`gh workflow run e2e-paired.yml --ref develop -f app_pr=<number>`. Two
+signals without permissions tell the coordinator about an app pull request.
+The `pull_request` signal (`e2e-paired-pr-event.yml`: opened, synchronize,
+reopened, closed) takes its definition from the merge commit with the base, so
+it covers every pull request that merges cleanly, also a branch opened before
+the push signal existed. The push signal (`e2e-paired-push-event.yml`) takes
+its definition from the pushed commit, so it covers a push to a branch that
+carries it, also during a merge conflict. GitHub runs no `pull_request`
+workflow while a pull request has a merge conflict. A push that both signals
+report invalidates twice. That never produces a false green: the second
+invalidation posts the same `pending` statuses again, and at most it cancels a
+companion's local run that the first one restarted, so that check ends
+cancelled until the next run or the reconcile repairs it. Every push or event GitHub starts no workflow
+for, for example a pull request with a merge conflict whose branch lacks the
+push signal, a commit with a skip instruction such as `[skip ci]`, or a push
+made with `GITHUB_TOKEN`, waits for the 30-minute reconcile, which then repairs
+the companion's statuses. A backend
 `repository_dispatch` takes the same invalidation path, using its `before` head
 as a hint to find the previous companion at that SHA. The coordinator cancels
 a run only after the re-resolved heads prove that a head of the pair moved.
 Merge order is free for merges into `develop`: a merged companion is resolved
 through its immutable merge commit, and the remaining open side is
 re-resolved, re-reviewed and re-attested against the companion's merge
-commit. A companion closed without merge or merged into `main` or any other
+commit in a run a maintainer starts by hand. A companion closed without merge or merged into `main` or any other
 base posts `failure` on the open companion. If both sides are merged,
 nothing is run. A green paired run proves that the exact app and backend
 heads started together against a real Postgres database and passed the full
@@ -290,6 +402,11 @@ No `A38_GUARD_APP_SLUG` variable is used; the guard identity is the committed
 per-repository map.
 
 ## Relationship with the API repository
+
+Since wallet-api is part of the stack, the API repository's workflow, which runs this `up.sh`, also fetches
+wallet-api at the pin and builds wallet-api and electrs (tagged per Compose project, `dfx-wallet-api:<project>`,
+so parallel runs on one host do not collide). That workflow needs a budget like this repository's job (75
+minutes) or passes prebuilt images in `E2E_WALLET_API_IMAGE` and `E2E_ELECTRS_IMAGE`.
 
 The API repository has its own workflow that checks out this repository (`DFXswiss/app`)
 to obtain `e2e-stack/`. Conversely, this harness builds the API image from a checked-out API
