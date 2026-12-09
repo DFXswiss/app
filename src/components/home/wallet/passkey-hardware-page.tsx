@@ -155,9 +155,10 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
         return;
       }
       // The same account on another device (one seed on two devices): only the device connected last stays open.
+      // It is stored before the earlier one is closed, so leaving the page during that close still closes it.
       const previous = connected.current.get(wallet.id);
-      if (previous) await closeDeviceTransport(previous.signer);
       connected.current.set(wallet.id, { device, signer });
+      if (previous) await closeDeviceTransport(previous.signer);
       setSelected(wallet.id);
       setConnect({ step: 'idle' });
       await load(api, session);
