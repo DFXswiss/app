@@ -1,6 +1,7 @@
+import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { render, screen, within } from '@testing-library/react';
 import PasskeyAssetList from '../components/home/wallet/passkey-asset-list';
-import type { AssetRow, RegistryAsset } from '../components/home/wallet/passkey-portfolio';
+import type { AssetRow } from '../components/home/wallet/passkey-portfolio';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -9,7 +10,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-const BTC: RegistryAsset = {
+const BTC: WalletRegistryAsset = {
   id: 'Bitcoin:BTC',
   network: 'Bitcoin',
   family: 'bitcoin',
@@ -22,7 +23,7 @@ const BTC: RegistryAsset = {
   receive: true,
   sortOrder: 1,
 };
-const ETH: RegistryAsset = {
+const ETH: WalletRegistryAsset = {
   ...BTC,
   id: 'Ethereum:ETH',
   network: 'Ethereum',

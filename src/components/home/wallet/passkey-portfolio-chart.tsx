@@ -1,11 +1,12 @@
+import type { WalletPortfolioHistory } from '@dfx.swiss/react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { CHART_HEIGHT, CHART_WIDTH, PERIOD_LABELS, WALLET_PERIODS, type WalletPeriod } from './passkey-chart';
-import { formatSyncedAt, historyPaths, historyValues, type PortfolioHistory } from './passkey-portfolio';
+import { formatSyncedAt, historyPaths, historyValues } from './passkey-portfolio';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
 interface PasskeyPortfolioChartProps {
   // The wallet-api history for `currency` and `period`; undefined while it loads or after it failed.
-  history?: PortfolioHistory;
+  history?: WalletPortfolioHistory;
   failed?: boolean;
   currency: WalletCurrency;
   period: WalletPeriod;

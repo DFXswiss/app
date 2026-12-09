@@ -1,4 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
+import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
@@ -38,14 +39,10 @@ import {
   historyKey,
   loadPortfolio,
   loadPortfolioHistory,
-  portfolioApi,
   readHistoryCache,
   readPortfolioCache,
   writeHistoryCache,
   writePortfolioCache,
-  type AssetRegistry,
-  type Portfolio,
-  type PortfolioHistory,
 } from './passkey-portfolio';
 import PasskeyPortfolioChart from './passkey-portfolio-chart';
 import {
@@ -178,7 +175,7 @@ interface PortfolioState<T> {
 
 // The asset registry, or `disabled` while wallet-api answers 403 WalletFeatureDisabled (switch `assetList`).
 interface RegistryState {
-  data?: AssetRegistry;
+  data?: WalletAssetRegistry;
   failed?: boolean;
   disabled?: boolean;
 }
@@ -302,8 +299,8 @@ export default function PasskeyDesk({
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
   const portfolioOn = FeatureFlags.walletPortfolio && !handbookOff && !portfolioDisabled;
-  const [portfolio, setPortfolio] = useState<PortfolioState<Portfolio>>();
-  const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<PortfolioHistory>>();
+  const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
+  const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<WalletPortfolioHistory>>();
   const [registry, setRegistry] = useState<RegistryState>();
   // A reload (also after a send) reads everything again; a refresh reads the portfolio again while it is not synced
   // or a read failed, and the registry again while it failed.
@@ -624,7 +621,7 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (!portfolioOn || token === undefined) return;
     return followPortfolio(
-      portfolioApi(walletApiRef.current).getAssets(),
+      walletApiRef.current.getAssets(),
       token,
       (data) => setRegistry({ data }),
       (error) => setRegistry(portfolioErrorCode(error) === FEATURE_DISABLED ? { disabled: true } : { failed: true }),
@@ -638,7 +635,7 @@ export default function PasskeyDesk({
     const cached = readPortfolioCache(key);
     setPortfolio({ key, data: cached });
     return followPortfolio(
-      loadPortfolio(portfolioApi(walletApiRef.current), key),
+      loadPortfolio(walletApiRef.current, key),
       token,
       (data) => setPortfolio({ key, data }),
       (error) => {
@@ -655,7 +652,7 @@ export default function PasskeyDesk({
     const cached = readHistoryCache(key);
     setPortfolioHistory({ key, data: cached });
     return followPortfolio(
-      loadPortfolioHistory(portfolioApi(walletApiRef.current), currentSymbol, period),
+      loadPortfolioHistory(walletApiRef.current, currentSymbol, period),
       token,
       (data) => setPortfolioHistory({ key, data }),
       (error) => {

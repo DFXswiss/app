@@ -1,5 +1,5 @@
+import type { WalletPortfolioHistory } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { PortfolioHistory } from '../components/home/wallet/passkey-portfolio';
 import PasskeyPortfolioChart from '../components/home/wallet/passkey-portfolio-chart';
 
 jest.mock('../contexts/settings.context', () => ({
@@ -18,7 +18,7 @@ function renderChart(props: Partial<Parameters<typeof PasskeyPortfolioChart>[0]>
 
 const SYNCED_AT = '2026-12-07T12:00:00.000Z';
 
-function history(patch: Partial<PortfolioHistory> = {}): PortfolioHistory {
+function history(patch: Partial<WalletPortfolioHistory> = {}): WalletPortfolioHistory {
   return {
     currency: 'chf',
     period: '1w',

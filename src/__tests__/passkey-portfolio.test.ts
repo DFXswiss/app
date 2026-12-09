@@ -1,6 +1,11 @@
+import type {
+  WalletAssetRegistry,
+  WalletPortfolio,
+  WalletPortfolioHistory,
+  WalletRegistryAsset,
+} from '@dfx.swiss/react';
 import {
   FEATURE_DISABLED,
-  PORTFOLIO_UNAVAILABLE,
   assetRows,
   clearPortfolioCache,
   formatAssetBalance,
@@ -11,15 +16,10 @@ import {
   portfolioErrorCode,
   loadPortfolio,
   loadPortfolioHistory,
-  portfolioApi,
   readHistoryCache,
   readPortfolioCache,
   writeHistoryCache,
   writePortfolioCache,
-  type AssetRegistry,
-  type Portfolio,
-  type PortfolioHistory,
-  type RegistryAsset,
 } from '../components/home/wallet/passkey-portfolio';
 
 const status = {
@@ -30,7 +30,7 @@ const status = {
   testValue: false,
 };
 
-const BTC: RegistryAsset = {
+const BTC: WalletRegistryAsset = {
   id: 'Bitcoin:BTC',
   network: 'Bitcoin',
   family: 'bitcoin',
@@ -44,7 +44,7 @@ const BTC: RegistryAsset = {
   sortOrder: 2,
 };
 
-const ETH: RegistryAsset = {
+const ETH: WalletRegistryAsset = {
   ...BTC,
   id: 'Ethereum:ETH',
   network: 'Ethereum',
@@ -53,15 +53,22 @@ const ETH: RegistryAsset = {
   decimals: 18,
   sortOrder: 1,
 };
-const USDT: RegistryAsset = { ...ETH, id: 'Ethereum:USDT', symbol: 'USDT', name: 'Tether', decimals: 6, sortOrder: 3 };
+const USDT: WalletRegistryAsset = {
+  ...ETH,
+  id: 'Ethereum:USDT',
+  symbol: 'USDT',
+  name: 'Tether',
+  decimals: 6,
+  sortOrder: 3,
+};
 
-const registry: AssetRegistry = {
+const registry: WalletAssetRegistry = {
   networks: [{ id: 'Bitcoin', name: 'Bitcoin', family: 'bitcoin', testnet: false }],
   assets: [BTC, ETH, USDT],
   updatedAt: '2026-12-07T00:00:00.000Z',
 };
 
-const portfolio: Portfolio = {
+const portfolio: WalletPortfolio = {
   ...status,
   currency: 'chf',
   total: 1234.56,
@@ -72,7 +79,7 @@ const portfolio: Portfolio = {
   ],
 };
 
-const history: PortfolioHistory = {
+const history: WalletPortfolioHistory = {
   ...status,
   currency: 'chf',
   period: '1w',
@@ -94,26 +101,6 @@ describe('passkey portfolio', () => {
     expect(api.getPortfolio).toHaveBeenCalledWith('eur');
     await expect(loadPortfolioHistory(api, 'USD', 'all')).resolves.toBe(history);
     expect(api.getPortfolioHistory).toHaveBeenCalledWith('usd', 'all');
-  });
-
-  it('hands the calls of a client that has them on', async () => {
-    const calls = {
-      getPortfolio: jest.fn().mockResolvedValue(portfolio),
-      getPortfolioHistory: jest.fn().mockResolvedValue(history),
-      getAssets: jest.fn().mockResolvedValue(registry),
-    };
-    const api = portfolioApi(calls);
-    await expect(api.getPortfolio('chf')).resolves.toBe(portfolio);
-    await expect(api.getPortfolioHistory('chf', '1d')).resolves.toBe(history);
-    await expect(api.getAssets()).resolves.toBe(registry);
-    expect(calls.getPortfolioHistory).toHaveBeenCalledWith('chf', '1d');
-  });
-
-  it('fails every call of a client without the portfolio calls instead of drawing a value', async () => {
-    const api = portfolioApi({});
-    await expect(api.getPortfolio('chf')).rejects.toThrow(PORTFOLIO_UNAVAILABLE);
-    await expect(api.getPortfolioHistory('chf', '1w')).rejects.toThrow(PORTFOLIO_UNAVAILABLE);
-    await expect(api.getAssets()).rejects.toThrow(PORTFOLIO_UNAVAILABLE);
   });
 
   it('draws only the points whose value wallet-api knows', () => {

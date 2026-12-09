@@ -1,113 +1,34 @@
+import type {
+  useWalletApi,
+  WalletAssetRegistry,
+  WalletPortfolio,
+  WalletPortfolioAsset,
+  WalletPortfolioHistory,
+  WalletPortfolioPoint,
+  WalletRegistryAsset,
+  WalletRegistryNetwork,
+} from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
 import { fiatKey, type WalletCurrency } from './passkey-price';
 
-// The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here):
+// The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here), read with
+// the calls of `useWalletApi`:
 //
-//   GET wallet/portfolio?currency=            -> { total, assets: [{ assetId, balance, value, state }], state, ... }
-//   GET wallet/portfolio/history?currency=&period= -> { points: [{ time, value }], state, ... }
-//   GET wallet/assets                         -> { networks, assets }: the central registry
+//   getPortfolio(currency)                 GET wallet/portfolio?currency=          -> WalletPortfolio
+//   getPortfolioHistory(currency, period)  GET wallet/portfolio/history?...         -> WalletPortfolioHistory
+//   getAssets()                            GET wallet/assets (switch `assetList`)   -> WalletAssetRegistry
 //
 // wallet-api answers all three from its own database; its sync service computes balances, values and the
 // history beforehand, so the screen never waits for a chain or a price. An unknown balance or value is null
 // with the state `syncing`, never 0, and `total` is null while one asset is unknown. Nothing here sums,
 // prices or converts: this module reads the answers and keeps the last one per currency and period in tab
-// memory for an instant repaint. The types follow the contract of DFXswiss/wallet-api#87 and #89 and the
-// types of the client in DFXswiss/packages#310 (`WalletPortfolio`, `WalletPortfolioHistory` and
-// `WalletAssetRegistry` of @dfx.swiss/core), until the app pins a release of @dfx.swiss/react that carries them.
+// memory for an instant repaint.
 
-export type PortfolioState = 'synced' | 'syncing' | 'stale';
+type WalletApiHook = ReturnType<typeof useWalletApi>;
+export type PortfolioApi = Pick<WalletApiHook, 'getPortfolio' | 'getPortfolioHistory' | 'getAssets'>;
 
-type PortfolioCurrency = 'chf' | 'eur' | 'usd';
-
-type AssetFamily = 'bitcoin' | 'evm' | 'spark';
-
-export interface PortfolioAsset {
-  // `<network id>:<symbol>` of the registry, for example `Bitcoin:BTC`.
-  assetId: string;
-  // `chain` today.
-  source: string;
-  // Integer of the smallest unit as a decimal string; null while unknown.
-  balance: string | null;
-  value: number | null;
-  state: PortfolioState;
-  testValue: boolean;
-}
-
-interface PortfolioStatus {
-  currency: PortfolioCurrency;
-  state: PortfolioState;
-  syncedAt: string | null;
-  pricesSyncedAt: string | null;
-  pricesStale: boolean;
-  testValue: boolean;
-}
-
-export interface Portfolio extends PortfolioStatus {
-  total: number | null;
-  assets: PortfolioAsset[];
-}
-
-export interface PortfolioPoint {
-  time: number;
-  value: number | null;
-}
-
-export interface PortfolioHistory extends PortfolioStatus {
-  period: WalletPeriod;
-  points: PortfolioPoint[];
-}
-
-export interface RegistryNetwork {
-  id: string;
-  name: string;
-  family: AssetFamily;
-  testnet: boolean;
-}
-
-export interface RegistryAsset {
-  id: string;
-  network: string;
-  family: AssetFamily;
-  symbol: string;
-  name: string;
-  decimals: number;
-  type: 'native' | 'token';
-  // Set exactly for a token.
-  contractAddress: string | null;
-  send: boolean;
-  receive: boolean;
-  sortOrder: number;
-}
-
-export interface AssetRegistry {
-  networks: RegistryNetwork[];
-  assets: RegistryAsset[];
-  updatedAt: string;
-}
-
-export interface PortfolioApi {
-  getPortfolio: (currency: PortfolioCurrency) => Promise<Portfolio>;
-  getPortfolioHistory: (currency: PortfolioCurrency, period: WalletPeriod) => Promise<PortfolioHistory>;
-  getAssets: () => Promise<AssetRegistry>;
-}
-
-export const PORTFOLIO_UNAVAILABLE = 'The portfolio is not available in this version of the wallet.';
-
-// The portfolio calls of `useWalletApi`. A client without them (an SDK release before DFXswiss/packages#310)
-// fails each call with a message instead of drawing a value it does not have.
-export function portfolioApi(api: object): PortfolioApi {
-  const calls = api as Partial<PortfolioApi>;
-  const missing = (): Promise<never> => Promise.reject(new Error(PORTFOLIO_UNAVAILABLE));
-  return {
-    getPortfolio: (currency) => (calls.getPortfolio ? calls.getPortfolio(currency) : missing()),
-    getPortfolioHistory: (currency, period) =>
-      calls.getPortfolioHistory ? calls.getPortfolioHistory(currency, period) : missing(),
-    getAssets: () => (calls.getAssets ? calls.getAssets() : missing()),
-  };
-}
-
-export function loadPortfolio(api: PortfolioApi, currency: WalletCurrency): Promise<Portfolio> {
+export function loadPortfolio(api: PortfolioApi, currency: WalletCurrency): Promise<WalletPortfolio> {
   return api.getPortfolio(fiatKey(currency));
 }
 
@@ -115,12 +36,12 @@ export function loadPortfolioHistory(
   api: PortfolioApi,
   currency: WalletCurrency,
   period: WalletPeriod,
-): Promise<PortfolioHistory> {
+): Promise<WalletPortfolioHistory> {
   return api.getPortfolioHistory(fiatKey(currency), period);
 }
 
 // The values wallet-api knows, oldest first.
-export function historyValues(history: PortfolioHistory): number[] {
+export function historyValues(history: WalletPortfolioHistory): number[] {
   return history.points.flatMap((point) => (point.value === null ? [] : [point.value]));
 }
 
@@ -133,7 +54,7 @@ function round(value: number): number {
 // SVG paths of the line and the area below it, with each point at its `time`: wallet-api puts the points on a
 // fixed grid and the last one at the time of its last computation. A point without a value leaves a gap. A
 // single point or a flat series is a level line in the middle. Undefined without a known value.
-export function historyPaths(points: PortfolioPoint[]): { line: string; area: string } | undefined {
+export function historyPaths(points: WalletPortfolioPoint[]): { line: string; area: string } | undefined {
   const values = points.flatMap((point) => (point.value === null ? [] : [point.value]));
   if (values.length === 0) return undefined;
   const min = Math.min(...values);
@@ -175,12 +96,12 @@ export const FEATURE_DISABLED = 'WalletFeatureDisabled';
 // One row of the asset list: a portfolio asset that the registry names, in the order wallet-api sorted the
 // registry for display. An asset the registry does not list (a custom token) is not shown.
 export interface AssetRow {
-  asset: RegistryAsset;
-  network?: RegistryNetwork;
-  holding: PortfolioAsset;
+  asset: WalletRegistryAsset;
+  network?: WalletRegistryNetwork;
+  holding: WalletPortfolioAsset;
 }
 
-export function assetRows(portfolio: Portfolio, registry: AssetRegistry): AssetRow[] {
+export function assetRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): AssetRow[] {
   return registry.assets.flatMap((asset) => {
     const holding = portfolio.assets.find((item) => item.assetId === asset.id);
     if (!holding) return [];
@@ -189,7 +110,7 @@ export function assetRows(portfolio: Portfolio, registry: AssetRegistry): AssetR
 }
 
 // "0.0015 BTC": the balance of the smallest unit in the asset's own unit, as wallet-api names it.
-export function formatAssetBalance(balance: string, asset: RegistryAsset): string {
+export function formatAssetBalance(balance: string, asset: WalletRegistryAsset): string {
   return `${new BigNumber(balance).shiftedBy(-asset.decimals).toFixed()} ${asset.symbol}`;
 }
 
@@ -200,26 +121,26 @@ export function formatSyncedAt(iso: string, locale: string): string {
 
 // The last answers, by currency (portfolio) and by currency and period (history), in this module only. The
 // desk empties them when the session changes or ends, and on a reload.
-const portfolioCache = new Map<string, Portfolio>();
-const historyCache = new Map<string, PortfolioHistory>();
+const portfolioCache = new Map<string, WalletPortfolio>();
+const historyCache = new Map<string, WalletPortfolioHistory>();
 
 export function historyKey(currency: WalletCurrency, period: WalletPeriod): string {
   return `${currency}:${period}`;
 }
 
-export function readPortfolioCache(currency: WalletCurrency): Portfolio | undefined {
+export function readPortfolioCache(currency: WalletCurrency): WalletPortfolio | undefined {
   return portfolioCache.get(currency);
 }
 
-export function writePortfolioCache(currency: WalletCurrency, portfolio: Portfolio): void {
+export function writePortfolioCache(currency: WalletCurrency, portfolio: WalletPortfolio): void {
   portfolioCache.set(currency, portfolio);
 }
 
-export function readHistoryCache(key: string): PortfolioHistory | undefined {
+export function readHistoryCache(key: string): WalletPortfolioHistory | undefined {
   return historyCache.get(key);
 }
 
-export function writeHistoryCache(key: string, history: PortfolioHistory): void {
+export function writeHistoryCache(key: string, history: WalletPortfolioHistory): void {
   historyCache.set(key, history);
 }
 
