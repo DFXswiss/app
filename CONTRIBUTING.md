@@ -563,9 +563,21 @@ A launch is a standalone page load whose URL brings login credentials:
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
 launch as it outlives a logout while `walletInvitation` is on) and the redirect target — and only then stores
-what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
-`redirect-uri` is not a launch: it replaces the stored redirect target and keeps
-the session.
+what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
+A load that brings only `redirect-uri` is not a launch: it replaces the stored
+redirect target and keeps the session.
+
+- A link never replaces a session of another account without the user's
+  confirmation. With such a session, the load clears nothing, removes the
+  link's parameters from the URL and asks to keep the current account or to
+  switch; switching clears the stored login and loads the link again (SEC-083).
+- A malformed or expired `session` never clears an existing session. A link of
+  the same account keeps the session it replaced until the API has accepted
+  the link: a failed sign-in or a `session` the API answers with 401 restores
+  it, and that link is never tried again in the page.
+- A visitor without a session is still signed in by a link without a
+  question; binding a link to the party that started the login needs the
+  backend (SEC-083).
 
 - A redirect target never outlives the launch it came with. A target that
   survives into a later launch hands that launch's order to the wrong wallet

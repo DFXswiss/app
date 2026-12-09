@@ -1687,6 +1687,16 @@
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",
     "More": "Scopri di più"
   },
+  "components/url-login": {
+    "Switch account?": "Cambiare conto?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Questo link ti collega a un altro conto DFX. Il tuo conto attuale resta collegato finché non cambi.",
+    "Signed in now": "Collegato ora",
+    "Account in the link": "Conto nel link",
+    "Account {{account}}": "Conto {{account}}",
+    "Unknown account": "Conto sconosciuto",
+    "Keep current account": "Mantieni il conto attuale",
+    "Switch account": "Cambia conto"
+  },
   "screens/hardware-key": {
     "Staff sign-in": "Accesso del personale",
     "Code of your YubiKey": "Codice della tua YubiKey",
