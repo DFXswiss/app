@@ -188,11 +188,6 @@ declare global {
   }
 }
 
-// Declared deviation (pull request body, "Where the logic lives"): wallet-api documents no re-read for the portfolio
-// routes, so the desk asks again after this interval while portfolio or history answer `syncing` or `stale`, and
-// after a failed read (401, 429 PortfolioRateLimited, 503 PricesNotSynced, a lost connection) or a failed registry.
-export const PORTFOLIO_REFRESH_MS = 30000;
-
 // Hands one portfolio answer to the screen while its effect is current, and to the cache while its session is
 // still the open one. Returns the cleanup of the effect.
 export function followPortfolio<T>(
@@ -306,11 +301,10 @@ export default function PasskeyDesk({
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
   const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<WalletPortfolioHistory>>();
   const [registry, setRegistry] = useState<RegistryState>();
-  // A reload (also after a send) reads everything again; a refresh reads the portfolio again while it is not synced
-  // or a read failed, and the registry again while it failed.
+  // A reload (Reload data, also after a send) reads portfolio, history and registry again. The desk never asks again
+  // by itself: wallet-api documents no re-read for these routes yet, so a `syncing` or `stale` answer and a failed
+  // read stay on the screen until the visitor reloads.
   const [portfolioReload, setPortfolioReload] = useState(0);
-  const [portfolioRefresh, setPortfolioRefresh] = useState(0);
-  const [registryRefresh, setRegistryRefresh] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words and revoke stay sheets over /wallet; Receive and Send are pages with routes.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'revoke' | 'password'>();
@@ -654,9 +648,9 @@ export default function PasskeyDesk({
       (data) => setRegistry({ data }),
       (error) => setRegistry(portfolioErrorCode(error) === FEATURE_DISABLED ? { disabled: true } : { failed: true }),
     );
-  }, [token, portfolioOn, portfolioReload, registryRefresh]);
+  }, [token, portfolioOn, portfolioReload]);
 
-  // A failed read keeps the last answer of the same key and is asked again (see PORTFOLIO_REFRESH_MS).
+  // A failed read keeps the last answer of the same key.
   useEffect(() => {
     if (!portfolioOn || token === undefined) return;
     const key = currentSymbol;
@@ -672,7 +666,7 @@ export default function PasskeyDesk({
       },
       (data) => writePortfolioCache(key, data),
     );
-  }, [token, portfolioOn, currentSymbol, portfolioReload, portfolioRefresh]);
+  }, [token, portfolioOn, currentSymbol, portfolioReload]);
 
   useEffect(() => {
     if (!portfolioOn || token === undefined) return;
@@ -689,27 +683,7 @@ export default function PasskeyDesk({
       },
       (data) => writeHistoryCache(key, data),
     );
-  }, [token, portfolioOn, currentSymbol, period, portfolioReload, portfolioRefresh]);
-
-  // While wallet-api answers `syncing` or `stale`, or a read failed, portfolio and chart are read again after a
-  // while; a failed registry as well. Portfolio and history each carry their own state: either one asks again.
-  const notCurrent = (state?: string) => state === 'syncing' || state === 'stale';
-  const registryFailed = registry?.failed === true;
-  const portfolioRetry =
-    portfolioOn &&
-    (registryFailed ||
-      portfolio?.failed === true ||
-      portfolioHistory?.failed === true ||
-      notCurrent(portfolio?.data?.state) ||
-      notCurrent(portfolioHistory?.data?.state));
-  useEffect(() => {
-    if (!portfolioRetry) return;
-    const timer = setTimeout(() => {
-      setPortfolioRefresh((round) => round + 1);
-      if (registryFailed) setRegistryRefresh((round) => round + 1);
-    }, PORTFOLIO_REFRESH_MS);
-    return () => clearTimeout(timer);
-  }, [portfolioRetry, registryFailed, portfolio, portfolioHistory, registry]);
+  }, [token, portfolioOn, currentSymbol, period, portfolioReload]);
 
   const submissionPending = deskSend?.operation !== undefined;
   const sendProgress =
@@ -924,8 +898,9 @@ export default function PasskeyDesk({
   const shownPortfolioHistory =
     portfolioHistory?.key === historyKey(currentSymbol, period) ? portfolioHistory : undefined;
   const portfolioTotal = shownPortfolio?.data?.total ?? undefined;
-  let total = accountTotal;
-  if (portfolioOn) total = portfolioTotal;
+  // While the portfolio is on, the balance chart is not read: the account's value is the portfolio's total.
+  const accountValue = portfolioOn ? portfolioTotal : accountTotal;
+  let total = accountValue;
   if (balance) total = balance[fiatKey(currentSymbol)];
   const chartShown = families === undefined || (families.includes('bitcoin') && canUseKeys(open));
   const accountAssets: ShownAsset[] | undefined = account && [
@@ -933,7 +908,7 @@ export default function PasskeyDesk({
       name: 'Bitcoin',
       amount: formatBtc(account.balance.total),
       network: t(bitcoinLabel(network)),
-      ...fiatField(currentSymbol, accountTotal),
+      ...fiatField(currentSymbol, accountValue),
     },
   ];
   const shownAssets = assets ?? accountAssets;

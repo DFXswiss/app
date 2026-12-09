@@ -157,7 +157,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible();
   });
 
-  test('chart and asset list say they are not available while wallet-api is unreachable, and come back', async ({
+  test('chart and asset list say they are not available while wallet-api is unreachable, and come back on a reload', async ({
     page,
   }) => {
     test.setTimeout(600_000);
@@ -179,10 +179,13 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
     });
 
-    // Once wallet-api answers again, the desk reads the portfolio again by itself (it asks again 30 s after a failed
-    // read) and draws the same values.
-    await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 90_000 });
-    await expect(assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ })).toBeVisible({ timeout: 90_000 });
+    // The desk does not ask again by itself (wallet-api documents no re-read yet): once wallet-api answers again, the
+    // visitor reloads the data and the desk draws the same values.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await page.keyboard.press('Escape');
+    await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 30_000 });
+    await expect(assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-portfolio-error')).toHaveCount(0);
   });
 });

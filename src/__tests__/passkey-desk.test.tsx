@@ -144,7 +144,6 @@ import {
 } from '../components/home/wallet/passkey-chart';
 import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
-  PORTFOLIO_REFRESH_MS,
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
@@ -3265,7 +3264,21 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(chart()).toHaveAccessibleName('Total balance over 1M: from CHF 600.00 to CHF 1,200.00.');
   });
 
-  it('says syncing instead of a zero and asks again while wallet-api syncs', async () => {
+  // Lets time pass on fake timers, then goes back to real ones: the desk asks nothing again by itself.
+  async function waitMinutes(minutes: number): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(minutes * 60_000);
+    });
+    jest.useRealTimers();
+  }
+
+  async function reloadData(): Promise<void> {
+    await click('Settings');
+    await click('Reload data');
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+  }
+
+  it('says syncing instead of a zero and reads the portfolio again only on Reload data', async () => {
     jest.useFakeTimers();
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency, 'syncing')));
     mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
@@ -3281,26 +3294,21 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(row).toHaveTextContent('Syncing…');
     expect(totalButton()).not.toHaveTextContent(/\d/);
     expect(row).not.toHaveTextContent(/\d/);
-    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
 
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency)));
     mockGetPortfolioHistory.mockImplementation((currency: string, period: string) =>
       Promise.resolve(historyAnswer(currency, period)),
     );
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    await waitMinutes(5);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
+    expect(totalButton()).toHaveTextContent('Syncing…');
+
+    await reloadData();
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
     expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
     expect(chart()).toHaveAttribute('data-state', 'synced');
-
-    // A synced answer is not asked again.
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS * 2);
-    });
-    expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
-    jest.useRealTimers();
   });
 
   it('says the chart and the assets are not available when wallet-api fails, and reads them again on a reload', async () => {
@@ -3343,7 +3351,7 @@ describe('PasskeyDesk with the portfolio', () => {
     [401, 'SessionInvalid'],
     [429, 'PortfolioRateLimited'],
     [503, 'PricesNotSynced'],
-  ])('asks again after %s %s and then shows the portfolio', async (statusCode, code) => {
+  ])('keeps the error after %s %s until Reload data, then shows the portfolio', async (statusCode, code) => {
     jest.useFakeTimers();
     mockGetPortfolio.mockRejectedValueOnce(apiError(statusCode, code));
     mockGetPortfolioHistory.mockRejectedValueOnce(apiError(statusCode, code));
@@ -3353,16 +3361,17 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
 
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    await waitMinutes(5);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+
+    await reloadData();
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
     expect(chart()).toBeInTheDocument();
-    jest.useRealTimers();
   });
 
-  it('keeps the last values of a stale portfolio when the next read is refused', async () => {
+  it('keeps a stale portfolio until Reload data, which says so when it is refused', async () => {
     jest.useFakeTimers();
     mockGetPortfolio.mockImplementationOnce((currency: string) => Promise.resolve(portfolioAnswer(currency, 'stale')));
     mockGetPortfolioHistory.mockImplementationOnce((currency: string, period: string) =>
@@ -3371,40 +3380,39 @@ describe('PasskeyDesk with the portfolio', () => {
     open();
     await renderDesk();
     expect(chart()).toHaveAttribute('data-state', 'stale');
+    await waitMinutes(5);
+    expect(mockGetPortfolio).toHaveBeenCalledTimes(1);
+    expect(chart()).toHaveAttribute('data-state', 'stale');
 
     mockGetPortfolio.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
     mockGetPortfolioHistory.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    // Reload data empties the cache, so a refused read shows no value it does not have.
+    await reloadData();
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
-    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
-    expect(chart()).toHaveAttribute('data-state', 'stale');
-    expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
+    expect(totalButton()).toHaveTextContent('Not available yet');
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
 
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    await reloadData();
     expect(mockGetPortfolio).toHaveBeenCalledTimes(3);
     expect(chart()).toHaveAttribute('data-state', 'synced');
-    jest.useRealTimers();
   });
 
-  it('asks again for a failed chart while the total is shown', async () => {
+  it('keeps a failed chart until Reload data while the total is shown', async () => {
     jest.useFakeTimers();
     mockGetPortfolioHistory.mockRejectedValueOnce(apiError(503, 'PricesNotSynced'));
     open();
     await renderDesk();
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
     expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    await waitMinutes(5);
+    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-portfolio-error')).toBeInTheDocument();
+
+    await reloadData();
     expect(chart()).toBeInTheDocument();
-    jest.useRealTimers();
   });
 
-  it.each(['syncing', 'stale'])('asks again while only the chart answers %s', async (state) => {
+  it.each(['syncing', 'stale'])('shows a chart that answers %s and does not ask again by itself', async (state) => {
     jest.useFakeTimers();
     mockGetPortfolioHistory.mockImplementationOnce((currency: string, period: string) =>
       Promise.resolve(historyAnswer(currency, period, state)),
@@ -3412,34 +3420,27 @@ describe('PasskeyDesk with the portfolio', () => {
     open();
     await renderDesk();
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+    await waitMinutes(5);
     expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    await reloadData();
     expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
     expect(chart()).toHaveAttribute('data-state', 'synced');
-
-    // Both answers are current now: nothing is asked again.
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS * 2);
-    });
-    expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(2);
-    jest.useRealTimers();
   });
 
-  it('asks again for a failed registry', async () => {
+  it('keeps a failed registry until Reload data', async () => {
     jest.useFakeTimers();
     mockGetAssets.mockRejectedValueOnce(new Error('offline'));
     open();
     await renderDesk();
     expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
-    await act(async () => {
-      jest.advanceTimersByTime(PORTFOLIO_REFRESH_MS);
-    });
+    await waitMinutes(5);
+    expect(mockGetAssets).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-assets-error')).toBeInTheDocument();
+
+    await reloadData();
     expect(mockGetAssets).toHaveBeenCalledTimes(2);
     expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(1);
-    jest.useRealTimers();
   });
 
   it('shows the balance chart when wallet-api has the portfolio off, and asks again on a reload', async () => {
@@ -3465,9 +3466,11 @@ describe('PasskeyDesk with the portfolio', () => {
     await click('Reload data');
     expect(mockGetPortfolio).toHaveBeenCalledTimes(2);
     expect(chart()).toBeInTheDocument();
-    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible.
+    // The registry is still off: the asset list stays away, and the account's own row keeps the holding visible,
+    // valued with the portfolio's total because the balance chart is not read while the portfolio is on.
     expect(screen.queryByRole('region', { name: 'Your assets' })).not.toBeInTheDocument();
-    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+    const bitcoinRow = screen.getByText('0.00015 BTC').parentElement as HTMLElement;
+    expect(bitcoinRow).toHaveTextContent('CHF 1,200.00');
   });
 
   it('shows the balance chart in a handbook build that switches the portfolio off, never in production', async () => {
