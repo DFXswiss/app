@@ -172,11 +172,14 @@
     ]
   },
   "devDependencies": {
+    "@babel/core": "^7.28.5",
+    "@babel/plugin-transform-modules-commonjs": "^7.24.7",
     "@playwright/test": "^1.57.0",
     "@synthetixio/synpress": "^4.1.1",
     "@testing-library/jest-dom": "^5.16.5",
     "@testing-library/react": "^13.4.0",
     "@testing-library/user-event": "^13.5.0",
+    "@trezor/connect": "9.6.4",
     "@types/browser-lang": "^0.1.1",
     "@types/debounce": "^1.2.1",
     "@types/jest": "^27.5.2",
