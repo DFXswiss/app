@@ -10,21 +10,18 @@ built yet; nothing here may describe a capability as existing when it does not.
 
 ## The layers this repository owns
 
-| Layer               | Location                                                     | What it proves                                                                                                                                  | What it cannot prove                                                                                                                                                                                                                  | Runs in CI                                                                                                                                                                                           |
-| ------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit                | `src/`                                                       | the logic of a component, hook or utility, with its surroundings replaced                                                                       | that any two parts fit together                                                                                                                                                                                                       | drafts run (forks may wait as `action_required`); suite full / related / none                                                                                                                        |
-| Handbook deep-link  | `scripts/handbook/deep-link.js`                              | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                          | `handbook-check.yaml` (drafts that touch handbook paths; Ready does not start CI)                                                                                                                    |
-| Handbook metadata   | `scripts/handbook/metadata-check.js`, `groups.js`            | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines                                 | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                                           |
-| Pairing coordinator | `.github/e2e-pairing/` (`*.test.mjs`, `test_review_gate.py`) | pair resolution, review-gate handling, status attestation and fail-closed invalidation of the paired E2E coordinator, against a fake GitHub API | real GitHub permissions, App installation, runner behaviour, or the shared stack run itself                                                                                                                                           | `pr.yml` on every pull request: `node --test` with 100 % lines/branches/functions for `.github/e2e-pairing/*.mjs`, and `coverage` with 100 % lines/branches for `review-gate.py`                     |
-| Translations        | `scripts/checks/translation-catalogs.mjs`                    | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders                                      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                                           |
-| Full-stack E2E      | `e2e-stack/`                                                 | the seam between frontend, API and database: screens, contracts, persistence                                                                    | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | drafts run (mode=none unless paired; stack runs by hand); paired: local mode=paired-attested, stack once in the coordinator; else a run started by hand (any base_ref) or the nightly run on develop |
-| Route ownership     | `e2e-stack/specs/route-coverage.spec.ts`                     | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                                                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job on every pull request: `npx playwright test --project=coverage-gate --no-deps`                                                                                                     |
-| Visual regression   | `e2e/`                                                       | appearance against committed screenshot baselines                                                                                               | function                                                                                                                                                                                                                              | every pull request: `visual.yml`, ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand                                        |
+| Layer              | Location                                          | What it proves                                                                                                  | What it cannot prove                                                                                                                                                                                                                  | Runs in CI                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                       | drafts run (forks may wait as `action_required`); suite full / related / none                                                                                                 |
+| Handbook deep-link | `scripts/handbook/deep-link.js`                   | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                          | `handbook-check.yaml` (drafts that touch handbook paths; Ready does not start CI)                                                                                             |
+| Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                              | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                    |
+| Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                     | `pr.yml` lint job on every pull request: `node --test` with 100 % lines/branches/functions, then the check                                                                    |
+| Full-stack E2E     | `e2e-stack/`                                      | the seam between frontend, front-api, API, wallet-api and their databases: screens, contracts, persistence      | any money movement — every process-gated job except Scorechain is off during the run; the Buy and Sell request gates are open; any swap function, because the API's `loc` feature flag `swap: false` leaves the swap routes unmounted | on demand only: `full-stack-e2e.yml` (workflow_dispatch, branch and per-repository overrides), shards on GitHub-hosted runners                                                |
+| Route ownership    | `e2e-stack/specs/route-coverage.spec.ts`          | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                  | `pr.yml` lint job on every pull request: `npx playwright test --project=coverage-gate --no-deps`                                                                              |
+| Visual regression  | `e2e/`                                            | appearance against committed screenshot baselines                                                               | function                                                                                                                                                                                                                              | on demand only: `visual.yml` (workflow_dispatch), ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand |
 
-A develop app/backend pull request that declares a pair runs the same stack once in the trusted
-coordinator instead of starting it in either repository's local job. PR CI never brings the stack up;
-a release pull request into `main` is merged only after a full run started by hand on its head. See
-[Paired app and backend pull requests](#paired-app-and-backend-pull-requests).
+The full stack runs on demand, with the current heads of one branch in all four repositories or a
+pull request as override (see "Tests on demand" in `CONTRIBUTING.md`).
 
 The processing chain behind the API — incoming transfers, AML, purchase calculation, liquidity,
 payout, ledger booking — is **not** testable from this repository. It belongs to the integration
@@ -49,20 +46,12 @@ Measured on `develop` at `4e9544a9`, 2026-08-10, Node 20, with
 Read that number together with the coverage rule in `CONTRIBUTING.md`, section
 "Coverage": every file a pull request touches must reach 100 % on all four
 metrics. CI enforces 100 % lines, branches and functions for the Node suites of
-the pairing coordinator and of the lint-job checks, and lines and branches for
-the review-gate Python suite, but not for Jest.
+the lint-job checks, but not for Jest.
 The rule is still mandatory: reviewers reject a pull request that leaves a
 touched file below 100 %, and no deviation from it can be declared or granted
 (`CONTRIBUTING.md`, section "Complete test coverage is mandatory"). With the
 repository at 18 %, that means touching a long-neglected file makes its whole
 coverage your obligation. Plan for it rather than discovering it in review.
-
-### Pairing coordinator — `.github/e2e-pairing/`
-
-Pairing coordinator, measured on this branch at `8fa1ca64`, 2026-11-16, Node 24.20.0: 229 Node tests
-passing, 100 % lines, branches and functions for `cli.mjs`, `github.mjs` and `pairing.mjs`; 13 Python
-review-gate tests passing, 100 % lines (99 statements) and branches (32) for `review-gate.py`, with only
-the `__main__` entry line excluded.
 
 ### Handbook deep-link — `node --test scripts/handbook/deep-link.node-test.cjs`
 
@@ -106,131 +95,18 @@ the spec file a claim names does not exist. When `E2E_FULL_RUN=1` is set, it add
 claimed route the browser never opened. That flag is declared by the run, not measured from it, so it may
 only be set when the run really covers every spec: `e2e-stack/scripts/run.sh` sets it when it was given
 no arguments and clears it otherwise — clearing matters because `e2e-stack/compose.tests.yml` forwards
-whatever the caller's environment holds — and the CI workflow sets it when it brings the stack up (full run).
-PR CI never sets it: no run started by a pull request, a comment or a push may take 10 minutes or
-more, so PR CI never brings the stack up. Every `workflow_dispatch` run (any `base_ref`) forces that
-full invocation unless its `pr_number` names a paired pull request, and so does the nightly run on
-`develop`. A paired run sets it
-in the trusted coordinator, which executes both exact pull-request heads once.
+whatever the caller's environment holds — and the Full-stack E2E workflow sets it in its last job, where it
+checks the navigations of all shards together.
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
 runs it on every pull request (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
-fails even a develop pull request that never brings the stack up. Whether each claimed route was opened
-is still checked only on a full run.
+fails before the stack is up. Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
 declaration.** Anything its parser cannot resolve is a hard failure rather than a silent omission.
-
-### Paired app and backend pull requests
-
-The trusted coordinator
-[`.github/workflows/e2e-paired.yml`](../.github/workflows/e2e-paired.yml) pairs
-one app PR with one backend PR through `e2e-companion.json`. Both files must be
-active in their own pull request's diff, name each other, and both pull requests
-must target `develop`. A row is active for `added`, `modified`, `renamed`,
-`copied`, and `changed`; `removed` and `unchanged` are inactive. An open app
-PR's file also names that PR as `app_pull_request`, so it never equals a
-pointer left on `develop` and a rebase keeps it in the diff. Every open side's exact head must carry its own
-repository's complete A38 review state, including a first-review comment that
-names that exact head, before any paired code runs. Each side is checked with
-its repository's own pinned A38 checkout and its guard identity from
-`.github/e2e-pairing/guard-identities.json`.
-
-Resolution and publication are privileged jobs that use a dedicated GitHub App
-installed on both repositories. Execution is a separate job on an ephemeral
-GitHub-hosted `ubuntu-latest` runner with only `contents: read`; it receives no
-App token, checks out both exact heads, verifies each unmerged head against
-`refs/pull/<n>/head`, and uses the backend deploy key in only the single fetch
-step that removes it before any pull-request-controlled file executes. Before
-the shared run, the App posts `pending` on every open head with a description
-naming both full heads and the run:
-`pair app#<A>@<app head> backend#<B>@<backend head> running <run id>`. Each
-head must be exactly 40 lowercase hex characters, so a 7-character prefix never
-matches. The attestation replaces `running` with `run`; the full description
-stays under GitHub's 140-character limit. It posts
-`Full-stack E2E (paired)` on every open head of the pair. The app-side
-`verify-attestation` runs in the app's `pull_request` workflow without a token
-for the private backend repository. It binds the exact app head, the app pull
-request, the backend pull request number, and the newest App status on that app
-head; it cannot read the backend head. The backend side
-(DFXswiss/backend#6154, `scripts/e2e-pairing` `verify-attestation`) binds both
-exact heads. When the backend head moves, the backend notifier dispatches to
-the coordinator, which re-resolves and replaces the App status on the app head
-(`pending` or `failure`), so the app-side check then fails. A `pending` running
-marker is not an attestation. The coordinator polls that local run every 30
-seconds for at most 60 minutes after posting the result, then reruns its
-`Full-stack E2E` job once the run has completed. After the deadline it warns
-without replacing the posted status. It never falls back to an older success
-and never matches by wildcard, so it verifies one shared run rather than
-starting a second stack. The local stack scope checks the pair first and
-records `mode=paired-attested`. The execution job refuses an app head from a
-fork before it checks anything of it out, because it holds the backend deploy
-key.
-
-Only `workflow_dispatch` and `repository_dispatch` start a shared run; the
-schedule only reconciles. A pull-request event or a comment never starts one. A
-push to the app side posts `pending` and invalidates the old result without
-waiting: it reruns the local required jobs whose runs have completed and
-cancels a companion's local run that is still in progress, so that check ends
-as cancelled instead of staying green (the pushed head's own run reads the new
-`pending` status); a maintainer then starts the new shared run by hand.
-Two signals without permissions tell the coordinator about an app pull request.
-The `pull_request` signal (`e2e-paired-pr-event.yml`: opened, synchronize,
-reopened, closed) takes its definition from the merge commit with the base, so
-it covers every pull request that merges cleanly, also a branch opened before
-the push signal existed. The push signal (`e2e-paired-push-event.yml`) takes
-its definition from the pushed commit, so it covers a push to a branch that
-carries it, also during a merge conflict. GitHub runs no `pull_request`
-workflow while a pull request has a merge conflict. A push that both signals
-report invalidates twice. That never produces a false green: the second
-invalidation posts the same `pending` statuses again, and at most it cancels a
-companion's local run that the first one restarted, so that check ends
-cancelled until the next run or the reconcile repairs it. Every push or event GitHub starts no workflow
-for, for example a pull request with a merge conflict whose branch lacks the
-push signal, a commit with a skip instruction such as `[skip ci]`, or a push
-made with `GITHUB_TOKEN`, waits for the 30-minute reconcile, which then repairs
-the companion's statuses.
-A backend `repository_dispatch` takes the same invalidation path: its `before`
-head is a hint used to find the previous companion at that SHA. The coordinator
-cancels a run only after the re-resolved heads prove that a head of the pair
-moved. Merge order is free for merges into `develop`: a merged companion
-resolves through its immutable merge commit, and the remaining open side is
-then re-resolved, re-reviewed and re-attested in a run a maintainer starts by
-hand. A companion closed without
-merge or merged into `main` or any other base posts `failure` on the open
-companion. If both sides are merged, nothing is run. A green paired run
-proves that the exact app and backend heads started together against a real
-Postgres database and passed the full suite, including the route gate. It
-does not prove external-provider behavior, money movement, the migration
-chain, or that the pull requests will merge without conflicts.
-The coordinator also reconciles every open paired pull request in both
-repositories every 30 minutes, on any base, and repairs divergent and stale
-pending statuses. It catches a retarget away from `develop` and any lost
-notification. After an invalidation it also reruns the local required
-`Full-stack E2E` jobs, and it replaces a running marker whose shared run ended
-without a result with a terminal `failure`, then reruns those local jobs so a
-later trigger can start a new shared run.
-Reconcile leaves a stale review-gate pending only when every open head carries
-that marker; otherwise it posts `pending`, reruns the local jobs of the open
-sides, and publishes the gate result. A close-path inspection error and an
-internal review-gate error are failures, never review-pending verdicts. The
-resolve job sets up Node 24 before any CLI step, and a final cleanup step fails
-closed after an earlier failure before the CLI runs.
-
-Administrators install the pairing GitHub App on both repositories with commit
-status read/write, Actions read/write, Contents read/write, Pull requests read,
-Issues read, and Metadata read. Both repositories set `E2E_PAIR_APP_CLIENT_ID`
-and `E2E_PAIR_APP_SLUG` as variables. The private key is **not** a repository
-secret: in `DFXswiss/app`, create the GitHub Actions environment `e2e-pairing`
-with a deployment-branch policy limited to `develop`, and store
-`E2E_PAIR_APP_PRIVATE_KEY` as an environment secret there. The `resolve` and
-`publish` jobs declare `environment: e2e-pairing`, so no pull-request workflow
-— including a same-repository pull request that edits a workflow — can read it.
-No `A38_GUARD_APP_SLUG` variable is used; the guard identity is the committed
-per-repository map.
 
 ## Reality declaration — hard requirement
 
@@ -1218,19 +1094,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
   The creating shots open the welcome step and press Create wallet while `navigator.credentials.create` returns a promise that never settles. A green run does not prove a real passkey prompt or a real authenticator.
-- **wallet-api in the harness: a regtest chain, a price mock, a gateway and a virtual authenticator.**
-  `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the commit
-  pinned in `e2e-stack/wallet-api.ref`, with its own Postgres, its real migration chain and its sync service.
+- **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
+  `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
+  the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
   What is replaced: the Bitcoin network is a local regtest chain (bitcoind and electrs; the tests pay the wallet
   from a funding wallet and mine blocks), the price source is `e2e-stack/images/price-mock` with fixed BTC
-  prices, front-api is `e2e-stack/images/gateway`, and the device is a Chromium virtual authenticator with PRF.
+  prices, front-api reaches wallet-api through `e2e-stack/images/wallet-link`, and the device is a Chromium virtual authenticator with PRF.
   A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
-  answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, the
-  real front-api, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
+  answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
   every deployed one, so a green run proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches the gateway's
-  wallet-api route to a refused connection; it does not prove a slow or half-answering wallet-api.
+  from the wallet) is not exercised by these cases yet. The wallet-api outage case switches wallet-link
+  to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
@@ -1238,8 +1113,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app is built as `scripts/build.sh stg` and `dev`
   build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
-  certificate comes from a certificate authority made for the run and trusted by that browser only; front-api is
-  `e2e-stack/images/gateway`, and non-wallet paths go to the harness's DFX API in `loc`. A green run does not prove
+  certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
+  environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), and non-wallet paths go to the
+  harness's DFX API in `loc`. A green run does not prove
   the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
   publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the
   production build of `scripts/build.sh stg` and `dev` on ports 3002 and 3003, not the development server of
@@ -1956,8 +1832,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   prove that the API refuses a token that ran out. The admin role check runs in every position: while the API
   requires the proof it runs the guided proof first, otherwise the page's role check refuses at once. The gate of
   another staff area is covered only while the switch is on, the pass-through of a staff area only while it is off.
-  The paired stack runs the backend's local
-  environment with the switch on, so a green paired run does not prove the pass-through. All of them need an API that
+  The full stack runs the backend's local
+  environment with the switch on, so a green full-stack run does not prove the pass-through. All of them need an API that
   serves the hardware-key routes. A green run does not prove the helper program, Chrome's access to the loopback
   port, a YubiKey or its Yubico attestation.
 - **`loginAs` proves the staff sessions of the other full-stack suites itself.** While the API requires the
@@ -1999,8 +1875,8 @@ All five points below concern the full-stack harness.
 - **The harness does not exercise the migration chain.** It builds the schema from the entities,
   because one migration requires a seed row that does not exist at migration time on a fresh
   database. Migrations are covered in `DFXswiss/backend` instead.
-- **The harness lives in the wrong repository.** It tests the API as much as this frontend, and
-  `DFXswiss/backend` has to check this repository out to obtain it. See the target below.
+- **The harness lives in the wrong repository.** It tests the API as much as this frontend, but only
+  this repository has its workflow. See the target below.
 - **The suite is serialised.** All specs share one database and one API instance — `e2e-stack/compose.yml`
   declares a single `db` and a single `api` service — with no per-test isolation, so it runs on a single
   worker with retries disabled (`workers: 1` and `retries: 0` in `e2e-stack/playwright.config.ts`, whose

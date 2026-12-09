@@ -1,6 +1,7 @@
-# Visual regression gate: every pull request compares the screenshots of the Playwright gate
-# (project `chromium` in playwright.config.ts) with the committed `*-chromium-linux.png` baselines.
-# A difference or a missing baseline fails the check; the diff images are uploaded as an artifact.
+# Visual regression, started on demand only (workflow_dispatch on a branch; CONTRIBUTING.md, "Tests on
+# demand"): it compares the screenshots of the Playwright gate (project `chromium` in
+# playwright.config.ts) with the committed `*-chromium-linux.png` baselines of that branch.
+# A difference or a missing baseline fails the run; the diff images are uploaded as an artifact.
 #
 # The baselines are made and compared in exactly one environment: the Playwright image pinned below
 # by digest (its version equals @playwright/test in package-lock.json; the lint job checks it) on a
@@ -9,10 +10,8 @@
 #
 # Every job has a limit below 9 minutes, and the jobs that run one after another add up to 8 minutes
 # of runtime (runner queue time comes on top): ten shards run side by side, each with
-# `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. A fork pull request runs with
-# a read-only token and no secrets (`pull_request`, never `pull_request_target`). A skipped shard
-# counts as passed on GitHub, so the required check is the summary job: it runs always, also after a
-# cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
+# `timeout-minutes: 7`, and `Visual regression` after them has 1 minute. The summary job runs always,
+# also after a cancelled shard, and passes only when every shard ended with `success`. A cancelled shard (timeout
 # or cancelled run), and a shard that failed before it compared anything (checkout, install), are
 # reported as such, not as a visual difference, and still fail the check.
 #
@@ -21,23 +20,14 @@
 name: Visual regression
 
 on:
-  pull_request:
-    branches:
-      - main
-      - develop
-      - staging
-    types:
-      - opened
-      - synchronize
-      - reopened
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push cancels the previous run of the same pull request.
+# A new run of the same branch cancels the previous one.
 concurrency:
-  group: visual-${{ github.event.pull_request.number || github.ref }}
+  group: visual-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

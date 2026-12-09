@@ -1,5 +1,5 @@
 # HTTPS for the hosted names of the harness (compose.yml, tls-edge): stg-app.dfx.swiss and dev-app.dfx.swiss (the
-# app built for STG and DEV), stg.api.dfx.swiss and dev.api.dfx.swiss (their gateways). The certificate authority
+# app built for STG and DEV), stg.api.dfx.swiss and dev.api.dfx.swiss (their front-api). The certificate authority
 # and the certificate are made at the first start of the container, per run, never in the image or the repository.
 FROM nginx:alpine
 RUN apk add --no-cache openssl

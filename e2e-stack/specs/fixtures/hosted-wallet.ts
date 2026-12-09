@@ -5,7 +5,7 @@ import { expect, type Page, type Response } from '@playwright/test';
 /**
  * The passkey wallet on the hosted relying parties, inside the harness (compose.yml, "The hosted relying parties"):
  * the app built for STG and DEV, served on its hosted name over HTTPS by tls-edge and on http://localhost through a
- * forwarder in this container, against wallet-api in STG and DEV behind a gateway on the hosted API name.
+ * forwarder in this container, against wallet-api in STG and DEV behind front-api-stg / front-api-dev on the hosted API name.
  *
  * The browser resolves only the four hosted names to tls-edge (HOSTED_RESOLVER_ARGS); it trusts tls-edge's
  * certificate authority of this run (images/playwright/entrypoint.sh). No request leaves the sandbox network.
@@ -16,7 +16,7 @@ export type HostedEnv = 'stg' | 'dev';
 export type HostedSite = {
   /** The page host of the deployed app, its relying party. */
   readonly appHost: string;
-  /** The API host the build calls; its gateway sends /v1/wallet/* to wallet-api in this environment. */
+  /** The API host the build calls; its front-api sends /v1/wallet/* to wallet-api in this environment. */
   readonly apiHost: string;
   /** The port of the build on http://localhost (PASSKEY_LOCAL_ORIGIN of wallet-api in this environment). */
   readonly localPort: number;
