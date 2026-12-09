@@ -190,101 +190,79 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # One job per public image, side by side, so no single job carries the whole build time.
   images:
-    name: Build the public images
+    name: Build image ${{ matrix.image }}
     needs: heads
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: frontend
+            repository: app
+            context: src
+            file: src/e2e-stack/images/frontend/Dockerfile
+            tag: dfx-services-frontend:e2e
+          - image: widget
+            repository: app
+            context: src
+            file: src/e2e-stack/images/frontend-widget/Dockerfile
+            tag: dfx-services-widget:e2e
+          - image: wallet-api
+            repository: wallet-api
+            context: src
+            file: src/Dockerfile
+            tag: dfx-wallet-api:e2e
+          # A Rust build of several minutes when its Dockerfile changed; otherwise it comes from the cache.
+          - image: electrs
+            repository: wallet-api
+            context: src/docker/electrs
+            file: src/docker/electrs/Dockerfile
+            tag: dfx-wallet-api-electrs:e2e
+          - image: front-api
+            repository: front-api
+            context: src
+            file: src/Dockerfile
+            tag: dfx-front-api:e2e
     steps:
-      - name: Check out the app
+      - name: Check out ${{ matrix.repository }}
         uses: actions/checkout@v4
         with:
-          repository: DFXswiss/app
-          ref: ${{ needs.heads.outputs.app }}
-          path: app
-          persist-credentials: false
-
-      - name: Check out wallet-api
-        uses: actions/checkout@v4
-        with:
-          repository: DFXswiss/wallet-api
-          ref: ${{ needs.heads.outputs.wallet_api }}
-          path: wallet-api
-          persist-credentials: false
-
-      - name: Check out front-api
-        uses: actions/checkout@v4
-        with:
-          repository: DFXswiss/front-api
-          ref: ${{ needs.heads.outputs.front_api }}
-          path: front-api
+          repository: DFXswiss/${{ matrix.repository }}
+          ref: ${{ matrix.repository == 'app' && needs.heads.outputs.app || matrix.repository == 'wallet-api' && needs.heads.outputs.wallet_api || needs.heads.outputs.front_api }}
+          path: src
           persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       # Public sources only, so their layers may live in the GitHub Actions cache of the calling repository.
-      - name: Build the frontend
+      - name: Build ${{ matrix.image }}
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          context: app
-          file: app/e2e-stack/images/frontend/Dockerfile
-          tags: dfx-services-frontend:e2e
-          outputs: type=docker,dest=${{ runner.temp }}/frontend.tar
-          cache-from: type=gha,scope=e2e-frontend
-          cache-to: type=gha,mode=max,scope=e2e-frontend
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          tags: ${{ matrix.tag }}
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
+          cache-from: type=gha,scope=e2e-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=e2e-${{ matrix.image }}
 
-      - name: Build the widget
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: app
-          file: app/e2e-stack/images/frontend-widget/Dockerfile
-          tags: dfx-services-widget:e2e
-          outputs: type=docker,dest=${{ runner.temp }}/widget.tar
-          cache-from: type=gha,scope=e2e-widget
-          cache-to: type=gha,mode=max,scope=e2e-widget
-
-      - name: Build wallet-api
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: wallet-api
-          tags: dfx-wallet-api:e2e
-          outputs: type=docker,dest=${{ runner.temp }}/wallet-api.tar
-          cache-from: type=gha,scope=e2e-wallet-api
-          cache-to: type=gha,mode=max,scope=e2e-wallet-api
-
-      # A Rust build of several minutes when its Dockerfile changed; otherwise it comes from the cache.
-      - name: Build electrs
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: wallet-api/docker/electrs
-          tags: dfx-wallet-api-electrs:e2e
-          outputs: type=docker,dest=${{ runner.temp }}/electrs.tar
-          cache-from: type=gha,scope=e2e-wallet-api-electrs
-          cache-to: type=gha,mode=max,scope=e2e-wallet-api-electrs
-
-      - name: Build front-api
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: front-api
-          tags: dfx-front-api:e2e
-          outputs: type=docker,dest=${{ runner.temp }}/front-api.tar
-          cache-from: type=gha,scope=e2e-front-api
-          cache-to: type=gha,mode=max,scope=e2e-front-api
-
-      - name: Pack the images
+      - name: Compress the image
+        env:
+          IMAGE: ${{ matrix.image }}
         run: |
           set -euo pipefail
           mkdir -p out
-          cd "$RUNNER_TEMP"
-          tar -cf - frontend.tar widget.tar wallet-api.tar electrs.tar front-api.tar | zstd -q -T0 -3 -o "$GITHUB_WORKSPACE/out/public-images.tar.zst"
-          ls -l "$GITHUB_WORKSPACE/out"
+          zstd -q -T0 -3 -o "out/${IMAGE}.tar.zst" "$RUNNER_TEMP/${IMAGE}.tar"
+          ls -l out
 
-      - name: Upload the public images
+      - name: Upload the image
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-public-images
-          path: out/public-images.tar.zst
+          name: e2e-image-${{ matrix.image }}
+          path: out/${{ matrix.image }}.tar.zst
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -317,7 +295,7 @@ jobs:
       - name: Download the images
         uses: actions/download-artifact@v4
         with:
-          pattern: e2e-*-image*
+          pattern: e2e-*image*
           path: ${{ runner.temp }}/images
           merge-multiple: true
 
@@ -328,9 +306,8 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/images"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in api-image.enc | zstd -q -d | docker load
-          zstd -q -d -c public-images.tar.zst | tar -xf -
           for image in frontend widget wallet-api electrs front-api; do
-            docker load -i "$image.tar"
+            zstd -q -d -c "$image.tar.zst" | docker load
           done
           rm -rf "$RUNNER_TEMP/images"
 
@@ -515,7 +492,7 @@ jobs:
             row wallet-api https://github.com/DFXswiss/wallet-api.git "$WALLET_API"
             row front-api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
-            echo "API image: ${API_IMAGE}, public images: ${IMAGES}, shards: ${SHARDS_RESULT}."
+            echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
             echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs.'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -526,7 +503,7 @@ jobs:
           SHARDS_RESULT: ${{ needs.shard.result }}
         run: |
           failed=0
-          for part in "Build the API image:$API_IMAGE" "Build the public images:$IMAGES" "Shards:$SHARDS_RESULT"; do
+          for part in "Build the API image:$API_IMAGE" "Build the images:$IMAGES" "Shards:$SHARDS_RESULT"; do
             name="${part%%:*}"
             result="${part##*:}"
             if [ "$result" != 'success' ]; then

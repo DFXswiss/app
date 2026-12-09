@@ -1109,8 +1109,9 @@ DFXswiss/front-api runs the same reusable workflow
 the API repository runs the same harness as its platform check `agent/e2e` on
 agent.dfx.swiss, because its pull requests run no GitHub Actions. The result is
 one check, `Full-stack E2E`. Its parts are visible beside it: `Resolve heads`,
-`Build the API image`, `Build the public images` and one `Shard <n>` per part
-of the suite.
+`Build the API image`, one `Build image <name>` per public image (frontend,
+widget, wallet-api, electrs, front-api) and one `Shard <n>` per part of the
+suite.
 
 - **Which commits run.** All four repositories have the branches `develop`,
   `staging` and `main`. `Resolve heads` reads the heads once at the start and

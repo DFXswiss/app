@@ -72,7 +72,7 @@
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",
       "job": "images",
-      "reason": "Builds the public images (app, wallet-api, electrs, front-api) of the full-stack E2E run on GitHub-hosted runners. Not a local author-measured job."
+      "reason": "Builds one public image (frontend, widget, wallet-api, electrs or front-api) per matrix job for the full-stack E2E run on GitHub-hosted runners. Not a local author-measured job."
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",

@@ -285,8 +285,9 @@ and DFXswiss/front-api, call it. The API repository runs the same harness on age
    repository and the current head of the pull request's base branch (`develop`, `staging` or `main`) in the
    other three. A run started by hand with a branch runs that branch's head in all four.
 2. `Build the API image` builds the API from the private API repository with the read-only deploy key
-   `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build the public images` builds
-   the frontend, the widget, wallet-api, electrs and front-api with the GitHub Actions cache.
+   `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build image <name>` builds
+   the frontend, the widget, wallet-api, electrs and front-api side by side, one job each, with the GitHub
+   Actions cache.
 3. Each `Shard <n>` loads the images, brings the stack up with `scripts/up.sh`, checks through front-api's
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
