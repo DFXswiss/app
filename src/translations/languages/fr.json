@@ -808,7 +808,6 @@
     "Lightning (Spark)": "Lightning (Spark)",
     "Ethereum & EVM": "Ethereum & EVM",
     "Your wallet was locked after {{minutes}} minutes without activity.": "Votre wallet a été verrouillé après {{minutes}} minutes sans activité.",
-    "Unlock": "Déverrouiller",
     "Your wallet was opened in another tab.": "Votre wallet a été ouvert dans un autre onglet.",
     "You signed out of your wallet.": "Vous vous êtes déconnecté de votre wallet.",
     "Your wallet is open in another tab.": "Votre wallet est ouvert dans un autre onglet.",
