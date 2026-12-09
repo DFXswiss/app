@@ -1665,6 +1665,12 @@
     "Invite": "Invito",
     "Promo": "Promo"
   },
+  "components/special-code": {
+    "Special code": "Codice speciale",
+    "The link you opened contains a special code. Add it to your account only if you trust the sender.": "Il link che hai aperto contiene un codice speciale. Aggiungilo al tuo account solo se ti fidi del mittente.",
+    "Dismiss": "Ignora",
+    "Add special code": "Aggiungi codice speciale"
+  },
   "screens/partner": {
     "Onboarding fee": "Commissione di onboarding",
     "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Inserisci l'indirizzo del wallet del tuo cliente e la commissione di onboarding. Il cliente viene attribuito al tuo codice di referenza.",
