@@ -22,6 +22,36 @@ compose() {
   docker compose -p "$E2E_PROJECT" "${env_file[@]}" "${files[@]}" "$@"
 }
 
+# `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
+# workflow, whose job logs are public) the services of the private API and its database (`api`, `db`) are left
+# out; when no service is left, nothing is printed. In that mode the arguments are an allowlist: options only in
+# the `--name=value` form, and service names of compose.yml other than api and db; anything else (for example the
+# value of `--tail 200`) prints nothing, because `logs` without a service name prints every service.
+service_logs() {
+  if [[ "${E2E_PUBLIC_LOGS:-}" != "1" ]]; then
+    compose logs "$@"
+    return
+  fi
+  local args=() names=() arg services
+  services="$(compose config --services 2>/dev/null | grep -vxE 'api|db' || true)"
+  for arg in "$@"; do
+    if [[ "$arg" == --*=* ]]; then
+      args+=("$arg")
+    elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$services"; then
+      names+=("$arg")
+    elif [[ "$arg" == "api" || "$arg" == "db" ]]; then
+      log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
+    else
+      log_warn "service_logs: '${arg}' is no --name=value option and no public service; no log is printed."
+      return 0
+    fi
+  done
+  if (( ${#names[@]} == 0 )); then
+    return 0
+  fi
+  compose logs "${args[@]}" "${names[@]}"
+}
+
 # Rebuild the `tests` image so that spec-file edits are actually picked up. The image COPYs
 # spec files in at build time (no bind mounts in this environment), so a stale image silently
 # runs an old spec — this makes a rebuild happen automatically before every test run instead of
@@ -78,7 +108,7 @@ wait_for_healthy() {
       fi
       if [[ "$status" == "unhealthy" ]]; then
         log_error "Service '${service}' reported unhealthy after ${elapsed}s; not waiting out the full timeout. Recent logs:"
-        compose logs --tail=50 "$service" || true
+        service_logs --tail=50 "$service" || true
         return 1
       fi
       # A container without a healthcheck, or one that stopped before Docker marked it unhealthy, is caught
@@ -86,7 +116,7 @@ wait_for_healthy() {
       case "$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || true)" in
         exited|dead)
           log_error "Service '${service}' stopped after ${elapsed}s; not waiting out the full timeout. Recent logs:"
-          compose logs --tail=50 "$service" || true
+          service_logs --tail=50 "$service" || true
           return 1
           ;;
       esac

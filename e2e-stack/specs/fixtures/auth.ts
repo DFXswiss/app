@@ -73,12 +73,24 @@ export async function authToken(page: Page): Promise<string | null> {
 /**
  * Opens `path` with `?session=<jwt>`, waits for navigation, and asserts the frontend stored
  * the token in localStorage["dfx.authenticationToken"] (handleParamSession in wallet.context).
+ * When the page is signed in to another account, the app asks before the link switches
+ * (url-login-gate.tsx); this helper confirms the switch the way a visitor does.
  */
 export async function gotoWithSession(page: Page, path: string, jwt: string): Promise<void> {
   const separator = path.includes('?') ? '&' : '?';
   const target = `${path}${separator}session=${encodeURIComponent(jwt)}`;
   await page.goto(target);
   await page.waitForLoadState('domcontentloaded');
+
+  await page.waitForFunction(
+    (expected) =>
+      window.localStorage.getItem('dfx.authenticationToken') === expected ||
+      document.getElementById('url-login-title') != null,
+    jwt,
+    { timeout: 15000 },
+  );
+  const switchAccount = page.getByRole('button', { name: 'Switch account' });
+  if (await switchAccount.isVisible()) await switchAccount.click();
 
   try {
     // Compare against this call's token, not just "some token is set": a page that kept the

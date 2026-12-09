@@ -1,30 +1,19 @@
 name: "CodeQL Advanced"
 
+# On request only (owner decision of 2026-12-09): no pull_request, push or
+# schedule trigger. Start it by hand on the branch to analyse:
+# `gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>` (CONTRIBUTING.md,
+# "Tests on demand"). It is no required check of a pull request.
 on:
-  push:
-    branches: [ "develop", "main" ]
-  pull_request:
-    branches: [ "develop", "main" ]
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
-    inputs:
-      pr_number:
-        description: PR number for a manual run (empty = manual full run)
-        required: false
-        type: string
-      base_ref:
-        description: PR base branch for a manual run
-        required: false
-        type: string
 
 # Least privilege by default; the analyze job raises only what CodeQL needs.
 permissions:
   contents: read
 
-# Drafts run this job. GitHub may hold fork runs as action_required; dfx pr
-# guard approves them after an A38 enforce pass. Ready does not start CI.
+# One run per branch; a newer manual run of the same branch replaces the older one.
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  group: codeql-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
