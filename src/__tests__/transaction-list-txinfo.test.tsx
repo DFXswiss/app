@@ -296,9 +296,24 @@ jest.mock('@dfx.swiss/react-components', () => {
     });
   }
 
-  function StyledButton({ label, onClick, disabled, isLoading, type, hidden }: any) {
+  type MockStyledButtonProps = {
+    label: string;
+    onClick?: () => void;
+    disabled?: boolean;
+    isLoading?: boolean;
+    type?: 'button' | 'submit';
+    hidden?: boolean;
+    className?: string;
+    color?: string;
+  };
+
+  function StyledButton({ label, onClick, disabled, isLoading, type, hidden, className, color }: MockStyledButtonProps) {
     if (hidden) return null;
-    return React.createElement('button', { type: type ?? 'button', onClick, disabled: disabled || isLoading }, label);
+    return React.createElement(
+      'button',
+      { type: type ?? 'button', onClick, disabled: disabled || isLoading, className, 'data-color': color },
+      label,
+    );
   }
 
   return {
@@ -1045,9 +1060,9 @@ describe('TransactionList row presentation', () => {
   });
 });
 
-// Line 909: Open receipt early return when tx.id is falsy.
+// Open receipt is omitted when tx.id is absent.
 describe('TransactionList open receipt without id', () => {
-  it('does not call getTransactionReceipt when Completed transaction has no id', async () => {
+  it('does not render Open receipt or request a receipt when Completed transaction has no id', async () => {
     mockGetDetailTransactions.mockResolvedValue([
       makeListTx({ id: undefined, uid: 'no-id-receipt', state: 'Completed' }),
     ]);
@@ -1055,10 +1070,12 @@ describe('TransactionList open receipt without id', () => {
 
     renderList();
 
-    const openReceipt = await screen.findByRole('button', { name: 'Open receipt' });
-    await userEvent.click(openReceipt);
+    expect((await screen.findAllByText('Completed')).length).toBeGreaterThan(0);
 
+    expect(screen.queryByRole('button', { name: 'Open receipt' })).not.toBeInTheDocument();
     expect(mockGetTransactionReceipt).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+    expect(mockOpenPdfFromString).not.toHaveBeenCalled();
   });
 });
 
@@ -1070,6 +1087,8 @@ describe('TransactionList missing-transaction navigation', () => {
     renderList();
 
     const missing = await screen.findByRole('button', { name: 'My transaction is missing' });
+    expect(missing).toHaveClass('dfx-wallet-danger');
+    expect(missing).not.toHaveAttribute('data-color', 'blue');
     await userEvent.click(missing);
 
     expect(mockNavigate).toHaveBeenCalledWith('/support/issue?issue-type=TransactionIssue&reason=TransactionMissing');

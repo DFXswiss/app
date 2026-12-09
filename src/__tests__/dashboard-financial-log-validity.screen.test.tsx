@@ -112,10 +112,12 @@ jest.mock('src/components/error-hint', () => ({
 jest.mock('src/components/overlay/confirmation-overlay', () => ({
   ConfirmationOverlay: ({
     messageContent,
+    destructive,
     onCancel,
     onConfirm,
   }: {
     messageContent?: JSX.Element;
+    destructive?: boolean;
     onCancel: () => void;
     onConfirm: () => Promise<void>;
   }) => (
@@ -124,7 +126,11 @@ jest.mock('src/components/overlay/confirmation-overlay', () => ({
       <button type="button" onClick={onCancel}>
         Cancel
       </button>
-      <button type="button" onClick={() => void onConfirm()}>
+      <button
+        className={destructive ? 'dfx-wallet-danger' : undefined}
+        type="button"
+        onClick={() => void onConfirm()}
+      >
         Confirm
       </button>
     </div>
@@ -384,6 +390,7 @@ describe('DashboardFinancialLogValidityScreen', () => {
     setInput('Log ID', '18');
 
     await requestId('Set valid = false');
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('dfx-wallet-danger');
     await confirm();
 
     expect(mockCall).toHaveBeenCalledWith({ url: 'log/18', method: 'PUT', data: { valid: false } });
@@ -442,6 +449,7 @@ describe('DashboardFinancialLogValidityScreen', () => {
     });
 
     await requestRange('Set valid = true');
+    expect(screen.getByRole('button', { name: 'Confirm' })).not.toHaveClass('dfx-wallet-danger');
     expect(screen.getByTestId('confirmation-message')).toHaveTextContent(
       `Update all financial data logs matching from ${new Date(from).toISOString()}, to ${new Date(
         to,
@@ -478,6 +486,7 @@ describe('DashboardFinancialLogValidityScreen', () => {
     });
 
     await requestRange('Set valid = false');
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('dfx-wallet-danger');
     expect(screen.getByTestId('confirmation-message')).toHaveTextContent(
       'Update all financial data logs matching min -10 to valid = false?',
     );

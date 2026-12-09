@@ -210,6 +210,7 @@ export default function KycScreen(): JSX.Element {
             )}
           </p>
           <StyledButton
+            className="dfx-wallet-danger"
             width={StyledButtonWidth.MIN}
             label={translate('general/actions', 'Logout')}
             onClick={() => logout()}
