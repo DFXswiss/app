@@ -1775,6 +1775,66 @@ describe('ConnectPasskey with a passkey without PRF', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
 
+    // After a registration the account exists: Use here signs in to it and never registers a second passkey.
+    async function registerAccount(opened: OpenPasskey): Promise<void> {
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      mockRegister.mockResolvedValueOnce(opened);
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+    }
+
+    async function useHereSignsIn(): Promise<void> {
+      expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+      mockHoldsTab.mockReturnValue(true);
+      const signedIn = unlocked();
+      mockLogin.mockResolvedValueOnce(signedIn);
+      await click('Use here');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(getOpenPasskey()).toBe(signedIn);
+    }
+
+    it('signs in on Use here when another tab took the wallet over during a registration with keys', async () => {
+      const opened = unlocked();
+      mockRegister.mockImplementationOnce(async () => {
+        mockHoldsTab.mockReturnValue(false);
+        return opened;
+      });
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+      expect(opened.keys?.wipe).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).toHaveBeenCalledWith(opened);
+      await useHereSignsIn();
+    });
+
+    it('signs in on Use here when another tab took the wallet over before the password of a new account', async () => {
+      await registerAccount(locked());
+      expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+      mockHoldsTab.mockReturnValue(false);
+      type('Password', GOOD);
+      type('Confirm password', GOOD);
+      await click('Set password');
+      expect(mockCreatePasswordWallet).not.toHaveBeenCalled();
+      await useHereSignsIn();
+    });
+
+    it('signs in on Use here when another tab took the wallet over while the new password was out', async () => {
+      await registerAccount(locked());
+      const answer = held<OpenPasskey>();
+      mockCreatePasswordWallet.mockReturnValueOnce(answer.promise);
+      type('Password', GOOD);
+      type('Confirm password', GOOD);
+      await click('Set password');
+      mockHoldsTab.mockReturnValue(false);
+      const late = unlocked();
+      await act(async () => answer.resolve(late));
+      expect(mockEndSession).toHaveBeenCalledWith(late);
+      await useHereSignsIn();
+    });
+
     it('does not open a password wallet when another tab took it over while the answer was out', async () => {
       await loginLocked({ id: 'seed' });
       const answer = held<OpenPasskey>();

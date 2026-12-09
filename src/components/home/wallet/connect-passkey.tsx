@@ -306,7 +306,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
       return undefined;
     }
     if (result.keys || !holdsWalletTab()) {
-      openSession(result);
+      // The account of a registration exists now: when another tab took the wallet over, Use here signs in to it and
+      // never registers a second passkey.
+      if (!openSession(result) && registered) setEntry('login');
       return undefined;
     }
     try {
@@ -386,11 +388,13 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
   // while it runs; a wrong password stays on the step with its message. busyRef keeps a login from starting until the
   // answer is in, also after Cancel, so a late answer can only be wiped.
   // The step keeps the tab claim of its ceremony: when another tab took the wallet over meanwhile, the password is not
-  // sent, the session ends and "Use here" offers the wallet back.
+  // sent, the session ends and "Use here" offers the wallet back. The account exists at this step, also after a
+  // registration, so Use here then signs in to it and never registers a second passkey.
   function submitPassword(mode: 'set' | 'unlock', password: string, remember: boolean): void {
     const session = lockedSessionRef.current as OpenPasskey;
     if (!holdsWalletTab()) {
       dropLockedSession();
+      setEntry('login');
       setView('elsewhere');
       return;
     }
@@ -421,10 +425,11 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           return;
         }
         lockedSessionRef.current = undefined;
-        openSession(opened);
+        const kept = openSession(opened);
         // An open wallet keeps the tab itself; the claim of the step goes back.
         dropLockedSession();
-        setView(tabLostRef.current ? 'elsewhere' : 'idle');
+        if (!kept) setEntry('login');
+        setView(kept ? 'idle' : 'elsewhere');
       })
       .catch((caught: unknown) => {
         passwordPendingRef.current = false;
@@ -600,7 +605,9 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   // wallet-api registers the passkey without an e-mail. The DFX account asks for it during buy or KYC.
   // The chosen name becomes the passkey's WebAuthn user name and display name on the device.
-  // Runs synchronously from the button of the welcome step, so the ceremony keeps the click's activation.
+  // Runs from the button of the welcome step. Before the ceremony, run() awaits only the tab claim (a Web Lock request,
+  // granted at once while no other tab holds the wallet); that a real browser keeps the click's activation across it is
+  // not proven by the tests (docs/test-architecture.md).
   function startRegister(name: string): void {
     registerNameRef.current = name;
     // With the switch passwordWallet, a passkey without PRF registers a password account instead of failing; the
