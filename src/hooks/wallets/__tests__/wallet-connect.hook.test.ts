@@ -401,6 +401,45 @@ describe('the session account across a chain switch of the app', () => {
     expect(state.connected).toBe(false);
   });
 
+  it.each([
+    ['the first', [0, 1]],
+    ['the second', [1, 0]],
+  ])('keeps the account across two overlapping switches when %s ends first', async (_case, order) => {
+    const { state, signerEvents } = walletConnectSession([...ONLY_MAINNET]);
+    // each switch waits for the wallet's reply until the test releases it; the reply then runs the provider's events
+    const reply = mockProviderRequest.getMockImplementation() as (args: unknown) => unknown;
+    const pending: (() => void)[] = [];
+    mockProviderRequest.mockImplementation(
+      (args: unknown) => new Promise((resolve) => pending.push(() => resolve(reply(args)))),
+    );
+    const { result } = await setup();
+    runTimersAtOnce();
+    const settle = async (condition: () => boolean) => {
+      for (let i = 0; i < 50 && !condition(); i++) await Promise.resolve();
+      expect(condition()).toBe(true);
+    };
+
+    const switches = [
+      result.current.requestChangeToBlockchain(Blockchain.POLYGON),
+      result.current.requestChangeToBlockchain(Blockchain.POLYGON),
+    ];
+    await settle(() => pending.length === 2);
+
+    pending[order[0]]();
+    await switches[order[0]];
+    expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+    expect(signerEvents.emit).not.toBe(EventEmitter.prototype.emit);
+
+    pending[order[1]]();
+    await switches[order[1]];
+    expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+
+    // after both, the emitter is the provider's own again, so an empty list disconnects
+    expect(signerEvents.emit).toBe(EventEmitter.prototype.emit);
+    signerEvents.emit('accountsChanged', []);
+    expect(state.connected).toBe(false);
+  });
+
   it('restores the emitter when the wallet rejects the switch', async () => {
     const { signerEvents } = walletConnectSession([...ONLY_MAINNET]);
     mockProviderRequest.mockRejectedValue(Object.assign(new Error('Request denied.'), { code: 4001 }));

@@ -43,8 +43,16 @@ interface WalletConnectProvider {
     removeListener: (event: 'display_uri', listener: (uri: string) => void) => void;
   };
   // the UniversalProvider, a private field of EthereumProvider
-  signer?: { events?: { emit?: (event: string, ...args: unknown[]) => boolean } };
+  signer?: { events?: SessionEvents };
 }
+
+type Emit = (event: string, ...args: unknown[]) => boolean;
+interface SessionEvents {
+  emit?: Emit;
+}
+
+// the emitter's own emit and the number of the app's switches that run on it at the moment, per emitter of a session
+const sessionAccountGuards = new WeakMap<SessionEvents, { emit: Emit; switches: number }>();
 
 export interface WalletListings {
   listings: Record<string, WalletListing>;
@@ -195,21 +203,35 @@ export function useWalletConnect(): WalletConnectInterface {
   // `accountsChanged` with an empty list when the wallet switches to a chain the session lists no account for
   // (`emitAccountsChangedOnChainChange`); EthereumProvider then clears its accounts and the connector disconnects. While
   // the switch runs, only that empty list is dropped at the UniversalProvider's emitter (the provider's `signer`); every
-  // other event passes. Without that emitter the switch runs unchanged.
+  // other event passes. Without that emitter the switch runs unchanged. Switches that overlap share one wrapper per
+  // emitter, and the emitter's own `emit` comes back when the last of them has ended.
   async function keepSessionAccounts<T>(connector: Connector, run: () => Promise<T>): Promise<T> {
     const provider = (await connector.getProvider()) as WalletConnectProvider;
     const events = provider.signer?.events;
-    const emit = events?.emit;
-    if (!events || typeof emit !== 'function') return run();
+    if (!events) return run();
 
-    events.emit = (event: string, ...args: unknown[]) =>
-      event === 'accountsChanged' && (args[0] as unknown[] | undefined)?.length === 0
-        ? false
-        : emit.call(events, event, ...args);
+    let guard = sessionAccountGuards.get(events);
+    if (!guard) {
+      const emit = events.emit;
+      if (typeof emit !== 'function') return run();
+
+      guard = { emit, switches: 0 };
+      sessionAccountGuards.set(events, guard);
+      events.emit = (event: string, ...args: unknown[]) =>
+        event === 'accountsChanged' && (args[0] as unknown[] | undefined)?.length === 0
+          ? false
+          : emit.call(events, event, ...args);
+    }
+
+    guard.switches++;
     try {
       return await run();
     } finally {
-      events.emit = emit;
+      guard.switches--;
+      if (guard.switches === 0) {
+        events.emit = guard.emit;
+        sessionAccountGuards.delete(events);
+      }
     }
   }
 
