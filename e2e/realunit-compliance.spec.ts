@@ -1,34 +1,43 @@
-import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
-import { createTestCredentials } from './test-wallet';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: RealUnit staff Compliance dashboards
  *
  * Routes:
- *   - /realunit/compliance             (customer search)
+ *   - /realunit/compliance             (customer search + Dilisense screen actions)
  *   - /realunit/compliance/user/:id    (reduced dossier — long vertical page)
  *
- * Auth is REAL (same admin-token flow as compliance.spec.ts / compliance-recommendation-graph.spec.ts): the api must
- * be reachable for `/v1/auth` and the frontend's own user/role fetch. The admin user has the ADMIN role, which
- * `useRealunitGuard` accepts (ADMIN | REALUNIT).
+ * Auth is a synthetic Admin JWT. Feature data and staff bootstrap GETs are MOCKED, so the suite
+ * does not need a live API. A green run does not prove production auth or that the API returns
+ * these customer fields.
  *
  * Feature data is MOCKED with synthetic fixtures via page.route(...), so the baselines are deterministic AND contain
- * NO real production data. Only the RealUnit-scoped compliance endpoints are intercepted; everything else
- * (auth/role/user/settings) is passed through via route.continue().
+ * NO real production data.
  *
  * The search screen has NO URL query support (unlike DFX /compliance): the query lives in a controlled input, so the
  * test fills the input and presses Enter (the screen's onKeyDown handler runs handleSearch).
  *
  * Intercepted endpoints (base `/v1/` is prepended by useApi):
- *   - GET realunit/compliance/customers[?key=...] (upfront list / search → RealUnitCustomerListDto[])
- *   - GET realunit/compliance/customers/:id        (dossier → RealUnitCustomerDetailDto)
+ *   - GET  realunit/compliance/customers[?key=...] (on-demand load via Load all or keyed Search → RealUnitCustomerListDto[])
+ *   - GET  realunit/compliance/customers/:id        (dossier → RealUnitCustomerDetailDto)
+ *   - PUT  realunit/compliance/customers/:id/insider (mark / unmark insider)
+ *   - GET  realunit/compliance/name-check           (batch status)
+ *   - POST realunit/compliance/name-check           (start batch)
+ *   - POST realunit/compliance/customers/:id/name-check
  *
  * Synthetic fixtures: fake ids (7100+), fixed ISO dates, fake names/emails/IBANs — no production data.
  */
 
-const API_URL = process.env.REACT_APP_API_URL! + '/v1';
+function jwt(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 1,
+    user: 1,
+    role: 'Admin',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.synthetic`;
+}
 
 // Author marker the backend stamps on customer messages (mirrors CustomerAuthor in src/util/support-stats.ts).
 const CUSTOMER_AUTHOR = 'Customer';
@@ -36,46 +45,10 @@ const CUSTOMER_AUTHOR = 'Customer';
 // Numeric id of the customer whose dossier is screenshotted.
 const CUSTOMER_ID = 7101;
 
-/**
- * Read ADMIN_SEED from the API .env file
- */
-function getAdminSeed(): string {
-  const apiEnvPath = path.join(__dirname, '../../api/.env');
-  if (!fs.existsSync(apiEnvPath)) {
-    throw new Error(`API .env file not found at ${apiEnvPath}. Run 'npm run setup' in the API directory first.`);
-  }
-  const content = fs.readFileSync(apiEnvPath, 'utf8');
-  const match = content.match(/^ADMIN_SEED=(.*)$/m);
-  if (!match || !match[1]) {
-    throw new Error('ADMIN_SEED not found in API .env file. Run "npm run setup" in the API directory first.');
-  }
-  return match[1];
-}
-
-/**
- * Authenticate with admin credentials
- */
-async function getAdminAuth(request: APIRequestContext): Promise<string> {
-  const adminSeed = getAdminSeed();
-  const credentials = await createTestCredentials(adminSeed);
-
-  const response = await request.post(`${API_URL}/auth`, {
-    data: credentials,
-  });
-
-  if (!response.ok()) {
-    const body = await response.text().catch(() => 'unknown');
-    throw new Error(`Admin auth failed: ${response.status()} - ${body}`);
-  }
-
-  const data = await response.json();
-  return data.accessToken;
-}
-
 // ---------------------------------------------------------------------------
 // Synthetic fixtures (mirror the RealUnit reduced-compliance DTOs from src/dto/realunit-compliance.dto.ts).
-// This is the REDUCED tenant view: NO DFX AML work products (no name-check, no amlCheck/amlReason, no notes,
-// no limitRequest, no recommendation graph).
+// This is the REDUCED tenant view: Dilisense last-check summary fields only — no DFX AML work products
+// (no amlCheck/amlReason, no notes, no limitRequest, no recommendation graph).
 // ---------------------------------------------------------------------------
 
 interface RealUnitCustomerListDto {
@@ -87,9 +60,14 @@ interface RealUnitCustomerListDto {
   name?: string;
   // mirrors the real DTO field since the Balance column was added
   balance?: number;
+  lastNameCheckDate?: string;
+  lastNameCheckStatus?: 'NoMatch' | 'MatchWithoutBirthday' | 'MatchWithBirthday';
+  lastNameCheckEvaluation?: 'Confirmed' | 'Ignored' | 'NotMatching' | 'Canceled';
+  canScreen: boolean;
+  realUnitInsider: boolean;
 }
 
-// ~4 synthetic search results (one empty account exercises the default hide-empty toggle).
+// ~4 synthetic search results (Bob is an empty-balance insider; 7104 has no name and is hidden by the empty filter).
 const SEARCH_RESULTS: RealUnitCustomerListDto[] = [
   {
     id: 7101,
@@ -99,6 +77,10 @@ const SEARCH_RESULTS: RealUnitCustomerListDto[] = [
     mail: 'ops@acme-example.com',
     name: 'ACME Example AG',
     balance: 1250,
+    canScreen: true,
+    realUnitInsider: false,
+    lastNameCheckDate: '2024-06-15T12:00:00.000Z',
+    lastNameCheckStatus: 'NoMatch',
   },
   {
     id: 7102,
@@ -108,6 +90,10 @@ const SEARCH_RESULTS: RealUnitCustomerListDto[] = [
     mail: 'alice@example.com',
     name: 'Alice Muster',
     balance: 30.5,
+    canScreen: true,
+    realUnitInsider: false,
+    lastNameCheckDate: '2024-03-01T12:00:00.000Z',
+    lastNameCheckStatus: 'MatchWithBirthday',
   },
   // Bob stays visible despite balance 0 because name/mail are set — documents the filter semantics
   {
@@ -118,14 +104,19 @@ const SEARCH_RESULTS: RealUnitCustomerListDto[] = [
     mail: 'bob@example.com',
     name: 'Bob Beispiel',
     balance: 0,
+    canScreen: true,
+    realUnitInsider: true,
+    lastNameCheckDate: '2024-01-20T12:00:00.000Z',
+    lastNameCheckStatus: 'MatchWithoutBirthday',
   },
-  // intentionally no name/mail/accountType — the only empty account; hidden by the toggle in the default
-  // view, shown in search because an active search bypasses the filter
+  // unnamed empty-balance row — still in Load all when the default filters are All; search also returns it
   {
     id: 7104,
     kycStatus: 'NA',
     kycLevel: '0',
     balance: 0,
+    canScreen: false,
+    realUnitInsider: false,
   },
 ];
 
@@ -134,6 +125,7 @@ const DOSSIER = {
   id: CUSTOMER_ID,
   created: '2024-01-01T00:00:00.000Z',
   accountType: 'Organization',
+  realUnitInsider: false,
   mail: 'ops@acme-example.com',
   firstname: 'Petra',
   surname: 'Prokura',
@@ -173,12 +165,38 @@ const DOSSIER = {
   // Customer-scoped slices (reduced)
   kycFiles: [
     { uid: 'file-7101-1', type: 'Identification', name: 'passport.pdf', created: '2024-01-02T00:00:00.000Z' },
-    { uid: 'file-7101-2', type: 'AdditionalDocuments', name: 'commercial-register.pdf', created: '2024-01-03T00:00:00.000Z' },
+    {
+      uid: 'file-7101-2',
+      type: 'AdditionalDocuments',
+      name: 'commercial-register.pdf',
+      created: '2024-01-03T00:00:00.000Z',
+    },
   ],
   kycSteps: [
-    { id: 7201, name: 'Contract', type: 'Contract', status: 'Completed', sequenceNumber: 1, created: '2024-01-02T00:00:00.000Z' },
-    { id: 7202, name: 'Ident', type: 'Auto', status: 'Completed', sequenceNumber: 2, created: '2024-01-03T00:00:00.000Z' },
-    { id: 7203, name: 'LegalEntity', type: 'Manual', status: 'InProgress', sequenceNumber: 3, created: '2024-01-04T00:00:00.000Z' },
+    {
+      id: 7201,
+      name: 'Contract',
+      type: 'Contract',
+      status: 'Completed',
+      sequenceNumber: 1,
+      created: '2024-01-02T00:00:00.000Z',
+    },
+    {
+      id: 7202,
+      name: 'Ident',
+      type: 'Auto',
+      status: 'Completed',
+      sequenceNumber: 2,
+      created: '2024-01-03T00:00:00.000Z',
+    },
+    {
+      id: 7203,
+      name: 'LegalEntity',
+      type: 'Manual',
+      status: 'InProgress',
+      sequenceNumber: 3,
+      created: '2024-01-04T00:00:00.000Z',
+    },
   ],
   transactions: [
     {
@@ -223,6 +241,14 @@ const DOSSIER = {
       approved: true,
       manualApproved: false,
       active: true,
+      created: '2024-01-02T00:00:00.000Z',
+    },
+  ],
+  addresses: [
+    {
+      id: 7901,
+      address: '0xabc0000000000000000000000000000000000001',
+      status: 'Active',
       created: '2024-01-02T00:00:00.000Z',
     },
   ],
@@ -290,8 +316,16 @@ const DOSSIER = {
       information: 'Customer reported a missing incoming transfer; resolved after bank reconciliation.',
       transaction: { id: 7301, uid: 'TX-7301', type: 'Buy', sourceType: 'BuyCrypto', amountInChf: 10000 },
       messages: [
-        { author: CUSTOMER_AUTHOR, message: 'I sent 10000 CHF but do not see the tokens yet.', created: '2024-01-05T08:00:00.000Z' },
-        { author: 'Rita Clerk', message: 'We located the payment, the tokens have now been credited.', created: '2024-01-05T11:00:00.000Z' },
+        {
+          author: CUSTOMER_AUTHOR,
+          message: 'I sent 10000 CHF but do not see the tokens yet.',
+          created: '2024-01-05T08:00:00.000Z',
+        },
+        {
+          author: 'Rita Clerk',
+          message: 'We located the payment, the tokens have now been credited.',
+          created: '2024-01-05T11:00:00.000Z',
+        },
       ],
     },
     {
@@ -305,86 +339,198 @@ const DOSSIER = {
       department: 'Compliance',
       information: 'Follow-up on the beneficial ownership declaration for the organization.',
       messages: [
-        { author: CUSTOMER_AUTHOR, message: 'Please find the updated ownership declaration attached.', created: '2024-01-07T09:30:00.000Z' },
-        { author: 'Tom Support', message: 'Thank you, we are reviewing the document.', created: '2024-01-07T14:15:00.000Z' },
+        {
+          author: CUSTOMER_AUTHOR,
+          message: 'Please find the updated ownership declaration attached.',
+          created: '2024-01-07T09:30:00.000Z',
+        },
+        {
+          author: 'Tom Support',
+          message: 'Thank you, we are reviewing the document.',
+          created: '2024-01-07T14:15:00.000Z',
+        },
       ],
     },
   ],
 };
 
 // ---------------------------------------------------------------------------
-// Routing: intercept ONLY the RealUnit compliance endpoints; pass everything else through.
+// Routing: named RealUnit compliance endpoints plus staff bootstrap GETs. Unmatched GET /v1/**
+// returns [] and other unmatched /v1/** methods return {} so a synthetic JWT does not 401.
 // The list endpoint is `.../customers?key=...`; the detail endpoint is `.../customers/:id` — match detail first.
 // ---------------------------------------------------------------------------
 
 const DETAIL_RE = /\/v1\/realunit\/compliance\/customers\/(\d+)(?:\?|$)/;
 const SEARCH_RE = /\/v1\/realunit\/compliance\/customers(?:\?|$)/;
+const INSIDER_RE = /\/v1\/realunit\/compliance\/customers\/\d+\/insider(?:\?|$)/;
+const NAME_CHECK_BATCH_RE = /\/v1\/realunit\/compliance\/name-check(?:\?|$)/;
+const NAME_CHECK_CUSTOMER_RE = /\/v1\/realunit\/compliance\/customers\/\d+\/name-check(?:\?|$)/;
+
+const IDLE_BATCH = { status: 'Idle', total: 0, done: 0, failed: 0, skipped: 0 };
+const RUNNING_BATCH = { status: 'Running', total: 3, done: 1, failed: 0, skipped: 1, startedBy: 1 };
 
 async function json(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function installComplianceRoutes(page: Page): Promise<void> {
+/** Compliance mocks plus staff GETs so a synthetic JWT does not 401-clear the session. */
+async function installComplianceRoutes(
+  page: Page,
+  batch: { status: string; total: number; done: number; failed: number; skipped: number } = IDLE_BATCH,
+  dossier: typeof DOSSIER = DOSSIER,
+): Promise<void> {
   await page.route('**/v1/**', async (route: Route) => {
-    const url = route.request().url();
+    const request = route.request();
+    const url = request.url();
+    const path = new URL(url).pathname;
 
-    if (DETAIL_RE.test(url)) return json(route, DOSSIER);
+    if (NAME_CHECK_CUSTOMER_RE.test(url)) {
+      return json(route, { id: CUSTOMER_ID, riskStatus: 'NoMatch', date: '2024-06-15T12:00:00.000Z' });
+    }
+    if (INSIDER_RE.test(url)) {
+      const posted = request.postData() ? (request.postDataJSON() as { realUnitInsider?: boolean }) : undefined;
+      return json(route, { ...dossier, realUnitInsider: posted?.realUnitInsider ?? dossier.realUnitInsider });
+    }
+    if (NAME_CHECK_BATCH_RE.test(url)) return json(route, batch);
+    if (DETAIL_RE.test(url)) return json(route, dossier);
     if (SEARCH_RE.test(url)) return json(route, SEARCH_RESULTS);
 
-    // everything else (auth, role, user, settings) hits the real api
+    if (
+      request.method() === 'GET' &&
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
+    ) {
+      return json(route, []);
+    }
+
+    if (request.method() === 'GET' && path === '/v1/setting/infoBanner') {
+      return json(route, null);
+    }
+
+    if (request.method() === 'GET') return json(route, []);
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+
+  await page.route('**/v2/**', async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+
+    if (request.method() === 'GET' && path === '/v2/user') {
+      return json(route, {
+        id: 1,
+        activeAddress: {
+          address: '0x0000000000000000000000000000000000000001',
+          wallet: 'DFX',
+        },
+        addresses: [],
+        kyc: { level: 50, status: 'Completed' },
+        language: { id: 1, name: 'English', symbol: 'EN' },
+      });
+    }
+
     await route.continue();
   });
 }
 
 test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => {
-  let token: string;
-
-  test.beforeAll(async ({ request }) => {
-    token = await getAdminAuth(request);
-  });
+  const token = jwt();
 
   test('search screen renders customer results', async ({ page }) => {
     await installComplianceRoutes(page);
 
-    await page.goto(`/realunit/compliance?session=${token}`);
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);
 
-    // the complete customer list is loaded upfront (list request without a key)
+    await expect(page.getByText('No customers loaded')).toBeVisible();
+    await page.getByRole('button', { name: 'Load all customers' }).click();
     await expect(page.getByText('ACME Example AG')).toBeVisible();
-    // empty-account toggle is available because the fixture set includes one empty account
-    await expect(page.getByText('Hide empty accounts')).toBeVisible();
-    // the empty account (id 7104) is hidden by the default filter before any search
-    await expect(page.getByText('7104')).not.toBeVisible();
 
     // the screen exposes only a controlled input (no ?search= URL support) — type a key and submit via Enter
     const input = page.locator('input').first();
     await expect(input).toBeVisible();
     await input.fill('example');
     // Enter must actually issue the keyed search request. Without this wait the assertions below would also pass on
-    // the upfront-loaded list alone (the mock serves the same fixture for both requests), so a broken onKeyDown →
+    // the Load-all list alone (the mock serves the same fixture for both requests), so a broken onKeyDown →
     // handleSearch → loadCustomers(key) wiring would still go green.
     const keyedSearch = page.waitForRequest((req) => /\/realunit\/compliance\/customers\?key=example/.test(req.url()));
     await input.press('Enter');
     await keyedSearch;
 
-    // results table rendered
     await expect(page.getByText('ACME Example AG')).toBeVisible();
     await expect(page.getByText('bob@example.com')).toBeVisible();
-    // active search bypasses the empty filter — the empty account (id 7104) is visible too
-    await expect(page.getByText('7104')).toBeVisible();
+    await expect(page.getByRole('row', { name: /Bob Beispiel/ }).getByText('Yes', { exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Last Dilisense check' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Result' })).toBeVisible();
+    await expect(page.getByText('No match')).toBeVisible();
+    await expect(page.getByText('Match without Birthday')).toBeVisible();
+    await expect(page.getByText('Match with Birthday (Open)')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeVisible();
     await page.waitForTimeout(500);
 
     await expect(page).toHaveScreenshot('realunit-compliance-01-search.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
+    });
+  });
+
+  test('Screen on a named row opens the Dilisense confirm dialog', async ({ page }) => {
+    await installComplianceRoutes(page);
+
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1000);
+
+    await page.getByRole('button', { name: 'Load all customers' }).click();
+    await expect(page.getByText('ACME Example AG')).toBeVisible();
+    await page.getByRole('button', { name: 'Screen', exact: true }).first().click();
+    await expect(
+      page.getByText('A Dilisense screening consumes provider quota and costs money – continue?'),
+    ).toBeVisible();
+    await page.waitForTimeout(500);
+
+    await expect(page).toHaveScreenshot('realunit-compliance-03-screen-confirm.png', {
+      fullPage: true,
+    });
+  });
+
+  test('Screen all opens the Dilisense confirm dialog', async ({ page }) => {
+    await installComplianceRoutes(page);
+
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1000);
+
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeVisible();
+    await page.getByRole('button', { name: 'Screen all' }).click();
+    await expect(page.getByText('Screening all named shareholders consumes Dilisense quota – continue?')).toBeVisible();
+    await page.waitForTimeout(500);
+
+    await expect(page).toHaveScreenshot('realunit-compliance-04-screen-all-confirm.png', {
+      fullPage: true,
+    });
+  });
+
+  test('running batch disables Screen all and shows progress', async ({ page }) => {
+    await installComplianceRoutes(page, RUNNING_BATCH);
+
+    await page.goto(`/realunit/compliance?session=${encodeURIComponent(token)}&lang=en`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1000);
+
+    await page.getByRole('button', { name: 'Load all customers' }).click();
+    await expect(page.getByText('ACME Example AG')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Screening 1 \/ 3/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Screen', exact: true }).first()).toBeDisabled();
+    await page.waitForTimeout(500);
+
+    await expect(page).toHaveScreenshot('realunit-compliance-05-batch-running.png', {
+      fullPage: true,
     });
   });
 
   test('dossier screen renders the full reduced customer view', async ({ page }) => {
     await installComplianceRoutes(page);
 
-    await page.goto(`/realunit/compliance/user/${CUSTOMER_ID}?session=${token}`);
+    await page.goto(`/realunit/compliance/user/${CUSTOMER_ID}?session=${encodeURIComponent(token)}&lang=en`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1500);
 
@@ -393,12 +539,47 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     // title AND the identity "Account Type" value).
     await expect(page.getByText('Identity')).toBeVisible();
     await expect(page.getByText('Account Opener Authorization', { exact: false })).toBeVisible();
+    // Wallet address from the Addresses table (Buy Routes keep the same hex as targetAddress but do not render it).
+    await expect(page.getByText('0xabc0000000000000000000000000000000000001')).toBeVisible();
     await expect(page.getByText('Support Issues', { exact: false })).toBeVisible();
     await expect(page.getByText('Missing incoming transfer')).toBeVisible();
 
     await expect(page).toHaveScreenshot('realunit-compliance-02-dossier.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
+    });
+  });
+
+  test('Mark as insider opens the confirm dialog', async ({ page }) => {
+    await installComplianceRoutes(page);
+
+    await page.goto(`/realunit/compliance/user/${CUSTOMER_ID}?session=${encodeURIComponent(token)}&lang=en`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+
+    await page.getByRole('button', { name: 'Mark as insider' }).click();
+    await expect(
+      page.getByText('Mark this shareholder as an insider? The 20 REALU referral prize will be withheld.'),
+    ).toBeVisible();
+    await page.waitForTimeout(500);
+
+    await expect(page).toHaveScreenshot('realunit-compliance-06-insider-confirm.png', {
+      fullPage: true,
+    });
+  });
+
+  test('marked-insider dossier shows Remove insider mark', async ({ page }) => {
+    await installComplianceRoutes(page, IDLE_BATCH, { ...DOSSIER, realUnitInsider: true });
+
+    await page.goto(`/realunit/compliance/user/${CUSTOMER_ID}?session=${encodeURIComponent(token)}&lang=en`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+
+    await expect(page.getByRole('button', { name: 'Remove insider mark' })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Insider:\s*Yes/ })).toBeVisible();
+    await page.waitForTimeout(500);
+
+    await expect(page).toHaveScreenshot('realunit-compliance-07-dossier-insider.png', {
+      fullPage: true,
     });
   });
 });

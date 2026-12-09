@@ -9,12 +9,13 @@ import {
   BankDataInfo,
   BankTxInfo,
   CryptoInputInfo,
+  FiatOutputInfo,
   RecallInfo,
   TransactionInfo,
-  UserDataDetail,
   useCompliance,
+  UserDataDetail,
 } from 'src/hooks/compliance.hook';
-import { boolBadge, DetailRow, statusBadge, TransactionDetailRows, formatDate } from 'src/util/compliance-helpers';
+import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } from 'src/util/compliance-helpers';
 import { PdfLang } from 'src/util/pdf/support-pdf-common';
 
 interface TransactionsTableProps {
@@ -27,13 +28,15 @@ interface TransactionsTableProps {
   expandedBankTxId?: number;
   expandedCryptoInputId?: number;
   expandedBankDataId?: number;
+  expandedFiatOutputId?: number;
   expandedTxUid?: string;
   canPerformActions?: boolean;
   onExpandBankTx: (id: number | undefined) => void;
   onExpandCryptoInput: (id: number | undefined) => void;
   onExpandBankData: (id: number | undefined) => void;
+  onExpandFiatOutput: (id: number | undefined) => void;
   onExpandTxUid: (uid: string | undefined) => void;
-  onStopped?: () => void;
+  onStatusChanged?: () => void;
 }
 
 export function TransactionsTable({
@@ -46,27 +49,59 @@ export function TransactionsTable({
   expandedBankTxId,
   expandedCryptoInputId,
   expandedBankDataId,
+  expandedFiatOutputId,
   expandedTxUid,
   canPerformActions = true,
   onExpandBankTx,
   onExpandCryptoInput,
   onExpandBankData,
+  onExpandFiatOutput,
   onExpandTxUid,
-  onStopped,
+  onStatusChanged,
 }: TransactionsTableProps): JSX.Element {
   const { getTransactionByUid } = useTransaction();
-  const { downloadTransactionPdf, stopTransaction } = useCompliance();
+  const { downloadTransactionPdf, stopTransaction, resumeTransaction } = useCompliance();
   const [txDetailCache, setTxDetailCache] = useState<Map<string, Transaction>>(new Map());
   const [txDetailLoading, setTxDetailLoading] = useState<string>();
-  const [txDetailError, setTxDetailError] = useState<string>();
+  const [txDetailErrors, setTxDetailErrors] = useState<Map<string, string>>(new Map());
   const [isPdfDownloading, setIsPdfDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string>();
   const [stoppingTxId, setStoppingTxId] = useState<number>();
   const [stopConfirmTxId, setStopConfirmTxId] = useState<number>();
   const [stopError, setStopError] = useState<string>();
+  const [resumingTxId, setResumingTxId] = useState<number>();
+  const [resumeConfirmTxId, setResumeConfirmTxId] = useState<number>();
+  const [resumeError, setResumeError] = useState<string>();
   const [chargebackTxId, setChargebackTxId] = useState<number>();
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
+
+  function setTxDetailError(uid: string, message: string): void {
+    setTxDetailErrors((prev) => new Map(prev).set(uid, message));
+  }
+
+  function clearTxDetailError(uid: string): void {
+    setTxDetailErrors((prev) => {
+      const next = new Map(prev);
+      next.delete(uid);
+      return next;
+    });
+  }
+
+  async function refreshTxDetail(uid: string): Promise<void> {
+    try {
+      const updatedDetail = await getTransactionByUid(uid);
+      setTxDetailCache((prev) => new Map(prev).set(uid, updatedDetail));
+      clearTxDetailError(uid);
+    } catch (e) {
+      setTxDetailCache((prev) => {
+        const next = new Map(prev);
+        next.delete(uid);
+        return next;
+      });
+      setTxDetailError(uid, e instanceof Error ? e.message : 'Failed to refresh transaction details');
+    }
+  }
 
   async function confirmStop(): Promise<void> {
     const txId = stopConfirmTxId;
@@ -75,17 +110,40 @@ export function TransactionsTable({
     setStoppingTxId(txId);
     setStopError(undefined);
     try {
-      await stopTransaction(txId);
-      if (tx) {
-        const updatedDetail = await getTransactionByUid(tx.uid);
-        setTxDetailCache((prev) => new Map(prev).set(tx.uid, updatedDetail));
+      try {
+        await stopTransaction(txId);
+      } catch (e) {
+        setStopError(e instanceof Error ? e.message : 'Stop failed');
+        return;
       }
-      onStopped?.();
+
       setStopConfirmTxId(undefined);
-    } catch (e) {
-      setStopError(e instanceof Error ? e.message : 'Stop failed');
+      onStatusChanged?.();
+      if (tx) await refreshTxDetail(tx.uid);
     } finally {
-      setStoppingTxId(undefined);
+      setStoppingTxId((current) => (current === txId ? undefined : current));
+    }
+  }
+
+  async function confirmResume(): Promise<void> {
+    const txId = resumeConfirmTxId;
+    if (!txId) return;
+    const tx = transactions.find((t) => t.id === txId);
+    setResumingTxId(txId);
+    setResumeError(undefined);
+    try {
+      try {
+        await resumeTransaction(txId);
+      } catch (e) {
+        setResumeError(e instanceof Error ? e.message : 'Resume failed');
+        return;
+      }
+
+      setResumeConfirmTxId(undefined);
+      onStatusChanged?.();
+      if (tx) await refreshTxDetail(tx.uid);
+    } finally {
+      setResumingTxId((current) => (current === txId ? undefined : current));
     }
   }
 
@@ -135,7 +193,7 @@ export function TransactionsTable({
     }
 
     onExpandTxUid(uid);
-    setTxDetailError(undefined);
+    clearTxDetailError(uid);
 
     if (txDetailCache.has(uid)) return;
 
@@ -145,7 +203,7 @@ export function TransactionsTable({
         setTxDetailCache((prev) => new Map(prev).set(uid, detail));
       })
       .catch((e: unknown) => {
-        setTxDetailError(e instanceof Error ? e.message : 'Failed to load transaction details');
+        setTxDetailError(uid, e instanceof Error ? e.message : 'Failed to load transaction details');
       })
       .finally(() => setTxDetailLoading(undefined));
   }
@@ -176,6 +234,7 @@ export function TransactionsTable({
       </div>
       {pdfError && <p className="text-xs text-primary-red mb-1">{pdfError}</p>}
       {stopError && <p className="text-xs text-primary-red mb-1">{stopError}</p>}
+      {resumeError && <p className="text-xs text-primary-red mb-1">{resumeError}</p>}
       <table className="w-full border-collapse">
         <thead className="sticky top-0 bg-dfxGray-300">
           <tr>
@@ -192,6 +251,7 @@ export function TransactionsTable({
             <th className="px-3 py-2 text-center text-sm font-semibold text-dfxBlue-800">Bank TX</th>
             <th className="px-3 py-2 text-center text-sm font-semibold text-dfxBlue-800">Bank Data</th>
             <th className="px-3 py-2 text-center text-sm font-semibold text-dfxBlue-800">Crypto In</th>
+            <th className="px-3 py-2 text-center text-sm font-semibold text-dfxBlue-800">Fiat Out</th>
             <th className="px-3 py-2 text-center text-sm font-semibold text-dfxBlue-800">Created</th>
             <th className="px-3 py-2 text-center text-sm font-semibold text-dfxBlue-800">Completed</th>
           </tr>
@@ -202,9 +262,12 @@ export function TransactionsTable({
               const bankTx = bankTxByTxId.get(tx.id);
               const cryptoInput = cryptoInputByTxId.get(tx.id);
               const bankData = tx.bankDataId != null ? bankDataById.get(tx.bankDataId) : undefined;
+              const fiatOutput: FiatOutputInfo | undefined = tx.fiatOutput;
               const isBankTxExpanded = expandedBankTxId === bankTx?.id;
               const isCryptoExpanded = expandedCryptoInputId === cryptoInput?.id;
               const isBankDataExpanded = expandedBankDataId === bankData?.id;
+              const isFiatOutputExpanded = expandedFiatOutputId === fiatOutput?.id;
+              const detailError = txDetailErrors.get(tx.uid);
 
               return (
                 <Fragment key={tx.id}>
@@ -286,6 +349,18 @@ export function TransactionsTable({
                         '-'
                       )}
                     </td>
+                    <td className="px-3 py-2 text-sm text-dfxBlue-800 text-center">
+                      {fiatOutput ? (
+                        <button
+                          className="text-dfxBlue-300 underline hover:text-dfxBlue-800"
+                          onClick={() => onExpandFiatOutput(isFiatOutputExpanded ? undefined : fiatOutput.id)}
+                        >
+                          {fiatOutput.id}
+                        </button>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-sm text-dfxBlue-800">{formatDate(tx.created)}</td>
                     <td className="px-3 py-2 text-sm text-dfxBlue-800 text-center">
                       {tx.isCompleted ? (
@@ -298,7 +373,7 @@ export function TransactionsTable({
 
                   {isBankTxExpanded && bankTx && (
                     <tr key={`bankTx-${bankTx.id}`} className="bg-dfxGray-300/50">
-                      <td colSpan={15} className="px-6 py-3">
+                      <td colSpan={16} className="px-6 py-3">
                         <table className="text-sm text-dfxBlue-800 text-left">
                           <tbody>
                             <DetailRow label="Account Service Ref" value={bankTx.accountServiceRef} />
@@ -313,7 +388,7 @@ export function TransactionsTable({
 
                   {isBankDataExpanded && bankData && (
                     <tr key={`bankData-${bankData.id}`} className="bg-dfxGray-300/50">
-                      <td colSpan={15} className="px-6 py-3">
+                      <td colSpan={16} className="px-6 py-3">
                         <table className="text-sm text-dfxBlue-800 text-left">
                           <tbody>
                             <DetailRow label="IBAN" value={bankData.iban} mono />
@@ -349,7 +424,7 @@ export function TransactionsTable({
 
                   {isCryptoExpanded && cryptoInput && (
                     <tr key={`ci-${cryptoInput.id}`} className="bg-dfxGray-300/50">
-                      <td colSpan={15} className="px-6 py-3">
+                      <td colSpan={16} className="px-6 py-3">
                         <table className="text-sm text-dfxBlue-800 text-left">
                           <tbody>
                             <DetailRow
@@ -382,13 +457,82 @@ export function TransactionsTable({
                     </tr>
                   )}
 
+                  {isFiatOutputExpanded && fiatOutput && (
+                    <tr key={`fo-${fiatOutput.id}`} className="bg-dfxGray-300/50">
+                      <td colSpan={16} className="px-6 py-3">
+                        <table className="text-sm text-dfxBlue-800 text-left">
+                          <tbody>
+                            <DetailRow label="Type" value={fiatOutput.type} />
+                            <DetailRow
+                              label="Amount (buyFiat possibly batched)"
+                              value={
+                                fiatOutput.amount != null
+                                  ? `${fiatOutput.amount} ${fiatOutput.currency ?? ''}`
+                                  : undefined
+                              }
+                            />
+                            <DetailRow
+                              label="Valuta Date"
+                              value={fiatOutput.valutaDate ? formatDate(fiatOutput.valutaDate) : undefined}
+                            />
+                            <DetailRow label="Name" value={fiatOutput.name} />
+                            <DetailRow
+                              label="Address"
+                              value={
+                                [fiatOutput.address, fiatOutput.houseNumber].filter(Boolean).join(' ') || undefined
+                              }
+                            />
+                            <DetailRow
+                              label="ZIP / City"
+                              value={[fiatOutput.zip, fiatOutput.city].filter(Boolean).join(' ') || undefined}
+                            />
+                            <DetailRow label="Country" value={fiatOutput.country} />
+                            <DetailRow label="IBAN" value={fiatOutput.iban} mono />
+                            <DetailRow label="BIC" value={fiatOutput.bic} mono />
+                            <DetailRow label="Bank ID" value={fiatOutput.bank?.id} />
+                            <DetailRow label="Bank Name" value={fiatOutput.bank?.name} />
+                            <DetailRow label="Bank IBAN" value={fiatOutput.bank?.iban} mono />
+                            <DetailRow label="Bank Tx ID" value={fiatOutput.bankTxId} />
+                            <DetailRow label="Origin Entity ID" value={fiatOutput.originEntityId} />
+                            <DetailRow
+                              label="Ready Date"
+                              value={fiatOutput.isReadyDate ? formatDate(fiatOutput.isReadyDate) : undefined}
+                            />
+                            <DetailRow
+                              label="Transmitted Date"
+                              value={
+                                fiatOutput.isTransmittedDate ? formatDate(fiatOutput.isTransmittedDate) : undefined
+                              }
+                            />
+                            <DetailRow
+                              label="Confirmed Date"
+                              value={fiatOutput.isConfirmedDate ? formatDate(fiatOutput.isConfirmedDate) : undefined}
+                            />
+                            <DetailRow
+                              label="Approved Date"
+                              value={fiatOutput.isApprovedDate ? formatDate(fiatOutput.isApprovedDate) : undefined}
+                            />
+                            <DetailRow
+                              label="Output Date"
+                              value={fiatOutput.outputDate ? formatDate(fiatOutput.outputDate) : undefined}
+                            />
+                            <DetailRow
+                              label="Completed"
+                              value={fiatOutput.isComplete != null ? String(fiatOutput.isComplete) : undefined}
+                            />
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+
                   {expandedTxUid === tx.uid && (
                     <tr key={`txDetail-${tx.uid}`} className="bg-dfxGray-300/50">
-                      <td colSpan={15} className="px-6 py-3">
+                      <td colSpan={16} className="px-6 py-3">
                         {txDetailLoading === tx.uid ? (
                           <StyledLoadingSpinner size={SpinnerSize.SM} />
-                        ) : txDetailError && !txDetailCache.has(tx.uid) ? (
-                          <p className="text-primary-red text-sm">{txDetailError}</p>
+                        ) : detailError != null && !txDetailCache.has(tx.uid) ? (
+                          <p className="text-primary-red text-sm">{detailError}</p>
                         ) : txDetailCache.has(tx.uid) ? (
                           (() => {
                             const detail = txDetailCache.get(tx.uid) as Transaction;
@@ -400,6 +544,8 @@ export function TransactionsTable({
                                   amlCheck={tx.amlCheck}
                                   amlReason={tx.amlReason}
                                   comment={tx.comment}
+                                  chargebackAllowedDate={tx.chargebackAllowedDate}
+                                  chargebackAllowedDateUser={tx.chargebackAllowedDateUser}
                                   scorechainLink={{
                                     userDataId,
                                     buyCryptoId: tx.buyCryptoId,
@@ -408,6 +554,7 @@ export function TransactionsTable({
                                 />
                                 {(() => {
                                   const canStop = tx.type === 'BuyCrypto' && !tx.isCompleted;
+                                  const canResume = tx.type === 'BuyCrypto' && !tx.isCompleted && isStopped;
                                   const canChargeback =
                                     [
                                       TransactionState.FAILED,
@@ -419,6 +566,7 @@ export function TransactionsTable({
                                   const existingRecall = bankTx?.recall;
                                   const canRecall = bankTx != null && !existingRecall;
                                   const showStop = canStop && canPerformActions;
+                                  const showResume = canResume && canPerformActions;
                                   const showChargeback = canChargeback && canPerformActions;
                                   const showRecall = canRecall && canPerformActions;
                                   const ramp: 'onramp' | 'offramp' | undefined =
@@ -426,6 +574,7 @@ export function TransactionsTable({
                                   const showRampPdf = ramp != null;
                                   if (
                                     !showStop &&
+                                    !showResume &&
                                     !showChargeback &&
                                     !showRecall &&
                                     !existingRecall &&
@@ -471,6 +620,15 @@ export function TransactionsTable({
                                           {stoppingTxId === tx.id ? 'Stopping...' : isStopped ? 'Stopped' : 'Stop'}
                                         </button>
                                       )}
+                                      {showResume && (
+                                        <button
+                                          className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                          onClick={() => setResumeConfirmTxId(tx.id)}
+                                          disabled={resumingTxId === tx.id}
+                                        >
+                                          {resumingTxId === tx.id ? 'Resuming...' : 'Resume'}
+                                        </button>
+                                      )}
                                       {showChargeback && (
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxRed-100 hover:bg-dfxRed-100/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -510,7 +668,7 @@ export function TransactionsTable({
             })
           ) : (
             <tr>
-              <td colSpan={15} className="px-3 py-4 text-center text-dfxGray-700">
+              <td colSpan={16} className="px-3 py-4 text-center text-dfxGray-700">
                 No transactions
               </td>
             </tr>
@@ -523,9 +681,18 @@ export function TransactionsTable({
         message="Möchtest du diese Transaktion wirklich stoppen? Nach dem Stopp muss sie manuell weiterbearbeitet werden."
         confirmLabel="Stop"
         destructive
-        isLoading={stoppingTxId != null}
+        isLoading={stoppingTxId != null && stoppingTxId === stopConfirmTxId}
         onConfirm={confirmStop}
         onCancel={() => setStopConfirmTxId(undefined)}
+      />
+      <ConfirmDialog
+        isOpen={resumeConfirmTxId != null}
+        title="Transaktion fortsetzen"
+        message="Möchtest du diese Transaktion wirklich fortsetzen? Sie geht zurück in die automatische Verarbeitung."
+        confirmLabel="Resume"
+        isLoading={resumingTxId != null && resumingTxId === resumeConfirmTxId}
+        onConfirm={confirmResume}
+        onCancel={() => setResumeConfirmTxId(undefined)}
       />
       <ChargebackModal
         isOpen={chargebackTxId != null}
@@ -543,7 +710,7 @@ export function TransactionsTable({
             }
           }
           setChargebackTxId(undefined);
-          onStopped?.();
+          onStatusChanged?.();
         }}
       />
       <RecallModal

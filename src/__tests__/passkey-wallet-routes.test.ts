@@ -1,0 +1,111 @@
+import {
+  isWalletPath,
+  isWalletTxPath,
+  openedFromParent,
+  walletPage,
+  WALLET_PARENT,
+  WALLET_PATHS,
+  WALLET_ROUTES,
+  WALLET_TITLES,
+  WALLET_TX_ROUTE,
+} from '../components/home/wallet/passkey-wallet-routes';
+
+describe('passkey wallet routes', () => {
+  it('gives every page its own route below /wallet', () => {
+    expect(WALLET_PATHS).toEqual({
+      home: '/wallet',
+      receive: '/wallet/receive',
+      'receive-address': '/wallet/receive/address',
+      buy: '/wallet/buy',
+      send: '/wallet/send',
+      'send-address': '/wallet/send/address',
+      sell: '/wallet/sell',
+    });
+    expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
+  });
+
+  it('returns an address or old bank URL to its flow page and each flow page to /wallet', () => {
+    expect(WALLET_PARENT).toEqual({
+      receive: 'home',
+      'receive-address': 'receive',
+      buy: 'receive',
+      send: 'home',
+      'send-address': 'send',
+      sell: 'send',
+    });
+    expect(
+      new Set([
+        WALLET_TITLES.receive,
+        WALLET_TITLES['receive-address'],
+        WALLET_TITLES.send,
+        WALLET_TITLES['send-address'],
+      ]).size,
+    ).toBe(4);
+    expect(WALLET_TITLES.buy).toBe(WALLET_TITLES.receive);
+    expect(WALLET_TITLES.sell).toBe(WALLET_TITLES.send);
+  });
+
+  it('reads the page from the path, with or without a trailing slash', () => {
+    for (const [page, path] of Object.entries(WALLET_PATHS)) {
+      expect(walletPage(path)).toBe(page);
+      expect(walletPage(`${path}/`)).toBe(page);
+    }
+    expect(walletPage('/wallet/unknown')).toBe('home');
+    expect(walletPage('/')).toBe('home');
+  });
+
+  it('lists every wallet page and the transaction page as the wallet routes', () => {
+    expect(WALLET_TX_ROUTE).toBe('/wallet/tx/:txid');
+    expect(WALLET_ROUTES).toEqual([...Object.values(WALLET_PATHS), '/wallet/tx/:txid']);
+  });
+
+  it('accepts every wallet page route, with or without a trailing slash', () => {
+    for (const path of Object.values(WALLET_PATHS)) {
+      expect(isWalletPath(path)).toBe(true);
+      expect(isWalletPath(`${path}/`)).toBe(true);
+    }
+  });
+
+  it('accepts a transaction route only with one non-empty txid segment', () => {
+    expect(isWalletTxPath('/wallet/tx/abc')).toBe(true);
+    expect(isWalletTxPath('/wallet/tx/abc/')).toBe(true);
+    expect(isWalletTxPath('/wallet/tx/')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx//')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx/abc/more')).toBe(false);
+    expect(isWalletTxPath('/wallet/tx/abc//')).toBe(false);
+    expect(isWalletTxPath('/wallet')).toBe(false);
+    expect(isWalletTxPath('/')).toBe(false);
+    expect(isWalletPath('/wallet/tx/abc')).toBe(true);
+    expect(isWalletPath('/wallet/tx/abc/')).toBe(true);
+    expect(walletPage('/wallet/tx/abc')).toBe('home');
+  });
+
+  it('rejects unknown wallet paths and other routes', () => {
+    expect(isWalletPath('/wallet/tx/')).toBe(false);
+    expect(isWalletPath('/wallet/tx')).toBe(false);
+    expect(isWalletPath('/wallet/tx/abc/more')).toBe(false);
+    expect(isWalletPath('/wallet/xyz')).toBe(false);
+    expect(isWalletPath('/wallet/send/xyz')).toBe(false);
+    expect(isWalletPath('/wallet//')).toBe(false);
+    expect(isWalletPath('/walletconnect')).toBe(false);
+    expect(isWalletPath('/login/wallet')).toBe(false);
+    expect(isWalletPath('/')).toBe(false);
+  });
+
+  it('knows a page was opened by its parent only from the parent marker', () => {
+    expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
+    expect(openedFromParent({}, 'send')).toBe(false);
+    expect(openedFromParent(null, 'send')).toBe(false);
+    expect(openedFromParent(undefined, 'send')).toBe(false);
+    expect(openedFromParent('/wallet', 'send')).toBe(false);
+  });
+
+  it('does not recognize the removed pay page', () => {
+    const removed = `/wallet/${String.fromCharCode(112, 97, 121)}`;
+    expect(isWalletPath(removed)).toBe(false);
+    expect(walletPage(removed)).toBe('home');
+  });
+});

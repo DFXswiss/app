@@ -1,0 +1,674 @@
+/**
+ * RealUnit area screens.
+ *
+ * Quotes screens use useRealunitQuotesGuard (Admin | Compliance | Support).
+ * All other RealUnit routes use useRealunitGuard (Admin | Compliance only); the RealUnit role is sent away from both
+ * (REALUNIT_DASHBOARD_ROLES).
+ *
+ * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev, stg and prd) and the
+ * service switch `realUnitStaffDashboard` is on (as on dev, stg and prd): DFXswiss/backend mounts the RealUnit account
+ * view, bank buy (with legal and client policy), receipt and customer referral controllers and the staff controllers
+ * of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff referral controller,
+ * insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the public holders and
+ * tokenInfo), which answers 404. The staff routes serve DFX internal staff only and only read: the RealUnit role and a
+ * plain User get 403, every staff change answers 403 REALUNIT_STAFF_READ_ONLY. See the RealUnit entries of
+ * docs/test-architecture.md for what a green run does not prove.
+ *
+ * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
+ * no RealUnit graph URL; Aktionariat price is mocked.
+ */
+
+import type { Locator, Page } from '@playwright/test';
+import { apiGet, expect, gotoWithSession, loginAs, normPath, openScreen, queryOne, required, test } from './fixtures';
+import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
+
+/** Routes owned by this lane's RealUnit half (17 paths). */
+const REALUNIT_ROUTES = [
+  '/realunit',
+  '/realunit/treasury',
+  '/realunit/insights',
+  '/realunit/holders',
+  '/realunit/quotes',
+  '/realunit/quotes/:id',
+  '/realunit/transactions',
+  '/realunit/transactions/:id',
+  '/realunit/user/:address',
+  '/realunit/support',
+  '/realunit/support/issue/:id',
+  '/realunit/compliance',
+  '/realunit/compliance/user/:id',
+  '/realunit/promo',
+  '/realunit/promo/:id',
+  '/realunit/referral',
+  '/realunit/referral/:id',
+] as const;
+
+// Staff reads the dashboard screens call; each answers only DFX internal staff while realUnit is off.
+const STAFF_READS = [
+  'realunit/admin/quotes',
+  'realunit/admin/transactions',
+  'realunit/admin/buy-limit',
+  'realunit/referral/admin/payouts',
+  'realunit/referral/admin/relations',
+  'realunit/referral/promo',
+  'realunit/referral/admin/insiders',
+  'realunit/referral/admin/prize-wallet/alerts',
+  'realunit/support/counts',
+  'realunit/compliance/customers',
+];
+
+const IMPLAUSIBLE_ID = '999999999';
+const NEVER_HELD_ADDRESS = '0x0000000000000000000000000000000000000001';
+const ERROR_HINT = 'Something went wrong. Please try again. If the issue persists please reach out to our support.';
+const LINE_503 = 'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
+
+function concretePath(route: string): string {
+  return route.replace(':id', IMPLAUSIBLE_ID).replace(':address', NEVER_HELD_ADDRESS);
+}
+
+function attachErrorListeners(page: Page): { pageErrors: string[]; consoleErrors: string[] } {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (err) => {
+    pageErrors.push(String(err));
+  });
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  return { pageErrors, consoleErrors };
+}
+
+// Browser network-panel lines for deliberate 4xx lookups (implausible ids) are expected noise,
+// not app bugs — the app catches them via .catch() → ErrorHint. pageerror stays strict.
+function assertNoErrors(pageErrors: string[], consoleErrors: string[]): void {
+  const unexpected = consoleErrors.filter(
+    (msg) => !/^Failed to load resource: the server responded with a status of 4\d\d/.test(msg),
+  );
+  expect(pageErrors, `uncaught pageerror: ${pageErrors.join('; ')}`).toEqual([]);
+  expect(unexpected, `unexpected console error: ${unexpected.join('; ')}`).toEqual([]);
+}
+
+// The browser line of a 503 names no URL, so only as many such lines are dropped as 503 answers were counted.
+function withoutCounted503(consoleErrors: string[], count: number): string[] {
+  let remaining = count;
+  return consoleErrors.filter((msg) => {
+    if (msg === LINE_503 && remaining > 0) {
+      remaining -= 1;
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Staff roles (Admin, Compliance, …) need KYC clearance before RoleGuard allows guarded APIs.
+ * Sets verifiedName and waits until the background job syncs userDataId into staffKycClearance.
+ */
+async function ensureStaffKycClearance(userDataId: number, roleLabel: string): Promise<void> {
+  await queryOne('UPDATE user_data SET "verifiedName" = $1 WHERE id = $2', [`E2E ${roleLabel} Clearance`, userDataId]);
+
+  const timeoutMs = 75_000;
+  const intervalMs = 3_000;
+  const started = Date.now();
+
+  while (Date.now() - started < timeoutMs) {
+    const row = await queryOne<{ value: string | unknown }>('SELECT value FROM setting WHERE key = $1', [
+      'staffKycClearance',
+    ]);
+    if (row?.value != null) {
+      const raw = typeof row.value === 'string' ? row.value : JSON.stringify(row.value);
+      let ids: unknown;
+      try {
+        ids = JSON.parse(raw);
+      } catch {
+        ids = row.value;
+      }
+      if (Array.isArray(ids) && ids.some((id) => Number(id) === userDataId)) {
+        return;
+      }
+    }
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+
+  throw new Error(
+    `ensureStaffKycClearance: userDataId ${userDataId} not in staffKycClearance setting within ${timeoutMs}ms`,
+  );
+}
+
+// thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+function tableHeader(page: Page, label: string): Locator {
+  return page.locator('thead').getByText(label, { exact: true });
+}
+
+test.describe('RealUnit area', () => {
+  test.beforeAll(async () => {
+    const { wallet } = await loginAs('Compliance');
+    const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
+      wallet.address,
+    ]);
+    if (userRow?.userDataId == null) {
+      throw new Error(`beforeAll: no userDataId for Compliance wallet ${wallet.address}`);
+    }
+    await ensureStaffKycClearance(userRow.userDataId, 'Compliance');
+  });
+
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('plain User role is denied all RealUnit routes', async ({ page }) => {
+    const { jwt } = await loginAs('User');
+
+    for (const route of REALUNIT_ROUTES) {
+      const target = concretePath(route);
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `User must be redirected away from ${target}`,
+          timeout: 15000,
+        })
+        .not.toBe(normPath(target));
+    }
+  });
+
+  // RealUnit's own staff do not reach the dashboard yet (REALUNIT_DASHBOARD_ROLES): every route sends the role away,
+  // and the menu has no RealUnit entry for it.
+  test('RealUnit role is denied all RealUnit routes and sees no RealUnit menu entry', async ({ page }) => {
+    const { jwt } = await loginAs('RealUnit');
+
+    for (const route of REALUNIT_ROUTES) {
+      const target = concretePath(route);
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `RealUnit must be redirected away from ${target}`,
+          timeout: 15000,
+        })
+        .not.toBe(normPath(target));
+    }
+
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    const menu = page.locator('#dfx-navigation-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
+  });
+
+  // Redirect-only coverage (above) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
+  // nothing about the server. These calls prove the server's own RoleGuard: the staff reads answer Compliance and
+  // refuse the RealUnit role and a plain User with 403, independently of whatever the frontend does.
+  test('the RealUnit staff API answers Compliance and refuses the RealUnit role and a plain User', async () => {
+    const jwtOf = async (role: 'User' | 'RealUnit' | 'Compliance'): Promise<string> => (await loginAs(role)).jwt;
+    const jwts = {
+      User: await jwtOf('User'),
+      RealUnit: await jwtOf('RealUnit'),
+      Compliance: await jwtOf('Compliance'),
+    };
+    const expected = { User: 403, RealUnit: 403, Compliance: 200 };
+
+    for (const path of STAFF_READS) {
+      for (const role of ['User', 'RealUnit', 'Compliance'] as const) {
+        let status: number | undefined;
+        await apiGet(path, { jwt: jwts[role], expectOk: false, onStatus: (s) => (status = s) });
+        expect(status, `GET /v1/${path} as ${role}`).toBe(expected[role]);
+      }
+    }
+  });
+
+  // The public holder list and token info come from routes of RealUnitController, which the API mounts only with
+  // realUnit on, so both answer 404 and the overview shows them as not available; the pending and received
+  // transactions below still render.
+  test('/realunit overview shows holders and token info as not available and the rest of the page', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    let public404 = 0;
+    page.on('response', (response) => {
+      const { pathname } = new URL(response.url());
+      if (response.status() === 404 && ['/v1/realunit/holders', '/v1/realunit/tokenInfo'].includes(pathname))
+        public404 += 1;
+    });
+
+    await openScreen(page, '/realunit', jwt);
+
+    await expect(page.getByRole('link', { name: 'RealUnit Support' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'RealUnit Compliance' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Promo codes' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Referrals' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Top Holders' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Pending Transactions' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Received Transactions' })).toBeVisible();
+    await expect(page.getByText('Not available')).toHaveCount(4);
+    expect(public404, 'GET realunit/holders and realunit/tokenInfo answered 404').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (the e2e
+  // database holds no promo code and no relation). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
+  // which the e2e API has no URL for, so it answers 503 and Insights shows its holder-count hint.
+  test('Compliance opens treasury, promo codes, referrals and insights from the section nav', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    let holderStats503 = 0;
+    const referral200: string[] = [];
+    page.on('response', (response) => {
+      const { pathname } = new URL(response.url());
+      if (response.status() === 503 && pathname === '/v1/realunit/admin/stats/holders') holderStats503 += 1;
+      if (response.status() === 200 && pathname.startsWith('/v1/realunit/referral/')) referral200.push(pathname);
+    });
+
+    await openScreen(page, '/realunit/treasury', jwt);
+    await expect(page.getByRole('heading', { name: 'Max tokens per buy' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Prize payouts' })).toBeVisible();
+    // admin/payouts is a staff read the API serves to Compliance, so the panel loads (see the case below).
+    const payouts = page.getByTestId('payouts-panel');
+    await expect(payouts.getByText('No prize payouts found').or(payouts.getByRole('table'))).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Treasury' })).toHaveAttribute('aria-current', 'page');
+
+    await page.getByRole('link', { name: 'Promo codes' }).click();
+    await expect(page.getByRole('heading', { name: 'Start promo code' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Redeemed promo codes' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Promo codes' })).toHaveAttribute('aria-current', 'page');
+    // redemption table filters: credited-only starts off, a search without a match shows the empty hint
+    await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
+    const promoSearch = page.getByPlaceholder('Search name, guest account or remittance info');
+    await promoSearch.fill('no-such-redemption-e2e');
+    await expect(page.getByText('No entries found')).toBeVisible();
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+    expect(referral200, 'GET referral/promo and referral/admin/relations answered 200').toEqual(
+      expect.arrayContaining(['/v1/realunit/referral/promo', '/v1/realunit/referral/admin/relations']),
+    );
+
+    await page.getByRole('link', { name: 'Referrals' }).click();
+    await expect(page.getByRole('checkbox', { name: /Held for review only/ })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
+    await expect(page.getByPlaceholder('Search name, guest account or remittance info')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Referrals' })).toHaveAttribute('aria-current', 'page');
+
+    await page.getByRole('link', { name: 'Insights' }).click();
+    await expect(page.getByRole('heading', { name: 'Price History' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Insights' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('Failed to load holder count.')).toBeVisible();
+    expect(holderStats503, 'GET admin/stats/holders answered 503').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, withoutCounted503(consoleErrors, holderStats503));
+  });
+
+  // The API serves GET /v1/realunit/referral/admin/payouts to Compliance. The payouts panel loads the list from it;
+  // with no payout in the e2e database it shows the empty hint and keeps its CSV export disabled. It does not prove
+  // the export itself.
+  test('/realunit/treasury: payouts panel loads the payouts from admin/payouts', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    let payouts200 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 200 && new URL(response.url()).pathname === '/v1/realunit/referral/admin/payouts') {
+        payouts200 += 1;
+      }
+    });
+
+    await openScreen(page, '/realunit/treasury', jwt);
+    const payouts = page.getByTestId('payouts-panel');
+    await expect(payouts.getByRole('heading', { name: 'Prize payouts' })).toBeVisible();
+    await expect(payouts.getByText('No prize payouts found').or(payouts.getByRole('table'))).toBeVisible();
+    await expect(payouts.getByText(ERROR_HINT)).toHaveCount(0);
+    expect(payouts200, 'GET admin/payouts answered 200').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // GET /v1/realunit/admin/holders is mounted (RealUnitAdminController) but needs the RealUnit graph, which the e2e
+  // API has no URL for, so it answers 503 and the screen shows the failure sentence.
+  test('/realunit/holders shows the failure sentence while the RealUnit graph is not configured', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    let adminHolders503 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 503 && new URL(response.url()).pathname === '/v1/realunit/admin/holders') {
+        adminHolders503 += 1;
+      }
+    });
+
+    await openScreen(page, '/realunit/holders', jwt);
+
+    await expect(page.getByRole('heading', { name: /All Holders/ })).toBeVisible();
+    await expect(tableHeader(page, 'Address')).toBeVisible();
+    await expect(tableHeader(page, 'Balance')).toBeVisible();
+    await expect(tableHeader(page, 'Percentage')).toBeVisible();
+    await expect(tableHeader(page, 'E-mail')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await expect(page.locator('tbody tr')).toHaveCount(0);
+    await expect(page.getByText('Failed to load holders.')).toBeVisible();
+    expect(adminHolders503, 'GET admin/holders answered 503').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, withoutCounted503(consoleErrors, adminHolders503));
+  });
+
+  // GET /v1/realunit/admin/quotes is a database read the API serves to Compliance: the list loads, empty or with a
+  // quote another case seeded.
+  test('/realunit/quotes list loads from admin/quotes', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    let adminQuotes200 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 200 && new URL(response.url()).pathname === '/v1/realunit/admin/quotes') {
+        adminQuotes200 += 1;
+      }
+    });
+
+    await openScreen(page, '/realunit/quotes', jwt);
+
+    await expect(page.getByRole('heading', { name: 'Pending Transactions' })).toBeVisible();
+    await expect(tableHeader(page, 'Type')).toBeVisible();
+    await expect(tableHeader(page, 'Amount')).toBeVisible();
+    await expect(tableHeader(page, 'Address')).toBeVisible();
+    await expect(tableHeader(page, 'Name')).toBeVisible();
+    await expect(tableHeader(page, 'Created')).toBeVisible();
+
+    await expect(page.getByText('No pending transactions found').or(page.locator('tbody tr').first())).toBeVisible();
+    await expect(page.getByText('Failed to load pending transactions.')).toHaveCount(0);
+    expect(adminQuotes200, 'GET admin/quotes answered 200').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('/realunit/quotes/:id with implausible id shows not-found or ErrorHint', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const path = `/realunit/quotes/${IMPLAUSIBLE_ID}`;
+
+    await openScreen(page, path, jwt);
+
+    // Source branches (realunit-quote-detail.screen.tsx):
+    // - quotesError && !quote → ErrorHint "Failed to load quote details."
+    // - !quote after successful fetch → "Quote not found"
+    const notFoundOrError = page.getByText('Quote not found').or(page.getByText('Failed to load quote details.'));
+    await expect(notFoundOrError).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  /**
+   * SQL seed of transaction_request: the starting state of the quote detail cases, which prove the detail and the
+   * refused deactivation against the real API. Not a customer-created quote through /buy (see
+   * e2e-stack/docs/test-data.md).
+   */
+  async function seedWaitingForPaymentBuyQuote(): Promise<number> {
+    const customer = await createUser({ tag: 'ru-quote' });
+    // Must match RealUnitService.getRealuAsset() in loc (Sepolia + Token), not an arbitrary REALU row.
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    if (realu?.id == null) {
+      throw new Error('seedWaitingForPaymentBuyQuote: no loc REALU token on Sepolia in seed data');
+    }
+
+    const uid = `RQ${Date.now().toString(36)}${customer.userId}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20);
+    const row = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid")
+       VALUES ('Buy', false, $1, 'WaitingForPayment', 100, 10, $2, $3,
+               0, 0, 'Bank', 'Crypto', 1, 1, true)
+       RETURNING id`,
+      [realu.id, uid, customer.userId],
+    );
+    const id = required(row?.id, 'seeded transaction_request must return an id');
+    trackRow('transaction_request', id);
+    return id;
+  }
+
+  // The API refuses every RealUnit staff change while its realUnit switch is off (403 REALUNIT_STAFF_READ_ONLY). The
+  // confirmation overlay shows the API's sentence, the quote stays on screen and the seeded row is unchanged. This
+  // proves the refusal, not that deactivating a quote works.
+  async function expectDeactivationRefused(page: Page, quoteId: number): Promise<void> {
+    let deactivate403 = 0;
+    page.on('response', (response) => {
+      if (
+        response.status() === 403 &&
+        new URL(response.url()).pathname === `/v1/realunit/admin/quotes/${quoteId}/deactivate`
+      ) {
+        deactivate403 += 1;
+      }
+    });
+
+    await page.getByRole('button', { name: 'Deactivate Quote' }).click();
+    await expect(page.getByText('Are you sure you want to deactivate this quote?')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+
+    await expect(page.getByText('RealUnit staff changes are switched off', { exact: false })).toBeVisible();
+    expect(deactivate403, 'PUT admin/quotes/:id/deactivate answered 403').toBe(1);
+    expect(normPath(new URL(page.url()).pathname)).toBe(`/realunit/quotes/${quoteId}`);
+
+    const row = await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
+      `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(row, 'the refused deactivation changes nothing').toEqual({
+      status: 'WaitingForPayment',
+      deactivatedAt: null,
+    });
+  }
+
+  test('Compliance sees Deactivate and Confirm Payment on a seeded quote, and the API refuses the deactivation', async ({
+    page,
+  }) => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
+
+    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toBeVisible();
+    await expectDeactivationRefused(page, quoteId);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('Support reaches the quote detail, sees Deactivate (not Confirm Payment), and the API refuses it', async ({
+    page,
+  }) => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+    const { jwt, wallet } = await loginAs('Support');
+    const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
+      wallet.address,
+    ]);
+    if (userRow?.userDataId == null) {
+      throw new Error(`Support quotes: no userDataId for Support wallet ${wallet.address}`);
+    }
+    await ensureStaffKycClearance(userRow.userDataId, 'Support');
+
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    // useRealunitQuotesGuard lets Support in (unlike useRealunitGuard), so the screen stays on the quote's path.
+    await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
+
+    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
+    await expectDeactivationRefused(page, quoteId);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('Support is denied non-quotes RealUnit routes that use useRealunitGuard', async ({ page }) => {
+    const { jwt, wallet } = await loginAs('Support');
+    const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
+      wallet.address,
+    ]);
+    if (userRow?.userDataId == null) {
+      throw new Error(`Support deny: no userDataId for Support wallet ${wallet.address}`);
+    }
+    await ensureStaffKycClearance(userRow.userDataId, 'Support');
+
+    for (const target of ['/realunit', '/realunit/holders']) {
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `Support must be redirected away from ${target}`,
+          timeout: 15000,
+        })
+        .not.toBe(normPath(target));
+    }
+  });
+
+  test('Marketing is denied quotes routes', async ({ page }) => {
+    const { jwt } = await loginAs('Marketing');
+
+    for (const target of ['/realunit/quotes', `/realunit/quotes/${IMPLAUSIBLE_ID}`]) {
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `Marketing must be redirected away from ${target}`,
+          timeout: 15000,
+        })
+        .not.toBe(normPath(target));
+    }
+  });
+
+  test('/realunit/transactions list renders empty or ErrorHint without crash', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/transactions', jwt);
+
+    await expect(page.getByRole('heading', { name: 'Received Transactions' })).toBeVisible();
+    await expect(tableHeader(page, 'Type')).toBeVisible();
+    await expect(tableHeader(page, 'Amount CHF')).toBeVisible();
+    await expect(tableHeader(page, 'Address')).toBeVisible();
+    await expect(tableHeader(page, 'Date')).toBeVisible();
+
+    const emptyOrError = page
+      .getByText('No received transactions found')
+      .or(page.getByText('Failed to load received transactions.'));
+    await expect(emptyOrError).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('/realunit/transactions/:id with implausible id shows not-found or ErrorHint', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const path = `/realunit/transactions/${IMPLAUSIBLE_ID}`;
+
+    await openScreen(page, path, jwt);
+
+    // Source branches (realunit-transaction-detail.screen.tsx):
+    // - transactionsError && !transaction → ErrorHint "Failed to load transaction details."
+    // - !transaction after successful fetch → "Transaction not found"
+    const notFoundOrError = page
+      .getByText('Transaction not found')
+      .or(page.getByText('Failed to load transaction details.'));
+    await expect(notFoundOrError).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // fetchAccountSummary and fetchAccountHistory (realunit.context.tsx) both catch a failed request, so an
+  // address that never held REALU shows the empty state instead of an uncaught ApiException. The E2E API
+  // has no RealUnit graph URL, so GET /v1/realunit/account/:address and its /history answer 503. pageerror stays
+  // strict: it is what the missing .catch() used to raise.
+  test('/realunit/user/:address empty state for an address that never held REALU', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const path = `/realunit/user/${NEVER_HELD_ADDRESS}`;
+
+    let account503 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 503 && response.url().includes('/v1/realunit/account/')) {
+        account503 += 1;
+      }
+    });
+
+    await openScreen(page, path, jwt);
+
+    await expect(page.getByText('No data available')).toBeVisible();
+
+    assertNoErrors(pageErrors, withoutCounted503(consoleErrors, account503));
+  });
+
+  test('/realunit/support list renders tabs, search, Open Issues (clean empty/scoped state)', async ({ page }) => {
+    // Seed a normal DFX support issue so a known uid exists; do not assert it appears in the
+    // RealUnit-scoped list (realunit/support/list scoping is not guaranteed for factory data).
+    const customer = await createUser({ tag: 'ru-support' });
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue' });
+
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/support', jwt);
+
+    await expect(page.getByText('Open Issues')).toBeVisible();
+    await expect(page.getByPlaceholder('Search by ID, UID, name, clerk, message...')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Open \(/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^OnHold \(/ })).toBeVisible();
+    // Empty scoped list → "No issues found"; non-empty → issue table headers (Type column).
+    await expect(page.getByText('No issues found').or(tableHeader(page, 'Type'))).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const path = `/realunit/support/issue/${IMPLAUSIBLE_ID}`;
+
+    await openScreen(page, path, jwt);
+
+    // getIssueData fails → setLoadError → ErrorHint (error-hint.tsx fixed sentence + raw message).
+    await expect(page.getByText(ERROR_HINT)).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The screen reads the name-check batch on open (GET /v1/realunit/compliance/name-check), a staff read the API serves
+  // to Compliance: the screen shows its search UI and the empty copy without an error hint. It does not prove the
+  // search, the list or the screening (a screening is a change the API refuses while realUnit is off).
+  test('/realunit/compliance list shows its search UI and loads the name-check state', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    let nameCheck200 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 200 && new URL(response.url()).pathname === '/v1/realunit/compliance/name-check') {
+        nameCheck200 += 1;
+      }
+    });
+
+    await openScreen(page, '/realunit/compliance', jwt);
+
+    await expect(page.getByPlaceholder('Search by ID, email, phone or name...')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load all customers' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Screen all' })).toBeVisible();
+    await expect(page.getByText('No customers loaded. Search for a name or load all customers.')).toBeVisible();
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+    expect(nameCheck200, 'GET compliance/name-check answered 200').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('/realunit/compliance/user/:id with implausible id shows clean ErrorHint', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const path = `/realunit/compliance/user/${IMPLAUSIBLE_ID}`;
+
+    await openScreen(page, path, jwt);
+
+    await expect(page.getByText(ERROR_HINT)).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+});

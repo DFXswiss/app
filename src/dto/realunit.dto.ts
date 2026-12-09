@@ -82,6 +82,18 @@ export interface HoldersResponse {
   totalCount: number;
 }
 
+export type HolderRegistration = 'all' | 'registered' | 'unregistered';
+
+export interface AdminHolder extends Holder {
+  mail: string | null;
+}
+
+export interface AdminHoldersResponse {
+  holders: AdminHolder[];
+  pageInfo: PageInfo;
+  totalCount: number;
+}
+
 export interface PriceHistoryEntry {
   timestamp: string;
   chf: number;
@@ -103,6 +115,17 @@ export interface RealUnitQuote {
   estimatedAmount: number;
   created: string;
   userAddress?: string;
+  userId?: number;
+  userName?: string;
+  deactivatedAt?: string;
+}
+
+export function quoteIsDeactivated(quote: Pick<RealUnitQuote, 'deactivatedAt'>): boolean {
+  return quote.deactivatedAt != null && quote.deactivatedAt !== '';
+}
+
+export interface RealUnitBuyLimit {
+  maxTokensPerTx: number | null;
 }
 
 export interface RealUnitTransaction {
@@ -114,6 +137,39 @@ export interface RealUnitTransaction {
   created: string;
   outputDate?: string;
   userAddress?: string;
+}
+
+export interface RealUnitBuyVolumePoint {
+  timestamp: string;
+  chf: number;
+  shares: number;
+  priceChf: number;
+}
+
+export interface RealUnitRegistrationSnapshot {
+  completed: number;
+  manualReview: number;
+  confirmed: number;
+  usersActive: number;
+  usersNa: number;
+  usersBlocked: number;
+  usersDeleted: number;
+}
+
+export interface RealUnitRegistrationSeriesPoint {
+  timestamp: string;
+  registered: number;
+  confirmed: number;
+}
+
+export interface RealUnitRegistrationStats {
+  snapshot: RealUnitRegistrationSnapshot;
+  series: RealUnitRegistrationSeriesPoint[];
+}
+
+export interface RealUnitHolderCountPoint {
+  timestamp: string;
+  holders: number;
 }
 
 export interface RealunitContextInterface {
@@ -134,6 +190,20 @@ export interface RealunitContextInterface {
   quotesError: boolean;
   transactionsError: boolean;
   priceHistoryError: boolean;
+  holdersError: boolean;
+  tokenInfoError: boolean;
+  buyVolume: RealUnitBuyVolumePoint[];
+  buyVolumeLoading: boolean;
+  buyVolumeError: boolean;
+  holderCount: RealUnitHolderCountPoint[];
+  holderCountLoading: boolean;
+  holderCountError: boolean;
+  registrationStats?: RealUnitRegistrationStats;
+  registrationLoading: boolean;
+  registrationError: boolean;
+  buyVolumeTimeframe: Timeframe;
+  holderCountTimeframe: Timeframe;
+  registrationTimeframe: Timeframe;
   fetchAccountSummary: (address: string) => void;
   fetchAccountHistory: (address: string, cursor?: string, direction?: PaginationDirection) => void;
   fetchHolders: (cursor?: string, direction?: PaginationDirection) => void;
@@ -144,4 +214,8 @@ export interface RealunitContextInterface {
   resetQuotes: () => void;
   fetchTransactions: () => void;
   confirmPayment: (id: number) => Promise<void>;
+  deactivateQuote: (id: number) => Promise<void>;
+  fetchBuyVolume: (timeframe?: Timeframe) => void;
+  fetchHolderCount: (timeframe?: Timeframe) => void;
+  fetchRegistrationStats: (timeframe?: Timeframe) => void;
 }

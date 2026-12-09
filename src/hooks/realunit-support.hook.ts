@@ -53,6 +53,15 @@ export function useRealunitSupport() {
     });
   }
 
+  // the clerk name mapped to the logged-in RealUnit support account (null if unmapped)
+  async function getMyClerk(): Promise<string | undefined> {
+    const result = await call<{ clerk: string | null }>({
+      url: 'realunit/support/clerk',
+      method: 'GET',
+    });
+    return result.clerk?.trim() || undefined;
+  }
+
   async function getIssueData(issueId: number): Promise<SupportIssueInternalData> {
     return call<SupportIssueInternalData>({
       url: `realunit/support/${issueId}/data`,
@@ -85,9 +94,10 @@ export function useRealunitSupport() {
   async function getFile(
     issueId: number,
     messageId: number,
+    access: 'View' | 'Download' = 'View',
   ): Promise<{ data: { type: string; data: number[] }; contentType: string }> {
     return call<{ data: { type: string; data: number[] }; contentType: string }>({
-      url: `realunit/support/${issueId}/message/${messageId}/file`,
+      url: `realunit/support/${issueId}/message/${messageId}/file?access=${access}`,
       method: 'GET',
     });
   }
@@ -107,6 +117,7 @@ export function useRealunitSupport() {
       getIssueCounts,
       getIssueActivity,
       getClerks,
+      getMyClerk,
       getIssueData,
       updateIssue,
       createMessage,

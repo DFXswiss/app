@@ -1,25 +1,21 @@
 import {
-  ApiError,
   Country,
   Fiat,
   InfoBanner,
   Language,
   useCountry,
   useFiatContext,
-  useKyc,
   useLanguage,
   useLanguageContext,
-  UserData,
   useSettings,
   useUserContext,
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useStore } from '../hooks/store.hook';
-import { useAppHandlingContext } from './app-handling.context';
 
 const ValidationErrors: Record<string, string> = {
   required: 'Mandatory field',
@@ -32,6 +28,7 @@ const ValidationErrors: Record<string, string> = {
   json_file: 'Only JSON files are allowed',
   file_type: 'Allowed formats: PDF, JPG, JPEG, PNG',
   date_format: 'Invalid date format',
+  unsupported_characters: 'Contains unsupported characters. Use simple letters, e.g. l instead of ł.',
 };
 
 const languageToLocale: { [language: string]: string } = {
@@ -60,7 +57,6 @@ interface SettingsInterface {
   changePhone: (phone: string) => void;
   translate: (key: string, defaultValue: string, interpolation?: Record<string, string | number>) => string;
   translateError: (key: string) => string;
-  processingKycData: boolean;
   infoBanner?: InfoBanner;
   closeInfoBanner: () => void;
   // generic storage
@@ -87,28 +83,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   } = useUserContext();
   const { language: storedLanguage, infoBanner: storedInfoBanner } = useStore();
   const { getCountries } = useCountry();
-  const { setData } = useKyc();
-  const {
-    lang,
-    mail,
-    accountType,
-    firstName,
-    lastName,
-    street,
-    houseNumber,
-    zip,
-    city,
-    country,
-    organizationName,
-    organizationStreet,
-    organizationHouseNumber,
-    organizationZip,
-    organizationCity,
-    organizationCountry,
-    phone,
-    setParams,
-  } = useAppParams();
-  const { isInitialized } = useAppHandlingContext();
+  const { lang, setParams } = useAppParams();
   const { t } = useTranslation();
   const { getInfoBanner } = useSettings();
 
@@ -116,9 +91,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [currency, setCurrency] = useState<Fiat>();
   const [countries, setCountries] = useState<Country[]>([]);
   const [store, setStore] = useState<Record<string, any>>({});
-  const [processingKycData, setProcessingKycData] = useState(true);
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
-  const submittedMail = useRef<string>();
 
   const availableLanguages = useMemo(
     () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],
@@ -153,81 +126,9 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     customCurrency && customCurrency.id !== currency?.id && setCurrency(customCurrency);
   }, [user, lang, language, currencies, availableLanguages]);
 
-  useEffect(() => {
-    // Normalised like the API (trim + lowercase), or a padded/mixed-case parameter would never close
-    // this guard and would re-submit on every change of the user object. The ref bounds pending,
-    // successful, and permanently rejected submissions while transient failures clear it for retry.
-    const paramMail = mail?.trim().toLowerCase();
-    if (!user || !paramMail) return;
-    if (user.mail?.trim().toLowerCase() === paramMail || submittedMail.current === paramMail) return;
-
-    submittedMail.current = paramMail;
-    updateUserMail(paramMail).catch((e: ApiError) => {
-      // A rejected address stays rejected — keep the guard. Anything transient (offline, rate limit,
-      // server error) has to stay retryable, or one blip loses the parameter for the whole session.
-      const isRetryable = !e?.statusCode || e.statusCode === 429 || e.statusCode >= 500;
-      if (isRetryable) submittedMail.current = undefined;
-      console.error('Failed to apply the mail parameter:', e);
-    });
-  }, [user, mail]);
-
-  useEffect(() => {
-    if (!user?.kyc.hash || !isInitialized || !countries.length) return;
-
-    if (!accountType) {
-      setProcessingKycData(false);
-      return;
-    }
-
-    const filteredCountries = countries.filter((c) => c.kycAllowed);
-
-    setData({
-      mail,
-      accountType,
-      firstName,
-      lastName,
-      phone,
-      address: {
-        street: street,
-        houseNumber: houseNumber,
-        city: city,
-        zip: zip,
-        country: filteredCountries.find((c) => c.symbol === country || c.name === country),
-      },
-      organizationName,
-      organizationAddress: organizationName && {
-        street: organizationStreet,
-        houseNumber: organizationHouseNumber,
-        city: organizationCity,
-        zip: organizationZip,
-        country: filteredCountries.find((c) => c.symbol === organizationCountry || c.name === organizationCountry),
-      },
-    } as UserData)
-      .catch(() => {
-        // Ignore API errors
-      })
-      .finally(() => setProcessingKycData(false));
-  }, [
-    user,
-    mail,
-    accountType,
-    firstName,
-    lastName,
-    street,
-    houseNumber,
-    zip,
-    city,
-    country,
-    organizationName,
-    organizationStreet,
-    organizationHouseNumber,
-    organizationZip,
-    organizationCity,
-    organizationCountry,
-    phone,
-    isInitialized,
-    countries,
-  ]);
+  // The mail, KYC data and special code of a link are never sent for the signed-in account by themselves: a link is
+  // written by whoever sent it (SEC-082). They pre-fill the mail and KYC forms (kyc-prefill.hook.ts), and the
+  // customer submits them there; the special code waits for a confirmation (special-code-confirmation.tsx).
 
   function closeInfoBanner() {
     setInfoBanner(undefined);
@@ -297,7 +198,6 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       changePhone,
       translate,
       translateError,
-      processingKycData,
       infoBanner,
       closeInfoBanner,
       get,
@@ -311,7 +211,6 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       languageToLocale,
       currency,
       store,
-      processingKycData,
       infoBanner,
       languages,
     ],

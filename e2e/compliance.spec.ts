@@ -1,4 +1,4 @@
-import { test, expect, APIRequestContext } from '@playwright/test';
+import { test, expect, APIRequestContext, Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createTestCredentials } from './test-wallet';
@@ -18,7 +18,19 @@ import { createTestCredentials } from './test-wallet';
 
 // Test data - uses "max" search which returns Max Mueller (ID 1005)
 const TEST_USER_DATA_ID = '1005';
+const TEST_SWITCH_USER_DATA_ID = '1006';
 const TEST_SEARCH_QUERY = 'max';
+// Requires a local transaction with this id whose userData differs from the user data with the same id,
+// so the screenshot shows both the customer hits and the transaction hit. Seed one before regenerating.
+const TEST_TRANSACTION_ID = '42';
+// Requires a local transaction with this id that has no userData, and no user data with the same id,
+// so the screenshot shows the transaction as the only hit, without a customer. Seed one before regenerating.
+const TEST_TRANSACTION_WITHOUT_CUSTOMER_ID = '300';
+// Requires a local BuyCrypto on this transaction uid, owned by TEST_USER_DATA_ID, with status
+// Stopped, amlCheck Pass and not completed — that combination is what renders the resume button
+// (see canResume in transactions-tab.tsx). The standard test data has no stopped transaction, so
+// seed one before regenerating these baselines.
+const TEST_STOPPED_TX_UID = 'T2AC46F80RESUME01';
 
 const API_URL = process.env.REACT_APP_API_URL! + '/v1';
 
@@ -86,13 +98,50 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.waitForTimeout(2000);
 
       // Wait for search results or "No entries found" message
-      await page.waitForSelector('text=Matching Entries, text=No entries found', {
-        timeout: 10000,
-      }).catch(() => {
-        // One of these should appear
-      });
+      await page
+        .waitForSelector('text=Matching Entries, text=No entries found', {
+          timeout: 10000,
+        })
+        .catch(() => {
+          // One of these should appear
+        });
 
       await expect(page).toHaveScreenshot('compliance-02-search-results.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows a transaction found by its id', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.goto(`/compliance?session=${token}&search=${TEST_TRANSACTION_ID}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page
+        .waitForSelector('text=Matching Entries, text=No entries found', {
+          timeout: 10000,
+        })
+        .catch(() => {
+          // One of these should appear
+        });
+
+      await expect(page.getByText('Transactions', { exact: true })).toBeVisible({ timeout: 10000 });
+      await expect(page).toHaveScreenshot('compliance-03-search-transaction.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows a transaction found by its id that has no customer', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.goto(`/compliance?session=${token}&search=${TEST_TRANSACTION_WITHOUT_CUSTOMER_ID}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await expect(page.getByText('Transactions', { exact: true })).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: 'Customer' })).toHaveCount(0);
+      await expect(page).toHaveScreenshot('compliance-04-search-transaction-without-customer.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -106,13 +155,282 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.waitForTimeout(2000);
 
       // Wait for data to load - either user data table or error
-      await page.waitForSelector('text=User Data, text=Error', {
-        timeout: 15000,
-      }).catch(() => {
-        // One of these should appear
-      });
+      await page
+        .waitForSelector('text=User Data, text=Error', {
+          timeout: 15000,
+        })
+        .catch(() => {
+          // One of these should appear
+        });
 
       await expect(page).toHaveScreenshot('compliance-user-01-overview.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows account access toggles for a customer still onboarding', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const users =
+          Array.isArray(data.users) && data.users.length > 0
+            ? data.users.map((user: Record<string, unknown>, index: number) =>
+                index === 0 ? { ...user, role: 'VIP' } : user,
+              )
+            : [
+                {
+                  id: 1,
+                  address: '0x0000000000000000000000000000000000000001',
+                  role: 'VIP',
+                  status: 'Active',
+                  created: '2026-01-01T00:00:00.000Z',
+                },
+              ];
+
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            userData: {
+              ...data.userData,
+              kycLevel: 10,
+              provisionalApprovalDate: '2026-10-29T10:00:00.000Z',
+            },
+            users,
+          },
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await expect(page.getByText('Provisional approval: on')).toBeVisible();
+      await expect(page.getByText('VIP: on')).toBeVisible();
+
+      await expect(page).toHaveScreenshot('compliance-user-11-account-access-toggles.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the personal data edit form', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+      await expect(page.locator('#user-data-edit-mail')).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Personal Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-18-edit-personal-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the account merge form', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Merge accounts', exact: true }).click();
+      await expect(page.locator('#account-merge-other-id')).toBeVisible();
+      await page.waitForTimeout(500);
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('UserData', { exact: true })
+        .first()
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-24-account-merge.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the personal data edit form to Compliance without the names', async ({ page }) => {
+      // The browser's role guard reads the role from an unsigned token; the API never sees it, because
+      // every API request below is forwarded with the real Admin token.
+      const adminPayload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<
+        string,
+        unknown
+      >;
+      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+        account: adminPayload.account,
+        user: adminPayload.user,
+        role: 'Compliance',
+        hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+        exp: adminPayload.exp,
+      })}.unsigned`;
+
+      const continueAsAdmin = (route: Route) =>
+        route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${token}` } });
+      await page.route('**/v1/**', continueAsAdmin);
+      await page.route('**/v2/**', continueAsAdmin);
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+      await expect(page.locator('#user-data-edit-mail')).toBeVisible();
+      await expect(page.locator('#user-data-edit-street')).toBeVisible();
+      await expect(page.locator('#user-data-edit-firstname')).toHaveCount(0);
+      await expect(page.locator('#user-data-edit-surname')).toHaveCount(0);
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Personal Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-23-edit-personal-data-compliance.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows a validation error in the personal data edit form', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+      await page.getByLabel('mail', { exact: true }).fill('not-an-email');
+      const mailError = page.getByText('mail is not a valid e-mail address', { exact: true });
+      await expect(mailError).toBeVisible();
+      await mailError.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-19-edit-personal-data-invalid.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows that saving personal data is not enabled', async ({ page }) => {
+      await page.route(`**/v1/userData/${TEST_USER_DATA_ID}/operatorMutation`, async (route) => {
+        if (route.request().method() === 'PUT') {
+          await route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 404, message: 'Not Found' }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit personal data', exact: true }).click();
+      await page.getByLabel('phone', { exact: true }).fill('+41791234568');
+      await page.getByLabel('Reason', { exact: true }).fill('Customer called to correct the phone number');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+      const notEnabled = page.getByText('Editing personal data is not enabled on this environment yet.', {
+        exact: false,
+      });
+      await expect(notEnabled).toBeVisible();
+      await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-20-edit-personal-data-not-enabled.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows account access toggles in the off state', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const users =
+          Array.isArray(data.users) && data.users.length > 0
+            ? data.users.map((user: Record<string, unknown>) => ({ ...user, role: 'User' }))
+            : [
+                {
+                  id: 1,
+                  address: '0x0000000000000000000000000000000000000001',
+                  role: 'User',
+                  status: 'Active',
+                  created: '2026-01-01T00:00:00.000Z',
+                },
+              ];
+
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            userData: {
+              ...data.userData,
+              kycLevel: 10,
+              provisionalApprovalDate: undefined,
+            },
+            users,
+          },
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await expect(page.getByText('Provisional approval: off')).toBeVisible();
+      await expect(page.getByText('VIP: off')).toBeVisible();
+
+      await expect(page).toHaveScreenshot('compliance-user-12-account-access-toggles-off.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows loading while switching to another customer', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.route(`**/v1/support/${TEST_SWITCH_USER_DATA_ID}`, () => {});
+      await page.evaluate((userDataId) => {
+        window.history.pushState({}, '', `/compliance/user/${userDataId}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, TEST_SWITCH_USER_DATA_ID);
+
+      await expect(page).toHaveURL(new RegExp(`/compliance/user/${TEST_SWITCH_USER_DATA_ID}$`));
+      // The previous customer's dossier is gone while the new one is pending.
+      await expect(page.getByText('Max Mueller')).toHaveCount(0);
+
+      await expect(page).toHaveScreenshot('compliance-user-13-switch-loading.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows an error when switching to another customer fails', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.route(`**/v1/support/${TEST_SWITCH_USER_DATA_ID}`, async (route) => {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Customer dossier could not be loaded' }),
+        });
+      });
+      await page.evaluate((userDataId) => {
+        window.history.pushState({}, '', `/compliance/user/${userDataId}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, TEST_SWITCH_USER_DATA_ID);
+
+      await expect(page).toHaveURL(new RegExp(`/compliance/user/${TEST_SWITCH_USER_DATA_ID}$`));
+      await expect(page.getByText(/Something went wrong/)).toBeVisible();
+
+      await expect(page).toHaveScreenshot('compliance-user-14-switch-load-error.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -136,6 +454,257 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       });
     });
 
+    test('shows an error when the KYC file cannot be loaded', async ({ page }) => {
+      await page.route(/\/v2\/kyc\/file\/[^?]+\?access=View$/, async (route) => {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'File could not be loaded' }),
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByText('selfie.jpg').click();
+      await expect(page.getByText('File could not be loaded')).toBeVisible();
+
+      await expect(page).toHaveScreenshot('compliance-user-15-kyc-file-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the onboarding fee form with an amount and a selected address', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const users =
+          Array.isArray(data.users) && data.users.length > 0
+            ? data.users
+            : [
+                {
+                  id: 1,
+                  address: '0x0000000000000000000000000000000000000001',
+                  role: 'User',
+                  status: 'NA',
+                  usedRef: '194-687',
+                  created: '2026-01-01T00:00:00.000Z',
+                },
+              ];
+
+        await route.fulfill({ response, json: { ...data, users } });
+      });
+      await page.route('**/v1/support/issue/clerk', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clerk: 'E2E Clerk' }),
+        });
+      });
+      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ amounts: [400, 800] }),
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Set onboarding fee', exact: true }).click();
+      await page.locator('#onboarding-fee-amount').fill('400');
+      await page.locator('#onboarding-fee-address').selectOption({ index: 1 });
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-16-onboarding-fee-form.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the API error when setting an onboarding fee is refused', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const users =
+          Array.isArray(data.users) && data.users.length > 0
+            ? data.users
+            : [
+                {
+                  id: 1,
+                  address: '0x0000000000000000000000000000000000000001',
+                  role: 'User',
+                  status: 'NA',
+                  usedRef: '194-687',
+                  created: '2026-01-01T00:00:00.000Z',
+                },
+              ];
+
+        await route.fulfill({ response, json: { ...data, users } });
+      });
+      await page.route('**/v1/support/issue/clerk', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clerk: 'E2E Clerk' }),
+        });
+      });
+      await page.route(`**/v1/userData/${TEST_USER_DATA_ID}/onboardingFee`, async (route) => {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 400, message: 'Address is blocked or deleted' }),
+        });
+      });
+      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ amounts: [400, 800] }),
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Set onboarding fee', exact: true }).click();
+      await page.locator('#onboarding-fee-amount').fill('400');
+      await page.locator('#onboarding-fee-address').selectOption({ index: 1 });
+
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      await expect(save).toBeEnabled({ timeout: 10000 });
+      await save.click();
+      await expect(page.getByText('Address is blocked or deleted', { exact: true })).toBeVisible({
+        timeout: 10000,
+      });
+
+      await expect(page).toHaveScreenshot('compliance-user-17-onboarding-fee-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the range hint for an onboarding fee amount outside the allowed range', async ({ page }) => {
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const users =
+          Array.isArray(data.users) && data.users.length > 0
+            ? data.users
+            : [
+                {
+                  id: 1,
+                  address: '0x0000000000000000000000000000000000000001',
+                  role: 'User',
+                  status: 'NA',
+                  usedRef: '194-687',
+                  created: '2026-01-01T00:00:00.000Z',
+                },
+              ];
+
+        await route.fulfill({ response, json: { ...data, users } });
+      });
+      await page.route('**/v1/support/issue/clerk', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clerk: 'E2E Clerk' }),
+        });
+      });
+      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ amounts: [400, 800] }),
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Set onboarding fee', exact: true }).click();
+      await page.locator('#onboarding-fee-amount').fill('0');
+      await page.locator('#onboarding-fee-address').selectOption({ index: 1 });
+
+      // The upper bound carries the Swiss thousands separator, whose character depends on the
+      // browser's locale data, so only its position is fixed here.
+      await expect(page.getByText(/^Enter a whole CHF amount between 1 and 1.000.000\.$/)).toBeVisible({
+        timeout: 10000,
+      });
+      await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-24-onboarding-fee-invalid-amount.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the risk status form with a selected value and a reason', async ({ page }) => {
+      await page.route('**/v1/support/issue/clerk', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clerk: 'E2E Clerk' }),
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Set risk status', exact: true }).click();
+      await page.locator('#risk-status-value').selectOption('Blocked');
+      await page.locator('#risk-status-reason').fill('E2E reason');
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-21-risk-status-form.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the API error when setting a risk status is refused', async ({ page }) => {
+      await page.route('**/v1/support/issue/clerk', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ clerk: 'E2E Clerk' }),
+        });
+      });
+      await page.route(`**/v1/userData/${TEST_USER_DATA_ID}/riskStatus`, async (route) => {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 400, message: 'Risk status change refused' }),
+        });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Set risk status', exact: true }).click();
+      await page.locator('#risk-status-value').selectOption('Blocked');
+      await page.locator('#risk-status-reason').fill('E2E reason');
+
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      await expect(save).toBeEnabled({ timeout: 10000 });
+      await save.click();
+      await expect(page.getByText('Risk status change refused', { exact: true })).toBeVisible({ timeout: 10000 });
+
+      await expect(page).toHaveScreenshot('compliance-user-22-risk-status-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows Transactions tab', async ({ page }) => {
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -151,6 +720,43 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         fullPage: true,
         maxDiffPixels: 5000,
       });
+    });
+
+    test('shows resume action for a stopped transaction', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await transactionsTab.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      // Expand the stopped transaction via its UID cell
+      await page.getByText(TEST_STOPPED_TX_UID, { exact: true }).click();
+
+      const resumeButton = page.getByRole('button', { name: 'Resume', exact: true });
+      await expect(resumeButton).toBeVisible({ timeout: 10000 });
+      await resumeButton.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-09-stopped-tx-resume-action.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await resumeButton.click();
+      await expect(page.getByText('Transaktion fortsetzen')).toBeVisible();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-10-resume-confirm-dialog.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // Close without confirming — visual test must not mutate server state
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Transaktion fortsetzen')).not.toBeVisible();
     });
 
     test('shows Users tab', async ({ page }) => {

@@ -2,6 +2,7 @@ import { BankAccount, useBankAccount, useBankAccountContext, Utils, Validations 
 import { StyledModalButton, StyledVerticalStack } from '@dfx.swiss/react-components';
 import React, { useEffect, useState } from 'react';
 import { AddBankAccount } from 'src/components/payment/add-bank-account';
+import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAppParams } from 'src/hooks/app-params.hook';
@@ -28,33 +29,34 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
 }) => {
   const { translate } = useSettingsContext();
   const { allowedCountries } = useSettingsContext();
-  const { bankAccounts, createAccount } = useBankAccountContext();
+  const { bankAccounts } = useBankAccountContext();
   const { getAccount } = useBankAccount();
   const { bankAccount } = useAppParams();
   const { width } = useWindowContext();
 
-  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [confirmedIban, setConfirmedIban] = useState<string>();
 
+  // The `bank-account` link parameter is unsigned. It is only a default for an empty selection and never replaces an
+  // account the customer chose; an IBAN that is not on the account is added only after the customer confirms it.
   useEffect(() => {
-    if (bankAccounts) {
-      const account =
-        getAccount(bankAccounts, bankAccount) ??
-        bankAccounts.find((a) => a.default) ??
-        (bankAccounts.length === 1 ? bankAccounts[0] : undefined);
-      if (account && !value) {
-        onChange(account);
-      } else if (
-        bankAccount &&
-        !isCreatingAccount &&
-        Validations.Iban(allowedCountries).validate(bankAccount) === true
-      ) {
-        setIsCreatingAccount(true);
-        createAccount({ iban: bankAccount })
-          .then((b) => onChange(b))
-          .finally(() => setIsCreatingAccount(false));
-      }
-    }
-  }, [bankAccount, getAccount, bankAccounts, allowedCountries, value, onChange]);
+    if (!bankAccounts || value) return;
+
+    const fromParam = bankAccount ? getAccount(bankAccounts, bankAccount) : undefined;
+    const fallback =
+      bankAccounts.find((a) => a.default) ?? (bankAccounts.length === 1 ? bankAccounts[0] : undefined);
+    const account = fromParam ?? fallback;
+
+    if (account) onChange(account);
+  }, [bankAccount, getAccount, bankAccounts, value, onChange]);
+
+  const paramIbanToConfirm =
+    bankAccount &&
+    bankAccounts &&
+    bankAccount !== confirmedIban &&
+    !getAccount(bankAccounts, bankAccount) &&
+    Validations.Iban(allowedCountries).validate(bankAccount) === true
+      ? bankAccount
+      : undefined;
 
   return (
     <>
@@ -65,6 +67,17 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
         value={Utils.formatIban(value?.iban) ?? undefined}
         description={value?.label}
       />
+
+      {paramIbanToConfirm && (
+        <BankAccountParamConfirmation
+          key={paramIbanToConfirm}
+          iban={paramIbanToConfirm}
+          onConfirmed={(account) => {
+            setConfirmedIban(paramIbanToConfirm);
+            onChange(account);
+          }}
+        />
+      )}
 
       <Modal isOpen={isModalOpen} onClose={() => onModalToggle(false)} className={className}>
         <StyledVerticalStack gap={6} center marginX={9}>

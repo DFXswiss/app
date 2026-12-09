@@ -1,5 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { todayAsString } from 'src/util/compliance-helpers';
+import { COMMA_QUOTED_CSV, downloadCsv, toCsv } from 'src/util/semicolon-csv';
 import {
   DfxIcon,
   IconColor,
@@ -16,6 +17,7 @@ import { KycFileListEntry, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { formatSwissDate } from 'src/util/utils';
 
 type StatusFilter = 'all' | 'open' | 'closed';
 
@@ -37,12 +39,7 @@ export default function ComplianceKycFilesDetailsScreen(): JSX.Element {
   const [dateTo, setDateTo] = useState<string>('');
 
   function formatDate(dateString?: string): string {
-    if (!dateString) return '-';
-    return new Date(dateString).toLocaleDateString('de-CH', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    });
+    return dateString ? formatSwissDate(dateString) : '-';
   }
 
   function formatVolume(volume?: number): string {
@@ -121,15 +118,7 @@ export default function ComplianceKycFilesDetailsScreen(): JSX.Element {
       formatVolume(entry.totalCustodyBalanceChfAuditPeriod),
     ]);
 
-    const csvContent = [headers, ...rows].map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `kyc-files-details-${todayAsString()}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`kyc-files-details-${todayAsString()}.csv`, toCsv(headers, rows, COMMA_QUOTED_CSV), { bom: false });
   }
 
   useEffect(() => {

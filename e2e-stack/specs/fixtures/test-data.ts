@@ -1,0 +1,108 @@
+import { randomBytes } from 'node:crypto';
+
+/**
+ * Test-only BIP39 mnemonic for signature-login wallets (testWallet / loginAs).
+ * Distinct from E2E_EVM_DEPOSIT_SEED (used only for deposit-address seeding in global.setup).
+ * This is a well-known throwaway phrase for local ephemeral stacks — not a secret.
+ */
+export const TEST_WALLET_MNEMONIC =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+
+/**
+ * Fixed, non-overlapping HD wallet indices per elevated role.
+ * Index 0 is reserved for the default testWallet() / signatureLogin() used by smoke and authedPage.
+ * Source of role string values: api/src/shared/auth/user-role.enum.ts (UserRole enum).
+ */
+export const ROLE_WALLET_INDEX = {
+  User: 1,
+  Admin: 2,
+  Compliance: 3,
+  Support: 4,
+  Marketing: 5,
+  RealUnit: 6,
+  Partner: 7,
+  Debug: 8,
+} as const;
+
+/**
+ * HD wallet indices of hardware-key.spec.ts with the staff role of their case, one account per case. global.setup
+ * gives them that role and a verified name, so the API's staff KYC clearance (rebuilt every minute from the staff
+ * accounts with a verified name) keeps them.
+ */
+export const HARDWARE_KEY_STAFF_WALLETS = {
+  80: 'Compliance',
+  81: 'Compliance',
+  82: 'Admin',
+  83: 'Compliance',
+  84: 'Admin',
+  85: 'Compliance',
+  86: 'Admin',
+  87: 'Compliance',
+  88: 'Support',
+  89: 'Compliance',
+  90: 'Compliance',
+  91: 'Admin',
+  92: 'Compliance',
+  93: 'Compliance',
+  94: 'Compliance',
+  95: 'Compliance',
+  96: 'Compliance',
+  97: 'Compliance',
+  98: 'Compliance',
+  99: 'Compliance',
+  // 100 and above belong to the factory wallets (factories.ts)
+  70: 'Compliance',
+  71: 'Compliance',
+  72: 'Compliance',
+  73: 'Admin',
+  74: 'Compliance',
+  75: 'Compliance',
+  76: 'Admin',
+  77: 'Compliance',
+  78: 'RealUnit',
+} as const;
+
+export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
+
+let testEmailCounter = 0;
+
+/** Build a unique test email so concurrent calls and separate process runs against the same DB
+ * do not collide. Combines an in-process counter (fast uniqueness within one process) with
+ * crypto random entropy (uniqueness across processes/runs that would otherwise restart the
+ * counter at 0 and synthesize the same address). */
+export function testEmail(tag: string): string {
+  testEmailCounter += 1;
+  const safe = tag.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const entropy = randomBytes(3).toString('hex');
+  return `e2e+${safe}-${testEmailCounter}-${entropy}@dfx.swiss`;
+}
+
+const SWISS_TEST_IBAN_PATTERN = /^CH\d{2}00000\d{12}$/;
+
+function requireValidTestIban(name: 'TEST_IBAN' | 'TEST_COUNTERPARTY_IBAN'): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} must be set by the canonical tests-container entrypoint`);
+
+  const rearranged = `${value.slice(4)}1217${value.slice(2, 4)}`;
+  if (!SWISS_TEST_IBAN_PATTERN.test(value) || BigInt(rearranged) % 97n !== 1n) {
+    throw new Error(`${name} must be a valid synthetic Swiss IBAN using clearing number 00000`);
+  }
+
+  return value;
+}
+
+/** Synthetic, per-container Swiss IBANs for payment-related specs. */
+export const TEST_IBAN = requireValidTestIban('TEST_IBAN');
+export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IBAN');
+
+if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
+  throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
+
+/**
+ * Best-effort defaults from the standard API seed. A consuming test should confirm
+ * buyable/sellable via GET /v1/asset and GET /v1/fiat at runtime rather than trusting
+ * these constants blindly, since seed data can change.
+ */
+export const TEST_FIAT = 'CHF';
+export const TEST_ASSET = 'ETH';

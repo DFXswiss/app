@@ -22,20 +22,18 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState } from 'react';
-import { BsReply } from 'react-icons/bs';
 import { HiOutlineDownload, HiOutlinePaperClip } from 'react-icons/hi';
-import { MdAccessTime, MdErrorOutline, MdOutlineCancel, MdOutlineClose, MdSend } from 'react-icons/md';
+import { MdAccessTime, MdErrorOutline, MdOutlineClose, MdSend } from 'react-icons/md';
 import { RiCheckFill } from 'react-icons/ri';
 import { useParams } from 'react-router-dom';
 import { IssueTypeLabels, toPaymentStateLabel } from 'src/config/labels';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSessionStore } from 'src/hooks/session-store.hook';
-import { blankedAddress, formatBytes } from 'src/util/utils';
+import { toAttachment } from 'src/util/attachment-type';
+import { blankedAddress, formatBytes, formatSwissTime } from 'src/util/utils';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { TxInfo } from './transaction.screen';
-
-const emojiSet = ['👍', '❤️', '😂', '😮', '😢', '👏'];
 
 export default function ChatScreen(): JSX.Element {
   const { navigate } = useNavigation();
@@ -46,9 +44,6 @@ export default function ChatScreen(): JSX.Element {
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const [clickedMessage, setClickedMessage] = useState<SupportMessage>();
-  const [replyToMessage, setReplyToMessage] = useState<SupportMessage>();
-  const [menuPosition, _setMenuPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const [sessionUid, setSessionUid] = useState<string>(() => {
     return supportIssueUidStore.get() || '';
   });
@@ -76,22 +71,8 @@ export default function ChatScreen(): JSX.Element {
     }
   }, [supportIssue?.messages.length]);
 
-  function onChatBubbleClick(e?: React.MouseEvent<HTMLDivElement>, _message?: SupportMessage) {
-    if (!e) {
-      setClickedMessage(undefined);
-      return;
-    }
-
-    e.stopPropagation();
-    // TODO: Uncomment to enable replies & reactions (feature not yet available)
-    // setMenuPosition({ top: e.clientY, left: e.clientX });
-    // setClickedMessage(message);
-  }
-
-  function onEmojiClick(messageId: number, emoji: string, e?: React.MouseEvent<HTMLDivElement>) {
-    e?.stopPropagation();
+  function onEmojiClick(messageId: number, emoji: string) {
     handleEmojiClick(messageId, emoji);
-    setClickedMessage(undefined);
   }
 
   useLayoutOptions({
@@ -126,7 +107,6 @@ export default function ChatScreen(): JSX.Element {
                       message.replyTo ? supportIssue.messages.find((m) => m.id === message.replyTo) : undefined
                     }
                     onEmojiClick={onEmojiClick}
-                    onClick={(e) => onChatBubbleClick(e, message)}
                     {...message}
                   />
                 </div>
@@ -134,18 +114,7 @@ export default function ChatScreen(): JSX.Element {
             })}
             <div ref={messagesEndRef} />
           </div>
-          <InputComponent replyToMessage={replyToMessage} setReplyToMessage={setReplyToMessage} />
-          {clickedMessage?.id !== undefined && (
-            <ChatBubbleMenu
-              menuPosition={menuPosition}
-              clickedMessage={clickedMessage}
-              setReplyToMessage={(message) => {
-                setReplyToMessage(message);
-                setClickedMessage(undefined);
-              }}
-              onEmojiClick={onEmojiClick}
-            />
-          )}
+          <InputComponent />
         </div>
       )}
     </>
@@ -242,34 +211,37 @@ function DateTag({ date }: DateTagProps): JSX.Element {
   );
 }
 
-interface InputComponentProps {
-  replyToMessage?: SupportMessage;
-  setReplyToMessage: React.Dispatch<React.SetStateAction<SupportMessage | undefined>>;
-}
-
-function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentProps): JSX.Element {
+function InputComponent(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { submitMessage } = useSupportChatContext();
   const [inputValue, setInputValue] = useState<string>();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [error, setError] = useState<string>();
+  const [fileError, setFileError] = useState<string>();
 
   function handleSend() {
     if (!inputValue || error) return;
 
-    submitMessage(inputValue, selectedFiles, replyToMessage);
+    submitMessage(inputValue, selectedFiles);
 
     setInputValue('');
     setSelectedFiles([]);
-    setReplyToMessage(undefined);
     return;
+  }
+
+  async function addFiles(files: File[]) {
+    const attachments = await Promise.all(files.map(toAttachment));
+    const accepted = attachments.filter((file): file is File => !!file);
+
+    setFileError(accepted.length < files.length ? translateError('file_type') : undefined);
+    setSelectedFiles((prevFiles) => [...prevFiles, ...accepted]);
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files as FileList;
 
     if (files && files.length > 0) {
-      setSelectedFiles((prevFiles) => [...prevFiles, ...files]);
+      addFiles(Array.from(files));
       setTimeout(() => (e.target.value = ''), 100);
     }
   }
@@ -303,31 +275,6 @@ function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentPro
 
   return (
     <div className="flex flex-col gap-2 p-4 bg-dfxGray-300">
-      {replyToMessage && (
-        <div className="flex flex-row bg-dfxGray-800/10 rounded-md overflow-clip mx-1.5 py-1 text-dfxBlue-800">
-          <div className="w-1 h-full bg-dfxBlue-800" />
-          <div className="flex flex-row flex-grow px-2 py-1">
-            {replyToMessage.file && (
-              <img
-                src={replyToMessage.file?.url}
-                alt="Media"
-                className="rounded-sm max-h-10 object-cover"
-                style={{ maxWidth: '100%', width: 'auto', height: 'auto' }}
-              />
-            )}
-            <div className="flex flex-col px-2 text-left">
-              <div className="flex flex-row">
-                <BsReply className="text-dfxBlue-800 text-lg mr-1" />
-                <p className="font-semibold text-sm">{`Reply to ${replyToMessage.author}`}</p>
-              </div>
-              <p className="text-sm line-clamp-1 overflow-ellipsis">{replyToMessage.message ?? 'Media'}</p>
-            </div>
-          </div>
-          <button className="px-5 cursor-pointer text-dfxGray-700" onClick={() => setReplyToMessage(undefined)}>
-            <MdOutlineCancel className="text-xl" />
-          </button>
-        </div>
-      )}
       {selectedFiles.length > 0 && (
         <div className="flex flex-row flex-wrap gap-2">
           {selectedFiles.map((file, index) => (
@@ -345,6 +292,7 @@ function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentPro
           ))}
         </div>
       )}
+      {fileError && <p className="text-dfxRed-150 text-xs px-3.5 text-left">{fileError}</p>}
       <div className="flex flex-row items-center space-x-2">
         <label className="flex items-center p-2 cursor-pointer">
           <HiOutlinePaperClip className="text-2xl text-dfxGray-800" />
@@ -409,8 +357,7 @@ function InputComponent({ replyToMessage, setReplyToMessage }: InputComponentPro
 interface ChatBubbleProps extends SupportMessage {
   hasHeader: boolean;
   replyToMessage?: SupportMessage;
-  onClick?: (e?: React.MouseEvent<HTMLDivElement>) => void;
-  onEmojiClick?: (messageId: number, emoji: string, e?: React.MouseEvent<HTMLDivElement>) => void;
+  onEmojiClick: (messageId: number, emoji: string) => void;
 }
 
 function ChatBubble({
@@ -424,7 +371,6 @@ function ChatBubble({
   reactions,
   hasHeader,
   replyToMessage,
-  onClick,
   onEmojiClick,
 }: ChatBubbleProps): JSX.Element {
   const { translate } = useSettingsContext();
@@ -434,12 +380,8 @@ function ChatBubble({
   const failedToSend = status === SupportMessageStatus.FAILED;
 
   return (
-    <div
-      onClick={() => onClick && onClick(undefined)}
-      className={`flex text-left ${isUser ? 'justify-end' : 'justify-start'}`}
-    >
+    <div className={`flex text-left ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div
-        onClick={onClick}
         className={`flex flex-col max-w-xs rounded-lg overflow-clip pb-1.5 gap-1.5 ${
           isUser ? 'bg-[#24A1DE] text-white rounded-br-none' : 'bg-dfxGray-400 text-black rounded-bl-none'
         } ${!hasFile || !!replyToMessage ? 'pt-1.5' : ''} ${failedToSend ? 'opacity-60 pointer-events-none' : ''}`}
@@ -466,14 +408,14 @@ function ChatBubble({
           </div>
         )}
         {hasHeader && !isUser && !file && <p className="font-semibold text-sm text-dfxRed-150 px-3">{author}</p>}
-        {hasFile && <ChatBubbleFileEmbed messageId={id} fileName={fileName} file={file} />}
+        {fileName && <ChatBubbleFileEmbed messageId={id} fileName={fileName} file={file} />}
         {message && <p className="leading-snug text-sm px-3 whitespace-pre-wrap">{message}</p>}
         <div className="flex flex-row justify-between items-center px-3 -mt-0.5">
           <div className="flex flex-row">
             {reactions?.map((reaction, index) => (
               <div
                 key={index}
-                onClick={(e) => id && onEmojiClick && onEmojiClick(id, reaction.emoji, e)}
+                onClick={() => id && onEmojiClick(id, reaction.emoji)}
                 className="flex flex-row gap-1.5 mr-1 rounded-full px-2 py-0.5 bg-white/20 text-sm cursor-pointer"
               >
                 <span>{reaction.emoji}</span>
@@ -482,7 +424,7 @@ function ChatBubble({
             ))}
           </div>
           <div className="flex flex-row items-center justify-center text-xs italic text-end text-gray-500">
-            {new Date(created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
+            {formatSwissTime(created)}
             {failedToSend ? (
               <MdErrorOutline className="inline-block text-base ml-1 mb-0.5" />
             ) : status === SupportMessageStatus.SENT ? (
@@ -499,7 +441,7 @@ function ChatBubble({
 
 interface ChatBubbleFileEmbedProps {
   messageId: number;
-  fileName?: string;
+  fileName: string;
   file?: DataFile;
 }
 
@@ -522,10 +464,7 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
   const [error, setError] = useState<string>();
 
   const isLoaded = !!file;
-  const hasFile = !!fileName;
   const fileType = (isLoaded && FileTypeMap[file?.type.split('/')[0]]) || FileType.DOCUMENT;
-
-  if (!hasFile) return <></>;
 
   function onClick(e: React.MouseEvent<any>) {
     e.stopPropagation();
@@ -592,69 +531,11 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
           </button>
           <div className="relative m-4 pointer-events-auto">
             <div className="rounded-sm overflow-clip">
-              {fileType === FileType.IMAGE ? (
-                <img src={file.url} alt={fileName} className="max-h-96" />
-              ) : (
-                <div className="text-center">
-                  <HiOutlinePaperClip className="text-dfxGray-700 text-4xl mx-auto mb-4" />
-                  <p className="text-lg font-semibold">{fileName}</p>
-                  <p>{formatBytes(file.size)}</p>
-                </div>
-              )}
+              <img src={file.url} alt={fileName} className="max-h-96" />
             </div>
           </div>
         </div>
       )}
     </>
-  );
-}
-
-interface ChatBubbleMenuProps {
-  menuPosition: { top: number; left: number };
-  clickedMessage: SupportMessage;
-  setReplyToMessage: React.Dispatch<React.SetStateAction<SupportMessage | undefined>>;
-  onEmojiClick: (messageId: number, emoji: string) => void;
-}
-
-function ChatBubbleMenu({
-  menuPosition,
-  clickedMessage,
-  setReplyToMessage,
-  onEmojiClick,
-}: ChatBubbleMenuProps): JSX.Element {
-  const { translate } = useSettingsContext();
-
-  return (
-    <div
-      style={{
-        top: menuPosition.top,
-        left: menuPosition.left,
-        transform: `${menuPosition.left > window.innerWidth / 2 ? 'translateX(-100%)' : 'translateX(0)'}
-        ${menuPosition.top > window.innerHeight / 2 ? 'translateY(-100%)' : 'translateY(0)'}`,
-      }}
-      className="absolute pointer-events-none"
-    >
-      <div className="flex flex-row border border-dfxGray-400 shadow-md z-10 bg-white rounded-full overflow-clip h-10 mb-1 pointer-events-auto">
-        {emojiSet.map((emoji, index) => (
-          <button
-            key={index}
-            className="hover:bg-dfxGray-300 w-10 text-lg flex items-center justify-center"
-            onClick={() => clickedMessage.id !== undefined && onEmojiClick(clickedMessage.id, emoji)}
-          >
-            {emoji}
-          </button>
-        ))}
-      </div>
-      <div className="w-36 border border-dfxGray-400 shadow-md z-10 bg-white rounded-md overflow-clip text-dfxBlue-800 pointer-events-auto">
-        <div className="flex flex-col divide-y-0.5 divide-dfxGray-400 items-start bg-dfxGray-100 w-36">
-          <button
-            className="hover:bg-dfxGray-300 w-full text-left px-4 py-2"
-            onClick={() => setReplyToMessage(clickedMessage)}
-          >
-            {translate('general/actions', 'Reply')}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

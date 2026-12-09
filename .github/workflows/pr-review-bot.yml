@@ -5,15 +5,39 @@ on:
     branches:
       - main
       - develop
-    types: [opened, synchronize]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number for a manual run
+        required: false
+        type: string
+      base_ref:
+        description: PR base branch for a manual run
+        required: false
+        type: string
 
+# Drafts run this job. GitHub may hold fork runs as action_required; dfx pr
+# guard approves them after an A38 enforce pass. Ready does not start CI.
+concurrency:
+  group: review-pr-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  cancel-in-progress: true
+
+# Least privilege by default. The job needs pull-requests: write only to post its comment; a
+# pull request from a fork gets a read-only token anyway and skips that step. No secrets are used.
 permissions:
-  pull-requests: write
   contents: read
 
 jobs:
   review:
     runs-on: ubuntu-latest
+    timeout-minutes: 9
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      BASE_REF: ${{ github.base_ref || inputs.base_ref }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +46,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
@@ -34,10 +58,11 @@ jobs:
         with:
           script: |
             const fs = require('fs');
+            const prNumber = Number(process.env.PR_NUMBER || context.issue.number);
             const commits = await github.rest.pulls.listCommits({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: context.issue.number
+              pull_number: prNumber
             });
 
             const unverified = commits.data.filter(c => !c.commit.verification?.verified);
@@ -103,18 +128,27 @@ jobs:
       - name: Check for new TODOs/FIXMEs
         id: todos
         run: |
-          git diff origin/${{ github.base_ref }}...HEAD -- '*.ts' '*.tsx' | grep -E '^\+.*\b(TODO|FIXME|HACK|XXX)\b' | head -20 > new-todos.txt || true
+          set -euo pipefail
+          if [ -z "${BASE_REF:-}" ]; then
+            echo "::error::BASE_REF is empty; cannot diff TODOs against the PR base."
+            exit 1
+          fi
+          git fetch --quiet origin "$BASE_REF"
+          git diff "origin/${BASE_REF}"...HEAD -- '*.ts' '*.tsx' | grep -E '^\+.*\b(TODO|FIXME|HACK|XXX)\b' | head -20 > new-todos.txt || true
           COUNT=$(wc -l < new-todos.txt | tr -d ' ')
           echo "count=$COUNT" >> $GITHUB_OUTPUT
 
       - name: Post PR comment
         # Fork PRs run with a read-only GITHUB_TOKEN, so the issue-comment API returns 403 and fails the whole job.
         # The bot can only post on same-repo PRs; skip cleanly on forks instead of turning the check red.
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        # workflow_dispatch is an in-repo manual run, so it must post.
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
+
+            const prNumber = Number(process.env.PR_NUMBER || context.issue.number);
 
             const unverified = '${{ steps.verify-commits.outputs.unverified }}' === 'true';
             const unverifiedCount = '${{ steps.verify-commits.outputs.unverified_count }}';
@@ -203,7 +237,7 @@ jobs:
             const existingComments = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.issue.number
+              issue_number: prNumber
             });
 
             const botComment = existingComments.data.find(c =>
@@ -221,7 +255,7 @@ jobs:
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                issue_number: context.issue.number,
+                issue_number: prNumber,
                 body
               });
             }

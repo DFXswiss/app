@@ -1,9 +1,13 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Router } from '@remix-run/router';
-import { Suspense, lazy, useRef } from 'react';
+import { ComponentType, Suspense, lazy, useRef } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
+import { DeletedAddressGate } from './components/deleted-address-notice';
+import { Feature, FeatureFlags } from './config/feature-flags';
+import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
+import { RealunitWorkspace } from './components/realunit/workspace';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
 import { BalanceContextProvider } from './contexts/balance.context';
 import { OrderUIContextProvider } from './contexts/order-ui.context';
@@ -18,90 +22,126 @@ import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
 
-const SellScreen = lazy(() => import('./screens/sell.screen'));
-const SwapScreen = lazy(() => import('./screens/swap.screen'));
-const AccountScreen = lazy(() => import('./screens/account.screen'));
-const SettingsScreen = lazy(() => import('./screens/settings.screen'));
-const BuyFailureScreen = lazy(() => import('./screens/buy-failure.screen'));
-const BuyInfoScreen = lazy(() => import('./screens/buy-info.screen'));
-const BuySuccessScreen = lazy(() => import('./screens/buy-success.screen'));
-const BuyScreen = lazy(() => import('./screens/buy.screen'));
-const KycRedirectScreen = lazy(() => import('./screens/kyc-redirect.screen'));
-const KycFileScreen = lazy(() => import('./screens/kyc-file.screen'));
-const DownloadScreen = lazy(() => import('./screens/download.screen'));
-const KycScreen = lazy(() => import('./screens/kyc.screen'));
-const KycLogScreen = lazy(() => import('./screens/kyc-log.screen'));
-const LinkScreen = lazy(() => import('./screens/link.screen'));
-const PaymentRoutesScreen = lazy(() => import('./screens/payment-routes.screen'));
-const PaymentLinkScreen = lazy(() => import('./screens/payment-link.screen'));
-const PaymentLinkPosScreen = lazy(() => import('./screens/payment-link-pos.screen'));
-const PaymentLinkAssignScreen = lazy(() => import('./screens/payment-link-assign.screen'));
-const PaymentLinkResultScreen = lazy(() => import('./screens/payment-link-result.screen'));
-const InvoiceScreen = lazy(() => import('./screens/invoice.screen'));
-const SellInfoScreen = lazy(() => import('./screens/sell-info.screen'));
-const SupportIssueScreen = lazy(() => import('./screens/support-issue.screen'));
-const SupportTicketsScreen = lazy(() => import('./screens/support-tickets.screen'));
-const SupportScreen = lazy(() => import('./screens/support.screen'));
-const ChatScreen = lazy(() => import('./screens/chat.screen'));
-const TfaScreen = lazy(() => import('./screens/tfa.screen'));
-const TransactionScreen = lazy(() => import('./screens/transaction.screen'));
-const AccountMerge = lazy(() => import('./screens/account-merge.screen'));
-const MailLoginScreen = lazy(() => import('./screens/mail-login.screen'));
-const SepaScreen = lazy(() => import('./screens/sepa.screen'));
-const SepaManualScreen = lazy(() => import('./screens/sepa-manual.screen'));
-const StickersScreen = lazy(() => import('./screens/stickers.screen'));
-const BlockchainTransactionScreen = lazy(() => import('./screens/blockchain-tx.screen'));
-const EditMailScreen = lazy(() => import('./screens/edit-mail.screen'));
-const SafeScreen = lazy(() => import('./screens/safe.screen'));
-const ComplianceScreen = lazy(() => import('./screens/compliance.screen'));
-const ComplianceBankTxScreen = lazy(() => import('./screens/compliance-bank-tx.screen'));
-const ComplianceBankTxRecallScreen = lazy(() => import('./screens/compliance-bank-tx-recall.screen'));
-const ComplianceBankTxReturnScreen = lazy(() => import('./screens/compliance-bank-tx-return.screen'));
-const ComplianceKycFilesScreen = lazy(() => import('./screens/compliance-kyc-files.screen'));
-const ComplianceKycFilesDetailsScreen = lazy(() => import('./screens/compliance-kyc-files-details.screen'));
-const ComplianceKycStatsScreen = lazy(() => import('./screens/compliance-kyc-stats.screen'));
-const ComplianceTransactionListScreen = lazy(() => import('./screens/compliance-transaction-list.screen'));
-const ComplianceKycStepScreen = lazy(() => import('./screens/compliance-kyc-step.screen'));
-const ComplianceSupportIssueScreen = lazy(() => import('./screens/compliance-support-issue.screen'));
-const ComplianceRecommendationGraphScreen = lazy(() => import('./screens/compliance-recommendation-graph.screen'));
-const ComplianceScorechainScreen = lazy(() => import('./screens/compliance-scorechain.screen'));
-const ComplianceCustodyOrdersScreen = lazy(() => import('./screens/compliance-custody-orders.screen'));
-const ComplianceMrosListScreen = lazy(() => import('./screens/compliance-mros-list.screen'));
-const ComplianceMrosCreateScreen = lazy(() => import('./screens/compliance-mros-create.screen'));
-const ComplianceMrosDetailScreen = lazy(() => import('./screens/compliance-mros-detail.screen'));
-const ComplianceRecallListScreen = lazy(() => import('./screens/compliance-recall-list.screen'));
-const ComplianceReviewScreen = lazy(() => import('./screens/compliance-review.screen'));
-const ComplianceCallQueuesScreen = lazy(() => import('./screens/compliance-call-queues.screen'));
-const ComplianceCallQueueScreen = lazy(() => import('./screens/compliance-call-queue.screen'));
-const ComplianceCallQueueDetailScreen = lazy(() => import('./screens/compliance-call-queue-detail.screen'));
-const SupportDashboardOverviewScreen = lazy(() => import('./screens/support-dashboard-overview.screen'));
-const SupportDashboardScreen = lazy(() => import('./screens/support-dashboard.screen'));
-const SupportDashboardIssueScreen = lazy(() => import('./screens/support-dashboard-issue.screen'));
-const SupportDashboardCreateScreen = lazy(() => import('./screens/support-dashboard-create.screen'));
-const NotesScreen = lazy(() => import('./screens/notes.screen'));
-const TemplatesScreen = lazy(() => import('./screens/support-templates.screen'));
-const RealunitScreen = lazy(() => import('./screens/realunit.screen'));
-const RealunitHoldersScreen = lazy(() => import('./screens/realunit-holders.screen'));
-const RealunitQuotesScreen = lazy(() => import('./screens/realunit-quotes.screen'));
-const RealunitTransactionsScreen = lazy(() => import('./screens/realunit-transactions.screen'));
-const RealunitQuoteDetailScreen = lazy(() => import('./screens/realunit-quote-detail.screen'));
-const RealunitTransactionDetailScreen = lazy(() => import('./screens/realunit-transaction-detail.screen'));
-const RealunitUserScreen = lazy(() => import('./screens/realunit-user.screen'));
-const RealunitSupportScreen = lazy(() => import('./screens/realunit-support.screen'));
-const RealunitSupportIssueScreen = lazy(() => import('./screens/realunit-support-issue.screen'));
-const RealunitComplianceScreen = lazy(() => import('./screens/realunit-compliance.screen'));
-const RealunitComplianceUserScreen = lazy(() => import('./screens/realunit-compliance-user.screen'));
-const PersonalIbanScreen = lazy(() => import('./screens/personal-iban.screen'));
-const BuyCryptoUpdateScreen = lazy(() => import('./screens/buy-crypto-update.screen'));
-const DashboardScreen = lazy(() => import('./screens/dashboard.screen'));
-const DashboardFinancialScreen = lazy(() => import('./screens/dashboard-financial.screen'));
-const DashboardFinancialOverviewScreen = lazy(() => import('./screens/dashboard-financial-overview.screen'));
-const DashboardFinancialHistoryScreen = lazy(() => import('./screens/dashboard-financial-history.screen'));
-const DashboardFinancialLiveScreen = lazy(() => import('./screens/dashboard-financial-live.screen'));
-const DashboardFinancialExpensesScreen = lazy(() => import('./screens/dashboard-financial-expenses.screen'));
-const DashboardFinancialLiquidityScreen = lazy(() => import('./screens/dashboard-financial-liquidity.screen'));
-const DashboardFinancialLogValidityScreen = lazy(() => import('./screens/dashboard-financial-log-validity.screen'));
-const SitemapScreen = lazy(() => import('./screens/sitemap.screen'));
+type ScreenImport = () => Promise<{ default: ComponentType }>;
+
+// Every lazily loaded screen, so a test can check that each import resolves to a component.
+export const lazyScreenImports: ScreenImport[] = [];
+
+function lazyScreen(load: ScreenImport) {
+  lazyScreenImports.push(load);
+  return lazy(load);
+}
+
+const SellScreen = lazyScreen(() => import('./screens/sell.screen'));
+const SwapScreen = lazyScreen(() => import('./screens/swap.screen'));
+const AccountScreen = lazyScreen(() => import('./screens/account.screen'));
+const SettingsScreen = lazyScreen(() => import('./screens/settings.screen'));
+const StaffKycRequiredScreen = lazyScreen(() => import('./screens/staff-kyc-required.screen'));
+const BuyFailureScreen = lazyScreen(() => import('./screens/buy-failure.screen'));
+const BuyInfoScreen = lazyScreen(() => import('./screens/buy-info.screen'));
+const BuySuccessScreen = lazyScreen(() => import('./screens/buy-success.screen'));
+const BuyScreen = lazyScreen(() => import('./screens/buy.screen'));
+const KycRedirectScreen = lazyScreen(() => import('./screens/kyc-redirect.screen'));
+const KycFileScreen = lazyScreen(() => import('./screens/kyc-file.screen'));
+const DownloadScreen = lazyScreen(() => import('./screens/download.screen'));
+const KycScreen = lazyScreen(() => import('./screens/kyc.screen'));
+const KycLogScreen = lazyScreen(() => import('./screens/kyc-log.screen'));
+const LinkScreen = lazyScreen(() => import('./screens/link.screen'));
+const PaymentRoutesScreen = lazyScreen(() => import('./screens/payment-routes.screen'));
+const PaymentLinkScreen = lazyScreen(() => import('./screens/payment-link.screen'));
+const PaymentLinkPosScreen = lazyScreen(() => import('./screens/payment-link-pos.screen'));
+const PaymentLinkAssignScreen = lazyScreen(() => import('./screens/payment-link-assign.screen'));
+const PaymentLinkResultScreen = lazyScreen(() => import('./screens/payment-link-result.screen'));
+const InvoiceScreen = lazyScreen(() => import('./screens/invoice.screen'));
+const SellInfoScreen = lazyScreen(() => import('./screens/sell-info.screen'));
+const SupportIssueScreen = lazyScreen(() => import('./screens/support-issue.screen'));
+const SupportTicketsScreen = lazyScreen(() => import('./screens/support-tickets.screen'));
+const SupportScreen = lazyScreen(() => import('./screens/support.screen'));
+const ChatScreen = lazyScreen(() => import('./screens/chat.screen'));
+const TfaScreen = lazyScreen(() => import('./screens/tfa.screen'));
+const TransactionScreen = lazyScreen(() => import('./screens/transaction.screen'));
+const AccountMergeScreen = lazyScreen(() => import('./screens/account-merge.screen'));
+const MailLoginScreen = lazyScreen(() => import('./screens/mail-login.screen'));
+const SepaScreen = lazyScreen(() => import('./screens/sepa.screen'));
+const SepaManualScreen = lazyScreen(() => import('./screens/sepa-manual.screen'));
+const StickersScreen = lazyScreen(() => import('./screens/stickers.screen'));
+const BlockchainTransactionScreen = lazyScreen(() => import('./screens/blockchain-tx.screen'));
+const EditMailScreen = lazyScreen(() => import('./screens/edit-mail.screen'));
+const SafeScreen = lazyScreen(() => import('./screens/safe.screen'));
+const ComplianceScreen = lazyScreen(() => import('./screens/compliance.screen'));
+const ComplianceBankTxScreen = lazyScreen(() => import('./screens/compliance-bank-tx.screen'));
+const ComplianceBankTxUnassignedScreen = lazyScreen(() => import('./screens/compliance-bank-tx-unassigned.screen'));
+const ComplianceBankTxRecallScreen = lazyScreen(() => import('./screens/compliance-bank-tx-recall.screen'));
+const ComplianceBankTxReturnScreen = lazyScreen(() => import('./screens/compliance-bank-tx-return.screen'));
+const ComplianceKycFilesScreen = lazyScreen(() => import('./screens/compliance-kyc-files.screen'));
+const ComplianceKycFilesDetailsScreen = lazyScreen(() => import('./screens/compliance-kyc-files-details.screen'));
+const ComplianceKycStatsScreen = lazyScreen(() => import('./screens/compliance-kyc-stats.screen'));
+const ComplianceTransactionListScreen = lazyScreen(() => import('./screens/compliance-transaction-list.screen'));
+const ComplianceKycStepScreen = lazyScreen(() => import('./screens/compliance-kyc-step.screen'));
+const ComplianceSupportIssueScreen = lazyScreen(() => import('./screens/compliance-support-issue.screen'));
+const ComplianceRecommendationGraphScreen = lazyScreen(
+  () => import('./screens/compliance-recommendation-graph.screen'),
+);
+const ComplianceScorechainScreen = lazyScreen(() => import('./screens/compliance-scorechain.screen'));
+const ComplianceCustodyOrdersScreen = lazyScreen(() => import('./screens/compliance-custody-orders.screen'));
+const ComplianceMrosListScreen = lazyScreen(() => import('./screens/compliance-mros-list.screen'));
+const ComplianceMrosCreateScreen = lazyScreen(() => import('./screens/compliance-mros-create.screen'));
+const ComplianceMrosDetailScreen = lazyScreen(() => import('./screens/compliance-mros-detail.screen'));
+const ComplianceRecallListScreen = lazyScreen(() => import('./screens/compliance-recall-list.screen'));
+const ComplianceChargebackListScreen = lazyScreen(() => import('./screens/compliance-chargeback-list.screen'));
+const CompliancePendingMergesScreen = lazyScreen(() => import('./screens/compliance-pending-merges.screen'));
+const ComplianceReviewScreen = lazyScreen(() => import('./screens/compliance-review.screen'));
+const ComplianceCallQueuesScreen = lazyScreen(() => import('./screens/compliance-call-queues.screen'));
+const ComplianceCallQueueScreen = lazyScreen(() => import('./screens/compliance-call-queue.screen'));
+const ComplianceCallQueueDetailScreen = lazyScreen(() => import('./screens/compliance-call-queue-detail.screen'));
+const ComplianceNotFoundScreen = lazyScreen(() => import('./screens/compliance-not-found.screen'));
+const SupportDashboardOverviewScreen = lazyScreen(() => import('./screens/support-dashboard-overview.screen'));
+const SupportDashboardScreen = lazyScreen(() => import('./screens/support-dashboard.screen'));
+const SupportDashboardIssueScreen = lazyScreen(() => import('./screens/support-dashboard-issue.screen'));
+const SupportDashboardCreateScreen = lazyScreen(() => import('./screens/support-dashboard-create.screen'));
+const SupportDebugScreen = lazyScreen(() => import('./screens/support-debug.screen'));
+const NotesScreen = lazyScreen(() => import('./screens/notes.screen'));
+const TemplatesScreen = lazyScreen(() => import('./screens/support-templates.screen'));
+const RealunitScreen = lazyScreen(() => import('./screens/realunit.screen'));
+const RealunitTreasuryScreen = lazyScreen(() => import('./screens/realunit-treasury.screen'));
+const RealunitInsightsScreen = lazyScreen(() => import('./screens/realunit-insights.screen'));
+const RealunitHoldersScreen = lazyScreen(() => import('./screens/realunit-holders.screen'));
+const RealunitQuotesScreen = lazyScreen(() => import('./screens/realunit-quotes.screen'));
+const RealunitTransactionsScreen = lazyScreen(() => import('./screens/realunit-transactions.screen'));
+const RealunitQuoteDetailScreen = lazyScreen(() => import('./screens/realunit-quote-detail.screen'));
+const RealunitTransactionDetailScreen = lazyScreen(() => import('./screens/realunit-transaction-detail.screen'));
+const RealunitUserScreen = lazyScreen(() => import('./screens/realunit-user.screen'));
+const RealunitSupportScreen = lazyScreen(() => import('./screens/realunit-support.screen'));
+const RealunitSupportIssueScreen = lazyScreen(() => import('./screens/realunit-support-issue.screen'));
+const RealunitComplianceScreen = lazyScreen(() => import('./screens/realunit-compliance.screen'));
+const RealunitComplianceUserScreen = lazyScreen(() => import('./screens/realunit-compliance-user.screen'));
+const RealunitReferralScreen = lazyScreen(() => import('./screens/realunit-referral.screen'));
+const RealunitPromoScreen = lazyScreen(() => import('./screens/realunit-promo.screen'));
+const RealunitReferralDetailScreen = lazyScreen(() => import('./screens/realunit-referral-detail.screen'));
+const PersonalIbanScreen = lazyScreen(() => import('./screens/personal-iban.screen'));
+const BuyCryptoUpdateScreen = lazyScreen(() => import('./screens/buy-crypto-update.screen'));
+const DashboardScreen = lazyScreen(() => import('./screens/dashboard.screen'));
+const DashboardFinancialScreen = lazyScreen(() => import('./screens/dashboard-financial.screen'));
+const DashboardFinancialOverviewScreen = lazyScreen(() => import('./screens/dashboard-financial-overview.screen'));
+const DashboardFinancialHistoryScreen = lazyScreen(() => import('./screens/dashboard-financial-history.screen'));
+const DashboardFinancialLiveScreen = lazyScreen(() => import('./screens/dashboard-financial-live.screen'));
+const DashboardFinancialExpensesScreen = lazyScreen(() => import('./screens/dashboard-financial-expenses.screen'));
+const DashboardFinancialLiquidityScreen = lazyScreen(() => import('./screens/dashboard-financial-liquidity.screen'));
+const DashboardFinancialLogValidityScreen = lazyScreen(
+  () => import('./screens/dashboard-financial-log-validity.screen'),
+);
+const DashboardFinancialKundengelderScreen = lazyScreen(
+  () => import('./screens/dashboard-financial-kundengelder.screen'),
+);
+const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
+  import('./screens/dashboard-financial-kundengelder.screen').then((module) => ({
+    default: module.DashboardFinancialKundengelderLinesScreen,
+  })),
+);
+const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
+const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
+const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
+const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 
 setupLanguages();
 
@@ -145,6 +185,40 @@ export const Routes = [
       },
       {
         path: 'login/wallet',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet',
+        element: <HomeScreen />,
+      },
+      // Passkey wallet pages (passkey-wallet-routes.ts); HomeScreen keeps the unlocked desk across them.
+      {
+        path: 'wallet/receive',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/receive/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/buy',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/send/address',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/sell',
+        element: <HomeScreen />,
+      },
+      {
+        // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
+        path: 'wallet/tx/:txid',
         element: <HomeScreen />,
       },
       {
@@ -267,8 +341,13 @@ export const Routes = [
         isKycScreen: true,
       },
       {
+        path: 'staff-kyc-required',
+        element: withSuspense(<StaffKycRequiredScreen />),
+        isKycScreen: true,
+      },
+      {
         path: 'file/download',
-        element: withSuspense(<DownloadScreen />),
+        element: withHardwareKey(<DownloadScreen />),
       },
       {
         path: 'file/:id',
@@ -276,18 +355,22 @@ export const Routes = [
       },
       {
         path: 'kyc/log',
-        element: withSuspense(<KycLogScreen />),
+        element: withHardwareKey(<KycLogScreen />),
       },
       {
         path: 'buyCrypto/update',
-        element: withSuspense(<BuyCryptoUpdateScreen />),
+        element: withHardwareKey(<BuyCryptoUpdateScreen />),
       },
       {
         path: 'tx',
         element: withSuspense(<TransactionScreen />),
       },
       {
-        path: 'tx/:id',
+        path: 'tx/:id/:secret/assign',
+        element: withSuspense(<TransactionScreen />),
+      },
+      {
+        path: 'tx/:id/:secret/refund',
         element: withSuspense(<TransactionScreen />),
       },
       {
@@ -296,6 +379,14 @@ export const Routes = [
       },
       {
         path: 'tx/:id/refund',
+        element: withSuspense(<TransactionScreen />),
+      },
+      {
+        path: 'tx/:id/:secret',
+        element: withSuspense(<TransactionScreen />),
+      },
+      {
+        path: 'tx/:id',
         element: withSuspense(<TransactionScreen />),
       },
       {
@@ -330,15 +421,15 @@ export const Routes = [
       },
       {
         path: 'account-merge',
-        element: withSuspense(<AccountMerge />),
+        element: withSuspense(<AccountMergeScreen />),
       },
       {
         path: 'sepa',
-        element: withSuspense(<SepaScreen />),
+        element: withHardwareKey(<SepaScreen />),
       },
       {
         path: 'sepa/manual',
-        element: withSuspense(<SepaManualScreen />),
+        element: withHardwareKey(<SepaManualScreen />),
       },
       {
         path: 'stickers',
@@ -346,7 +437,7 @@ export const Routes = [
       },
       {
         path: 'blockchain/tx',
-        element: withSuspense(<BlockchainTransactionScreen />),
+        element: withHardwareKey(<BlockchainTransactionScreen />),
       },
       {
         path: 'safe',
@@ -361,135 +452,186 @@ export const Routes = [
       },
       {
         path: 'compliance',
-        element: withSuspense(<ComplianceScreen />),
+        element: withHardwareKey(<ComplianceScreen />),
       },
       {
         path: 'compliance/user/:id',
-        element: withSuspense(<ComplianceUserScreen />),
+        element: withHardwareKey(<ComplianceUserScreen />),
       },
       {
         path: 'support/user/:id',
-        element: withSuspense(<ComplianceUserScreen />),
+        element: withHardwareKey(<ComplianceUserScreen />),
       },
       {
         path: 'compliance/user/:id/kyc-step/:stepId',
-        element: withSuspense(<ComplianceKycStepScreen />),
+        element: withHardwareKey(<ComplianceKycStepScreen />),
       },
       {
         path: 'compliance/user/:id/support-issue/:issueId',
-        element: withSuspense(<ComplianceSupportIssueScreen />),
+        element: withHardwareKey(<ComplianceSupportIssueScreen />),
       },
       {
         path: 'compliance/recommendations/:id',
-        element: withSuspense(<ComplianceRecommendationGraphScreen />),
+        element: withHardwareKey(<ComplianceRecommendationGraphScreen />),
       },
       {
         path: 'compliance/scorechain/user/:id',
-        element: withSuspense(<ComplianceScorechainScreen />),
+        element: withHardwareKey(<ComplianceScorechainScreen />),
+      },
+      {
+        path: 'compliance/bank-tx/unassigned',
+        element: withHardwareKey(<ComplianceBankTxUnassignedScreen />),
       },
       {
         path: 'compliance/bank-tx/:id',
-        element: withSuspense(<ComplianceBankTxScreen />),
+        element: withHardwareKey(<ComplianceBankTxScreen />),
       },
       {
         path: 'compliance/bank-tx/:id/recall',
-        element: withSuspense(<ComplianceBankTxRecallScreen />),
+        element: withHardwareKey(<ComplianceBankTxRecallScreen />),
       },
       {
         path: 'compliance/bank-tx/:id/return',
-        element: withSuspense(<ComplianceBankTxReturnScreen />),
+        element: withHardwareKey(<ComplianceBankTxReturnScreen />),
       },
       {
         path: 'compliance/kyc-files',
-        element: withSuspense(<ComplianceKycFilesScreen />),
+        element: withHardwareKey(<ComplianceKycFilesScreen />),
       },
       {
         path: 'compliance/kyc-files/details',
-        element: withSuspense(<ComplianceKycFilesDetailsScreen />),
+        element: withHardwareKey(<ComplianceKycFilesDetailsScreen />),
       },
       {
         path: 'compliance/kyc-stats',
-        element: withSuspense(<ComplianceKycStatsScreen />),
+        element: withHardwareKey(<ComplianceKycStatsScreen />),
       },
       {
         path: 'compliance/transactions',
-        element: withSuspense(<ComplianceTransactionListScreen />),
+        element: withHardwareKey(<ComplianceTransactionListScreen />),
       },
       {
         path: 'compliance/custody-orders',
-        element: withSuspense(<ComplianceCustodyOrdersScreen />),
+        element: withHardwareKey(<ComplianceCustodyOrdersScreen />),
       },
       {
         path: 'compliance/mros',
-        element: withSuspense(<ComplianceMrosListScreen />),
+        element: withHardwareKey(<ComplianceMrosListScreen />),
       },
       {
         path: 'compliance/mros/create',
-        element: withSuspense(<ComplianceMrosCreateScreen />),
+        element: withHardwareKey(<ComplianceMrosCreateScreen />),
       },
       {
         path: 'compliance/mros/:id',
-        element: withSuspense(<ComplianceMrosDetailScreen />),
+        element: withHardwareKey(<ComplianceMrosDetailScreen />),
       },
       {
         path: 'compliance/recalls',
-        element: withSuspense(<ComplianceRecallListScreen />),
+        element: withHardwareKey(<ComplianceRecallListScreen />),
+      },
+      {
+        path: 'compliance/pending-chargebacks',
+        element: withHardwareKey(<ComplianceChargebackListScreen />),
+      },
+      {
+        path: 'compliance/pending-merges',
+        element: withHardwareKey(<CompliancePendingMergesScreen />),
       },
       {
         path: 'compliance/user/:id/kyc',
-        element: withSuspense(<ComplianceReviewScreen />),
+        element: withHardwareKey(<ComplianceReviewScreen />),
       },
       {
         path: 'compliance/call-queues',
-        element: withSuspense(<ComplianceCallQueuesScreen />),
+        element: withHardwareKey(<ComplianceCallQueuesScreen />),
       },
       {
         path: 'compliance/call-queues/:queue',
-        element: withSuspense(<ComplianceCallQueueScreen />),
+        element: withHardwareKey(<ComplianceCallQueueScreen />),
       },
       {
         path: 'compliance/call-queues/:queue/:userDataId',
-        element: withSuspense(<ComplianceCallQueueDetailScreen />),
+        element: withHardwareKey(<ComplianceCallQueueDetailScreen />),
+      },
+      // Must stay last among the compliance routes: React Router ranks static segments above a splat,
+      // so this only matches paths none of the screens above claim.
+      {
+        path: 'compliance/*',
+        element: withHardwareKey(<ComplianceNotFoundScreen />),
+      },
+      {
+        path: 'partner/onboarding-fee',
+        element: withSuspense(<PartnerOnboardingFeeScreen />),
+      },
+      {
+        path: 'hardware-key',
+        element: withSuspense(<HardwareKeyScreen />),
+      },
+      {
+        path: 'admin/hardware-keys',
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        element: withSuspense(
+          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+            <AdminHardwareKeysScreen />
+          </HardwareKeyGate>,
+        ),
       },
       {
         path: 'sitemap',
-        element: withSuspense(<SitemapScreen />),
+        element: withHardwareKey(<SitemapScreen />),
       },
       {
         path: 'support/dashboard',
-        element: withSuspense(<SupportDashboardOverviewScreen />),
+        element: withHardwareKey(<SupportDashboardOverviewScreen />),
       },
       {
         path: 'support/dashboard/all',
-        element: withSuspense(<SupportDashboardScreen />),
+        element: withHardwareKey(<SupportDashboardScreen />),
       },
       {
         path: 'support/dashboard/issue/:id',
-        element: withSuspense(<SupportDashboardIssueScreen />),
+        element: withHardwareKey(<SupportDashboardIssueScreen />),
       },
       {
         path: 'support/dashboard/create',
-        element: withSuspense(<SupportDashboardCreateScreen />),
+        element: withHardwareKey(<SupportDashboardCreateScreen />),
+      },
+      {
+        path: 'support/debug',
+        // switch debugQuery: while it is off, the path answers like an unknown one
+        loader: () => featureRoute('debugQuery'),
+        element: withHardwareKey(<SupportDebugScreen />),
       },
       {
         path: 'notes',
-        element: withSuspense(<NotesScreen />),
+        element: withHardwareKey(<NotesScreen />),
       },
       {
         path: 'templates',
-        element: withSuspense(<TemplatesScreen />),
+        element: withHardwareKey(<TemplatesScreen />),
       },
       {
         path: 'realunit',
         element: (
-          <RealunitContextProvider>
-            <Outlet />
-          </RealunitContextProvider>
+          <HardwareKeyGate>
+            <RealunitContextProvider>
+              <RealunitWorkspace />
+            </RealunitContextProvider>
+          </HardwareKeyGate>
         ),
         children: [
           {
             index: true,
             element: withSuspense(<RealunitScreen />),
+          },
+          {
+            path: 'treasury',
+            element: withSuspense(<RealunitTreasuryScreen />),
+          },
+          {
+            path: 'insights',
+            element: withSuspense(<RealunitInsightsScreen />),
           },
           {
             path: 'holders',
@@ -531,10 +673,31 @@ export const Routes = [
             path: 'compliance/user/:id',
             element: withSuspense(<RealunitComplianceUserScreen />),
           },
+          {
+            path: 'promo',
+            element: withSuspense(<RealunitPromoScreen />),
+          },
+          {
+            path: 'promo/:id',
+            element: withSuspense(<RealunitReferralDetailScreen />),
+          },
+          {
+            path: 'referral',
+            element: withSuspense(<RealunitReferralScreen />),
+          },
+          {
+            path: 'referral/:id',
+            element: withSuspense(<RealunitReferralDetailScreen />),
+          },
         ],
       },
       {
         path: 'dashboard',
+        element: (
+          <HardwareKeyGate>
+            <Outlet />
+          </HardwareKeyGate>
+        ),
         children: [
           {
             index: true,
@@ -575,6 +738,19 @@ export const Routes = [
               {
                 path: 'log-validity',
                 element: withSuspense(<DashboardFinancialLogValidityScreen />),
+              },
+              {
+                path: 'kundengelder',
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(<DashboardFinancialKundengelderScreen />),
+                  },
+                  {
+                    path: 'lines',
+                    element: withSuspense(<DashboardFinancialKundengelderLinesScreen />),
+                  },
+                ],
               },
             ],
           },
@@ -629,7 +805,9 @@ function App({ routerFactory, params }: AppProps) {
             >
               <SettingsContextProvider>
                 <WalletContextProvider router={router}>
-                  <RouterProvider router={router} />
+                  <DeletedAddressGate router={router}>
+                    <RouterProvider router={router} />
+                  </DeletedAddressGate>
                 </WalletContextProvider>
               </SettingsContextProvider>
             </AppHandlingContextProvider>
@@ -640,8 +818,21 @@ function App({ routerFactory, params }: AppProps) {
   );
 }
 
+// A route of a feature switch: while the switch is off, the route answers 404 like a path the app does not know, so
+// the screen never mounts and sends no request.
+export function featureRoute(feature: Feature): null {
+  if (!FeatureFlags[feature]) throw new Response('Not Found', { status: 404, statusText: 'Not Found' });
+  return null;
+}
+
 function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
+}
+
+// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
+// the API). Customer sessions pass straight through to the screen and its own role guard.
+function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
+  return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }
 
 function SuspenseFallback(): JSX.Element {

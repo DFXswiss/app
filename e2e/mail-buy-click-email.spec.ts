@@ -1,7 +1,7 @@
 import { test } from '@playwright/test';
 
 const OTP_CODE = '70bdcd9f-a3c3-4249-b1cf-764c344b0753';
-const DEV_URL = 'https://dev.app.dfx.swiss';
+const DEV_URL = 'https://dev-app.dfx.swiss';
 
 test('Mail-Login → /buy → Click E-MAIL EINGEBEN', async ({ page }) => {
   
