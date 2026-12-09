@@ -3,12 +3,8 @@ import ReactDOM from 'react-dom/client';
 import Main from '../Main';
 import { BootErrorBoundary, renderHardBlockedPage } from '../components/boot-error-boundary';
 import { installChunkErrorHandling, reportClientError } from './client-error';
-import {
-  clearLoginSessionStorage,
-  installStorageFallback,
-  isStorageBlocked,
-  isStorageHardBlocked,
-} from './safe-storage';
+import { installStorageFallback, isStorageBlocked, isStorageHardBlocked } from './safe-storage';
+import { prepareUrlLogin } from './url-login';
 
 export function startStandaloneApp(): void {
   installStorageFallback();
@@ -22,14 +18,10 @@ export function startStandaloneApp(): void {
     return;
   }
 
-  // Clear session data when URL contains new login credentials.
-  // This must happen BEFORE React initializes to prevent the @dfx.swiss/react
-  // package from loading a stale session from storage.
-  // Only clear session-related keys, preserve user preferences (language, etc.).
-  const urlParams = new URLSearchParams(window.location.search);
-  if ((urlParams.has('address') && urlParams.has('signature')) || urlParams.has('session')) {
-    clearLoginSessionStorage();
-  }
+  // Login credentials in the URL are decided on BEFORE React initializes, so the @dfx.swiss/react package never
+  // loads a session the link replaces. A link never replaces the session of another account without the visitor's
+  // confirmation, and a malformed link leaves the current session alone (url-login.ts).
+  prepareUrlLogin();
 
   // A memory shim makes the chunk-reload guard ephemeral: reload wipes it, so a
   // leftover chunk error would loop. Report still happens via the error boundary.
