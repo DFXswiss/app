@@ -133,7 +133,7 @@ const SYNTHETIC_SELL = {
   exactPrice: true,
   estimatedAmount: 245.5,
   currency: CHF_FIAT,
-  beneficiary: { name: 'Synthetic Customer', iban: 'CH9300762011623852957' },
+  beneficiary: { name: 'Synthetic Customer', iban: 'CH4100000994963628619' },
   isValid: true,
 };
 
@@ -209,7 +209,7 @@ async function installRoutes(page: Page, reports: string[]): Promise<void> {
 
 const SELL_BANK_ACCOUNT = {
   id: 1,
-  iban: 'CH9300762011623852957',
+  iban: 'CH4100000994963628619',
   preferredCurrency: CHF_FIAT,
   label: 'Main',
   default: true,
