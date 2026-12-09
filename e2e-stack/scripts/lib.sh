@@ -38,7 +38,8 @@ service_logs() {
   if (( dropped == 1 )); then
     log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
   fi
-  if (( named == 0 && dropped == 1 )); then
+  # `logs` without a service name prints every service, api and db included.
+  if [[ "${E2E_PUBLIC_LOGS:-}" == "1" ]] && (( named == 0 )); then
     return 0
   fi
   compose logs "${args[@]}"
