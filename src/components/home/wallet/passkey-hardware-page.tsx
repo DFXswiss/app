@@ -31,7 +31,7 @@ import {
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
 import { walletEnvForHost } from './passkey-host';
-import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import PasskeyWalletPage from './passkey-wallet-page';
 
 // Ledger, Trezor and BitBox02 accounts beside the passkey wallet, under /wallet/hardware (switch hardwareWallets).
@@ -71,6 +71,9 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
   const { navigate } = useNavigation();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  // The session, not the object: a change of the same session (the receive index after address discovery) replaces
+  // the object but leaves the session and its devices as they are.
+  const sessionKey = open ? JSON.stringify([open.token, open.credentialId]) : undefined;
   const walletApi = useWalletApi(open?.token);
   const backend = useMemo(() => hardwareBackend(walletApi), [walletApi]);
   const support = useMemo<DeviceSupport[]>(() => {
@@ -96,24 +99,24 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
       for (const { signer } of devices.values()) void closeDeviceTransport(signer);
       devices.clear();
     };
-  }, [open]);
+  }, [sessionKey]);
 
   // Shows the device accounts of wallet-api; an answer for a session that is no longer open is dropped.
   async function load(api: HardwareWalletBackend, session: OpenPasskey): Promise<void> {
     try {
       const { items } = await api.getWallets();
-      if (getOpenPasskey() !== session) return;
+      if (!sameSession(getOpenPasskey(), session)) return;
       setAccounts(deviceAccounts(items, bitcoinBlockchain(session.bitcoinNetwork)));
       setLoadFailed(false);
     } catch {
-      if (getOpenPasskey() === session) setLoadFailed(true);
+      if (sameSession(getOpenPasskey(), session)) setLoadFailed(true);
     }
   }
 
   useEffect(() => {
     setAccounts(undefined);
     if (open && backend) void load(backend, open);
-  }, [open, backend]);
+  }, [sessionKey, backend]);
 
   // Reads the public account key from the device and registers it with wallet-api once (an account wallet-api already
   // holds is reused). The device stays connected in this tab for the address check.
@@ -124,6 +127,8 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
   ): Promise<void> {
     const { device, transport } = entry;
     const started = generation.current;
+    // True once the page or the session was left: such a connect writes nothing, closes its device and frees the page.
+    const stale = () => generation.current !== started;
     setConnect({ step: 'connecting', device });
     setVerify({ step: 'idle' });
     // A device this tab still holds is closed first, so it can be opened again.
@@ -138,8 +143,15 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
       signer = await openDeviceTransport(device, transport, {
         bitcoinNetwork: session.bitcoinNetwork,
         env: walletEnvForHost(window.location.hostname),
-        onPairingCode: (pairingCode: string) => setConnect({ step: 'connecting', device, pairingCode }),
+        onPairingCode: (pairingCode: string) => {
+          if (!stale()) setConnect({ step: 'connecting', device, pairingCode });
+        },
       });
+      if (stale()) {
+        await closeDeviceTransport(signer);
+        setConnect({ step: 'idle' });
+        return;
+      }
       // Checked before any wallet-api call: only a public account key is ever sent.
       const extendedKey = accountKey(signer.account()?.bitcoinAccount());
       const { items } = await api.getWallets();
@@ -150,8 +162,9 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
           extendedKey,
           scriptType: 'wpkh',
         }));
-      if (generation.current !== started) {
+      if (stale()) {
         await closeDeviceTransport(signer);
+        setConnect({ step: 'idle' });
         return;
       }
       // The same account on another device (one seed on two devices): only the device connected last stays open.
@@ -164,7 +177,7 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
       await load(api, session);
     } catch (error) {
       if (signer) await closeDeviceTransport(signer);
-      setConnect({ step: 'error', device, message: errorMessage(error) });
+      setConnect(stale() ? { step: 'idle' } : { step: 'error', device, message: errorMessage(error) });
     }
   }
 

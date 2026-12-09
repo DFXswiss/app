@@ -25,7 +25,7 @@ jest.mock('../hardware/device-transport', () => ({
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
-import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { DeviceTransportError } from '../hardware/device-transport';
 import type { DeviceSigner, HardwareAccount } from '../hardware/hardware-signer';
 import type { PlatformNavigator } from '../hardware/platform-support';
@@ -504,6 +504,111 @@ describe('PasskeyHardwarePage', () => {
     await act(async () => connecting.resolve(device));
 
     await waitFor(() => expect(mockCloseDevice.mock.calls).toEqual([[device]]));
+    // Nothing is written to wallet-api for a page that was left.
+    expect(getWallets).toHaveBeenCalledTimes(1);
+    expect(createXpubWallet).not.toHaveBeenCalled();
+  });
+
+  it('closes the device of a connect whose wallet was locked while registering, and frees the page', async () => {
+    const device = opened;
+    const registering = deferred<HardwareWalletEntry>();
+    createXpubWallet.mockReturnValueOnce(registering.promise);
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    await connectLedger();
+    expect(createXpubWallet).toHaveBeenCalledTimes(1);
+
+    act(() => setOpenPasskey(session('mainnet', 'other')));
+    await act(async () => registering.resolve(wallet()));
+
+    expect(mockCloseDevice.mock.calls).toEqual([[device]]);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the connected device when the same session only changes its receive index', async () => {
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    const open = session();
+    setOpenPasskey(open);
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await screen.findByRole('region', { name: 'Your hardware wallet accounts' });
+    await connectLedger();
+    const reads = getWallets.mock.calls.length;
+
+    act(() => updateOpenPasskey(open, { receiveIndex: 1 }));
+
+    expect(mockCloseDevice).not.toHaveBeenCalled();
+    expect(getWallets).toHaveBeenCalledTimes(reads);
+    expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
+  });
+
+  it('completes a connect while the same session only changes its receive index', async () => {
+    const device = opened;
+    const connecting = deferred<typeof opened>();
+    mockOpenDevice.mockReturnValueOnce(connecting.promise);
+    const open = session();
+    setOpenPasskey(open);
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+
+    act(() => updateOpenPasskey(open, { addressLimitReached: true }));
+    // The registration finds no account yet; the list read after it, for the same session, shows it.
+    getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });
+    await act(async () => connecting.resolve(device));
+
+    expect(createXpubWallet).toHaveBeenCalledTimes(1);
+    expect(mockCloseDevice).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Check the address on the device' })).toBeEnabled();
+  });
+
+  it('frees the page and registers nothing when the wallet changes during a connect', async () => {
+    const device = opened;
+    let pairingCode: ((code: string) => void) | undefined;
+    const connecting = deferred<typeof opened>();
+    mockOpenDevice.mockImplementationOnce((_device, _transport, options: { onPairingCode: (code: string) => void }) => {
+      pairingCode = options.onPairingCode;
+      return connecting.promise;
+    });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+    const bitbox = screen.getByRole('heading', { name: 'BitBox02' }).closest('li') as HTMLElement;
+    fireEvent.click(within(bitbox).getByRole('button', { name: 'Connect with USB' }));
+
+    act(() => setOpenPasskey(session('mainnet', 'other')));
+    await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(2));
+    // A pairing code of the connect the wallet left is not shown in the new session.
+    act(() => pairingCode?.('ABCD EFGH'));
+    expect(screen.queryByText(/ABCD EFGH/)).not.toBeInTheDocument();
+    await act(async () => connecting.resolve(device));
+
+    expect(mockCloseDevice.mock.calls).toEqual([[device]]);
+    expect(getWallets).toHaveBeenCalledTimes(2);
+    expect(createXpubWallet).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(within(bitbox).getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
+  it('shows no error of a connect that failed after the wallet changed', async () => {
+    const connecting = deferred<typeof opened>();
+    mockOpenDevice.mockReturnValueOnce(connecting.promise);
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+
+    act(() => setOpenPasskey(session('mainnet', 'other')));
+    await act(async () => connecting.reject(new DeviceTransportError('cancelled', 'x')));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(within(ledger).getByRole('button', { name: 'Connect with USB' })).toBeEnabled();
   });
 
   it('says when wallet-api refuses the account', async () => {
