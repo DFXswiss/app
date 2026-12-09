@@ -30,8 +30,11 @@ import { render, screen } from '@testing-library/react';
 import i18n from 'i18next';
 import { MemoryRouter } from 'react-router-dom';
 import { SECURITY_INCIDENT_URL, ServiceNoticeBanner } from 'src/components/service-notice-banner';
-import { FeatureFlags } from 'src/config/feature-flags';
+import { FEATURE_CONFIG, featureEnvironment, FeatureFlags } from 'src/config/feature-flags';
 import { setupLanguages } from 'src/translations';
+
+// Read before any test switches the flag.
+const SHIPPED_FLAGS = { ...FeatureFlags };
 
 const TEXT = {
   en: 'All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.',
@@ -71,8 +74,10 @@ describe('ServiceNoticeBanner', () => {
     FeatureFlags.serviceNotice = true;
   });
 
-  it('ships with the service notice switched on', () => {
-    expect(FeatureFlags).toEqual({ serviceNotice: true });
+  // The value per environment is in src/config/features/; switching it on or off changes no unit test.
+  it('takes the service notice switch from the feature configuration', () => {
+    expect(SHIPPED_FLAGS).toEqual(FEATURE_CONFIG[featureEnvironment(process.env.REACT_APP_FEATURE_ENV)]);
+    expect(typeof SHIPPED_FLAGS.serviceNotice).toBe('boolean');
   });
 
   it.each(['/', '/buy', '/account', '/sell', '/sell/', '/swap', '/swap/', '/sell/info', '/support/tickets'])(

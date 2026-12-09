@@ -10,7 +10,7 @@
  * The staff sign-in and the admin page ask for the proof in every position of the API's hardwareKeyLogin switch (the
  * API's key administration refuses a session without it). The gate of the other staff areas asks only while the API
  * requires the proof: its case skips while the switch is off, and the pass-through case skips while it is on (the
- * paired stack runs with it on). See docs/test-architecture.md.
+ * full stack runs with it on). See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
@@ -135,6 +135,26 @@ test.describe('Staff hardware-key login', () => {
     await waitForPath(page, '/compliance', 'the staff sign-in opens the compliance dashboard after the proof');
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+  });
+
+  test('/hardware-key sends the RealUnit role to the home page after the proof, not to the dashboard', async ({
+    page,
+  }) => {
+    const staff = await staffWithKey(page, 78);
+    const visited: string[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
+    });
+
+    await gotoWithSession(page, '/hardware-key', staff.jwt);
+    await proveWithHardwareKey(page);
+
+    await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
+    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+    await page.waitForTimeout(1000);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/');
+    // the guard of /realunit would send it home as well; the proof must not open the dashboard on the way
+    expect(visited.filter((path) => path.startsWith('/realunit'))).toEqual([]);
   });
 
   test('the gate of a staff area signs in with the approved key while the API requires the proof', async ({ page }) => {

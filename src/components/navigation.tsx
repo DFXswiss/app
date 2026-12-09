@@ -13,6 +13,7 @@ import {
 import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
+import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
@@ -307,7 +308,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE].includes(session.role) && (
+              {session?.role && REALUNIT_DASHBOARD_ROLES.includes(session.role) && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/realunit', 'RealUnit')}
@@ -404,7 +405,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
           />
 
           <StyledButton
-            className="mt-4 dfx-wallet-primary-action"
+            className={`mt-4 dfx-wallet-primary-action${isLoggedIn ? ' dfx-wallet-danger' : ''}`}
             label={translate('general/actions', isLoggedIn ? 'Logout' : 'Login')}
             onClick={isLoggedIn ? logout : login}
             color={StyledButtonColor.STURDY_WHITE}

@@ -1,0 +1,89 @@
+# Release path develop -> staging -> main, as in DFXswiss/backend. PRs into staging must come from
+# this repository's develop branch, PRs into main from its staging branch,
+# and that staging head must not carry a non-merge commit that is neither on
+# main nor on develop.
+# GitHub has no native source-branch restriction; this job is the gate.
+# Do not add a job-level `if:` that skips on the wrong head: a skipped
+# required check counts as passing.
+
+name: Release source branch
+
+on:
+  pull_request:
+    branches:
+      - staging
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - edited
+      - labeled
+      - unlabeled
+
+permissions:
+  contents: read
+
+jobs:
+  release-source:
+    name: Release source branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reject any head other than the previous branch of the release path
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE_REF" ] || [ -z "$HEAD_REF" ] || [ -z "$HEAD_REPO" ] || [ -z "$THIS_REPO" ]; then
+            echo "::error::Missing pull_request base or head metadata; refusing to pass."
+            exit 1
+          fi
+          case "$BASE_REF" in
+            staging) expected=develop ;;
+            main) expected=staging ;;
+            *)
+              echo "::error::Unexpected base '${BASE_REF}'; refusing to pass."
+              exit 1
+              ;;
+          esac
+          if [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+            echo "::error::PRs into ${BASE_REF} must come from ${THIS_REPO}@${expected}, not a fork (${HEAD_REPO})."
+            exit 1
+          fi
+          if [ "$HEAD_REF" != "$expected" ]; then
+            echo "::error::PRs into ${BASE_REF} must come from ${THIS_REPO}@${expected} (got '${HEAD_REF}'). Only the release pull request from ${expected} goes into ${BASE_REF}; open every other pull request against develop."
+            exit 1
+          fi
+          echo "Head is ${THIS_REPO}@${expected}."
+
+      # staging may only carry what came from develop. A non-merge commit on the
+      # head that is neither on main nor on develop (a commit made on staging, or
+      # a squash or rebase merge of the develop -> staging release) fails the
+      # release into main. The merge commits of the release pull requests pass.
+      - name: Checkout
+        if: github.event.pull_request.base.ref == 'main'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Reject staging commits that are not on develop
+        if: github.event.pull_request.base.ref == 'main'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/develop:refs/remotes/origin/develop'
+          extra=$(git rev-list --no-merges "$HEAD_SHA" ^origin/main ^origin/develop)
+          if [ -n "$extra" ]; then
+            echo "::error::staging has commits that are neither on main nor on develop. Recreate staging from main, or bring the change through develop:"
+            git log --no-merges --format='%H %s' "$HEAD_SHA" ^origin/main ^origin/develop
+            exit 1
+          fi
+          echo "Every non-merge commit of ${HEAD_SHA} is on main or develop."

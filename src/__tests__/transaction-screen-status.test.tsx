@@ -89,10 +89,19 @@ jest.mock('@dfx.swiss/react', () => ({
   useBankAccountContext: () => ({ bankAccounts: [] }),
 }));
 
+type StyledButtonProps = {
+  label: string;
+  onClick?: () => void;
+  hidden?: boolean;
+  isLoading?: boolean;
+  type?: 'button' | 'submit';
+  className?: string;
+};
+
 jest.mock('@dfx.swiss/react-components', () => ({
-  StyledButton: ({ label, onClick, hidden, isLoading, type }: any) =>
+  StyledButton: ({ label, onClick, hidden, isLoading, type, className }: StyledButtonProps) =>
     hidden ? null : (
-      <button type={type ?? 'button'} onClick={onClick} disabled={isLoading}>
+      <button type={type ?? 'button'} onClick={onClick} disabled={isLoading} className={className}>
         {label}
       </button>
     ),
@@ -125,7 +134,23 @@ jest.mock('@dfx.swiss/react-components', () => ({
   StyledButtonColor: { STURDY_WHITE: 'sturdy-white', BLUE: 'blue', WHITE: 'white' },
   StyledButtonWidth: { FULL: 'full', MIN: 'min' },
   Form: ({ children }: any) => <div>{children}</div>,
-  StyledDropdown: () => null,
+  StyledDropdown: ({
+    items = [],
+    labelFunc,
+    descriptionFunc,
+  }: {
+    items?: ReadonlyArray<unknown>;
+    labelFunc?: (item: unknown) => React.ReactNode;
+    descriptionFunc?: (item: unknown) => React.ReactNode;
+  }) => (
+    <div data-testid="target-options">
+      {items.map((item, index) => (
+        <div key={index}>
+          {labelFunc?.(item)} {descriptionFunc?.(item)}
+        </div>
+      ))}
+    </div>
+  ),
   StyledInput: () => null,
   StyledLink: ({ label, children }: any) => <div>{label ?? children}</div>,
   StyledSearchDropdown: () => null,
@@ -158,7 +183,7 @@ jest.mock('src/contexts/window.context', () => ({
 }));
 
 jest.mock('../hooks/blockchain.hook', () => ({
-  useBlockchain: () => ({ toString: () => '' }),
+  useBlockchain: () => ({ toString: (blockchain: unknown) => String(blockchain ?? '') }),
 }));
 jest.mock('../hooks/guard.hook', () => ({
   useUserGuard: () => undefined,
@@ -747,7 +772,7 @@ describe('TransactionStatus via TransactionScreen', () => {
     );
     renderScreen(GUEST_STATUS_PATH);
 
-    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Confirm refund' })).toHaveClass('dfx-wallet-danger');
     expect(screen.getByRole('button', { name: 'Create support ticket' })).toBeInTheDocument();
   });
 
@@ -766,6 +791,7 @@ describe('TransactionStatus via TransactionScreen', () => {
     renderScreen(GUEST_STATUS_PATH);
 
     const refund = await screen.findByRole('button', { name: 'Request refund' });
+    expect(refund).toHaveClass('dfx-wallet-danger');
     await userEvent.click(refund);
 
     expect(mockNavigate).toHaveBeenCalledWith(`/tx/T123/${ACTION_SECRET}/refund`);
@@ -891,6 +917,8 @@ describe('TransactionAssign via TransactionScreen', () => {
     await waitFor(() => {
       expect(mockGetTargets).toHaveBeenCalledWith('T123', ACTION_SECRET);
     });
+    expect(await screen.findByTestId('target-options')).toHaveTextContent('AAAA-BBBB');
+    expect(screen.getByTestId('target-options')).toHaveTextContent('Bitcoin/BTC');
     expect(mockSetTarget).not.toHaveBeenCalled();
   });
 
@@ -903,6 +931,17 @@ describe('TransactionAssign via TransactionScreen', () => {
     });
   });
 
+  it('shows Unknown error when getTargets rejects without a message', async () => {
+    mockGetTargets.mockRejectedValue({});
+    renderScreen(GUEST_ASSIGN_PATH);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Unknown error');
+    });
+    expect(mockSetTarget).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
+  });
+
   it('surfaces setTarget errors via ErrorHint', async () => {
     mockSetTarget.mockRejectedValue({ message: 'assign failed' });
     renderScreen(GUEST_ASSIGN_PATH);
@@ -913,5 +952,19 @@ describe('TransactionAssign via TransactionScreen', () => {
     await waitFor(() => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('assign failed');
     });
+  });
+
+  it('shows Unknown error when setTarget rejects without a message', async () => {
+    mockSetTarget.mockRejectedValue({});
+    renderScreen(GUEST_ASSIGN_PATH);
+
+    const assign = await screen.findByRole('button', { name: 'Assign transaction' });
+    await userEvent.click(assign);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Unknown error');
+    });
+    expect(mockSetTarget).toHaveBeenCalledWith('T123', ACTION_SECRET, 7);
+    expect(mockNavigate).not.toHaveBeenCalledWith('/tx/T123');
   });
 });

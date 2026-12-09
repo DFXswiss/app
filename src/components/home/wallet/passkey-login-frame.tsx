@@ -9,14 +9,16 @@ import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 // Inside the sign-in card of the standalone design the card already frames the column: no pull-back and
 // no own gutters there ([.dfx-wallet-auth-content_&] variants; Tailwind needs them written out), so the
 // column stays centred in the card.
-const SHELL = '-mt-5 flex w-[calc(100%+2.5rem)] flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none [.dfx-wallet-auth-content_&]:mt-0 [.dfx-wallet-auth-content_&]:w-full sm:[.dfx-wallet-auth-content_&]:mb-0';
+const SHELL =
+  '-mt-5 flex w-[calc(100%+2.5rem)] flex-col text-dfxBlue-800 sm:-mb-5 sm:h-auto sm:min-h-0 sm:flex-none [.dfx-wallet-auth-content_&]:mt-0 [.dfx-wallet-auth-content_&]:w-full sm:[.dfx-wallet-auth-content_&]:mb-0';
 const COLUMN =
   'mx-auto flex w-full min-w-0 max-w-[560px] flex-col [font-family:var(--passkey-font)] [will-change:opacity] sm:flex-none';
 const BOTTOM = 'grid w-full gap-2 px-5 pt-6 sm:pt-5 [.dfx-wallet-auth-content_&]:px-0';
 const GROW = {
   start: 'grid content-start gap-6 px-5 pt-6 sm:flex-none [.dfx-wallet-auth-content_&]:px-0',
   signup: 'grid content-start gap-5 px-5 pt-5 sm:flex-none [.dfx-wallet-auth-content_&]:px-0',
-  preparing: 'grid content-start justify-items-center gap-4 px-5 pt-8 sm:flex-none sm:content-start [.dfx-wallet-auth-content_&]:px-0',
+  preparing:
+    'grid content-start justify-items-center gap-4 px-5 pt-8 sm:flex-none sm:content-start [.dfx-wallet-auth-content_&]:px-0',
 };
 
 const PRIMARY_BUTTON =
@@ -24,6 +26,7 @@ const PRIMARY_BUTTON =
 const SECONDARY_BUTTON =
   'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border border-dfxGray-500 bg-white px-4 py-2 text-center text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 
+// Fingerprint outline icon "finger-print" from Heroicons (https://heroicons.com), MIT License, Copyright (c) Tailwind Labs, Inc.
 export function PasskeyGlyph({ className, strokeWidth }: { className: string; strokeWidth: number }): JSX.Element {
   return (
     <svg
@@ -37,13 +40,7 @@ export function PasskeyGlyph({ className, strokeWidth }: { className: string; st
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="M12 11v3" />
-      <path d="M8.5 8.8A4.5 4.5 0 0116.5 11.5c0 2.6-.5 4.8-1.4 6.6" />
-      <path d="M7.6 12c0 2.3-.4 4.2-1.2 5.8" />
-      <path d="M12 7a5 5 0 00-5 4" />
-      <path d="M5.3 6.4A8.5 8.5 0 0120.5 11.5c0 1.6-.2 3.2-.5 4.6" />
-      <path d="M10.2 14.5c0 2-.4 3.8-1.2 5.3" />
-      <path d="M13.8 14.6c0 2.1-.3 4-1 5.6" />
+      <path d="M7.864 4.243A7.5 7.5 0 0 1 19.5 10.5c0 2.92-.556 5.709-1.568 8.268M5.742 6.364A7.465 7.465 0 0 0 4.5 10.5a7.464 7.464 0 0 1-1.15 3.993m1.989 3.559A11.209 11.209 0 0 0 8.25 10.5a3.75 3.75 0 1 1 7.5 0c0 .527-.021 1.049-.064 1.565M12 10.5a14.94 14.94 0 0 1-3.6 9.75m6.633-4.596a18.666 18.666 0 0 1-2.485 5.33" />
     </svg>
   );
 }
@@ -73,8 +70,8 @@ export function PasskeyMiniCard({
       </div>
       <div className="mt-8 flex items-end justify-between gap-3 sm:mt-3">
         <span className="min-w-0 truncate text-[18px] font-semibold">{name}</span>
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/20 bg-white/10">
-          <PasskeyGlyph className="h-7 w-7" strokeWidth={1.6} />
+        <span className="grid h-12 w-12 shrink-0 place-items-center">
+          <PasskeyGlyph className="h-9 w-9" strokeWidth={1.75} />
         </span>
       </div>
     </div>
@@ -122,14 +119,21 @@ export function PasskeyFlowButton({
   label,
   onClick,
   icon,
+  disabled = false,
 }: {
   tone: 'primary' | 'secondary';
   label: string;
   onClick: () => void;
   icon?: boolean;
+  disabled?: boolean;
 }): JSX.Element {
   return (
-    <button type="button" className={tone === 'primary' ? PRIMARY_BUTTON : SECONDARY_BUTTON} onClick={onClick}>
+    <button
+      type="button"
+      className={`${tone === 'primary' ? PRIMARY_BUTTON : SECONDARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-50`}
+      onClick={onClick}
+      disabled={disabled}
+    >
       {icon ? <PasskeyGlyph className="h-5 w-5" strokeWidth={1.75} /> : null}
       {label}
     </button>
