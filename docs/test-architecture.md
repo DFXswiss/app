@@ -1877,9 +1877,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run does not prove the headers of
   `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
   Pages rewrite of `/wallet`.
-- **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The harness builds once, with `loc.json`.
-  A green run does not prove the update from one build to the next or the removal of the worker by a build with
-  `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a browser.
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
+  (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
+  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
+  does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
+  the unit tests of `src/pwa/` cover those paths without a browser.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
