@@ -677,10 +677,9 @@ test.describe('Passkey business history', () => {
   test('shows a removed link of the DFX account without offering a new one', async ({ page }) => {
     await openWithBusinessHistory(page, 'revoked');
     await expect(
-      page.getByText(
-        'The link to your DFX account was removed. Only the transactions of this wallet are shown.',
-        { exact: true },
-      ),
+      page.getByText('The link to your DFX account was removed. Only the transactions of this wallet are shown.', {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
     await expect(page.getByText('Received', { exact: true })).toBeVisible();

@@ -117,7 +117,12 @@ describe('checkedFeatureFlags', () => {
     const config = { serviceNotice: false, passwordWallet: true, walletBusinessHistory: true, debugQuery: false };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, walletBusinessHistory: true, debugQuery: false });
+    expect(flags).toEqual({
+      serviceNotice: false,
+      passwordWallet: true,
+      walletBusinessHistory: true,
+      debugQuery: false,
+    });
     expect(flags).not.toBe(config);
   });
 

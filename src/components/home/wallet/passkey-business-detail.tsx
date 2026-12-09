@@ -265,9 +265,7 @@ function EntryFacts({
             className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
           >
             <dt className="text-dfxGray-800">{fact.label}</dt>
-            <dd className={`break-all text-right font-semibold ${fact.tone ? TONES[fact.tone] : ''}`}>
-              {fact.value}
-            </dd>
+            <dd className={`break-all text-right font-semibold ${fact.tone ? TONES[fact.tone] : ''}`}>{fact.value}</dd>
           </div>
         ))}
       </dl>
