@@ -1,5 +1,6 @@
 import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
+import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { walletEnvForHost } from './passkey-host';
 
@@ -17,10 +18,15 @@ export const DFX_LOGIN_MISMATCH = 'The DFX login request does not match this wal
 export const DFX_SESSION_MISMATCH = 'The DFX session does not belong to this wallet. Nothing was signed.';
 
 export interface PasskeyDfxAccount {
-  // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open.
+  // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open; while an
+  // invitation is due, also over that session, which was opened without it.
   connect: (keys: KeyRing) => Promise<void>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
+  // The page came through an invitation link that the passkey wallet's own sign-in has not carried yet: the wallet
+  // signs in at once, also over an open DFX session of another account (a mail sign-in, a launch), so the DFX
+  // account it opens is recorded as that invitation on the server and not only in this browser.
+  invitationPending: boolean;
 }
 
 export function dfxLoginAddress(keys: KeyRing): string {
@@ -29,14 +35,19 @@ export function dfxLoginAddress(keys: KeyRing): string {
 
 // Buy, sell and KYC stay on the DFX API, so the passkey wallet needs a DFX customer session next to its
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
-export function usePasskeyDfxAccount(): PasskeyDfxAccount {
+// `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
+export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const { login, activeWallet } = useWalletContext();
   const { session } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
+  // set once a sign-in of this wallet carried the invitation; the caller's delivery mark is read again only later
+  const invitationCarried = useRef(false);
+  const invitationDue = (): boolean => invitation && !invitationCarried.current;
 
   async function connect(keys: KeyRing): Promise<void> {
     const address = dfxLoginAddress(keys);
-    if (isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === address) return;
+    const due = invitationDue();
+    if (!due && isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === address) return;
     // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
     // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
     const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
@@ -48,6 +59,7 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
         throw error;
       }
     });
+    if (due) invitationCarried.current = true;
   }
 
   async function disconnect(): Promise<void> {
@@ -55,5 +67,5 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
     await logout();
   }
 
-  return { connect, disconnect };
+  return { connect, disconnect, invitationPending: invitationDue() };
 }

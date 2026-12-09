@@ -33,6 +33,7 @@ import { EditBankAccount } from 'src/components/overlay/edit-bank-overlay';
 import { EditOverlay } from 'src/components/overlay/edit-overlay';
 import { AddBankAccount } from 'src/components/payment/add-bank-account';
 import { addressLabel, PhoneCallTimeLabels } from 'src/config/labels';
+import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
@@ -41,6 +42,7 @@ import { useAnchor } from 'src/hooks/anchor.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { appOrigin } from 'src/util/app-origin';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { blankedAddress, sortAddressesByBlockchain } from 'src/util/utils';
 
@@ -70,6 +72,39 @@ const OverlayHeader: { [key in OverlayType]: string } = {
   [OverlayType.ADD_BANK_ACCOUNT]: 'Add bank account',
   [OverlayType.DELETE_BANK_ACCOUNT]: 'Delete bank account',
 };
+
+// Irreversible account actions. A third-party page can frame the app (README, iframe integration) or embed it as
+// the widget and show this screen, by in-app navigation or a direct load (public/_headers sends no framing header
+// for /settings, see there); it could then lay a decoy over these buttons (clickjacking). Embedded, they are not
+// offered: a link opens the settings in their own tab.
+const FRAME_REFUSED_OVERLAYS = [
+  OverlayType.DELETE_ADDRESS,
+  OverlayType.DELETE_ACCOUNT,
+  OverlayType.DELETE_BANK_ACCOUNT,
+];
+
+export const SETTINGS_FRAMED_BODY =
+  'Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.';
+export const SETTINGS_FRAMED_LINK = 'Open settings in their own tab';
+
+// The link is absolute because the widget runs on the integrator's host.
+function SettingsFrameNote(): JSX.Element {
+  const { translate } = useSettingsContext();
+
+  return (
+    <StyledVerticalStack full gap={2} center>
+      <p className="text-dfxGray-700 text-sm text-center">{translate('screens/settings', SETTINGS_FRAMED_BODY)}</p>
+      <a
+        href={`${appOrigin()}/settings`}
+        target="_blank"
+        rel="noopener"
+        className="text-center font-bold text-dfxBlue-800 underline"
+      >
+        {translate('screens/settings', SETTINGS_FRAMED_LINK)}
+      </a>
+    </StyledVerticalStack>
+  );
+}
 
 function useSavedFlash(): [boolean, () => void] {
   const [visible, setVisible] = useState(false);
@@ -102,6 +137,7 @@ export default function SettingsScreen(): JSX.Element {
   const { navigate } = useNavigation();
   const { rootRef } = useLayoutContext();
   const { bankAccounts, updateAccount, isLoading: isLoadingBankAccounts } = useBankAccountContext();
+  const { isEmbedded } = useAppHandlingContext();
 
   const verificationCallRef = useRef<HTMLHeadingElement>(null);
   useAnchor('call', verificationCallRef, !isUserLoading);
@@ -272,15 +308,19 @@ export default function SettingsScreen(): JSX.Element {
                             setOverlayType(OverlayType.EDIT_BANK_ACCOUNT);
                           },
                         },
-                        {
-                          label: translate('general/actions', 'Delete'),
-                          // onClick: () => updateAccount(account.id, { active: false }),
-                          onClick: () => {
-                            setOverlayData(account);
-                            setOverlayType(OverlayType.DELETE_BANK_ACCOUNT);
-                          },
-                          closeOnClick: true,
-                        },
+                        ...(isEmbedded
+                          ? []
+                          : [
+                              {
+                                label: translate('general/actions', 'Delete'),
+                                // onClick: () => updateAccount(account.id, { active: false }),
+                                onClick: () => {
+                                  setOverlayData(account);
+                                  setOverlayType(OverlayType.DELETE_BANK_ACCOUNT);
+                                },
+                                closeOnClick: true,
+                              },
+                            ]),
                       ].concat(
                         !account.default
                           ? {
@@ -341,7 +381,7 @@ export default function SettingsScreen(): JSX.Element {
                         setOverlayData(address);
                         setOverlayType(OverlayType.DELETE_ADDRESS);
                       },
-                      hidden: isDisabled,
+                      hidden: isDisabled || isEmbedded,
                     },
                   ],
                 };
@@ -408,7 +448,8 @@ export default function SettingsScreen(): JSX.Element {
               {translate('screens/settings', 'Danger Zone')}
               <DfxIcon icon={open ? IconVariant.EXPAND_LESS : IconVariant.EXPAND_MORE} size={IconSize.LG} />
             </button>
-            {open && (
+            {open && isEmbedded && <SettingsFrameNote />}
+            {open && !isEmbedded && (
               <StyledVerticalStack full gap={4}>
                 <p className="text-dfxGray-700 text-sm text-center">
                   {translate(
@@ -444,6 +485,9 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
   const { setWallet } = useWalletContext();
   const { deleteAddress, deleteAccount, renameAddress } = useUserContext();
   const { updateAccount } = useBankAccountContext();
+  const { isEmbedded } = useAppHandlingContext();
+
+  if (isEmbedded && FRAME_REFUSED_OVERLAYS.includes(type)) return <SettingsFrameNote />;
 
   switch (type) {
     case OverlayType.DELETE_ADDRESS:
