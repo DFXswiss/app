@@ -3,6 +3,7 @@ import {
   BaseError,
   Connector,
   getConnection,
+  getConnections,
   getConnectorClient,
   getConnectors,
   readContract,
@@ -166,8 +167,9 @@ export function useWalletConnect(): WalletConnectInterface {
   async function signMessage(msg: string, address: string, _blockchain: Blockchain): Promise<string> {
     try {
       const connector = getWalletConnectConnector();
-      // without a session develop ended the signature as a cancel (code 4001), so the app keeps doing that
-      if (!(await hasSession(connector))) throw new UserRejectedError();
+      // without a session develop ended the signature as a cancel (code 4001), so the app keeps doing that, also when
+      // the session is left without a connection
+      if (!(await isConnected(connector))) throw new UserRejectedError();
 
       return await wagmiSignMessage(config, {
         message: msg,
@@ -215,11 +217,18 @@ export function useWalletConnect(): WalletConnectInterface {
     return new Error(typeof message === 'string' && message ? message : 'An unexpected error occurred.');
   }
 
-  // Whether the WalletConnect provider holds a session. Without one (ended in the wallet, expired, or not restored after
-  // a reload) @wagmi/core 3 fails a request before the wallet is asked, with other errors than develop had.
-  async function hasSession(connector: Connector): Promise<boolean> {
+  // Whether the WalletConnect connection can be used: the provider holds a session and wagmi holds a connection with an
+  // account for the connector. Without a session (ended in the wallet, expired, or not restored after a reload)
+  // @wagmi/core 3 fails a request before the wallet is asked, with other errors than develop had. With a session but
+  // without a connection (the connector disconnected on an empty account list, or was not reconnected after a reload) the
+  // connector has removed its chainChanged listener, so a switch inside a send would wait for it forever.
+  async function isConnected(connector: Connector): Promise<boolean> {
     const provider = (await connector.getProvider()) as WalletConnectProvider;
-    return provider.session !== undefined;
+    if (provider.session === undefined) return false;
+
+    return getConnections(config).some(
+      (connection) => connection.connector.uid === connector.uid && connection.accounts.length > 0,
+    );
   }
 
   // Runs a chain switch of the app so that the WalletConnect connection keeps the session's account, as with the
@@ -307,8 +316,9 @@ export function useWalletConnect(): WalletConnectInterface {
     try {
       if (asset.type === AssetType.COIN) {
         const connector = getWalletConnectConnector();
-        // without a session develop ended a coin send as a cancel (code 4001), so the app keeps doing that
-        if (!(await hasSession(connector))) throw new UserRejectedError();
+        // without a session develop ended a coin send as a cancel (code 4001), so the app keeps doing that, also when
+        // the session is left without a connection (where a send on another chain never settled before)
+        if (!(await isConnected(connector))) throw new UserRejectedError();
         const chainId = Number(toChainId(asset.blockchain));
         const transaction = {
           to: to as Address,
@@ -364,8 +374,9 @@ export function useWalletConnect(): WalletConnectInterface {
         // client for the request's chain: both switch the wallet when it is on another chain
         const connector = getWalletConnectConnector();
         // without a session develop failed a token send with an ordinary error (not a cancel), so the screens show
-        // their retry message; the app keeps that, with a message that says what happened
-        if (!(await hasSession(connector))) {
+        // their retry message; the app keeps that, with a message that says what happened, also when the session is
+        // left without a connection (where the simulation's chain switch would never settle)
+        if (!(await isConnected(connector))) {
           throw new Error('The WalletConnect session has ended. Please connect your wallet again.');
         }
         const chainId = Number(toChainId(asset.blockchain));

@@ -2,6 +2,7 @@
 // switch and transaction calls, including how a failure or a rejection in the wallet reaches the caller.
 
 const mockGetConnection = jest.fn();
+const mockGetConnections = jest.fn();
 const mockGetConnectors = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
@@ -26,6 +27,7 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('@wagmi/core', () => ({
   BaseError: class BaseError extends Error {},
   getConnection: (...args: unknown[]) => mockGetConnection(...args),
+  getConnections: (...args: unknown[]) => mockGetConnections(...args),
   getConnectors: (...args: unknown[]) => mockGetConnectors(...args),
   getConnectorClient: (...args: unknown[]) => mockGetConnectorClient(...args),
   connect: (...args: unknown[]) => mockConnect(...args),
@@ -69,7 +71,7 @@ import { useWalletConnect } from '../wallet-connect.hook';
 
 const ADDRESS = '0x1234567890123456789012345678901234567890';
 let walletProvider: Record<string, unknown>;
-const connector = { id: 'walletConnect', getProvider: () => Promise.resolve(walletProvider) };
+const connector = { id: 'walletConnect', uid: 'walletConnect-uid', getProvider: () => Promise.resolve(walletProvider) };
 
 // A WalletConnect session as @walletconnect/ethereum-provider 2.26.1 and @walletconnect/universal-provider 2.26.1 run
 // it, reduced to the events of a chain switch:
@@ -119,6 +121,10 @@ function walletConnectSession(
   providerEvents.on('accountsChanged', (accounts: string[]) => {
     if (accounts.length === 0) state.connected = false;
   });
+  // wagmi holds the connection of the connector until the connector disconnects
+  mockGetConnections.mockImplementation(() =>
+    state.connected ? [{ connector, accounts: state.accounts, chainId: state.chainId }] : [],
+  );
 
   mockProviderRequest.mockImplementation(
     async ({ method, params }: { method: string; params: { chainId: string }[] }) => {
@@ -226,6 +232,7 @@ beforeEach(() => {
   };
   mockIsMobile = false;
   mockGetConnection.mockReturnValue({ isDisconnected: false, chainId: 1 });
+  mockGetConnections.mockReturnValue([{ connector, accounts: [ADDRESS], chainId: 1 }]);
   mockGetConnectors.mockReturnValue([{ id: 'injected' }, connector]);
   mockConnect.mockResolvedValue({ accounts: [ADDRESS] });
   mockDisconnect.mockResolvedValue(undefined);
@@ -1112,6 +1119,74 @@ describe('without a WalletConnect session', () => {
     mockSimulateContract.mockRejectedValue(
       new UserRejectedRequestError(new Error('Please call connect() before request()')),
     );
+    const { result } = await setup();
+    const token = { type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset;
+
+    const transaction = result.current.createTransaction(amount, token, ADDRESS, TO);
+    await expect(transaction).rejects.toThrow('The WalletConnect session has ended. Please connect your wallet again.');
+    await expect(transaction).rejects.not.toBeInstanceOf(UserRejectedError);
+    expect(mockSimulateContract).not.toHaveBeenCalled();
+  });
+});
+
+// The provider still holds a session, but wagmi holds no connection with an account for the connector: the connector
+// disconnected on an empty account list (sent by the wallet, or after a switch the app did not start) or was not
+// reconnected after a reload. The connector has removed its chainChanged listener then (connectors 8.2.5
+// dist/esm/walletConnect.js lines 223-246), so its switch inside a send waits for an event that never comes, and a
+// signature fails with 'Account not found'. The app ends each path as without a session.
+describe('with a WalletConnect session but without a connection', () => {
+  const amount = new BigNumber(1.5);
+  const TO = '0x000000000000000000000000000000000000dEaD';
+  // the real step never settles then; the mock fails with this instead, so a test without the check ends at once
+  const waitsForever = new Error('the connector waits for a chainChanged event that never comes');
+
+  const states: [string, () => void][] = [
+    [
+      'the wallet sent an empty account list',
+      () => {
+        const { state, signerEvents } = walletConnectSession([`eip155:1:${ADDRESS}`]);
+        signerEvents.emit('accountsChanged', []);
+        expect(state.connected).toBe(false);
+      },
+    ],
+    ['the connection was not restored after a reload', () => mockGetConnections.mockReturnValue([])],
+    [
+      'only another connector is connected',
+      () => mockGetConnections.mockReturnValue([{ connector: { uid: 'injected' }, accounts: [ADDRESS], chainId: 1 }]),
+    ],
+    [
+      'the connection has no account',
+      () => mockGetConnections.mockReturnValue([{ connector, accounts: [], chainId: 1 }]),
+    ],
+  ];
+
+  it.each(states)('ends a signature as a cancel (code 4001) when %s', async (_state, enter) => {
+    enter();
+    mockSignMessage.mockRejectedValue(new Error(`Account "${ADDRESS}" not found for connector "WalletConnect".`));
+    const { result } = await setup();
+
+    const signature = result.current.signMessage('message', ADDRESS, Blockchain.ETHEREUM);
+    await expect(signature).rejects.toBeInstanceOf(UserRejectedError);
+    await expect(signature).rejects.toHaveProperty('code', 4001);
+    expect(mockSignMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(states)('ends a coin send as a cancel (code 4001) instead of waiting when %s', async (_state, enter) => {
+    enter();
+    mockGetConnectorClient.mockRejectedValue(waitsForever);
+    const { result } = await setup();
+    const coin = { type: AssetType.COIN, blockchain: Blockchain.POLYGON } as Asset;
+
+    const transaction = result.current.createTransaction(amount, coin, ADDRESS, TO);
+    await expect(transaction).rejects.toBeInstanceOf(UserRejectedError);
+    await expect(transaction).rejects.toHaveProperty('code', 4001);
+    expect(mockGetConnectorClient).not.toHaveBeenCalled();
+  });
+
+  it.each(states)('fails a token send with an ordinary error instead of waiting when %s', async (_state, enter) => {
+    enter();
+    mockReadContract.mockResolvedValue(6);
+    mockSimulateContract.mockRejectedValue(waitsForever);
     const { result } = await setup();
     const token = { type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset;
 
