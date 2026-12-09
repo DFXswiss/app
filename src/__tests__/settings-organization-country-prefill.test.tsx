@@ -1,3 +1,8 @@
+// SEC-082: the KYC fields of a link (account-type, names, address, organization, phone) are never sent for the
+// signed-in account by themselves. On develop, SettingsContext sent them with POST user/data as soon as account-type
+// was set; they only pre-fill the KYC personal-data form now. The country selection that used to happen here is
+// covered in kyc-prefill.hook.test.tsx. On develop before the fix, these cases fail.
+
 const mockGetCountries = jest.fn();
 const mockSetData = jest.fn();
 const mockUseUserContext = jest.fn();
@@ -9,26 +14,9 @@ const switzerland = {
   id: 1,
   symbol: 'CH',
   name: 'Schweiz',
-  locationAllowed: false,
   kycAllowed: true,
-  nationalityAllowed: false,
-  bankAllowed: false,
-  cardAllowed: false,
-  cryptoAllowed: false,
-  kycOrganizationAllowed: false,
-};
-
-const unitedStates = {
-  id: 2,
-  symbol: 'US',
-  name: 'Vereinigte Staaten',
-  locationAllowed: false,
-  kycAllowed: false,
-  nationalityAllowed: false,
-  bankAllowed: false,
-  cardAllowed: false,
-  cryptoAllowed: false,
   kycOrganizationAllowed: true,
+  nationalityAllowed: true,
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -63,85 +51,80 @@ jest.mock('../contexts/app-handling.context', () => ({
 }));
 
 import { act, render, waitFor } from '@testing-library/react';
-import { SettingsContextProvider } from '../contexts/settings.context';
+import { SettingsContextProvider, useSettingsContext } from '../contexts/settings.context';
 
-function userContext() {
-  return {
-    user: { id: 1, mail: undefined, language: mockLanguage, currency: undefined, kyc: { hash: 'kyc-hash' } },
-    updateLanguage: jest.fn(),
-    updateMail: jest.fn(),
-    updatePhone: jest.fn(),
-    updateCurrency: jest.fn(),
-  };
+let settings: ReturnType<typeof useSettingsContext>;
+
+function Probe(): null {
+  settings = useSettingsContext();
+  return null;
 }
 
-describe('SettingsContextProvider organization country prefill', () => {
+describe('SettingsContextProvider KYC link parameters (SEC-082)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockGetCountries.mockResolvedValue([switzerland, unitedStates]);
+    mockGetCountries.mockResolvedValue([switzerland]);
     mockSetData.mockResolvedValue(undefined);
-    mockUseUserContext.mockReturnValue(userContext());
+    mockUseUserContext.mockReturnValue({
+      user: { id: 1, mail: undefined, language: mockLanguage, currency: undefined, kyc: { hash: 'kyc-hash' } },
+      updateLanguage: jest.fn(),
+      updateMail: jest.fn(),
+      updatePhone: jest.fn(),
+      updateCurrency: jest.fn(),
+    });
   });
 
-  async function submittedKycData(): Promise<{
-    address: { country?: typeof switzerland };
-    organizationAddress?: { country?: typeof switzerland | typeof unitedStates };
-  }> {
+  it.each(['Personal', 'Organization', 'SoleProprietorship'])(
+    'does not send the KYC data of a %s link for a signed-in account at KYC level 0',
+    async (accountType) => {
+      mockUseAppParams.mockReturnValue({
+        mail: 'attacker@example.com',
+        accountType,
+        firstName: 'Eve',
+        lastName: 'Mallory',
+        street: 'Main',
+        houseNumber: '1',
+        zip: '8000',
+        city: 'Zurich',
+        country: 'CH',
+        organizationName: 'Evil AG',
+        organizationCountry: 'CH',
+        phone: '+41790000000',
+        setParams: jest.fn(),
+      });
+
+      render(
+        <SettingsContextProvider>
+          <Probe />
+        </SettingsContextProvider>,
+      );
+
+      // the countries are loaded, which was the last condition the automatic submission waited for
+      await waitFor(() => expect(settings.allowedCountries).toEqual([switzerland]));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(mockSetData).not.toHaveBeenCalled();
+      expect(settings).not.toHaveProperty('processingKycData');
+    },
+  );
+
+  it('offers the countries for the KYC forms sorted by name, each list by its own flag', async () => {
+    const germany = { ...switzerland, id: 2, symbol: 'DE', name: 'Deutschland', kycOrganizationAllowed: false };
+    const usa = { ...switzerland, id: 3, symbol: 'US', name: 'USA', kycAllowed: false, nationalityAllowed: false };
+    mockGetCountries.mockResolvedValue([switzerland, usa, germany]);
+    mockUseAppParams.mockReturnValue({ setParams: jest.fn() });
+
     render(
       <SettingsContextProvider>
-        <div>settings</div>
+        <Probe />
       </SettingsContextProvider>,
     );
 
-    await waitFor(() => expect(mockSetData).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    return mockSetData.mock.calls[0][0];
-  }
-
-  it('takes the residence country from kycAllowed and the organization country from kycOrganizationAllowed', async () => {
-    mockUseAppParams.mockReturnValue({
-      accountType: 'Organization',
-      country: 'Schweiz',
-      organizationName: 'Muster AG',
-      organizationCountry: 'Vereinigte Staaten',
-      setParams: jest.fn(),
-    });
-
-    const data = await submittedKycData();
-
-    expect(data.address.country).toBe(switzerland);
-    expect(data.organizationAddress?.country).toBe(unitedStates);
-  });
-
-  it('leaves both countries empty when each URL country is outside its own list', async () => {
-    mockUseAppParams.mockReturnValue({
-      accountType: 'Organization',
-      country: 'Vereinigte Staaten',
-      organizationName: 'Muster AG',
-      organizationCountry: 'Schweiz',
-      setParams: jest.fn(),
-    });
-
-    const data = await submittedKycData();
-
-    expect(data.address.country).toBeUndefined();
-    expect(data.organizationAddress).toEqual(expect.objectContaining({ country: undefined }));
-  });
-
-  it('does not set organizationAddress when organizationName is missing and keeps a Swiss residence', async () => {
-    mockUseAppParams.mockReturnValue({
-      accountType: 'Organization',
-      country: 'Schweiz',
-      setParams: jest.fn(),
-    });
-
-    const data = await submittedKycData();
-
-    expect(data.address.country).toBe(switzerland);
-    expect(data.organizationAddress).toBeUndefined();
+    await waitFor(() => expect(settings.countries).toEqual([germany, switzerland, usa]));
+    expect(settings.allowedCountries).toEqual([germany, switzerland]);
+    expect(settings.allowedOrganizationCountries).toEqual([switzerland, usa]);
+    expect(settings.nationalityCountries).toEqual([germany, switzerland]);
   });
 });

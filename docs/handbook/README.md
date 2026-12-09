@@ -117,7 +117,7 @@ Ohne `HANDBOOK_USER` / `HANDBOOK_PASSWORD` startet der Container **nicht** (fail
 ## Neue Baseline hinzufügen
 
 1. Baselines der Gate-Specs (`*-chromium-linux.png`) erzeugt der CI-Workflow
-   `visual-update.yml` (Label `visual:update`), nie der eigene Rechner; siehe
+   `visual-update.yml` (nur von Hand gestartet), nie der eigene Rechner; siehe
    „Visual regression tests (Playwright)“ in `CONTRIBUTING.md`. Manuelle Top-Level-Dateien
    unter `e2e/screenshots/` werden weiterhin von Hand committet.
 2. Nächster Handbook-Build (lokal oder CI nach Merge auf `develop`) nimmt die Datei
