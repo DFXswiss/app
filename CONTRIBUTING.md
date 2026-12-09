@@ -109,12 +109,14 @@ binds in this repository; a change of the rule comes into this section through a
 An agent merges a pull request into `develop`, and the release pull request `develop` -> `staging`, itself once every
 condition of this repository is met on the final head of that pull request. `develop` reaches `staging` only through
 that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
-or a local merge into `staging` is not allowed. While no automation opens it, `develop` does not reach `staging`, and
-the agent reports that instead. The conditions are:
+or a local merge into `staging` is not allowed. The conditions are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green;
-- the first and the second review comment (see [A38](#a38)) name exactly that head and report no defect; an agent's
-  merge needs both, also for an author in `one_review_authors`, for whom the guard sets Ready after one;
+- for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
+  and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
+  sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
+  requests into `develop`; A38 does not apply to it (`.github/pr-guard.json` excludes `staging`), and the agent merges
+  it with a merge commit only after the changes it carries passed their tests on Develop;
 - the A38 report is posted where this file requires one;
 - where the A38 guard applies to the target branch, the pull request has left draft through the guard, never by a
   hand that sets it ready;
@@ -189,6 +191,10 @@ sets them), and point 5 as follows:
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
+- `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
+  parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
+  `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
+  test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -232,27 +238,24 @@ changing what a person can see needs the owner's order.
 | Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
-A change goes from its feature branch into `develop`, then through the release pull request `develop` -> `staging`,
-then through the release pull request `staging` -> `main`. A push to each branch builds and deploys only its own
-environment, automatically, with no manual step and no manual approval between the merge and the rollout: `develop`
-deploys Develop, `staging` deploys Staging with the feature configuration of Production, and `main` deploys Production.
-Only the release automation of this repository opens the two release pull requests; no person and no agent opens one
-by hand. An agent merges into `develop` and merges the release pull request into `staging` (see
-[Who merges](#who-merges)); a person merges into `main`.
+Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
+deploys DEV, a push to `staging` deploys STG and a push to `main` deploys PRD. `.github/workflows/auto-release-pr.yaml`
+runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
+`staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
+nobody opens a release pull request by hand. The check `Release source branch` fails a pull request into `staging`
+whose head is not this repository's `develop` and one into `main` whose head is not this repository's `staging`.
+Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
+this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
-Where today's workflows and settings differ from this rule, they stay until a pull request or a setting of their own
-changes them; this section changes no workflow and no branch protection:
-
-- `.github/workflows/auto-release-pr.yaml` opens only the release pull request `Release: develop -> main` after a push
-  to `develop`, and the check `Main only from develop` (`.github/workflows/main-from-develop.yml`) refuses a pull
-  request into `main` whose head is not `develop`. No automation opens `develop` -> `staging` or `staging` -> `main`
-  yet, so `develop` does not reach `staging` under this rule, and a release cannot come from `staging`.
-- `staging` has no branch protection.
-
-Follow-up work, each a pull request or a setting of its own: the release automation for both release pull requests
-and a check that a pull request into `staging` comes from `develop` and one into `main` from `staging` (replacing
-`main-from-develop.yml`); branch protection for `staging` without force pushes; and the technical enforcement of who
-may merge into which branch.
+In this repository each push deploys automatically, with no manual step and no manual approval between the merge and
+the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
+(`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
+non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
+the release into `staging`). A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
+`staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
+`staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
+no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
+`main`.
 
 ## Pull requests
 
@@ -270,10 +273,10 @@ next reviewer then finds the same points again and the work is done twice.
 
 Open feature pull requests against `develop`. `main` receives only the release
 pull request `staging` -> `main` that the release automation opens (see
-[Branches and environments](#branches-and-environments)). Today CI still rejects
-a pull request into `main` unless its head is this repository's `develop` (check
-name `Main only from develop`), a deviation listed there. Only a person merges
-into `main`; an agent never does (see [Who merges](#who-merges)).
+[Branches and environments](#branches-and-environments)). CI rejects a pull
+request into `main` unless its head is this repository's `staging` (check name
+`Release source branch`). Only a person merges into `main`; an agent never does
+(see [Who merges](#who-merges)).
 
 ### Staging
 
@@ -285,9 +288,9 @@ the release pull request `develop` -> `staging` that the release automation
 opened, when the conditions of [Who merges](#who-merges) are met on its head, and
 then tests on Staging. Nobody opens that pull request by hand. Do not merge other
 branches into `staging`, and do not rebase or force-push it: Staging shows the
-state of `develop` that is being tested for Production. `staging` has no branch
-protection yet, so nothing but this rule stops a force push (see
-[Branches and environments](#branches-and-environments)).
+state of `develop` that is being tested for Production. The check
+`Release source branch` fails a pull request into `staging` whose head is not
+this repository's `develop`.
 
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
@@ -303,6 +306,15 @@ The Pages project `dfx-app-stg` and its custom domain must exist before the firs
 | `develop` | [dev-app.dfx.swiss](https://dev-app.dfx.swiss) | `dfx-app-dev` | `.github/workflows/dev.yml` |
 | `staging` | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
 | `main`    | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
+
+Each deploy job runs only on the branch of its row, also when it is started by hand (`workflow_dispatch`), and
+declares a GitHub Actions environment: `development`, `staging` and `production`; the handbook deploy
+(`.github/workflows/handbook-deploy.yaml`, `develop`) uses `handbook`. Administrators keep the deploy secrets in
+these environments, not at repository level, each with a deployment-branch policy limited to its branch. A
+Cloudflare Pages token cannot be limited to one Pages project, so `dfx-app-prd` must live in a Cloudflare account of
+its own: only `production` may hold a token of that account, and `staging` and `development` may hold tokens of the
+other account only. Until the owner steps of the SEC-085 fix (#1761) are done, this split and the move of the secrets
+are still pending.
 
 DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
 host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
@@ -558,10 +570,23 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
 A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
-wallet, the stored parameters and the redirect target — and only then stores
-what it brings itself (`src/util/boot-standalone.ts`). A load that brings only
-`redirect-uri` is not a launch: it replaces the stored redirect target and keeps
-the session.
+wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
+launch as it outlives a logout while `walletInvitation` is on) and the redirect target — and only then stores
+what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
+A load that brings only `redirect-uri` is not a launch: it replaces the stored
+redirect target and keeps the session.
+
+- A link never replaces a session of another account without the user's
+  confirmation. With such a session, the load clears nothing, removes the
+  link's parameters from the URL and asks to keep the current account or to
+  switch; switching clears the stored login and loads the link again (SEC-083).
+- A malformed or expired `session` never clears an existing session. A link of
+  the same account keeps the session it replaced until the API has accepted
+  the link: a failed sign-in or a `session` the API answers with 401 restores
+  it, and that link is never tried again in the page.
+- A visitor without a session is still signed in by a link without a
+  question; binding a link to the party that started the login needs the
+  backend (SEC-083).
 
 - A redirect target never outlives the launch it came with. A target that
   survives into a later launch hands that launch's order to the wrong wallet
@@ -659,7 +684,9 @@ at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
 [`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
-head branch and head commit. The signal follows the open draft DFXswiss/agent#623,
+head branch and head commit. A finished CI run (PR CI, Visual regression) starts
+no guard run (the owner's lean-CI rule of 2026-12-09): the guard's sweep at
+minutes 17 and 47 of each hour picks it up. The signal follows the open draft DFXswiss/agent#623,
 which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
@@ -671,7 +698,8 @@ on the same fork and branch still needs, with the `actions: write` permission it
 has. Protection rules and bounds are in the pinned guard documentation.
 
 This is a **public** repository. GitHub-hosted runners execute the heavy suite
-(Jest, `build:dev`, `widget:dev`, handbook smoke, full-stack E2E, CodeQL).
+(Jest, `build:dev`, `widget:dev`, handbook smoke, and on demand full-stack E2E
+and CodeQL).
 A38 does not replace those GitHub checks. The author report only covers the
 light local jobs in `.github/a38.json` (`npm run lint` and
 `npm run format:md:check`). Do not run Jest, production builds, widget
@@ -906,9 +934,10 @@ commit the loading page as the baseline.
 When your change affects the UI, regenerate the baselines in CI and keep the
 commit in your pull request:
 
-- Add the label `visual:update` to the pull request (its branch must be in
-  this repository), or run
-  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`.
+- Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
+  (the branch must be in this repository). It is a heavy suite and starts only
+  by hand: no label, no ready for review and no comment starts it (owner
+  decision of 2026-12-09).
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
@@ -922,14 +951,11 @@ commit in your pull request:
   and npm packages with a read-only token and no secret; only the commit job
   writes, and no npm package or app code runs there (only
   `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
-  workflow file, only people with write access change). It removes the label
-  when it starts, so adding the label again starts the next update whatever the
-  outcome.
+  workflow file, only people with write access change).
 - GitHub does not run the workflows of the baseline commits by itself: their
   runs wait for a maintainer's approval ("requires action"). Run
   `gh workflow run visual.yml --ref <branch>` to compare the new head.
-- A pull request from a fork cannot use the label. Its author runs the same
-  workflow in the fork
+- The author of a pull request from a fork runs the same workflow in the fork
   (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
   renders in the same image and commits to the fork's branch.
 
@@ -1209,9 +1235,7 @@ in the pull request.
 | ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | Full-stack E2E    | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml) | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop` |
 | Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
-
-In the web: **Actions** → the workflow (**Full-stack E2E** or **Visual
-regression**) → **Run workflow**, choose the inputs, **Run workflow**.
+| CodeQL            | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                 | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`       |
 
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
@@ -1221,7 +1245,9 @@ repository at a pull request (its number), a branch, a tag or a commit SHA
 instead. The run holds the deploy key of the API repository and its image, so
 code from a fork never runs: a pull request of a public repository must come
 from that repository, and a commit SHA must be the tip of one of its branches,
-tags or such pull requests. Only a run without an override for a repository
+tags or such pull requests. For a pull request from a fork, a maintainer pushes
+its reviewed head to a branch of the repository and names that branch as the
+override. Only a run without an override for a repository
 writes the image cache of that repository. For example, a pull request together
 with the heads of `develop`:
 
@@ -1246,7 +1272,9 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   branch at the end of the run. The merged Playwright HTML report, with
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
-  results and the logs of all services.
+  results and the logs of all services except the private API and its
+  database (`api`, `db`). Those two logs and the build output of the API
+  image are never published, neither in an artifact nor in a job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.

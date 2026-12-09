@@ -10,7 +10,7 @@
  * Coverage is deliberately limited to the OUTSIDE view of `<dfx-services>`: custom-element
  * registration, mounting/rendering (presence + non-zero size), reaction to HTML-attribute
  * changes on the light-DOM host, and absence of uncaught exceptions. The widget defines
- * its custom element with `shadow: 'closed'` (see `src/Main.widget.tsx`), so Playwright
+ * its custom element with `shadow: 'closed'` (see `src/index-widget.tsx`), so Playwright
  * cannot reach inside the shadow tree — proven earlier in this file with a synthetic
  * closed-shadow page, and re-confirmed against the real component below. That is a
  * property of the component's design, not a testing shortcut left for later.
@@ -24,7 +24,10 @@
  */
 
 import type { Page } from '@playwright/test';
-import { expect, required, test } from './fixtures';
+import { ethers } from 'ethers';
+import { expect, loginSignature, required, test, trackRow, waitForRow } from './fixtures';
+import { cleanupCreatedData } from './fixtures/factories';
+import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -266,5 +269,59 @@ test.describe('Widget mode — frontend-widget build', () => {
     expect(shadowBox.height).toBeGreaterThan(0);
 
     expect(pageErrors, `uncaught pageerror on closed-shadow widget: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+});
+
+// A partner embeds the widget with address and signature and the invitation of a referrer (`invite` attribute): the
+// widget signs the new account up with the invitation wallet, and the API records the referrer's wallet invitation.
+test.describe('Widget mode — invitation attribute', () => {
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('a widget with invite, address and signature signs the new account up as an invitation', async ({ page }) => {
+    test.setTimeout(90000);
+    await allowWidgetHost(page);
+
+    const { referrer, walletName } = await createInvitationWallet('widget-invite-referrer');
+    const visitor = ethers.Wallet.createRandom();
+    const signature = await loginSignature({
+      address: visitor.address,
+      privateKey: visitor.privateKey,
+      mnemonic: visitor.mnemonic.phrase,
+    });
+
+    await page.goto(widgetUrl(), { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle').catch(() => undefined);
+
+    const signUp = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+    });
+    // a fresh element, so the widget mounts with the attributes a partner page sets in its markup
+    await page.evaluate(
+      ({ address, signature, invite }) => {
+        const widget = document.createElement('dfx-services');
+        widget.setAttribute('address', address);
+        widget.setAttribute('signature', signature);
+        widget.setAttribute('invite', invite);
+        const current = document.querySelector('dfx-services');
+        if (current) current.replaceWith(widget);
+        else document.body.appendChild(widget);
+      },
+      { address: visitor.address, signature, invite: walletName },
+    );
+
+    const response = await signUp;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    expect(response.request().postDataJSON()).toMatchObject({ address: visitor.address, wallet: walletName });
+
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [visitor.address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
   });
 });

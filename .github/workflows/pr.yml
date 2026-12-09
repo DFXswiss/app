@@ -30,7 +30,7 @@ on:
     branches:
       - main
       - develop
-      # Staging is an enforced base, and this workflow is a required check there.
+      # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
       - staging
     types:
       - opened
@@ -98,6 +98,10 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/visual-image.mjs' --test-coverage-include='scripts/checks/passkey-visual-catalog.mjs' --test-coverage-include='scripts/visual/commit-baselines.mjs' --test-coverage-include='scripts/visual/gate.cjs' --test-coverage-include='scripts/visual/external-images.cjs' --test-coverage-include='scripts/visual/keep-matching.cjs' scripts/checks/visual-image.test.mjs scripts/checks/passkey-visual-catalog.test.mjs scripts/visual/commit-baselines.test.mjs scripts/visual/gate.node-test.cjs scripts/visual/external-images.node-test.cjs scripts/visual/keep-matching.node-test.cjs
           node scripts/checks/visual-image.mjs
           node scripts/checks/passkey-visual-catalog.mjs
+
+      # SEC-085: every deploy job that reads a secret runs only on its branch and in its GitHub environment.
+      - name: Check the deploy environments
+        run: node --test scripts/checks/deploy-environments.test.mjs
 
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh

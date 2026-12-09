@@ -2,7 +2,7 @@
   "schema": "pr-guard/v1",
   "a38": {
     "enforce": ["develop"],
-    "exclude": ["main"],
+    "exclude": ["staging", "main"],
     "default": "enforce"
   },
   "one_review_authors": ["davidleomay", "TaprootFreak", "TaprootFreakAI", "Danswar", "davidleomayAI", "Daniel-DFX"],
@@ -14,10 +14,9 @@
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
-      ".github/workflows/codeql.yml",
       ".github/workflows/ci-on-ready.yaml",
       ".github/workflows/handbook-check.yaml",
-      ".github/workflows/main-from-develop.yml"
+      ".github/workflows/release-source-branch.yml"
     ]
   },
   "lifecycle": {
