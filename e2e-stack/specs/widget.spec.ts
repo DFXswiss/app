@@ -10,7 +10,7 @@
  * Coverage is deliberately limited to the OUTSIDE view of `<dfx-services>`: custom-element
  * registration, mounting/rendering (presence + non-zero size), reaction to HTML-attribute
  * changes on the light-DOM host, and absence of uncaught exceptions. The widget defines
- * its custom element with `shadow: 'closed'` (see `src/Main.widget.tsx`), so Playwright
+ * its custom element with `shadow: 'closed'` (see `src/index-widget.tsx`), so Playwright
  * cannot reach inside the shadow tree — proven earlier in this file with a synthetic
  * closed-shadow page, and re-confirmed against the real component below. That is a
  * property of the component's design, not a testing shortcut left for later.
