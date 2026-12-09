@@ -159,6 +159,8 @@ export interface PasskeyDeskProps {
   receiveError?: ReceiveFamily;
   send?: SendPayment;
   scrollRef?: RefObject<HTMLDivElement | null>;
+  // The page came through an invitation link: the wallet signs in to DFX as soon as it is open.
+  invitation?: boolean;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -210,6 +212,7 @@ export default function PasskeyDesk({
   assets,
   history,
   scrollRef,
+  invitation,
   receiveError,
   send: handbookSend,
 }: PasskeyDeskProps): JSX.Element {
@@ -220,7 +223,7 @@ export default function PasskeyDesk({
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
   const walletApi = useWalletApi(open?.token);
-  const dfxAccount = usePasskeyDfxAccount();
+  const dfxAccount = usePasskeyDfxAccount(invitation);
   const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
@@ -253,6 +256,8 @@ export default function PasskeyDesk({
   const currentPage = useRef(page);
   // Alias sign-in already started for this old bank URL and passkey. A choice click is not recorded.
   const aliasAttempt = useRef<string | undefined>(undefined);
+  // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
+  const invitationAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;
@@ -432,6 +437,8 @@ export default function PasskeyDesk({
     try {
       await run(async (_client, session, isCurrent) => {
         if (!canUseKeys(session)) return;
+        // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
+        invitationAttempt.current = session.token;
         await dfxAccount.connect(session.keys);
         if (!isCurrent()) return;
         if (getDeskSend()?.operation) {
@@ -491,6 +498,26 @@ export default function PasskeyDesk({
     if (aliasAttempt.current === `${alias}:${getOpenPasskey()?.token}`) return;
     startDfx(alias, 'replace');
   }, [page, token, busy]);
+
+  // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
+  // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
+  // later. A failure shows as a toast, since the wallet home has no note; the next buy or sell, or a passkey
+  // opened later, signs in again with the same invitation. The attempt counts only once its run has started: while
+  // another run is busy, the effect tries again after it while the invitation is still due, unless that run was a DFX
+  // sign-in of the same passkey. The run signs in the passkey open when it starts, as the bank sign-in does.
+  useEffect(() => {
+    if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
+    void run(async (_client, session) => {
+      invitationAttempt.current = session.token;
+      if (!canUseKeys(session)) return;
+      try {
+        await dfxAccount.connect(session.keys);
+      } catch (caught) {
+        // A passkey closed or replaced meanwhile has nothing left to tell about its sign-in.
+        if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
+      }
+    });
+  }, [dfxAccount.invitationPending, token, keys, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same
