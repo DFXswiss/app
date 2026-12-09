@@ -1,8 +1,9 @@
-import { expect, test, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 
 // The wallet selection on /login/wallet (page id 'wallets'). Bootstrap calls are mocked so the signed-out
-// selection renders without a live API; the wallet tile images other than the DFX Wallet come from their
-// copies in e2e/fixtures/external. The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
+// selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
+// DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
+// The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
 // ?feature=Passkey. A green run does not prove the PRD rule (tile only with ?feature=Passkey); the Jest
 // suite feature-tree.test.tsx covers that, and e2e-stack/specs/auth.spec.ts runs on a non-test host.
 
@@ -52,6 +53,30 @@ async function stubPasskeyPlatform(page: Page): Promise<void> {
   });
 }
 
+async function expectLocalWalletLogos(page: Page, fileNames: string[]): Promise<void> {
+  const localWalletIcons = page.locator('.dfx-wallet-auth-choices img[src^="/images/wallets/"]');
+  await expect(localWalletIcons).toHaveCount(fileNames.length);
+  const icons = await localWalletIcons.evaluateAll(async (images) => {
+    await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
+    return images.map((image) => ({
+      src: image.getAttribute('src'),
+      width: (image as HTMLImageElement).naturalWidth,
+      height: (image as HTMLImageElement).naturalHeight,
+    }));
+  });
+  expect(icons.map(({ src }) => src)).toEqual(fileNames.map((fileName) => `/images/wallets/${fileName}`));
+  for (const icon of icons) {
+    expect(icon.width, `${icon.src} must decode with a non-zero width`).toBeGreaterThan(0);
+    expect(icon.height, `${icon.src} must decode with a non-zero height`).toBeGreaterThan(0);
+  }
+}
+
+async function expectChoices(page: Page, names: string[]): Promise<void> {
+  for (const name of names) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+}
+
 test.describe('Login wallet selection', () => {
   test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1040 });
@@ -65,29 +90,104 @@ test.describe('Login wallet selection', () => {
     await expect(options.filter({ hasText: 'Alby' })).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
 
-    const officialWalletIcons = page.locator(
-      '.dfx-wallet-auth-choices img[src^="https://dfx.swiss/images/app/"][src$="_en.jpg"]',
-    );
-    await expect(officialWalletIcons).toHaveCount(6);
-    const iconDimensions = await officialWalletIcons.evaluateAll(async (images) => {
-      await Promise.all(images.map((image) => (image as HTMLImageElement).decode()));
-      return images.map((image) => ({
-        src: (image as HTMLImageElement).src,
-        width: (image as HTMLImageElement).naturalWidth,
-        height: (image as HTMLImageElement).naturalHeight,
-      }));
-    });
-    expect(iconDimensions).toHaveLength(6);
-    for (const icon of iconDimensions) {
-      expect(icon.width, `${icon.src} must decode with a non-zero width`).toBeGreaterThan(0);
-      expect(icon.height, `${icon.src} must decode with a non-zero height`).toBeGreaterThan(0);
+    await expectLocalWalletLogos(page, [
+      'metamask.svg',
+      'rabby.svg',
+      'phantom.svg',
+      'trust-wallet.svg',
+      'tronlink.png',
+      'walletconnect.svg',
+    ]);
+    await expect(options.nth(0).locator('img')).toHaveCount(0);
+    await expect(options.nth(0).locator('.dfx-wallet-auth-choice-fallback-icon svg')).toBeVisible();
+    const metamaskOrRabby = page.getByRole('button', { name: 'MetaMask or Rabby', exact: true }).locator('img');
+    await expect(metamaskOrRabby).toHaveCount(2);
+    await expect(metamaskOrRabby.nth(0)).toHaveAttribute('src', '/images/wallets/metamask.svg');
+    await expect(metamaskOrRabby.nth(1)).toHaveAttribute('src', '/images/wallets/rabby.svg');
+    await expect(page.locator('.dfx-wallet-auth-choices img[src*="dfx.swiss/images/app/"]')).toHaveCount(0);
+
+    await imagesLoaded(page);
+    await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the wallet logos at phone width', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto('/login/wallet?lang=en');
+
+    await expectLocalWalletLogos(page, [
+      'metamask.svg',
+      'rabby.svg',
+      'phantom.svg',
+      'trust-wallet.svg',
+      'tronlink.png',
+      'walletconnect.svg',
+    ]);
+
+    const combinedLogo = page
+      .getByRole('button', { name: 'MetaMask or Rabby', exact: true })
+      .locator('.dfx-wallet-auth-choice-combined-logo');
+    const combinedLogoBox = await combinedLogo.boundingBox();
+    if (!combinedLogoBox) throw new Error('MetaMask or Rabby combined logo is not rendered');
+    expect(Math.round(combinedLogoBox.width)).toBe(32);
+    expect(Math.round(combinedLogoBox.height)).toBe(32);
+
+    const combinedImages = combinedLogo.locator('img');
+    await expect(combinedImages).toHaveCount(2);
+    for (let index = 0; index < 2; index += 1) {
+      const imageBox = await combinedImages.nth(index).boundingBox();
+      if (!imageBox) throw new Error(`MetaMask or Rabby logo ${index + 1} is not rendered`);
+      expect(Math.round(imageBox.width)).toBe(20);
+      expect(Math.round(imageBox.height)).toBe(20);
     }
 
-    // The header logo loads on its own; a shot before it loaded would commit a page without it.
-    const logo = page.getByRole('link', { name: 'DFX' }).getByRole('img', { name: 'DFX' });
-    await expect(logo).toBeVisible();
-    await logo.evaluate((element) => (element instanceof HTMLImageElement ? element.decode() : undefined));
-    await expect(page).toHaveScreenshot('login-wallets-dfx-wallet.png', { fullPage: true, animations: 'disabled' });
+    await expect(page).toHaveScreenshot('login-wallets-phone.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the hardware wallet choices with their local logos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/login/wallet?lang=en');
+
+    await page.getByRole('button', { name: 'Hardware wallet', exact: true }).click();
+
+    await expectChoices(page, ['BitBox', 'Ledger', 'Trezor']);
+    await expectLocalWalletLogos(page, ['bitbox.svg', 'ledger.svg', 'trezor.svg']);
+    await expect(page).toHaveScreenshot('login-wallets-hardware.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the Monero wallet choices with their local logos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/?lang=en');
+
+    await page.locator('[data-dfx-tile="buy"]').click();
+    const monero = page.locator('[data-dfx-tile="monero"]');
+    await expect(monero).toBeVisible();
+    await monero.click();
+
+    await expect(page.locator('.dfx-wallet-auth-choices')).toBeVisible();
+    await expectChoices(page, ['Cake Wallet', 'Monero Wallet', 'Command line wallet']);
+    await expectLocalWalletLogos(page, ['cake.svg', 'monero.png']);
+    await expect(page).toHaveScreenshot('login-wallets-monero.png', { fullPage: true, animations: 'disabled' });
+  });
+
+  test('shows the TRON wallet choices with their local logos', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/?lang=en');
+
+    await page.locator('[data-dfx-tile="buy"]').click();
+    const tron = page.locator('[data-dfx-tile="tron"]');
+    await expect(tron).toBeVisible();
+    await tron.click();
+    await expect(page.locator('[data-dfx-tile="usdt"]')).toBeVisible();
+    await tron.click();
+
+    await expect(page.locator('.dfx-wallet-auth-choices')).toBeVisible();
+    await expectChoices(page, ['Trust Wallet', 'TronLink', 'Command line wallet']);
+    await expectLocalWalletLogos(page, ['trust-wallet.svg', 'tronlink.png']);
+    await expect(page).toHaveScreenshot('login-wallets-tron.png', { fullPage: true, animations: 'disabled' });
   });
 
   test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {

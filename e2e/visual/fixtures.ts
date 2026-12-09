@@ -7,10 +7,22 @@
 // where (see describeDifferences). Gate specs import `test` and `expect` from here instead of
 // '@playwright/test'.
 import fs from 'node:fs';
-import { test as base, type BrowserContext, type TestInfo } from '@playwright/test';
+import { expect, test as base, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { answerExternalImages, assertCopies } from '../../scripts/visual/external-images.cjs';
 
 export * from '@playwright/test';
+
+/**
+ * Waits until every picture of the page is loaded and decoded. The pictures of other hosts (the header logo, the
+ * wallet tiles) are answered from their copies after the first paint, so a screenshot can be taken, and found
+ * stable, before one of them arrives; a gate spec calls this before such a screenshot.
+ */
+export async function imagesLoaded(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => Array.from(document.images).every((image) => image.complete))).toBe(true);
+  await page.evaluate(() =>
+    Promise.all(Array.from(document.images).map((image) => image.decode().catch(() => undefined))),
+  );
+}
 
 // The iframe webpack-dev-server (react-scripts start) opens for an uncaught error or unhandled rejection.
 const ERROR_OVERLAY = '#webpack-dev-server-client-overlay';

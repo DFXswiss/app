@@ -1020,10 +1020,290 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     await createWallet();
     expect(mockRegisterAllowsPassword).toHaveBeenCalledWith(true);
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+    // The account was just created without a seed: no read of wallet-api, so no failed read can offer a retry that
+    // registers a second passkey.
+    expect(mockSeedState).not.toHaveBeenCalled();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['set', 'unlock after already set'])(
+    'signs in on Try again after a seed mismatch of a new account in the %s step, and never registers again',
+    async (path) => {
+      mockLogin.mockRejectedValueOnce({ code: 'PasskeyCredentialNotFound' });
+      mockRegister.mockResolvedValue(locked());
+      await renderReady();
+      await click('Log in');
+      await createWallet();
+      expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+      if (path === 'set') {
+        mockCreatePasswordWallet.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+        type('Password', GOOD);
+        type('Confirm password', GOOD);
+        await click('Set password');
+      } else {
+        mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
+        type('Password', GOOD);
+        type('Confirm password', GOOD);
+        await click('Set password');
+        mockUnlockWithPassword.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+        type('Password', GOOD);
+        await click('Unlock');
+      }
+      expect(screen.getByText(SEED_MISMATCH)).toBeInTheDocument();
+
+      mockLogin.mockResolvedValueOnce(session());
+      await click('Try again');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['answer', 'failure'])(
+    'drops the password step when another session opened before its %s came in',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      const other = unlocked();
+      act(() => setOpenPasskey(other));
+      const late = unlocked();
+      await act(async () =>
+        outcome === 'answer'
+          ? settle(late)
+          : refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+      );
+      expect(getOpenPasskey()).toBe(other);
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      // "Use another passkey" brings the start screen, not the old account's password step.
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['answer', 'failure'])(
+    'drops the password step when another session opened and closed again before its %s came in',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      // Another session opens and its user takes "Use another passkey" before the answer is in (A, B, A).
+      act(() => setOpenPasskey(unlocked()));
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+
+      const late = unlocked();
+      await act(async () =>
+        outcome === 'answer'
+          ? settle(late)
+          : refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+      );
+      // The late answer opens nothing and leaves nothing behind.
+      expect(getOpenPasskey()).toBeUndefined();
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['answer', 'failure'])(
+    'leaves a session that opened just before the %s alone, before any render',
+    async (outcome) => {
+      await loginLocked({ id: 'seed' });
+      let settle: (value: OpenPasskey) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mockUnlockWithPassword.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve, reject) => {
+          settle = resolve;
+          refuse = reject;
+        }),
+      );
+      type('Password', GOOD);
+      await click('Unlock');
+      const other = unlocked();
+      const late = unlocked();
+      // The other session is in the store before React renders and before the answer's callback runs.
+      await act(async () => {
+        setOpenPasskey(other);
+        if (outcome === 'answer') settle(late);
+        else refuse({ code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' });
+      });
+      expect(getOpenPasskey()).toBe(other);
+      if (outcome === 'answer') {
+        expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+        expect(late.password?.lock).toHaveBeenCalledTimes(1);
+      }
+      act(() => setOpenPasskey(undefined));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ignores a device unlock that answers after another session opened just before it', async () => {
+    let answer: (value: OpenPasskey | undefined) => void = () => undefined;
+    mockUnlockFromDevice.mockReturnValueOnce(
+      new Promise<OpenPasskey | undefined>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await loginLocked({ id: 'seed' });
+    const other = unlocked();
+    const late = unlocked();
+    await act(async () => {
+      setOpenPasskey(other);
+      answer(late);
+    });
+    expect(getOpenPasskey()).toBe(other);
+    expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
+    expect(late.password?.lock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['still open', 'closed again'])(
+    'shows no failure of the seed read, the device unlock or the login when another session opened meanwhile (%s)',
+    async (other) => {
+      const failures: [string, () => void][] = [];
+      // The seed read fails with a rate limit.
+      let failSeed: (error: unknown) => void = () => undefined;
+      mockLogin.mockResolvedValue(locked());
+      mockSeedState.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failSeed = reject;
+        }),
+      );
+      failures.push(['seed read', () => failSeed({ statusCode: 429, code: 'WalletSeedRateLimited' })]);
+      await renderReady();
+
+      const check = async (fail: () => void) => {
+        const session = unlocked();
+        act(() => setOpenPasskey(session));
+        if (other === 'closed again') act(() => setOpenPasskey(undefined));
+        await act(async () => fail());
+        if (other === 'still open') {
+          expect(getOpenPasskey()).toBe(session);
+          act(() => setOpenPasskey(undefined));
+        }
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      };
+
+      await click('Log in');
+      await check(failures[0][1]);
+
+      // The device unlock fails with a seed mismatch.
+      let failDevice: (error: unknown) => void = () => undefined;
+      mockSeedState.mockResolvedValueOnce({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      mockUnlockFromDevice.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failDevice = reject;
+        }),
+      );
+      await click('Log in');
+      await check(() => failDevice(new Error(SEED_MISMATCH)));
+
+      // The login itself fails.
+      let failLogin: (error: unknown) => void = () => undefined;
+      mockLogin.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failLogin = reject;
+        }),
+      );
+      await click('Log in');
+      await check(() => failLogin(new Error('offline')));
+    },
+  );
+
+  it.each(['keys', 'password account'])(
+    'drops a login that succeeds with %s after another session opened and closed again during its prompt',
+    async (answer) => {
+      let finish: (value: OpenPasskey) => void = () => undefined;
+      mockLogin.mockReturnValueOnce(
+        new Promise<OpenPasskey>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+      await renderReady();
+      await click('Log in');
+      act(() => setOpenPasskey(unlocked()));
+      act(() => setOpenPasskey(undefined));
+      const ring = keys();
+      await act(async () => finish(answer === 'keys' ? session(ring) : locked()));
+      // Like its failure: nothing opens, nothing shows, the keys are wiped.
+      expect(getOpenPasskey()).toBeUndefined();
+      if (answer === 'keys') expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(mockSeedState).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    },
+  );
+
+  it('ignores a seed read that answers after another session opened and closed again', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mockLogin.mockResolvedValue(locked());
+    mockSeedState.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await renderReady();
+    await click('Log in');
+    act(() => setOpenPasskey(unlocked()));
+    act(() => setOpenPasskey(undefined));
+    await act(async () => answer({ seedProtection: 'password', walletSeed: { id: 'seed' } }));
+    expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+  });
+
+  it('keeps the old messages for a rate limit and a refused registration while the switch is off', async () => {
+    FeatureFlags.passwordWallet = false;
+    mockLogin.mockRejectedValueOnce({ statusCode: 429, code: 'ChallengeRateLimited' });
+    await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+    await click('Try again');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+  });
+
+  it('names only WalletFeatureDisabled on a registration as a passkey that cannot hold a wallet', async () => {
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockRejectedValue({ statusCode: 404, code: 'NotFound' });
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
   });
 
   it.each(['wallet-seed-exists', 'WalletSeedExists'])(
-    'switches to the unlock step when another device stored the seed meanwhile (%s)',
+    'switches to the unlock step when the seed is stored already (%s)',
     async (code) => {
       await loginLocked(null);
       mockCreatePasswordWallet.mockRejectedValueOnce({ code });
@@ -1153,7 +1433,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     },
   );
 
-  it('keeps the choice of the checkbox and says why when another device set the password meanwhile', async () => {
+  it('keeps the choice of the checkbox and says why when the seed is stored already', async () => {
     await loginLocked(null);
     fireEvent.click(screen.getByLabelText(REMEMBER));
     mockCreatePasswordWallet.mockRejectedValueOnce({ code: 'wallet-seed-exists' });
@@ -1162,7 +1442,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     await click('Set password');
     expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
     expect(
-      screen.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+      screen.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(REMEMBER)).not.toBeChecked();
 
