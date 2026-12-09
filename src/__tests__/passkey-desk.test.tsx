@@ -161,6 +161,15 @@ import { FeatureFlags } from '../config/feature-flags';
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
+// The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
+const walletExitDefault = FeatureFlags.walletExit;
+beforeEach(() => {
+  FeatureFlags.walletExit = true;
+});
+afterAll(() => {
+  FeatureFlags.walletExit = walletExitDefault;
+});
+
 // The desk reads its page from the router; the mocked navigation hook drives a real memory router.
 let routerNavigate: NavigateFunction;
 let routerLocation: Location;

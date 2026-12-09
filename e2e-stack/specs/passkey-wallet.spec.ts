@@ -387,22 +387,26 @@ test.describe('Passkey wallet with wallet-api', () => {
     // A watch-only wallet with this descriptor sees a payment to the DFX wallet and holds no key to spend it.
     const watchName = `e2e-watch-${Date.now()}`;
     await bitcoinRpc('createwallet', [watchName, true, true, '', false, true]);
-    const imported = await bitcoinRpc<{ success: boolean }[]>(
-      'importdescriptors',
-      [[{ desc: multipath, timestamp: 'now', active: false, range: [0, 20] }]],
-      watchName,
-    );
-    expect(imported.every((result) => result.success)).toBe(true);
-    await payTo(firstAddress, 25_000);
-    await mineBlocks(1);
-    await expect
-      .poll(async () => (await bitcoinRpc<{ mine: { trusted: number } }>('getbalances', [], watchName)).mine.trusted, {
-        timeout: 60_000,
-      })
-      .toBe(0.00025);
-    const watchInfo = await bitcoinRpc<{ private_keys_enabled: boolean }>('getwalletinfo', [], watchName);
-    expect(watchInfo.private_keys_enabled).toBe(false);
-    await bitcoinRpc('unloadwallet', [watchName]);
+    try {
+      const imported = await bitcoinRpc<{ success: boolean }[]>(
+        'importdescriptors',
+        [[{ desc: multipath, timestamp: 'now', active: false, range: [0, 20] }]],
+        watchName,
+      );
+      expect(imported.every((result) => result.success)).toBe(true);
+      await payTo(firstAddress, 25_000);
+      await mineBlocks(1);
+      await expect
+        .poll(
+          async () => (await bitcoinRpc<{ mine: { trusted: number } }>('getbalances', [], watchName)).mine.trusted,
+          { timeout: 60_000 },
+        )
+        .toBe(0.00025);
+      const watchInfo = await bitcoinRpc<{ private_keys_enabled: boolean }>('getwalletinfo', [], watchName);
+      expect(watchInfo.private_keys_enabled).toBe(false);
+    } finally {
+      await bitcoinRpc('unloadwallet', [watchName]);
+    }
   });
 
   test('a blocked passkey ends the wallet session and opens the wallet no more', async ({ page }) => {

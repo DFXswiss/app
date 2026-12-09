@@ -30,6 +30,7 @@ jest.mock('src/hooks/guarded-api.hook', () => ({
   useGuardedApi: () => ({ call: mockCall }),
 }));
 
+import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import * as debugQueryHook from 'src/hooks/debug-query.hook';
 import SupportDebugScreen, { cellText, errorText, EXAMPLE_QUERY } from 'src/screens/support-debug.screen';
@@ -83,19 +84,25 @@ describe('useDebugQuery', () => {
   });
 });
 
+// What useApi of @dfx.swiss/react throws for an error answer: new ApiException(body.statusCode, body.message, ...). A 400
+// of the API's validation carries a list in body.message, which the package hands to Error as it is.
+function apiException(statusCode: number, message: string | string[]): ApiException {
+  return new ApiException(statusCode, message as string);
+}
+
 describe('errorText', () => {
-  it('joins the lines of a refused query', () => {
-    expect(errorText({ message: ['limit must not be less than 1', 'table must be a string'] })).toBe(
-      'limit must not be less than 1\ntable must be a string',
+  it('shows the checks of a refused query as the package hands them on, joined by commas', () => {
+    expect(errorText(apiException(400, ['limit must not be less than 1', 'table must be a string']))).toBe(
+      'limit must not be less than 1,table must be a string',
     );
   });
 
   it('returns the message of the API', () => {
-    expect(errorText({ message: 'Endpoint disabled' })).toBe('Endpoint disabled');
+    expect(errorText(apiException(403, 'Endpoint disabled'))).toBe('Endpoint disabled');
   });
 
   it.each([
-    ['an empty message', { message: '' }],
+    ['an empty message', apiException(500, '')],
     ['a message that is no text', { message: 403 }],
     ['an error without a message', {}],
     ['no error object', undefined],
@@ -204,20 +211,36 @@ describe('SupportDebugScreen', () => {
     render(<SupportDebugScreen />);
 
     fireEvent.click(runButton());
-    await act(async () => answer.reject({ statusCode: 400, message: ['limit must not be less than 1'] }));
+    await act(async () =>
+      answer.reject(apiException(400, ['limit must not be less than 1', 'table must be a string'])),
+    );
 
-    expect(screen.getByRole('alert')).toHaveTextContent('limit must not be less than 1');
+    expect(screen.getByRole('alert')).toHaveTextContent('limit must not be less than 1,table must be a string');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(runButton()).toHaveAttribute('data-loading', 'false');
   });
 
   it('shows "Endpoint disabled" when the API has switched the endpoint off', async () => {
-    mockRunQuery.mockRejectedValue({ statusCode: 403, message: 'Endpoint disabled' });
+    mockRunQuery.mockRejectedValue(apiException(403, 'Endpoint disabled'));
     render(<SupportDebugScreen />);
 
     await act(async () => fireEvent.click(runButton()));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Endpoint disabled');
+  });
+
+  it('shows a column name the API returns twice in both header cells without a key warning', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockRunQuery.mockResolvedValueOnce({ keys: ['id', 'id'], rows: [[1, 1]] });
+    render(<SupportDebugScreen />);
+
+    await act(async () => fireEvent.click(runButton()));
+
+    const table = screen.getByRole('table', { name: 'Result' });
+    expect(Array.from(table.querySelectorAll('th')).map((th) => th.textContent)).toEqual(['id', 'id']);
+    expect(Array.from(table.querySelectorAll('td')).map((td) => td.textContent)).toEqual(['1', '1']);
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it('clears the old result and error when the next query runs', async () => {
