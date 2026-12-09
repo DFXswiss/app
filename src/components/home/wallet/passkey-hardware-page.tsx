@@ -129,6 +129,10 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
     const started = generation.current;
     // True once the page or the session was left: such a connect writes nothing, closes its device and frees the page.
     const stale = () => generation.current !== started;
+    const abandon = async (opened: DeviceSigner): Promise<void> => {
+      await closeDeviceTransport(opened);
+      setConnect({ step: 'idle' });
+    };
     setConnect({ step: 'connecting', device });
     setVerify({ step: 'idle' });
     // A device this tab still holds is closed first, so it can be opened again.
@@ -147,14 +151,12 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
           if (!stale()) setConnect({ step: 'connecting', device, pairingCode });
         },
       });
-      if (stale()) {
-        await closeDeviceTransport(signer);
-        setConnect({ step: 'idle' });
-        return;
-      }
+      // Checked after every wait: a connect the page or the session left asks and writes nothing more.
+      if (stale()) return await abandon(signer);
       // Checked before any wallet-api call: only a public account key is ever sent.
       const extendedKey = accountKey(signer.account()?.bitcoinAccount());
       const { items } = await api.getWallets();
+      if (stale()) return await abandon(signer);
       const wallet =
         registeredAccount(items, extendedKey.slice(extendedKey.indexOf(']') + 1)) ??
         (await api.createXpubWallet({
@@ -162,11 +164,7 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
           extendedKey,
           scriptType: 'wpkh',
         }));
-      if (stale()) {
-        await closeDeviceTransport(signer);
-        setConnect({ step: 'idle' });
-        return;
-      }
+      if (stale()) return await abandon(signer);
       // The same account on another device (one seed on two devices): only the device connected last stays open.
       // It is stored before the earlier one is closed, so leaving the page during that close still closes it.
       const previous = connected.current.get(wallet.id);

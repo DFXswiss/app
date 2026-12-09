@@ -528,6 +528,23 @@ describe('PasskeyHardwarePage', () => {
     expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
   });
 
+  it('registers nothing when the page is left while the connect reads the accounts', async () => {
+    const device = opened;
+    const reading = deferred<{ items: HardwareWalletEntry[] }>();
+    setOpenPasskey(session());
+    const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+    getWallets.mockReturnValueOnce(reading.promise);
+    await connectLedger();
+    expect(getWallets).toHaveBeenCalledTimes(2);
+
+    unmount();
+    await act(async () => reading.resolve({ items: [] }));
+
+    expect(createXpubWallet).not.toHaveBeenCalled();
+    expect(mockCloseDevice.mock.calls).toEqual([[device]]);
+  });
+
   it('keeps the connected device when the same session only changes its receive index', async () => {
     getWallets.mockResolvedValue({ items: [wallet()] });
     const open = session();
