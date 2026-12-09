@@ -639,6 +639,43 @@ describe('PasskeyHardwarePage', () => {
     expect(mockCloseDevice).toHaveBeenCalledWith(opened);
   });
 
+  it.each([
+    [
+      'opens its device',
+      (old: ReturnType<typeof deferred<typeof opened>>, device: typeof opened) => old.resolve(device),
+    ],
+    ['fails', (old: ReturnType<typeof deferred<typeof opened>>) => old.reject(new DeviceTransportError('busy', 'x'))],
+  ])(
+    'keeps the status of a connect in the new session when a connect of the session before %s',
+    async (_name, settle) => {
+      const oldDevice = signer();
+      const old = deferred<typeof opened>();
+      const current = deferred<typeof opened>();
+      mockOpenDevice.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+      setOpenPasskey(session());
+      render(<PasskeyHardwarePage platform={CHROME} />);
+      await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+      const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+      fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+
+      await act(async () => setOpenPasskey(session('mainnet', 'other')));
+      // The new session starts clean, and a connect started there shows its own status.
+      const trezor = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
+      fireEvent.click(within(trezor).getByRole('button', { name: 'Connect with USB' }));
+      expect(within(trezor).getByRole('status')).toBeInTheDocument();
+
+      await act(async () => settle(old, oldDevice));
+
+      expect(within(trezor).getByRole('status')).toHaveTextContent(
+        'Unlock your device, open the Bitcoin app and confirm on the device.',
+      );
+      expect(within(trezor).getByRole('button', { name: 'Connect with USB' })).toBeDisabled();
+      expect(within(ledger).queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => current.resolve(opened));
+      expect(within(trezor).queryByRole('status')).not.toBeInTheDocument();
+    },
+  );
+
   it('registers the account again on another test network than the one it is registered on', async () => {
     getWallets.mockResolvedValue({ items: [wallet({ blockchains: ['BitcoinRegtest'] })] });
     setOpenPasskey(session('testnet4'));

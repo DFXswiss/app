@@ -136,12 +136,10 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
   ): Promise<void> {
     const { device, transport } = entry;
     const started = generation.current;
-    // True once the page or the session was left: such a connect writes nothing, closes its device and frees the page.
+    // True once the page or the session was left: such a connect only closes its device. It writes nothing and shows
+    // nothing, also not its end: the new session started clean, and a connect started there keeps its own status.
     const stale = () => generation.current !== started;
-    const abandon = async (opened: DeviceSigner): Promise<void> => {
-      await closeDeviceTransport(opened);
-      setConnect({ step: 'idle' });
-    };
+    const abandon = (opened: DeviceSigner): Promise<void> => closeDeviceTransport(opened);
     setConnect({ step: 'connecting', device });
     setVerify({ step: 'idle' });
     // A device this tab still holds is closed first, so it can be opened again.
@@ -182,7 +180,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       await load(api, session);
     } catch (error) {
       if (signer) await closeDeviceTransport(signer);
-      setConnect(stale() ? { step: 'idle' } : { step: 'error', device, message: errorMessage(error) });
+      if (!stale()) setConnect({ step: 'error', device, message: errorMessage(error) });
     }
   }
 
