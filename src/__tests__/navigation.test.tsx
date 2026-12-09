@@ -1,0 +1,622 @@
+let mockWebComponent = false;
+const mockParams: { headless?: string } = {};
+let mockIsEmbedded = true;
+let mockHasCustody = false;
+let mockIsLoggedIn = false;
+let mockSession: { role?: string } | undefined;
+let mockToken: string | undefined;
+const mockLogout = jest.fn();
+const mockNavigate = jest.fn();
+const mockCloseServices = jest.fn();
+const mockTradeHref = jest.fn((path: string) => `${path}?dfx-trade-reset=1`);
+const mockTradeClick = jest.fn();
+
+jest.mock('src/util/web-component-mode', () => ({
+  isWebComponent: () => mockWebComponent,
+}));
+
+jest.mock('@dfx.swiss/react', () => ({
+  UserRole: { ADMIN: 'Admin', COMPLIANCE: 'Compliance', REALUNIT: 'RealUnit', SUPPORT: 'Support', PARTNER: 'Partner' },
+  useAuthContext: () => ({ session: mockSession, getAuthToken: () => mockToken }),
+  useSessionContext: () => ({ isLoggedIn: mockIsLoggedIn, logout: mockLogout }),
+  useUserContext: () => ({ hasCustody: mockHasCustody }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  DfxIcon: ({ icon }: { icon: string }) => <span data-testid={`icon-${icon}`} />,
+  IconVariant: new Proxy({}, { get: (_target, key) => String(key).toLowerCase() }),
+  IconColor: { BLUE: 'blue', RED: 'red' },
+  IconSize: { LG: 'lg' },
+  StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+  StyledButtonWidth: { FULL: 'full' },
+  StyledButton: ({
+    className,
+    label,
+    onClick,
+    hidden,
+  }: {
+    className?: string;
+    label: string;
+    onClick: () => void;
+    hidden?: boolean;
+  }) => (
+    <button
+      type="button"
+      className={className}
+      data-testid="session-button"
+      data-hidden={hidden ? 'true' : 'false'}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  ),
+  StyledLink: ({ label, url }: { label: string; url: string }) => (
+    <a data-testid="nav-link" data-url={url} href={url}>
+      {label}
+    </a>
+  ),
+}));
+
+jest.mock('src/hooks/guard.hook', () => ({ SUPPORT_DASHBOARD_ROLES: ['Admin', 'Compliance', 'Support'] }));
+
+jest.mock('src/contexts/app-handling.context', () => ({
+  CloseType: { CANCEL: 'cancel' },
+  useAppHandlingContext: () => ({ params: mockParams, isEmbedded: mockIsEmbedded, closeServices: mockCloseServices }),
+}));
+
+jest.mock('src/contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
+}));
+
+jest.mock('src/hooks/navigation.hook', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
+
+jest.mock('src/hooks/trade-navigation.hook', () => ({
+  useTradeNavigation: () => ({ href: mockTradeHref, onClick: mockTradeClick }),
+}));
+
+jest.mock('src/components/navigation-link', () => ({
+  NavigationLink: ({
+    icon,
+    label,
+    url,
+    onClose,
+  }: {
+    icon: string;
+    label: string;
+    url: string;
+    onClose: () => void;
+  }) => (
+    <button type="button" data-testid="nav-link" data-icon={icon} data-url={url} onClick={onClose}>
+      {label}
+    </button>
+  ),
+}));
+
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MutableRefObject, useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { Navigation } from 'src/components/navigation';
+import { LayoutContextProvider } from 'src/contexts/layout.context';
+
+interface HarnessProps {
+  rootRef: MutableRefObject<HTMLDivElement | null>;
+  title?: string;
+  backButton?: boolean;
+  onBack?: () => void;
+  small?: boolean;
+  walletDesign?: boolean;
+}
+
+function rect(top: number, bottom: number): DOMRect {
+  return { top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) };
+}
+
+function Harness({ rootRef, ...props }: HarnessProps): JSX.Element {
+  const [isOpen, setIsOpen] = useState(false);
+
+  return (
+    <div data-testid="root" ref={rootRef}>
+      <Navigation {...props} isOpen={isOpen} setIsOpen={setIsOpen} />
+    </div>
+  );
+}
+
+function renderNavigation({
+  path = '/buy',
+  attachRoot = true,
+  ...props
+}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}) {
+  const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+  const harnessRef: MutableRefObject<HTMLDivElement | null> = attachRoot ? rootRef : { current: null };
+
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
+        <Harness rootRef={harnessRef} {...props} />
+      </LayoutContextProvider>
+    </MemoryRouter>,
+  );
+}
+
+function openMenu(): HTMLElement {
+  fireEvent.click(screen.getByTestId('icon-menu'));
+  const menu = screen.getByRole('navigation').firstElementChild;
+  if (!(menu instanceof HTMLElement)) throw new Error('menu missing');
+  return menu;
+}
+
+function classes(element: Element | null | undefined): string[] {
+  return element?.className.split(/\s+/) ?? [];
+}
+
+function linkLabels(): string[] {
+  return screen.getAllByTestId('nav-link').map((link) => link.textContent ?? '');
+}
+
+describe('Navigation', () => {
+  let rectSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockWebComponent = false;
+    mockParams.headless = undefined;
+    mockIsEmbedded = true;
+    mockHasCustody = false;
+    mockIsLoggedIn = false;
+    mockSession = undefined;
+    mockLogout.mockReset().mockResolvedValue(undefined);
+    mockNavigate.mockReset();
+    mockCloseServices.mockReset();
+    mockTradeHref.mockReset().mockImplementation((path: string) => `${path}?dfx-trade-reset=1`);
+    mockTradeClick.mockReset().mockImplementation((event: React.MouseEvent<HTMLElement>) => event.preventDefault());
+    // The real feature-flag hook reads window.location.search, not the MemoryRouter entry
+    window.history.replaceState({}, '', '/');
+    rectSpy = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset.testid === 'root' ? rect(0, 600) : rect(64, 700);
+    });
+  });
+
+  afterEach(() => rectSpy.mockRestore());
+
+  describe('bar', () => {
+    it('renders nothing when embedded without a title', () => {
+      const { container } = renderNavigation();
+      expect(screen.getByTestId('root')).toBeEmptyDOMElement();
+      expect(container.querySelector('nav')).toBeNull();
+    });
+
+    it('shows the logo when not embedded and no title is set', () => {
+      mockIsEmbedded = false;
+      renderNavigation();
+      expect(screen.getByAltText('logo')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open menu' })).toHaveClass('block');
+    });
+
+    it('shows the title instead of the logo', () => {
+      mockIsEmbedded = false;
+      renderNavigation({ title: 'Login' });
+      expect(screen.getByText('Login')).toBeInTheDocument();
+      expect(screen.queryByAltText('logo')).not.toBeInTheDocument();
+    });
+
+    it('shows the local DFX logo instead of the title for the wallet design', () => {
+      mockIsEmbedded = false;
+      renderNavigation({ title: 'Buy', walletDesign: true });
+      expect(screen.getByAltText('DFX')).toBeInTheDocument();
+      expect(screen.queryByText('Buy')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open menu' })).not.toHaveClass('block');
+    });
+
+    it('hides back button and title in headless mode and drops positioning outside web component mode', () => {
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+
+      const bar = screen.getByTestId('root').firstElementChild;
+      expect(classes(bar)).not.toContain('relative');
+      expect(classes(bar)).not.toContain('bg-dfxGray-300');
+      expect(screen.queryByText('Login')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
+    });
+
+    it('keeps the bar as positioning anchor in headless web component mode', () => {
+      mockWebComponent = true;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+
+      const bar = screen.getByTestId('root').firstElementChild;
+      expect(classes(bar)).toContain('relative');
+      expect(classes(bar)).not.toContain('bg-dfxGray-300');
+    });
+
+    it('omits the back button when disabled', () => {
+      renderNavigation({ title: 'Login', backButton: false });
+      expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
+    });
+
+    it('calls a custom back handler', () => {
+      const onBack = jest.fn();
+      renderNavigation({ title: 'Login', onBack });
+
+      const backButton = screen.getByRole('button', { name: 'Back' });
+      expect(backButton).toHaveAccessibleName('Back');
+      expect(backButton).toContainElement(screen.getByTestId('icon-back'));
+      fireEvent.click(backButton);
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates back on a sub page', () => {
+      renderNavigation({ title: 'Login', path: '/buy' });
+
+      fireEvent.click(screen.getByTestId('icon-back'));
+      expect(mockNavigate).toHaveBeenCalledWith(-1);
+      expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('closes the services on the start page', () => {
+      renderNavigation({ title: 'Login', path: '/' });
+
+      fireEvent.click(screen.getByTestId('icon-back'));
+      expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('toggles the menu with the menu icon', () => {
+      renderNavigation({ title: 'Login' });
+
+      expect(screen.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+      openMenu();
+      expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(screen.getByTestId('icon-close'));
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      expect(screen.getByTestId('icon-menu')).toBeInTheDocument();
+    });
+  });
+
+  describe('menu placement', () => {
+    it('anchors the menu to the viewport with a backdrop in the standalone app', () => {
+      renderNavigation({ title: 'Login' });
+      const menu = openMenu();
+
+      expect(classes(menu)).toEqual(expect.arrayContaining(['fixed', 'top-14', 'right-2']));
+      expect(classes(menu)).not.toContain('absolute');
+      expect(menu.style.maxHeight).toBe('');
+
+      const backdrop = document.querySelector('.fixed.inset-0');
+      expect(backdrop).not.toBeNull();
+      fireEvent.click(backdrop as Element);
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('anchors the wallet-design menu below its actual header', () => {
+      renderNavigation({ title: 'Login', walletDesign: true });
+      const menu = openMenu();
+
+      expect(classes(menu)).toEqual(expect.arrayContaining(['absolute', 'top-full', 'right-2', 'overflow-y-auto']));
+      expect(classes(menu)).not.toContain('fixed');
+    });
+
+    it('keeps the menu inside the widget in web component mode', () => {
+      mockWebComponent = true;
+      renderNavigation({ title: 'Login' });
+      const menu = openMenu();
+
+      expect(classes(menu)).toEqual(expect.arrayContaining(['absolute', 'top-full', 'right-2', 'overflow-y-auto']));
+      // Must stay above the layout's z-40 widget backdrop
+      expect(classes(menu)).toContain('z-50');
+      expect(classes(menu)).not.toContain('fixed');
+      expect(menu.style.maxHeight).toBe('528px');
+      expect(document.querySelector('.fixed')).toBeNull();
+      expect(classes(screen.getByRole('navigation').parentElement)).toContain('relative');
+    });
+
+    it('leaves the height unbounded when the widget has no room below the bar', () => {
+      mockWebComponent = true;
+      rectSpy.mockImplementation(function (this: HTMLElement) {
+        return this.dataset.testid === 'root' ? rect(0, 60) : rect(64, 700);
+      });
+      renderNavigation({ title: 'Login' });
+
+      expect(openMenu().style.maxHeight).toBe('');
+    });
+
+    it('leaves the height unbounded when the widget root is not attached', () => {
+      mockWebComponent = true;
+      renderNavigation({ title: 'Login', attachRoot: false });
+
+      expect(openMenu().style.maxHeight).toBe('');
+    });
+
+    it('keeps the menu open when clicking inside it', () => {
+      renderNavigation({ title: 'Login' });
+      const menu = openMenu();
+
+      fireEvent.click(menu);
+      expect(screen.getByRole('navigation')).toBeInTheDocument();
+    });
+  });
+
+  describe('menu content', () => {
+    it('shows the full link list for a guest and logs in', () => {
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      expect(linkLabels()).toEqual([
+        'Buy',
+        'Sell',
+        'Swap',
+        'Account',
+        'Transactions',
+        'KYC',
+        'Settings',
+        'DFX.swiss',
+        'Support',
+        'Open CryptoPay',
+        'Terms and conditions',
+        'Privacy policy',
+        'Imprint',
+      ]);
+
+      const button = screen.getByTestId('session-button');
+      expect(button).toHaveTextContent('Login');
+      expect(button).toHaveAttribute('data-hidden', 'false');
+      expect(button).not.toHaveClass('dfx-wallet-danger');
+
+      fireEvent.click(button);
+      expect(mockNavigate).toHaveBeenCalledWith('/login');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('passes reset links and clicks to the trade entries and closes the menu', () => {
+      renderNavigation({ title: 'Login', path: '/buy?amount-in=200&asset-out=BTC' });
+      openMenu();
+
+      expect(mockTradeHref.mock.calls.map(([path]) => path)).toEqual(['/buy', '/sell', '/swap']);
+      const sell = screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Sell');
+      expect(sell).toHaveAttribute('href', '/sell?dfx-trade-reset=1');
+
+      fireEvent.click(sell as HTMLElement);
+      expect(mockTradeClick).toHaveBeenCalledWith(expect.anything(), '/sell');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('closes the menu without preventing a modified trade click', () => {
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const sell = screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Sell') as HTMLElement;
+      mockTradeClick.mockImplementation(() => undefined);
+      const event = createEvent.click(sell, { cancelable: true, ctrlKey: true });
+      fireEvent(sell, event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(mockTradeClick).toHaveBeenCalledWith(expect.anything(), '/sell');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('closes the menu without preventing a middle trade click', () => {
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const sell = screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Sell') as HTMLElement;
+      mockTradeClick.mockImplementation(() => undefined);
+      const event = new MouseEvent('auxclick', { bubbles: true, button: 1, cancelable: true });
+      fireEvent(sell, event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(mockTradeClick).toHaveBeenCalledWith(expect.anything(), '/sell');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('logs out a logged-in user', async () => {
+      mockIsLoggedIn = true;
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const button = screen.getByTestId('session-button');
+      expect(button).toHaveTextContent('Logout');
+      expect(button).toHaveClass('dfx-wallet-danger');
+
+      fireEvent.click(button);
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByRole('navigation')).not.toBeInTheDocument());
+    });
+
+    it('shows only the general links in the small menu and hides login for guests', () => {
+      renderNavigation({ title: 'Login', small: true });
+      openMenu();
+
+      expect(linkLabels()).toEqual([
+        'DFX.swiss',
+        'Support',
+        'Open CryptoPay',
+        'Terms and conditions',
+        'Privacy policy',
+        'Imprint',
+      ]);
+      expect(screen.getByTestId('session-button')).toHaveAttribute('data-hidden', 'true');
+    });
+
+    it('keeps logout visible in the small menu', () => {
+      mockIsLoggedIn = true;
+      renderNavigation({ title: 'Login', small: true });
+      openMenu();
+
+      expect(screen.getByTestId('session-button')).toHaveAttribute('data-hidden', 'false');
+    });
+
+    it('shows the safe for custody users', () => {
+      mockHasCustody = true;
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      expect(linkLabels()).toContain('Safe');
+    });
+
+    it.each([
+      ['Admin', ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap']],
+      ['Compliance', ['Compliance', 'Support Dashboard', 'RealUnit']],
+      ['Support', ['Support Dashboard']],
+      // RealUnit's own staff do not see the RealUnit dashboard yet (REALUNIT_DASHBOARD_ROLES)
+      ['RealUnit', []],
+      ['Partner', ['Onboarding fee']],
+      ['User', []],
+    ])('shows the staff links for role %s', (role, expected) => {
+      mockSession = { role };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
+      expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
+    });
+
+    it('links an Admin to the hardware-key administration', () => {
+      mockSession = { role: 'Admin' };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Hardware keys');
+      expect(link).toHaveAttribute('data-url', '/admin/hardware-keys');
+      fireEvent.click(link as HTMLElement);
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it.each(['Compliance', 'Support', 'User'])('does not show the hardware-key administration to %s', (role) => {
+      mockSession = { role };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      expect(linkLabels()).not.toContain('Hardware keys');
+    });
+
+    describe('staff sign-in link', () => {
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
+
+      afterEach(() => {
+        mockToken = undefined;
+      });
+
+      it('leads a staff account that still needs its YubiKey to the staff sign-in', () => {
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Staff sign-in');
+        expect(link).toHaveAttribute('data-url', '/hardware-key');
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is not shown to a customer account', () => {
+        mockSession = { role: 'Account' };
+        mockToken = jwt({ role: 'Account' });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+
+      it('is not shown without a session', () => {
+        mockSession = undefined;
+        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain('Staff sign-in');
+      });
+    });
+
+    it('links a Partner to the partner onboarding-fee screen', () => {
+      mockSession = { role: 'Partner' };
+      renderNavigation({ title: 'Login' });
+      openMenu();
+
+      const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Onboarding fee');
+      expect(link).toHaveAttribute('data-url', '/partner/onboarding-fee');
+
+      fireEvent.click(link as HTMLElement);
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    describe('wallet link', () => {
+      function walletLink(): HTMLElement | undefined {
+        return screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Wallet');
+      }
+
+      // The standalone app; embedded (a frame or the widget) the entry never shows.
+      beforeEach(() => {
+        mockIsEmbedded = false;
+      });
+
+      it('is hidden without the passkey feature flag', () => {
+        window.history.replaceState({}, '', '/?feature=Other');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+      });
+
+      it.each(['?feature=Passkey', '?feature=passkey', '?wallet=x&feature=Other,%20PASSKEY'])(
+        'opens /wallet right after Swap with %s',
+        (search) => {
+          window.history.replaceState({}, '', `/${search}`);
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(linkLabels().slice(0, 5)).toEqual(['Buy', 'Sell', 'Swap', 'Wallet', 'Account']);
+          const link = walletLink();
+          expect(link).toHaveAttribute('data-url', '/wallet');
+          expect(link).toHaveAttribute('data-icon', 'wallet');
+        },
+      );
+
+      it('closes the menu when clicked', () => {
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        fireEvent.click(walletLink() as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it('is hidden in a frame or the widget of another site even with the flag', () => {
+        mockIsEmbedded = true;
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+        expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+      });
+
+      it('stays out of the small menu even with the flag', () => {
+        window.history.replaceState({}, '', '/?feature=Passkey');
+        renderNavigation({ title: 'Login', small: true });
+        openMenu();
+
+        expect(walletLink()).toBeUndefined();
+      });
+    });
+
+    it('closes the menu from every link', () => {
+      mockHasCustody = true;
+      mockSession = { role: 'Admin' };
+      renderNavigation({ title: 'Login' });
+
+      openMenu();
+      const count = screen.getAllByTestId('nav-link').length;
+      expect(count).toBe(20);
+
+      for (let i = 0; i < count; i++) {
+        if (!screen.queryByRole('navigation')) openMenu();
+        fireEvent.click(screen.getAllByTestId('nav-link')[i]);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      }
+    });
+  });
+});

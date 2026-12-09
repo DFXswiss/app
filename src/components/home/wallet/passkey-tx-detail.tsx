@@ -1,0 +1,252 @@
+import { useWalletApi } from '@dfx.swiss/react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  bitcoinBlockchain,
+  bitcoinExplorerTxUrl,
+  bitcoinLabel,
+  discoverAccount,
+  formatBtc,
+  formatSignedBtc,
+  HISTORY_TITLES,
+  type PasskeyBitcoinHistoryRow,
+} from './passkey-bitcoin';
+import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+
+export const TX_NOT_FOUND = 'Transaction not found';
+export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
+// wallet-api capped the history (historyComplete: false): an older transaction may exist but not be loaded.
+export const TX_NOT_LOADED_BODY =
+  'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
+export const TX_LOAD_ERROR = 'Could not load the transaction.';
+
+type View =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'missing'; capped?: boolean }
+  | { status: 'found'; row: PasskeyBitcoinHistoryRow };
+
+// One entry of the passkey Bitcoin history. Everything shown comes from the wallet-api account
+// answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its txid.
+export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack: () => void }): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
+  const walletApi = useWalletApi(open?.token);
+  const walletApiRef = useRef(walletApi);
+  walletApiRef.current = walletApi;
+  const [view, setView] = useState<View>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [copied, setCopied] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+
+  const token = open?.token;
+  const keys = open?.keys;
+
+  useEffect(() => {
+    const session = getOpenPasskey();
+    if (!session) return;
+    // A new token, key ring or txid re-runs this effect, which cancels the answer of the old one.
+    let cancelled = false;
+    setView({ status: 'loading' });
+    (async () => {
+      const api = walletApiRef.current;
+      const config = await api.getConfig();
+      if (cancelled) return;
+      if (config.families.bitcoin !== true || !session.keys) {
+        setView({ status: 'missing' });
+        return;
+      }
+      const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
+      const found = await discoverAccount(session.keys, session.receiveIndex ?? 0, (addresses) =>
+        api.getBitcoinAccount(blockchain, { addresses }),
+      );
+      if (cancelled) return;
+      // The receive index stays the wallet screen's business; this page only reads the history.
+      const rows: PasskeyBitcoinHistoryRow[] = found.account.history;
+      const row = rows.find((candidate) => candidate.txid === txid);
+      // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
+      const capped = 'historyComplete' in found.account && found.account.historyComplete === false;
+      setView(row ? { status: 'found', row } : { status: 'missing', capped });
+    })().catch(() => {
+      if (!cancelled) setView({ status: 'error' });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, keys, txid, attempt]);
+
+  // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
+  useEffect(() => {
+    if (view.status !== 'loading') heading.current?.focus();
+  }, [view.status]);
+
+  async function copyTxid(value: string): Promise<void> {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(value);
+      setCopied('Transaction ID copied');
+    } catch {
+      setCopied('Clipboard is not available.');
+    }
+  }
+
+  const network = open?.bitcoinNetwork ?? 'mainnet';
+  const button =
+    'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+  const title =
+    view.status === 'found'
+      ? t(HISTORY_TITLES[view.row.direction])
+      : view.status === 'missing'
+        ? t(TX_NOT_FOUND)
+        : t('Transaction');
+
+  return (
+    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+      <div className="flex items-center gap-2 pt-2">
+        <button type="button" className={`${button} -ml-2 flex items-center gap-1`} onClick={onBack}>
+          <span aria-hidden="true">←</span>
+          {t('Back')}
+        </button>
+      </div>
+      <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
+        {title}
+      </h1>
+      {view.status === 'loading' && (
+        <p role="status" className="py-5 text-dfxGray-700">
+          {t('Loading transaction…')}
+        </p>
+      )}
+      {view.status === 'error' && (
+        <div className="py-5 text-dfxRed-150">
+          <p role="alert">{t(TX_LOAD_ERROR)}</p>
+          <button type="button" className={`${button} -ml-4 underline`} onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      )}
+      {view.status === 'missing' && (
+        <div className="py-5">
+          <p className="text-dfxGray-700">{t(view.capped ? TX_NOT_LOADED_BODY : TX_NOT_FOUND_BODY)}</p>
+          <button type="button" className={`${button} mt-4 w-full border border-dfxGray-500`} onClick={onBack}>
+            {t('Back to wallet')}
+          </button>
+        </div>
+      )}
+      {view.status === 'found' && (
+        <TxFacts
+          row={view.row}
+          network={network}
+          locale={locale}
+          t={t}
+          button={button}
+          copied={copied}
+          onCopy={(value) => void copyTxid(value)}
+        />
+      )}
+    </main>
+  );
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+interface Fact {
+  label: string;
+  value: string;
+  pending?: boolean;
+}
+
+// Pending or confirmed, with the confirmation count wallet-api reports. The count is not derived here.
+export function txStatus(row: PasskeyBitcoinHistoryRow, t: Translate): string {
+  if (!row.confirmed) return t('Unconfirmed');
+  if (typeof row.confirmations !== 'number') return t('Confirmed');
+  if (row.confirmations === 1) return t('Confirmed (1 confirmation)');
+  return t('Confirmed ({{count}} confirmations)', { count: row.confirmations });
+}
+
+function TxFacts({
+  row,
+  network,
+  locale,
+  t,
+  button,
+  copied,
+  onCopy,
+}: {
+  row: PasskeyBitcoinHistoryRow;
+  network: Parameters<typeof bitcoinLabel>[0];
+  locale: string;
+  t: Translate;
+  button: string;
+  copied?: string;
+  onCopy: (txid: string) => void;
+}): JSX.Element {
+  const explorer = bitcoinExplorerTxUrl(network, row.txid);
+  const facts: Fact[] = [
+    { label: t('Status'), value: txStatus(row, t), pending: !row.confirmed },
+    {
+      label: t('Date'),
+      value:
+        typeof row.time === 'number'
+          ? new Date(row.time * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
+          : t('Not yet in a block'),
+    },
+    { label: t('Amount'), value: formatSignedBtc(row.netAmount) },
+  ];
+  // wallet-api reports the fee of a payment this wallet paid; a received payment's fee is the sender's.
+  if (row.direction !== 'incoming' && typeof row.fee === 'number') {
+    facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
+  }
+  facts.push({ label: t('Network'), value: t(bitcoinLabel(network)) });
+  if (typeof row.height === 'number') facts.push({ label: t('Block height'), value: String(row.height) });
+
+  return (
+    <>
+      <p
+        className={`mt-4 text-3xl font-bold ${
+          !row.confirmed ? 'text-[#8A5A00]' : row.direction === 'incoming' ? 'text-dfxGreen-300' : ''
+        }`}
+      >
+        {formatSignedBtc(row.netAmount)}
+      </p>
+      <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
+        {facts.map((fact) => (
+          <div
+            key={fact.label}
+            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
+          >
+            <dt className="text-dfxGray-800">{fact.label}</dt>
+            <dd className={`text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>{fact.value}</dd>
+          </div>
+        ))}
+        <div className="px-4 py-3">
+          <dt className="text-dfxGray-800">{t('Transaction ID')}</dt>
+          <dd className="mt-1 flex items-start justify-between gap-2">
+            <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">{row.txid}</span>
+            <button
+              type="button"
+              className={button}
+              aria-label={t('Copy transaction ID')}
+              onClick={() => onCopy(row.txid)}
+            >
+              ⧉
+            </button>
+          </dd>
+        </div>
+      </dl>
+      <p role="status" className="min-h-[1.5rem] pt-2 text-sm text-dfxGray-800">
+        {copied ? t(copied) : ''}
+      </p>
+      {explorer && (
+        <a
+          href={explorer}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+        >
+          {t('View in block explorer')}
+        </a>
+      )}
+    </>
+  );
+}

@@ -1,5 +1,6 @@
 import { Asset, Fiat, KycFile, UserAddress, Utils } from '@dfx.swiss/react';
 import { CustodyAsset, CustodyAssetBalance } from 'src/dto/safe.dto';
+import { createFilePreview, PDF_TYPE } from 'src/util/safe-file-preview';
 
 export function isDefined<T>(item: T | undefined): item is T {
   return item != null;
@@ -179,9 +180,11 @@ export function readFileAsText(file: File): Promise<string> {
 
 export function openPdfFromString(pdf: string, newTab = true) {
   const byteArray = Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0));
-  const file = new Blob([byteArray], { type: 'application/pdf' });
-  const fileURL = URL.createObjectURL(file);
+  const file = new Blob([byteArray], { type: PDF_TYPE });
+  openPdfUrl(URL.createObjectURL(file), newTab);
+}
 
+function openPdfUrl(fileURL: string, newTab: boolean) {
   if (newTab) {
     window.open(fileURL);
   } else {
@@ -203,10 +206,7 @@ export function downloadPdfFromString(pdf: string, filename: string) {
   downloadFile(blob, {}, filename);
 }
 
-export function openImageFromString(image: string, contentType: string, newTab = true) {
-  const imageBlob = new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], { type: contentType });
-  const imageUrl = URL.createObjectURL(imageBlob);
-
+function openImage(imageUrl: string, newTab: boolean) {
   if (newTab) {
     window.open(imageUrl);
   } else {
@@ -222,21 +222,23 @@ export function openImageFromString(image: string, contentType: string, newTab =
   }
 }
 
+// The file is a customer upload: its bytes decide how it opens (see createFilePreview). A PDF or a
+// raster image opens with its sniffed type; anything else, an SVG included, is downloaded.
 export function handleOpenFile(file: KycFile, setErrorMessage: (message: string) => void, newTab = true) {
-  const { content, contentType } = file;
-  const [fileType] = contentType.split('/');
+  const { content } = file;
 
   if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
     setErrorMessage('Invalid file type');
     return;
   }
 
-  const base64Data = Buffer.from(content.data).toString('base64');
-
-  if (fileType === 'application') {
-    openPdfFromString(base64Data, newTab);
-  } else if (fileType === 'image') {
-    openImageFromString(base64Data, contentType, newTab);
+  const preview = createFilePreview(content.data);
+  if (!preview.url) {
+    saveBufferedFile(content, preview.contentType, file.name);
+  } else if (preview.contentType === PDF_TYPE) {
+    openPdfUrl(preview.url, newTab);
+  } else {
+    openImage(preview.url, newTab);
   }
 }
 
@@ -321,6 +323,14 @@ export function extractFilename(contentDisposition?: string): string | undefined
   }
 
   return undefined;
+}
+
+export function saveBufferedFile(
+  content: { type: string; data: number[] },
+  contentType: string,
+  filename: string,
+): void {
+  downloadFile(new Blob([new Uint8Array(content.data)], { type: contentType }), {}, filename);
 }
 
 export function downloadFile(blob: Blob, headers: Record<string, string>, fallbackFilename: string): void {

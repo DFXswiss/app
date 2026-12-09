@@ -1,8 +1,12 @@
 import { Asset, AssetType } from '@dfx.swiss/react';
+import { WalletReadyState } from '@solana/wallet-adapter-base';
 import { PhantomWalletAdapter } from '@solana/wallet-adapter-phantom';
 import BigNumber from 'bignumber.js';
 import { encodeBase58 } from 'ethers';
 import { useMemo } from 'react';
+import { AbortError } from '../../util/abort-error';
+import { hasUserRejectedCode, UserRejectedError } from '../../util/user-rejection';
+import { delay } from '../../util/utils';
 import { useSolana } from '../solana.hook';
 
 export interface PhantomInterface {
@@ -22,7 +26,8 @@ export function usePhantom(): PhantomInterface {
   }
 
   function isInstalled(): boolean {
-    return (window as any).phantom?.solana.isPhantom;
+    // Loadable on iOS Safari, where connect opens the page in the Phantom app instead
+    return [WalletReadyState.Installed, WalletReadyState.Loadable].includes(wallet.readyState);
   }
 
   async function connect(): Promise<string> {
@@ -30,11 +35,19 @@ export function usePhantom(): PhantomInterface {
 
     try {
       await provider.connect();
-      if (provider.publicKey) return provider.publicKey.toBase58();
-      throw new Error('No public key found');
     } catch (error) {
       handleError(error);
     }
+
+    if (provider.publicKey) return provider.publicKey.toBase58();
+
+    // on iOS Safari the adapter opens the page in the Phantom app instead of connecting
+    if (provider.readyState === WalletReadyState.Loadable) {
+      await delay(5);
+      throw new AbortError('Forwarded to Phantom app');
+    }
+
+    throw new Error('No public key found');
   }
 
   async function signMessage(_address: string, message: string): Promise<string> {
@@ -66,6 +79,9 @@ export function usePhantom(): PhantomInterface {
   }
 
   function handleError(error: unknown): never {
+    // the adapter keeps the wallet's own error, which carries the EIP-1193 code
+    if (hasUserRejectedCode(error)) throw new UserRejectedError();
+
     throw new Error((error as Error).message || 'An unexpected error occurred.');
   }
 

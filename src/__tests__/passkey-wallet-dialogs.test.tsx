@@ -1,0 +1,399 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import PasskeyRevokeSheet from '../components/home/wallet/passkey-revoke-sheet';
+import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
+import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
+
+const mockChangeLanguage = jest.fn();
+const mockLanguages = [
+  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
+  { id: 2, symbol: 'EN', name: 'English' },
+  { id: 3, symbol: 'FR', name: 'French', foreignName: 'Français' },
+  { id: 4, symbol: 'IT', name: 'Italian', foreignName: 'Italiano' },
+];
+let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[0];
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string) => text,
+    availableLanguages: mockLanguages,
+    language: mockLanguage,
+    changeLanguage: mockChangeLanguage,
+  }),
+}));
+
+describe('Passkey wallet dialogs', () => {
+  it('scrolls a new or changed revocation note into view', () => {
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    const scrolledElements: Element[] = [];
+    const scrollIntoView = jest.fn(function trackScrollTarget(this: Element) {
+      scrolledElements.push(this);
+    });
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    const props = {
+      acknowledged: false,
+      busy: false,
+      onAcknowledged: jest.fn(),
+      onRevoke: jest.fn(),
+      onClose: jest.fn(),
+    };
+    try {
+      const view = render(<PasskeyRevokeSheet {...props} />);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      view.rerender(<PasskeyRevokeSheet {...props} note="first" />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+      const alertContainer = screen.getByRole('alert').parentElement;
+      expect(scrolledElements[0]).toBe(alertContainer);
+      expect(alertContainer).toHaveClass('scroll-mt-[84px]');
+      view.rerender(<PasskeyRevokeSheet {...props} note="first" />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      view.rerender(<PasskeyRevokeSheet {...props} note="second" />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      view.rerender(<PasskeyRevokeSheet {...props} />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  describe('recovery phrase sheet', () => {
+    const warningLabels = [
+      'I understand: whoever has these words controls my funds.',
+      'I will never give the words to anyone, not even to DFX.',
+      'I will never enter the words on a website or in a message.',
+      'I will write the words down on paper and keep them in a safe place.',
+      'Nobody is watching and my screen is not being shared or recorded.',
+      'I understand: if I lose both my passkey and these words, my funds are lost.',
+    ];
+    const reminder =
+      'Write the words down on paper in this order and check each one. Do not copy them, take a screenshot or store them on a device. Keep the paper safe and never show it to anyone. DFX will never ask for these words.';
+
+    function sheetProps() {
+      return { busy: false, onReveal: jest.fn(), onDone: jest.fn(), onClose: jest.fn() };
+    }
+
+    function revealButton(): HTMLElement {
+      return screen.getByRole('button', { name: 'Show recovery phrase' });
+    }
+
+    it('lists the warnings in a fixed order and drops the wrong Safe key sentence', () => {
+      render(<PasskeyWordsSheet {...sheetProps()} />);
+      expect(screen.getByRole('heading', { name: 'Export recovery phrase' })).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Before you continue' })).toBeInTheDocument();
+      const labels = screen.getAllByRole('checkbox').map((box) => (box.closest('label') as HTMLElement).textContent);
+      expect(labels).toHaveLength(warningLabels.length);
+      labels.forEach((label, index) => expect(label).toContain(warningLabels[index]));
+      expect(labels[1]).toContain('DFX never asks for your words');
+      expect(labels[5]).toContain('DFX cannot restore either of them.');
+      expect(screen.queryByText(/Safe key/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+      expect(revealButton()).toHaveAttribute('aria-describedby', 'passkey-words-reveal-hint');
+      expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
+        'Next, you confirm with your passkey. The words then appear on this screen.',
+      );
+    });
+
+    it('keeps the reveal blocked until every warning is confirmed', () => {
+      const props = sheetProps();
+      render(<PasskeyWordsSheet {...props} />);
+      const boxes = screen.getAllByRole('checkbox');
+      boxes.forEach((box) => {
+        expect(revealButton()).toBeDisabled();
+        fireEvent.click(box);
+        expect(box).toBeChecked();
+      });
+      expect(revealButton()).toBeEnabled();
+      fireEvent.click(boxes[2]);
+      expect(boxes[2]).not.toBeChecked();
+      expect(boxes[1]).toBeChecked();
+      expect(revealButton()).toBeDisabled();
+      fireEvent.click(revealButton());
+      expect(props.onReveal).not.toHaveBeenCalled();
+      fireEvent.click(boxes[2]);
+      expect(revealButton()).toBeEnabled();
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledTimes(1);
+      boxes.forEach((box) => expect(box).toBeDisabled());
+    });
+
+    it('shows the words only after the reveal, focuses them and ends with the reminder', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} words={['one', 'two']} />);
+      // Words that arrive before the confirmed reveal stay hidden.
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      const dialog = screen.getByRole('dialog');
+      dialog.scrollTop = 320;
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+      expect(dialog.scrollTop).toBe(0);
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('2 two');
+      expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      const note = screen.getByRole('note');
+      expect(note).toHaveTextContent('Before you close this window');
+      expect(note).toHaveTextContent(reminder);
+      expect(
+        screen.getByTestId('passkey-recovery-words').compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(props.onDone).toHaveBeenCalledTimes(1);
+
+      // The desk drops the words: the confirmed warnings come back for a retry, still locked.
+      view.rerender(<PasskeyWordsSheet {...props} words={undefined} note="export failed" />);
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('export failed');
+      screen.getAllByRole('checkbox').forEach((box) => {
+        expect(box).toBeChecked();
+        expect(box).toBeDisabled();
+      });
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledTimes(2);
+    });
+
+    it('focuses the recovery heading without a dialog role to provide a scroll container', () => {
+      render(<PasskeyWordsSheet {...sheetProps()} words={['one']} />);
+      const dialog = screen.getByRole('dialog');
+      dialog.removeAttribute('role');
+
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+
+      expect(screen.getByRole('heading', { name: 'Your 12 recovery words' })).toHaveFocus();
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+    });
+
+    it('locks every control while busy and closes through Cancel and the close button', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} busy />);
+      screen.getAllByRole('checkbox').forEach((box) => expect(box).toBeDisabled());
+      expect(revealButton()).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(props.onClose).not.toHaveBeenCalled();
+      view.rerender(<PasskeyWordsSheet {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(props.onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks the password of a password wallet before the words and does not keep it', () => {
+      const props = sheetProps();
+      const view = render(<PasskeyWordsSheet {...props} askPassword words={['one']} />);
+      expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
+        'Next, enter the password of this wallet. The words then appear on this screen.',
+      );
+      const field = screen.getByLabelText('Password');
+      expect(field).toHaveAttribute('type', 'password');
+      expect(field).toHaveAttribute('autocomplete', 'current-password');
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      // Every warning confirmed, but no password yet.
+      expect(revealButton()).toBeDisabled();
+      fireEvent.change(field, { target: { value: 'correct horse battery' } });
+      fireEvent.click(revealButton());
+      expect(props.onReveal).toHaveBeenCalledWith('correct horse battery');
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('1 one');
+      // A message while the words show stays at the top of the sheet, as for a PRF wallet.
+      view.rerender(<PasskeyWordsSheet {...props} askPassword words={['one']} note="Copied" />);
+      expect(screen.getByRole('alert')).toHaveTextContent('Copied');
+      expect(screen.getByRole('alert').compareDocumentPosition(screen.getByTestId('passkey-recovery-words'))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+
+      // A wrong password: the desk drops the words and names it; the field is empty for the next try.
+      view.rerender(
+        <PasskeyWordsSheet {...props} askPassword words={undefined} note="This password is not correct." />,
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
+      // Next to the field, not at the top of the sheet.
+      expect(screen.getByLabelText('Password').parentElement).toContainElement(screen.getByRole('alert'));
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(revealButton()).toBeDisabled();
+      view.rerender(<PasskeyWordsSheet {...props} askPassword busy words={undefined} />);
+      expect(screen.getByLabelText('Password')).toBeDisabled();
+    });
+
+    it('starts again with no confirmation after the sheet was closed', () => {
+      const props = sheetProps();
+      const first = render(<PasskeyWordsSheet {...props} />);
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      fireEvent.click(revealButton());
+      first.unmount();
+      render(<PasskeyWordsSheet {...props} words={['one']} />);
+      screen.getAllByRole('checkbox').forEach((box) => {
+        expect(box).not.toBeChecked();
+        expect(box).toBeEnabled();
+      });
+      expect(revealButton()).toBeDisabled();
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+    });
+  });
+
+  it('confirms the revocation without a reason choice', () => {
+    const onAcknowledged = jest.fn();
+    const onRevoke = jest.fn(),
+      onClose = jest.fn();
+    const props = {
+      acknowledged: false,
+      busy: false,
+      onAcknowledged,
+      onRevoke,
+      onClose,
+    };
+    const view = render(<PasskeyRevokeSheet {...props} />);
+    expect(screen.getByText('You confirm one last time with this passkey.')).toBeInTheDocument();
+    // wallet-api revokes without a reason, so the sheet no longer asks for one.
+    expect(screen.queryByText('What happened?')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    expect(onAcknowledged).toHaveBeenCalledWith(true);
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged />);
+    fireEvent.click(screen.getByRole('button', { name: 'Block', exact: true }));
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged busy note="failure" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('failure');
+    expect(screen.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).not.toHaveBeenCalled();
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the remaining settings actions', () => {
+    const onWords = jest.fn(),
+      onRefresh = jest.fn();
+    const onStatus = jest.fn(),
+      onDiagnostics = jest.fn(),
+      onAnotherPasskey = jest.fn(),
+      onRevoke = jest.fn();
+    const onCancel = jest.fn(),
+      onClose = jest.fn();
+    const props = {
+      busy: false,
+      currency: 'CHF' as const,
+      onCurrencyChange: jest.fn(),
+      onWords,
+      onRefresh,
+      onStatus,
+      onDiagnostics,
+      onAnotherPasskey,
+      onRevoke,
+      onCancel,
+      onClose,
+    };
+    const view = render(<PasskeySettingsSheet {...props} />);
+    expect(screen.getByText('Unlocked')).toBeInTheDocument();
+    expect(screen.queryByText('In case the passkey is gone')).not.toBeInTheDocument();
+    expect(screen.queryByText('Storage')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Only on this device. If it is lost, you need your recovery words.'),
+    ).not.toBeInTheDocument();
+    // Address verification against a server list is gone; wallet-api checks the payment instead.
+    expect(screen.queryByRole('button', { name: /Check addresses/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /Export recovery phrase/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check passkey status' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record a diagnostic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use another passkey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Block passkey' }));
+    [onWords, onRefresh, onStatus, onDiagnostics, onAnotherPasskey, onRevoke].forEach((fn) =>
+      expect(fn).toHaveBeenCalledTimes(1),
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    view.rerender(<PasskeySettingsSheet {...props} note="failure" />);
+    expect(screen.getByText('Unlocked')).toBeInTheDocument();
+    expect(screen.queryByText('Unlock to view')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('failure');
+    // The status check lists the account's passkeys with the session token alone; no credential id needed.
+    expect(screen.getByRole('button', { name: 'Check passkey status' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /Export recovery phrase/ }));
+    expect(onWords).toHaveBeenCalledTimes(2);
+
+    view.rerender(<PasskeySettingsSheet {...props} noteKind="refresh" note="Konten: 1" />);
+    expect(screen.getByRole('button', { name: 'Reload data' })).toHaveTextContent('Konten: 1');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    view.rerender(<PasskeySettingsSheet {...props} noteKind="status" note="credential: Aktiv" />);
+    expect(screen.getByRole('button', { name: 'Check passkey status' })).toHaveTextContent('credential: Aktiv');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    view.rerender(<PasskeySettingsSheet {...props} noteKind="diagnostics" note="ignored" />);
+    expect(screen.getByRole('button', { name: 'Record a diagnostic' })).toHaveTextContent('Diagnostic recorded.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Only a password wallet (a passkey without PRF) offers the password change.
+    expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument();
+    const onPassword = jest.fn();
+    view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(onPassword).toHaveBeenCalledTimes(1);
+    view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} busy />);
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
+
+    view.rerender(<PasskeySettingsSheet {...props} busy />);
+    expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();
+    screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
+  });
+
+  it('chooses the wallet currency and the app language in the settings', () => {
+    const onCurrencyChange = jest.fn();
+    const props = {
+      busy: false,
+      currency: 'EUR' as const,
+      onCurrencyChange,
+      onWords: jest.fn(),
+      onRefresh: jest.fn(),
+      onStatus: jest.fn(),
+      onDiagnostics: jest.fn(),
+      onAnotherPasskey: jest.fn(),
+      onRevoke: jest.fn(),
+      onCancel: jest.fn(),
+      onClose: jest.fn(),
+    };
+    mockLanguage = mockLanguages[0];
+    const view = render(<PasskeySettingsSheet {...props} />);
+    expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
+
+    const currencies = screen.getByRole('group', { name: 'Currency' });
+    expect(
+      within(currencies)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['CHF', 'EUR', 'USD']);
+    expect(within(currencies).getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(currencies).getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(within(currencies).getByRole('button', { name: 'USD' }));
+    expect(onCurrencyChange).toHaveBeenCalledWith('USD');
+
+    const languages = screen.getByRole('group', { name: 'Language' });
+    expect(
+      within(languages)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
+    expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
+    fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));
+    expect(mockChangeLanguage).toHaveBeenCalledWith(mockLanguages[3]);
+
+    // Before the app language is known, no language is marked as chosen.
+    mockLanguage = undefined;
+    view.rerender(<PasskeySettingsSheet {...props} />);
+    within(screen.getByRole('group', { name: 'Language' }))
+      .getAllByRole('button')
+      .forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'false'));
+    mockLanguage = mockLanguages[0];
+  });
+});

@@ -1,6 +1,6 @@
-import { useKyc } from '@dfx.swiss/react';
+import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ComplianceReviewHeader } from 'src/components/compliance/compliance-review-header';
 import {
@@ -15,12 +15,13 @@ import { BankDataReviewPanel } from 'src/components/compliance/bank-data-panel';
 import { AmlCheckPendingPanel, AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
 import { IdentPanel } from 'src/components/compliance/ident-panel';
 import { ErrorHint } from 'src/components/error-hint';
-import { useCallQueueClerks } from 'src/hooks/call-queue-clerks.hook';
 import { ComplianceUserData, KycFile, KycStepInfo, TransactionInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
+import { saveBufferedFile } from 'src/util/utils';
 
 function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
   return kycSteps.filter((s) => s.name === stepName).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
@@ -34,6 +35,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
   useComplianceGuard();
 
   const { id: userDataId } = useParams();
+  // loadData reads this at call time. A reload started on the previous account must not write that
+  // account onto the route the clerk has since opened.
+  const routeIdRef = useRef(userDataId);
+  routeIdRef.current = userDataId;
   const navigateTo = useNavigate();
   const [searchParams] = useSearchParams();
   const initialTabParam = searchParams.get('tab') as ReviewCheckTab | null;
@@ -42,64 +47,117 @@ export default function ComplianceReviewScreen(): JSX.Element {
   useLayoutOptions({ title: 'KYC Management', backButton: true, noMaxWidth: true, textStart: true, onBack });
   const {
     getUserData,
+    setKycStatusCheck,
     updateKycStep,
     updateUserData,
     updateBankData,
     updateBuyCrypto,
     updateBuyFiat,
-    resetBuyCryptoAml,
+    resetBuyCryptoReviewAml,
     resetBuyFiatAml,
     generateOnboardingPdf,
     createKycLog,
+    getKycFile,
   } = useCompliance();
-  const { getFile } = useKyc();
-  const { clerks } = useCallQueueClerks();
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [data, setData] = useState<ComplianceUserData>();
+  // The panels stay mounted until this render. Clear the previous account before paint, or its waiver
+  // row still shows on the new route and can reload the old account over the new one.
+  const [shownId, setShownId] = useState(userDataId);
   const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
   const [isSaving, setIsSaving] = useState(false);
-  const [preview, setPreview] = useState<{ url: string; contentType: string; name: string }>();
+  const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
+  // Only the clerk's latest file request (view or download) may apply its answer. An account change
+  // invalidates every request still in flight.
+  const fileRequestRef = useRef(0);
+  if (userDataId !== shownId) {
+    setShownId(userDataId);
+    setData(undefined);
+    setError(undefined);
+    setIsLoading(true);
+    // A customer's file must never stay open next to another customer's account
+    setPreview(undefined);
+    fileRequestRef.current += 1;
+  }
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
-  const loadData = useCallback(() => {
-    if (!userDataId) {
-      setError('No ID provided');
-      setIsLoading(false);
-      return;
-    }
+  const loadData = useCallback(
+    async (options?: { throwOnError?: boolean }): Promise<void> => {
+      const id = routeIdRef.current;
+      if (!id) {
+        setError('No ID provided');
+        setIsLoading(false);
+        return;
+      }
 
-    setIsLoading(true);
-    setError(undefined);
-    getUserData(+userDataId)
-      .then(setData)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Unknown error'))
-      .finally(() => setIsLoading(false));
-  }, [userDataId, getUserData]);
+      setIsLoading(true);
+      setError(undefined);
+      try {
+        const fresh = await getUserData(+id);
+        if (routeIdRef.current !== id) return;
+        setData(fresh);
+      } catch (e: unknown) {
+        if (routeIdRef.current !== id) return;
+        setError(e instanceof Error ? e.message : 'Unknown error');
+        if (options?.throwOnError) throw e;
+      } finally {
+        if (routeIdRef.current === id) setIsLoading(false);
+      }
+    },
+    [getUserData],
+  );
 
   useEffect(() => {
+    // loadData's identity does not change with the route. The id does, and that must start a new load.
+    routeIdRef.current = userDataId;
     loadData();
-  }, [loadData]);
+  }, [loadData, userDataId]);
 
   useEffect(() => {
     return () => {
-      if (preview) URL.revokeObjectURL(preview.url);
+      if (preview?.url) URL.revokeObjectURL(preview.url);
     };
   }, [preview]);
 
+  if (isLoading && !data) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  if (error && !data) return <ErrorHint message={error} />;
+  if (!data) return <ErrorHint message="No data" />;
+
+  const account = data;
+
+  // A file answer that a newer file request or another account has overtaken is dropped
   async function openFile(file: KycFile): Promise<void> {
+    const request = ++fileRequestRef.current;
     try {
-      const { content, contentType } = await getFile(file.uid);
+      const { content } = await getKycFile(file.uid, 'View');
+      if (fileRequestRef.current !== request) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
         setError('Invalid file type');
         return;
       }
-      const blob = new Blob([new Uint8Array(content.data)], { type: contentType });
-      const url = URL.createObjectURL(blob);
-      setPreview({ url, contentType, name: file.name });
+      setPreview({ ...createFilePreview(content.data), name: file.name, uid: file.uid });
     } catch (e: unknown) {
+      if (fileRequestRef.current !== request) return;
       setError(e instanceof Error ? e.message : 'Error loading file');
+    }
+  }
+
+  async function downloadPreview(): Promise<void> {
+    if (!preview?.uid) return;
+    const request = ++fileRequestRef.current;
+    try {
+      const { content, contentType } = await getKycFile(preview.uid, 'Download');
+      if (fileRequestRef.current !== request) return;
+      if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
+        setError('Invalid file type');
+        return;
+      }
+      saveBufferedFile(content, contentType, preview.name);
+    } catch (e: unknown) {
+      if (fileRequestRef.current !== request) return;
+      setError(e instanceof Error ? e.message : 'Error downloading file');
     }
   }
 
@@ -147,23 +205,18 @@ export default function ComplianceReviewScreen(): JSX.Element {
         try {
           const { pdfData, fileName } = await generateOnboardingPdf(+userDataId, params.pdfData);
 
-          // Show PDF in preview
-          const byteCharacters = atob(pdfData);
-          const byteNumbers = new Array(byteCharacters.length);
-          for (let i = 0; i < byteCharacters.length; i++) {
-            byteNumbers[i] = byteCharacters.charCodeAt(i);
+          // Show PDF in preview, unless the clerk has opened another account meanwhile
+          if (routeIdRef.current === userDataId) {
+            const bytes = Array.from(atob(pdfData), (char) => char.charCodeAt(0));
+            setPreview({ ...createFilePreview(bytes), name: fileName });
           }
-          const byteArray = new Uint8Array(byteNumbers);
-          const blob = new Blob([byteArray], { type: 'application/pdf' });
-          const url = URL.createObjectURL(blob);
-          setPreview({ url, contentType: 'application/pdf', name: fileName });
         } catch (e) {
           console.error('Failed to generate PDF:', e);
         }
       }
 
       // 5. Reload data (now includes the new PDF)
-      loadData();
+      await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
@@ -186,8 +239,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
       const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: status }];
 
-      if (effectiveTab === 'operationalActivity' && userDataId) {
-        const step = findLatestStep(data?.kycSteps ?? [], 'OperationalActivity');
+      // The tab can also show on a non-organization account that has the step; never write a company AML type there
+      if (effectiveTab === 'operationalActivity' && userDataId && account.userData.accountType === 'Organization') {
+        const step = findLatestStep(account.kycSteps, 'OperationalActivity');
         const amlAccountType = deriveAmlAccountType(step);
         if (amlAccountType) {
           await updateUserData(+userDataId, { amlAccountType });
@@ -199,7 +253,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results }));
       }
 
-      loadData();
+      await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
@@ -226,7 +280,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
           }),
         );
       }
-      loadData();
+      await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error approving');
     } finally {
@@ -253,9 +307,41 @@ export default function ComplianceReviewScreen(): JSX.Element {
           }),
         );
       }
-      loadData();
+      await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error rejecting');
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleSetKycStatusCheck(): Promise<void> {
+    const currentKycStatus = account.userData.kycStatus;
+    if (!userDataId || !currentKycStatus || currentKycStatus === KycStatus.CHECK) return;
+
+    setIsSaving(true);
+    setError(undefined);
+    try {
+      try {
+        await setKycStatusCheck(+userDataId, currentKycStatus as KycStatus);
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
+        setError(`KYC status could not be changed to Check: ${message}`);
+        try {
+          setData(await getUserData(+userDataId));
+        } catch (reloadError: unknown) {
+          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
+          setError(`KYC status could not be changed to Check: ${message}. Reload failed: ${reloadMessage}`);
+        }
+        return;
+      }
+
+      try {
+        await loadData({ throwOnError: true });
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'Unknown error';
+        setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
+      }
     } finally {
       setIsSaving(false);
     }
@@ -277,7 +363,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
           results.push({ table, column: 'priceDefinitionAllowedDate', value: update.priceDefinitionAllowedDate });
         await createKycLog(+userDataId, buildKycLogMessage({ description: 'AmlCheck', clerk, results }));
       }
-      loadData();
+      await loadData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
@@ -288,24 +374,87 @@ export default function ComplianceReviewScreen(): JSX.Element {
   async function handleAmlReset(tx: TransactionInfo, clerk: string): Promise<void> {
     setIsSaving(true);
     setError(undefined);
+    const isBc = tx.buyCryptoId != null;
+    const table = isBc ? 'buyCrypto' : 'buyFiat';
     try {
-      const isBc = tx.buyCryptoId != null;
-      const table = isBc ? 'buyCrypto' : 'buyFiat';
-      if (isBc) await resetBuyCryptoAml(tx.buyCryptoId as number);
-      else if (tx.buyFiatId != null) await resetBuyFiatAml(tx.buyFiatId);
-      if (userDataId) {
-        await createKycLog(
-          +userDataId,
-          buildKycLogMessage({
-            description: 'AmlCheck',
-            clerk,
-            results: [{ table, column: 'amlCheck', value: 'Reset' }],
-          }),
-        );
+      try {
+        if (isBc) {
+          if (!tx.amlCheck) throw new Error('Current BuyCrypto AML status is missing; reload the transaction');
+          await resetBuyCryptoReviewAml(tx.buyCryptoId as number, {
+            expectedAmlCheck: tx.amlCheck as CheckStatus,
+            expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
+          });
+        } else if (tx.buyFiatId != null) await resetBuyFiatAml(tx.buyFiatId);
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'Error resetting';
+        try {
+          if (userDataId) setData(await getUserData(+userDataId));
+          setError(message);
+        } catch (reloadError: unknown) {
+          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
+          setError(`${message}. Reload failed: ${reloadMessage}`);
+        }
+        return;
       }
-      loadData();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error resetting');
+
+      let logWarning: string | undefined;
+      if (userDataId) {
+        try {
+          await createKycLog(
+            +userDataId,
+            buildKycLogMessage({
+              description: 'AmlCheck',
+              clerk,
+              results: [{ table, column: 'amlCheck', value: 'Reset' }],
+            }),
+          );
+        } catch (e: unknown) {
+          const message = e instanceof Error ? e.message : 'Unknown error';
+          logWarning = `AML check was reset, but the additional KYC log failed: ${message}`;
+        }
+      }
+
+      try {
+        await loadData({ throwOnError: true });
+        if (logWarning) setError(logWarning);
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'Unknown error';
+        setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleAmlReviewReset(tx: TransactionInfo): Promise<void> {
+    if (tx.buyCryptoId == null || !tx.amlCheck) return;
+
+    setIsSaving(true);
+    setError(undefined);
+    try {
+      try {
+        await resetBuyCryptoReviewAml(tx.buyCryptoId, {
+          expectedAmlCheck: tx.amlCheck as CheckStatus,
+          expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
+        });
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'Error resetting';
+        try {
+          if (userDataId) setData(await getUserData(+userDataId));
+          setError(message);
+        } catch (reloadError: unknown) {
+          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
+          setError(`${message}. Reload failed: ${reloadMessage}`);
+        }
+        return;
+      }
+
+      try {
+        await loadData({ throwOnError: true });
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'Unknown error';
+        setError(`AML check was reset, but the data refresh failed: ${message}`);
+      }
     } finally {
       setIsSaving(false);
     }
@@ -313,30 +462,29 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   function getTabBadge(tab: ReviewTabConfig): JSX.Element | null {
     if (tab.key === 'bankDataReview') {
-      const count = data?.bankDatas.filter((b) => b.status === 'ManualReview').length ?? 0;
+      const count = account.bankDatas.filter((b) => b.status === 'ManualReview').length;
       return count > 0 ? (
         <span className="ml-1 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-dfxBlue-800 text-white">{count}</span>
       ) : null;
     }
     if (tab.key === 'amlPending') {
-      const count =
-        data?.transactions.filter(
-          (tx) => tx.type != null && tx.amlCheck === 'Pending' && tx.amlReason === 'ManualCheck',
-        ).length ?? 0;
+      const count = account.transactions.filter(
+        (tx) => tx.type != null && tx.amlCheck === 'Pending' && tx.amlReason === 'ManualCheck',
+      ).length;
       return count > 0 ? (
         <span className="ml-1 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-dfxBlue-800 text-white">{count}</span>
       ) : null;
     }
     if (tab.key === 'stammdaten') {
       const changeSteps = ['NameChange', 'AddressChange'];
-      const hasChanges = data?.kycSteps.some(
+      const hasChanges = account.kycSteps.some(
         (s) => changeSteps.includes(s.name) && !['Completed', 'Failed'].includes(s.status),
       );
       return hasChanges ? <span className="ml-1 inline-block w-2 h-2 rounded-full bg-dfxYellow-500" /> : null;
     }
     // KYC step-based tabs
     if (tab.stepName) {
-      const step = findLatestStep(data?.kycSteps ?? [], tab.stepName);
+      const step = findLatestStep(account.kycSteps, tab.stepName);
       return step ? (
         <span
           className={`ml-1 inline-block w-2 h-2 rounded-full ${
@@ -359,7 +507,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
     if (tab.key === 'stammdaten') {
       const changeSteps = ['NameChange', 'AddressChange'];
-      const steps = data?.kycSteps.filter((s) => changeSteps.includes(s.name)) ?? [];
+      const steps = account.kycSteps.filter((s) => changeSteps.includes(s.name));
       if (steps.length === 0) return gray;
       if (steps.some((s) => s.status === 'Failed')) return red;
       if (steps.every((s) => s.status === 'Completed')) return green;
@@ -367,7 +515,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
 
     if (tab.key === 'bankDataReview') {
-      const entries = data?.bankDatas ?? [];
+      const entries = account.bankDatas;
       if (entries.some((b) => b.status === 'Failed')) return red;
       const pending = entries.filter((b) => b.status === 'ManualReview');
       if (entries.length > 0 && pending.length === 0) return green;
@@ -375,7 +523,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
 
     if (tab.key === 'amlPending') {
-      const txs = data?.transactions.filter((tx) => tx.type != null && tx.amlReason === 'ManualCheck') ?? [];
+      const txs = account.transactions.filter((tx) => tx.type != null && tx.amlReason === 'ManualCheck');
       if (txs.some((tx) => tx.amlCheck === 'Fail')) return red;
       const hasPending = txs.some((tx) => tx.amlCheck === 'Pending');
       if (txs.length > 0 && !hasPending) return green;
@@ -383,7 +531,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
 
     if (tab.stepName) {
-      const step = findLatestStep(data?.kycSteps ?? [], tab.stepName);
+      const step = findLatestStep(account.kycSteps, tab.stepName);
       if (step?.status === 'Completed') return green;
       if (step?.status === 'Failed') return red;
     }
@@ -391,17 +539,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
     return gray;
   }
 
-  if (isLoading && !data) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
-  if (error && !data) return <ErrorHint message={error} />;
-  if (!data) return <ErrorHint message="No data" />;
-
+  // An account-type tab also shows when the account has its step, so a step opened on another
+  // account type (e.g. Statutes on a personal account) can still be reviewed and rejected
   const accountType = String(data.userData.accountType ?? '');
-  const visibleTabs = reviewTabs.filter((t) => !t.accountTypes || t.accountTypes.includes(accountType));
+  const visibleTabs = reviewTabs.filter(
+    (t) => !t.accountTypes || t.accountTypes.includes(accountType) || data.kycSteps.some((s) => s.name === t.stepName),
+  );
 
-  const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0]?.key;
+  const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0].key;
   if (effectiveTab && effectiveTab !== activeTab) setActiveTab(effectiveTab);
 
-  const activeConfig = visibleTabs.find((t) => t.key === effectiveTab) ?? visibleTabs[0];
+  const activeConfig = visibleTabs.find((t) => t.key === effectiveTab) as ReviewTabConfig;
 
   return (
     <div className="w-full flex flex-col gap-4">
@@ -410,7 +558,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
       <div ref={containerRef} className="flex">
         {/* Left: Header + Tabs */}
         <div style={{ width: `${splitPercent}%` }} className="flex flex-col gap-4 min-w-0 pr-2">
-          <ComplianceReviewHeader userData={data.userData} kycSteps={data.kycSteps} />
+          <ComplianceReviewHeader
+            userData={data.userData}
+            kycSteps={data.kycSteps}
+            isSaving={isSaving}
+            onSetKycStatusCheck={handleSetKycStatusCheck}
+          />
 
           {/* Tab Bar */}
           <div className="flex flex-wrap gap-1">
@@ -450,20 +603,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
               isSaving={isSaving}
             />
           ) : effectiveTab === 'stammdaten' ? (
-            <StammdatenPanel
-              data={data}
-              clerks={clerks}
-              onOpenFile={openFile}
-              onSave={handleSave}
-              isSaving={isSaving}
-            />
+            <StammdatenPanel data={data} onOpenFile={openFile} onSave={handleSave} isSaving={isSaving} />
           ) : effectiveTab === 'ident' ? (
-            <IdentPanel data={data} clerks={clerks} onOpenFile={openFile} onSave={handleSave} isSaving={isSaving} />
+            <IdentPanel data={data} onOpenFile={openFile} onSave={handleSave} isSaving={isSaving} />
           ) : effectiveTab === 'bankDataReview' ? (
             <BankDataReviewPanel
               bankDatas={data.bankDatas}
               userData={data.userData}
-              clerks={clerks}
               onApprove={handleBankDataApprove}
               onReject={handleBankDataReject}
               isSaving={isSaving}
@@ -471,10 +617,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
           ) : effectiveTab === 'amlPending' ? (
             <AmlCheckPendingPanel
               data={data}
-              clerks={clerks}
               isSaving={isSaving}
               onUpdate={handleAmlUpdate}
               onReset={handleAmlReset}
+              onReviewReset={handleAmlReviewReset}
+              onRefUserKycCleared={loadData}
+              onScorechainCleared={loadData}
             />
           ) : (
             <ComplianceReviewPanel
@@ -487,7 +635,6 @@ export default function ComplianceReviewScreen(): JSX.Element {
               rejectionReasons={activeConfig.rejectionReasons}
               userData={data.userData}
               kycSteps={data.kycSteps}
-              clerks={clerks}
               onOpenFile={openFile}
               onSave={handleSave}
               isSaving={isSaving}
@@ -502,7 +649,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
         {/* Right: File Preview */}
         <div style={{ width: `${100 - splitPercent}%` }} className="min-w-0 sticky top-4 self-start pl-2">
-          <FilePreviewPanel preview={preview} label="File Preview" onClose={() => setPreview(undefined)} />
+          <FilePreviewPanel
+            preview={preview}
+            label="File Preview"
+            onClose={() => setPreview(undefined)}
+            onDownload={downloadPreview}
+          />
         </div>
       </div>
     </div>

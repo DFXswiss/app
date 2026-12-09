@@ -8,14 +8,22 @@ import {
   StyledButton,
   StyledButtonColor,
   StyledButtonWidth,
+  StyledLink,
 } from '@dfx.swiss/react-components';
-import { forwardRef, PropsWithChildren, SetStateAction } from 'react';
+import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
+import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
+import { useLayoutContext } from '../contexts/layout.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { useTradeNavigation } from '../hooks/trade-navigation.hook';
+import { readHardwareKeySession } from '../util/hardware-key-session';
+import dfxLogo from '../static/assets/logo-dark.svg';
+import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
 
 interface BackButtonProps extends PropsWithChildren {
@@ -28,48 +36,72 @@ interface NavigationIframeProps extends BackButtonProps {
   isOpen: boolean;
   small?: boolean;
   setIsOpen: (value: SetStateAction<boolean>) => void;
+  walletDesign?: boolean;
 }
 
 interface IconContentProps {
   icon: IconVariant;
+  isOpen: boolean;
+  label: string;
   setIsNavigationOpen: (value: SetStateAction<boolean>) => void;
+  walletDesign: boolean;
 }
 
 interface NavigationMenuContentProps {
   setIsNavigationOpen: (value: SetStateAction<boolean>) => void;
   small?: boolean;
+  walletDesign: boolean;
+}
+
+interface TradeNavigationLinkProps {
+  icon: IconVariant;
+  label: string;
+  path: string;
+  onClose: () => void;
 }
 
 export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
-  ({ title, backButton = true, onBack, isOpen, setIsOpen, small = false }: NavigationIframeProps, ref): JSX.Element => {
+  (
+    { title, backButton = true, onBack, isOpen, setIsOpen, small = false, walletDesign = false }: NavigationIframeProps,
+    ref,
+  ): JSX.Element => {
     const { params, isEmbedded } = useAppHandlingContext();
+    const { translate } = useSettingsContext();
+    const webComponent = isWebComponent();
 
     return title || !isEmbedded ? (
       <div
-        className={`flex w-full h-12 px-4 py-5 items-center justify-center ${
-          params.headless !== 'true' ? 'relative bg-dfxGray-300' : ''
+        className={`dfx-wallet-navigation flex w-full h-14 shrink-0 px-4 items-center justify-center ${
+          params.headless !== 'true' ? 'relative bg-dfxGray-300' : webComponent ? 'relative' : ''
         }`}
         ref={ref}
       >
         {params.headless !== 'true' && (
           <>
             {backButton && <BackButton onBack={onBack} />}
-            {title ? (
+            {title && !walletDesign ? (
               <div className="text-dfxBlue-800 font-bold text-lg mx-8 line-clamp-1 select-none">{title}</div>
             ) : (
-              !isEmbedded && <DfxLogo />
+              <DfxLogo walletDesign={walletDesign} />
             )}
           </>
         )}
 
         <div className="absolute right-4 z-10">
-          <MenuIcon icon={isOpen ? IconVariant.CLOSE : IconVariant.MENU} setIsNavigationOpen={setIsOpen} />
+          <MenuIcon
+            icon={isOpen ? IconVariant.CLOSE : IconVariant.MENU}
+            isOpen={isOpen}
+            label={translate('general/actions', isOpen ? 'Close menu' : 'Open menu')}
+            setIsNavigationOpen={setIsOpen}
+            walletDesign={walletDesign}
+          />
         </div>
 
         {isOpen && (
           <>
-            <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-            <NavigationMenu setIsNavigationOpen={setIsOpen} small={small} />
+            {/* On a host page, fixed elements cover the host's viewport; the layout renders a widget-scoped backdrop */}
+            {!webComponent && <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />}
+            <NavigationMenu setIsNavigationOpen={setIsOpen} small={small} walletDesign={walletDesign} />
           </>
         )}
       </div>
@@ -81,6 +113,7 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
 
 function BackButton({ onBack }: BackButtonProps): JSX.Element {
   const { closeServices } = useAppHandlingContext();
+  const { translate } = useSettingsContext();
   const { pathname } = useLocation();
   const { navigate } = useNavigation();
 
@@ -93,34 +126,81 @@ function BackButton({ onBack }: BackButtonProps): JSX.Element {
   }
 
   return (
-    <button className="absolute left-4 pl-2" onClick={onBack ?? onClick}>
+    <button
+      type="button"
+      className="absolute left-4 pl-2"
+      aria-label={translate('general/actions', 'Back')}
+      onClick={onBack ?? onClick}
+    >
       <DfxIcon icon={IconVariant.BACK} color={IconColor.BLUE} size={IconSize.LG} />
     </button>
   );
 }
 
-function DfxLogo(): JSX.Element {
+function DfxLogo({ walletDesign }: { walletDesign: boolean }): JSX.Element {
   return (
-    <a href="/">
-      <img height={23} width={73.6} src="https://dfx.swiss/images/app/logo-dark.svg" alt="logo" />
+    <a href="/" className={walletDesign ? 'dfx-wallet-logo' : undefined}>
+      <img
+        height={23}
+        width={walletDesign ? 74 : 73.6}
+        src={walletDesign ? dfxLogo : 'https://dfx.swiss/images/app/logo-dark.svg'}
+        alt={walletDesign ? 'DFX' : 'logo'}
+      />
     </a>
   );
 }
 
-function MenuIcon({ icon, setIsNavigationOpen }: IconContentProps): JSX.Element {
+function MenuIcon({ icon, isOpen, label, setIsNavigationOpen, walletDesign }: IconContentProps): JSX.Element {
   return (
-    <div className="cursor-pointer" onClick={() => setIsNavigationOpen((prev) => !prev)}>
+    <button
+      type="button"
+      className={`${walletDesign ? '' : 'block '}cursor-pointer`}
+      aria-label={label}
+      aria-expanded={isOpen}
+      aria-controls="dfx-navigation-menu"
+      onClick={() => setIsNavigationOpen((prev) => !prev)}
+    >
       <DfxIcon icon={icon} size={IconSize.LG} color={IconColor.BLUE} />
+    </button>
+  );
+}
+
+function TradeNavigationLink({ icon, label, path, onClose }: TradeNavigationLinkProps): JSX.Element {
+  const { href, onClick } = useTradeNavigation();
+  const handleClick: MouseEventHandler<HTMLDivElement> = (event) => {
+    onClick(event, path);
+    onClose();
+  };
+
+  return (
+    <div className="flex flex-row items-center space-x-2" onClickCapture={handleClick} onAuxClickCapture={handleClick}>
+      <DfxIcon icon={icon} color={IconColor.RED} />
+      <StyledLink label={label} url={href(path)} target="_self" dark />
     </div>
   );
 }
 
-function NavigationMenu({ setIsNavigationOpen, small = false }: NavigationMenuContentProps): JSX.Element {
+function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: NavigationMenuContentProps): JSX.Element {
   const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
   const { hasCustody } = useUserContext();
   const { isLoggedIn, logout: apiLogout } = useSessionContext();
-  const { session } = useAuthContext();
+  const { session, getAuthToken } = useAuthContext();
+  const { rootRef } = useLayoutContext();
+  const { isEnabled } = useFeatureFlags();
+  const { isEmbedded } = useAppHandlingContext();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const webComponent = isWebComponent();
+
+  // Keep the menu inside the widget, so neighbouring host elements can neither cover nor clip it
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const menu = menuRef.current;
+    if (!webComponent || !root || !menu) return;
+
+    const available = root.getBoundingClientRect().bottom - menu.getBoundingClientRect().top - 8;
+    if (available > 0) menu.style.maxHeight = `${available}px`;
+  }, []);
 
   async function login() {
     navigate('/login');
@@ -133,32 +213,44 @@ function NavigationMenu({ setIsNavigationOpen, small = false }: NavigationMenuCo
   }
 
   return (
-    <nav onClick={(e) => e.stopPropagation()}>
-      <div className="fixed top-14 right-2 border border-dfxGray-400 shadow-lg w-64 z-50 flex flex-col bg-dfxGray-300 rounded-lg">
+    <nav id="dfx-navigation-menu" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={menuRef}
+        className={`dfx-wallet-menu ${
+          webComponent || walletDesign ? 'absolute top-full mt-1 overflow-y-auto' : 'fixed top-14'
+        } right-2 border border-dfxGray-400 shadow-lg w-64 z-50 flex flex-col bg-dfxGray-300 rounded-lg`}
+      >
         <div className="mx-4 py-4 text-dfxGray-800">
           {!small && (
             <>
-              <NavigationLink
+              <TradeNavigationLink
                 icon={IconVariant.BANK}
                 label={translate('navigation/links', 'Buy')}
-                url="/buy"
-                target="_self"
+                path="/buy"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              <NavigationLink
+              <TradeNavigationLink
                 icon={IconVariant.SELL}
                 label={translate('navigation/links', 'Sell')}
-                url="/sell"
-                target="_self"
+                path="/sell"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              <NavigationLink
+              <TradeNavigationLink
                 icon={IconVariant.SWAP}
                 label={translate('navigation/links', 'Swap')}
-                url="/swap"
-                target="_self"
+                path="/swap"
                 onClose={() => setIsNavigationOpen(false)}
               />
+              {/* Same gate as the home Wallet tile (feature-tree.ts): only with ?feature=Passkey, never embedded */}
+              {isEnabled(PASSKEY_FLAG) && !isEmbedded && (
+                <NavigationLink
+                  icon={IconVariant.WALLET}
+                  label={translate('screens/home', 'Wallet')}
+                  url="/wallet"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
 
               <NavigationLink
                 icon={IconVariant.ACCOUNT}
@@ -216,11 +308,20 @@ function NavigationMenu({ setIsNavigationOpen, small = false }: NavigationMenuCo
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE].includes(session.role) && (
+              {session?.role && REALUNIT_DASHBOARD_ROLES.includes(session.role) && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/realunit', 'RealUnit')}
                   url="/realunit"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {session?.role === UserRole.PARTNER && (
+                <NavigationLink
+                  icon={IconVariant.WALLET}
+                  label={translate('screens/partner', 'Onboarding fee')}
+                  url="/partner/onboarding-fee"
                   target="_self"
                   onClose={() => setIsNavigationOpen(false)}
                 />
@@ -230,6 +331,24 @@ function NavigationMenu({ setIsNavigationOpen, small = false }: NavigationMenuCo
                   icon={IconVariant.FILE}
                   label={translate('screens/dashboard-financial', 'Financial')}
                   url="/dashboard/financial/overview"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {session?.role === UserRole.ADMIN && (
+                <NavigationLink
+                  icon={IconVariant.SETTINGS}
+                  label={translate('screens/hardware-key', 'Hardware keys')}
+                  url="/admin/hardware-keys"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {readHardwareKeySession(session && getAuthToken())?.pending && (
+                <NavigationLink
+                  icon={IconVariant.ACCOUNT}
+                  label={translate('screens/hardware-key', 'Staff sign-in')}
+                  url="/hardware-key"
                   target="_self"
                   onClose={() => setIsNavigationOpen(false)}
                 />
@@ -286,7 +405,7 @@ function NavigationMenu({ setIsNavigationOpen, small = false }: NavigationMenuCo
           />
 
           <StyledButton
-            className="mt-4"
+            className={`mt-4 dfx-wallet-primary-action${isLoggedIn ? ' dfx-wallet-danger' : ''}`}
             label={translate('general/actions', isLoggedIn ? 'Logout' : 'Login')}
             onClick={isLoggedIn ? logout : login}
             color={StyledButtonColor.STURDY_WHITE}

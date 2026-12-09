@@ -1,0 +1,33 @@
+import { createElement } from 'react';
+import ReactDOM from 'react-dom/client';
+import Main from '../Main';
+import { BootErrorBoundary, renderHardBlockedPage } from '../components/boot-error-boundary';
+import { installChunkErrorHandling, reportClientError } from './client-error';
+import { installStorageFallback, isStorageBlocked, isStorageHardBlocked } from './safe-storage';
+import { prepareUrlLogin } from './url-login';
+
+export function startStandaloneApp(): void {
+  installStorageFallback();
+
+  const rootEl = document.getElementById('root');
+  if (!rootEl) return;
+
+  if (isStorageHardBlocked()) {
+    renderHardBlockedPage(rootEl);
+    reportClientError(new Error('Storage blocked'), window.location.pathname);
+    return;
+  }
+
+  // Login credentials in the URL are decided on BEFORE React initializes, so the @dfx.swiss/react package never
+  // loads a session the link replaces. A link never replaces the session of another account without the visitor's
+  // confirmation, and a malformed link leaves the current session alone (url-login.ts).
+  prepareUrlLogin();
+
+  // A memory shim makes the chunk-reload guard ephemeral: reload wipes it, so a
+  // leftover chunk error would loop. Report still happens via the error boundary.
+  if (!isStorageBlocked()) {
+    installChunkErrorHandling();
+  }
+
+  ReactDOM.createRoot(rootEl).render(createElement(BootErrorBoundary, null, createElement(Main)));
+}

@@ -21,12 +21,15 @@ import {
 } from '@dfx.swiss/react';
 import { electronicFormatIBAN, isValidIBAN } from 'ibantools';
 import { useMemo } from 'react';
-import { useGuardedApi } from './guarded-api.hook';
 import { CreateMrosDto, MrosListEntry, UpdateMrosDto } from 'src/dto/mros.dto';
 import { CustodyOrderListEntry } from 'src/dto/order.dto';
+import { PendingChargebackEntry } from 'src/dto/chargeback.dto';
+import { PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
+import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
+import { useGuardedApi } from './guarded-api.hook';
 
 export interface RefundFeeData {
   dfx: number;
@@ -82,6 +85,7 @@ export enum ComplianceSearchType {
   IP = 'IP',
   PHONE = 'Phone',
   NAME = 'Name',
+  TAG = 'Tag',
 }
 
 export interface ComplianceSearchResult {
@@ -93,6 +97,7 @@ export interface ComplianceSearchResult {
 export interface UserSearchResult {
   id: number;
   kycStatus: KycStatus;
+  kycLevel?: number;
   accountType?: AccountType;
   mail?: string;
   name?: string;
@@ -114,13 +119,30 @@ export interface PendingTransactionInfo {
 }
 
 export type CallOutcomeContext =
-  | { queue: CallQueue; userDataId: number; txId: number; sourceType: CallQueueSourceType }
-  | { queue: CallQueue; userDataId: number; txId?: undefined; sourceType?: undefined };
+  | {
+      queue: CallQueue;
+      userDataId: number;
+      txId: number;
+      sourceType: CallQueueSourceType;
+      amlCheck?: string;
+      amlReason?: string;
+      buyCryptoResetEligible?: boolean;
+    }
+  | {
+      queue: CallQueue;
+      userDataId: number;
+      txId?: undefined;
+      sourceType?: undefined;
+      amlCheck?: undefined;
+      amlReason?: undefined;
+      buyCryptoResetEligible?: undefined;
+    };
 
+// Suspicious was dropped as an outcome (21.09.2026): a doubtful call is either failed in the reason
+// queue or repeated; the account status it wrote had no effect on any AML decision.
 export enum CallOutcome {
   COMPLETED = 'Completed',
   UNAVAILABLE = 'Unavailable',
-  SUSPICIOUS = 'Suspicious',
   FAILED = 'Failed',
   REPEAT = 'Repeat',
 }
@@ -181,6 +203,34 @@ export interface SupportMessageInfo {
   author: string;
   message?: string;
   created: string;
+}
+
+// Mirrors the API's LimitRequestDecision. Accepted/PartiallyAccepted/Rejected are the decisions a
+// clerk makes; Expired/Closed/Approved1of2 are set by the backend and are therefore not offered here.
+export enum LimitRequestDecision {
+  ACCEPTED = 'Accepted',
+  PARTIALLY_ACCEPTED = 'PartiallyAccepted',
+  REJECTED = 'Rejected',
+}
+
+// A decision the API treats as final (LimitRequestFinalStates): the request can no longer be changed,
+// so the decision form is not offered for one of these.
+export const LimitRequestFinalDecisions = ['Accepted', 'PartiallyAccepted', 'Rejected', 'Expired', 'Closed'] as const;
+
+// The decisions that grant a limit (LimitRequestAcceptedStates on the API side) and therefore require
+// the account's depositLimit to be raised alongside them.
+export const LimitRequestGrantingDecisions: LimitRequestDecision[] = [
+  LimitRequestDecision.ACCEPTED,
+  LimitRequestDecision.PARTIALLY_ACCEPTED,
+];
+
+export type LimitRequestDecisionStep = 'report' | 'limitRequest' | 'log';
+
+export interface LimitRequestDecisionResult {
+  success: boolean;
+  failedStep?: LimitRequestDecisionStep;
+  completedSteps: LimitRequestDecisionStep[];
+  message?: string;
 }
 
 export interface LimitRequestInfo {
@@ -322,6 +372,7 @@ export interface UserDataDetail {
   // Other
   isTrustedReferrer?: boolean;
   tradeApprovalDate?: string;
+  provisionalApprovalDate?: string;
   deactivationDate?: string;
   lastNameCheckDate?: string;
   letterSentDate?: string;
@@ -470,11 +521,48 @@ export interface UserInfo {
   created: string;
 }
 
+export interface BankInfo {
+  id: number;
+  name?: string;
+  iban?: string;
+}
+
+export interface FiatOutputInfo {
+  id: number;
+  valutaDate?: string;
+  currency?: string;
+  amount?: number;
+  name?: string;
+  address?: string;
+  houseNumber?: string;
+  zip?: string;
+  city?: string;
+  country?: string;
+  iban?: string;
+  bic?: string;
+  isReadyDate?: string;
+  isTransmittedDate?: string;
+  isConfirmedDate?: string;
+  isApprovedDate?: string;
+  isComplete?: boolean;
+  outputDate?: string;
+  originEntityId?: number;
+  type?: string;
+  bank?: BankInfo;
+  bankTxId?: number;
+}
+
 export interface TransactionInfo {
   id: number;
   uid: string;
   buyCryptoId?: number;
+  buyCryptoIsComplete?: boolean;
+  buyCryptoStatus?: string;
+  buyCryptoHasBatch?: boolean;
+  buyCryptoHasChargeback?: boolean;
+  buyCryptoReviewResetBlocked?: boolean;
   buyFiatId?: number;
+  buyFiatReviewResetBlocked?: boolean;
   bankDataId?: number;
   type?: string;
   sourceType: string;
@@ -487,8 +575,11 @@ export interface TransactionInfo {
   amountInChf?: number;
   amountInEur?: number;
   amlCheck?: string;
+  chargebackAllowedDate?: string;
+  chargebackAllowedDateUser?: string;
   chargebackDate?: string;
   amlReason?: string;
+  fiatOutput?: FiatOutputInfo;
   isCompleted: boolean;
   created: string;
 }
@@ -666,21 +757,30 @@ function normalizeSearchKey(key: string): string {
 const callOutcomeToPhoneStatus: Record<CallOutcome, PhoneCallStatus | undefined> = {
   [CallOutcome.COMPLETED]: PhoneCallStatus.COMPLETED,
   [CallOutcome.UNAVAILABLE]: PhoneCallStatus.UNAVAILABLE,
-  [CallOutcome.SUSPICIOUS]: PhoneCallStatus.SUSPICIOUS,
   [CallOutcome.FAILED]: PhoneCallStatus.FAILED,
   [CallOutcome.REPEAT]: PhoneCallStatus.REPEAT,
 };
 
-const checkDateFieldByQueue: Record<CallQueue, string> = {
+const checkDateFieldByQueue: Record<DecisionQueue, string> = {
   [CallQueue.MANUAL_CHECK_PHONE]: 'phoneCallCheckDate',
   [CallQueue.MANUAL_CHECK_IP_PHONE]: 'phoneCallIpCheckDate',
   [CallQueue.MANUAL_CHECK_IP_COUNTRY_PHONE]: 'phoneCallIpCountryCheckDate',
   [CallQueue.MANUAL_CHECK_EXTERNAL_ACCOUNT_PHONE]: 'phoneCallExternalAccountCheckDate',
-  [CallQueue.UNAVAILABLE_SUSPICIOUS]: 'phoneCallCheckDate',
 };
 
-function checkDateFieldForQueue(queue: CallQueue): string {
+function checkDateFieldForQueue(queue: DecisionQueue): string {
   return checkDateFieldByQueue[queue];
+}
+
+// Queues whose AML reason the API keeps out of the recheck cron (`BlockAmlReasons`, which of the
+// call queues covers only ManualCheckIpCountryPhone): a pending transaction there is never
+// re-evaluated on its own, so a saved call outcome has to clear it explicitly. Every other queue is
+// re-run by the cron, which then passes the transaction on a written check date and fails it on a
+// failed call (`UserDataFailedCall`) — in both cases without the tool touching it.
+const cronBlockedQueues: CallQueue[] = [CallQueue.MANUAL_CHECK_IP_COUNTRY_PHONE];
+
+export function needsExplicitAmlReset(queue: CallQueue): boolean {
+  return cronBlockedQueues.includes(queue);
 }
 
 export type AmlAction = 'Pass' | 'Fail' | 'Reset';
@@ -696,10 +796,25 @@ export function useCompliance() {
     });
   }
 
+  async function getTaggedUsers(tag: string): Promise<ComplianceSearchResult> {
+    return call<ComplianceSearchResult>({
+      url: `support/tag/${encodeURIComponent(tag)}`,
+      method: 'GET',
+    });
+  }
+
   async function getUserData(userDataId: number): Promise<ComplianceUserData> {
     return call<ComplianceUserData>({
       url: `support/${userDataId}`,
       method: 'GET',
+    });
+  }
+
+  async function setKycStatusCheck(userDataId: number, expectedKycStatus: KycStatus): Promise<void> {
+    return call<void>({
+      url: `userData/${userDataId}/kycStatus/check`,
+      method: 'PUT',
+      data: { expectedKycStatus },
     });
   }
 
@@ -814,6 +929,26 @@ export function useCompliance() {
     });
   }
 
+  async function generateLimitRequestPdf(
+    userDataId: number,
+    data: {
+      decision: LimitRequestDecision;
+      clerk: string;
+      requestedLimit: number;
+      grantedLimit?: number;
+      previousLimit?: number;
+      fundOrigin?: string;
+      investmentDate?: string;
+      note?: string;
+    },
+  ): Promise<{ pdfData: string; fileName: string }> {
+    return call<{ pdfData: string; fileName: string }>({
+      url: `support/${userDataId}/limit-request-pdf`,
+      method: 'POST',
+      data,
+    });
+  }
+
   async function getPendingTransactions(): Promise<PendingTransactionInfo[]> {
     return call<PendingTransactionInfo[]>({
       url: 'support/pending-transactions',
@@ -878,6 +1013,20 @@ export function useCompliance() {
     });
   }
 
+  async function getPendingChargebacks(): Promise<PendingChargebackEntry[]> {
+    return call<PendingChargebackEntry[]>({
+      url: 'support/pending-chargebacks',
+      method: 'GET',
+    });
+  }
+
+  async function getPendingMerges(): Promise<PendingMergeEntry[]> {
+    return call<PendingMergeEntry[]>({
+      url: 'support/pending-merges',
+      method: 'GET',
+    });
+  }
+
   async function createRecall(dto: CreateRecallDto): Promise<void> {
     return call<void>({
       url: 'recall',
@@ -900,18 +1049,23 @@ export function useCompliance() {
     });
   }
 
-  async function getCallQueueClerks(): Promise<string[]> {
-    return call<string[]>({
-      url: 'support/call-queues/clerks',
-      method: 'GET',
-    });
-  }
-
-  async function createKycLog(userDataId: number, comment: string): Promise<void> {
+  // `file` is a data URL (`data:<contentType>;base64,<data>`, what `toBase64` produces). The API stores
+  // it under the account's UserNotes and links it to this very log entry, so the document and the note
+  // explaining it stay together — which is what filing a customer's proof of funds needs.
+  async function createKycLog(
+    userDataId: number,
+    comment: string,
+    attachment?: { data: string; name: string },
+  ): Promise<void> {
     return call<void>({
       url: 'kyc/admin/log',
       method: 'POST',
-      data: { type: 'ManualLog', userData: { id: userDataId }, comment },
+      data: {
+        type: 'ManualLog',
+        userData: { id: userDataId },
+        comment,
+        ...(attachment ? { file: attachment.data, fileName: attachment.name } : {}),
+      },
     });
   }
 
@@ -931,12 +1085,51 @@ export function useCompliance() {
     const tx = context.txId != null && context.sourceType ? { id: context.txId, sourceType: context.sourceType } : null;
     const results: KycLogResult[] = [];
 
-    // 1) Transaction update (if applicable)
+    // 1) UserData update (phoneCallStatus + check date on completion). Must run BEFORE the
+    // transaction step: a reset transaction is re-evaluated from scratch by the AML cron, so the
+    // check date has to be visible by then or the tx re-pends into its (possibly recheck-blocked)
+    // queue reason and gets stuck again.
+    const phoneStatus = callOutcomeToPhoneStatus[outcome];
+    const skipUserData = outcome === CallOutcome.REPEAT && context.queue === CallQueue.UNAVAILABLE_SUSPICIOUS;
+    if (phoneStatus && !skipUserData) {
+      try {
+        const udData: Record<string, unknown> = { phoneCallStatus: phoneStatus };
+        results.push({ table: 'userData', column: 'phoneCallStatus', value: phoneStatus });
+        if (outcome === CallOutcome.COMPLETED) {
+          // A Callback item is decided as the reason queue it was parked from (see effectiveCallQueue).
+          const checkDateField = checkDateFieldForQueue(effectiveCallQueue(context.queue, context.amlReason));
+          const checkDateValue = new Date().toISOString();
+          udData[checkDateField] = checkDateValue;
+          results.push({ table: 'userData', column: checkDateField, value: checkDateValue });
+        }
+        await updateUserData(context.userDataId, udData);
+        completedSteps.push('userData');
+      } catch (e) {
+        return fail('userData', e);
+      }
+    }
+
+    // 2) Transaction update (if applicable)
     try {
+      // Repeat releases THIS transaction while the account stays in the queue: no check date was written
+      // above, so the AML re-run would otherwise hold it for the very same reason again. The API clears
+      // only the call-queue errors for this transaction and still decides the verdict itself. Runs before
+      // any reset, because it is only accepted while the transaction still carries its queue reason.
+      if (tx && outcome === CallOutcome.REPEAT) {
+        if (tx.sourceType === 'BuyCrypto') await clearBuyCryptoPhoneCall(tx.id);
+        else await clearBuyFiatPhoneCall(tx.id);
+        results.push({
+          table: tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat',
+          column: 'phoneCallClearedDate',
+          value: 'released for this transaction',
+        });
+        completedSteps.push('transaction');
+      }
       if (tx && options.amlAction) {
         const signature = options.signature.trim();
         const txTable = tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat';
         if (options.amlAction === 'Pass') {
+          // Admin-only; API rejects Pass for Compliance. Prefer Reset so automatic AML decides.
           const passData = { amlCheck: CheckStatus.PASS, responsible: signature };
           if (tx.sourceType === 'BuyCrypto') await updateBuyCryptoAmlCheck(tx.id, passData);
           else await updateBuyFiatAmlCheck(tx.id, passData);
@@ -952,34 +1145,23 @@ export function useCompliance() {
           results.push({ table: txTable, column: 'amlCheck', value: CheckStatus.FAIL });
           results.push({ table: txTable, column: 'amlReason', value: AmlReason.MANUAL_CHECK_PHONE_FAILED });
         } else {
-          if (tx.sourceType === 'BuyCrypto') await resetBuyCryptoAml(tx.id);
-          else await resetBuyFiatAml(tx.id);
+          if (tx.sourceType === 'BuyCrypto') {
+            if (!context.buyCryptoResetEligible)
+              throw new Error(
+                'BuyCrypto AML reset is unavailable; reload an eligible incomplete transaction (no batch/payout/refund)',
+              );
+            if (!context.amlCheck) throw new Error('Current BuyCrypto AML status is missing; reload the transaction');
+            await resetBuyCryptoReviewAml(tx.id, {
+              expectedAmlCheck: context.amlCheck as CheckStatus,
+              expectedAmlReason: (context.amlReason as AmlReason | undefined) ?? null,
+            });
+          } else await resetBuyFiatAml(tx.id);
           results.push({ table: txTable, column: 'amlCheck', value: 'Reset' });
         }
-        completedSteps.push('transaction');
+        if (!completedSteps.includes('transaction')) completedSteps.push('transaction');
       }
     } catch (e) {
       return fail('transaction', e);
-    }
-
-    // 2) UserData update (phoneCallStatus + check date on completion)
-    const phoneStatus = callOutcomeToPhoneStatus[outcome];
-    const skipUserData = outcome === CallOutcome.REPEAT && context.queue === CallQueue.UNAVAILABLE_SUSPICIOUS;
-    if (phoneStatus && !skipUserData) {
-      try {
-        const udData: Record<string, unknown> = { phoneCallStatus: phoneStatus };
-        results.push({ table: 'userData', column: 'phoneCallStatus', value: phoneStatus });
-        if (outcome === CallOutcome.COMPLETED) {
-          const checkDateField = checkDateFieldForQueue(context.queue);
-          const checkDateValue = new Date().toISOString();
-          udData[checkDateField] = checkDateValue;
-          results.push({ table: 'userData', column: checkDateField, value: checkDateValue });
-        }
-        await updateUserData(context.userDataId, udData);
-        completedSteps.push('userData');
-      } catch (e) {
-        return fail('userData', e);
-      }
     }
 
     // 3) KYC log entry (always)
@@ -1067,6 +1249,186 @@ export function useCompliance() {
     });
   }
 
+  // Decides a pending limit request. The API closes the support issue and triggers the KYC webhook on
+  // an accepting decision, so this is the whole action — nothing else has to be updated alongside it.
+  // When `grantedDepositLimit` is present the API also raises `userData.depositLimit` itself, behind
+  // its own finality check on the request.
+  async function updateLimitRequest(
+    limitRequestId: number,
+    data: {
+      decision: LimitRequestDecision;
+      acceptedLimit?: number;
+      grantedDepositLimit?: number;
+      clerk: string;
+    },
+  ): Promise<void> {
+    return call<void>({
+      url: `limitRequest/${limitRequestId}`,
+      method: 'PUT',
+      data: {
+        decision: data.decision,
+        // Only sent when the decision grants a limit: the API rejects a null and keeps the previous
+        // value when the field is absent.
+        ...(data.acceptedLimit != null ? { acceptedLimit: data.acceptedLimit } : {}),
+        // The API raises userData.depositLimit itself, behind its own finality check on the request —
+        // sending it here (rather than through a separate userData call) is what closes the race with a
+        // second, later-decided clerk. Only sent on a granting decision; the API rejects it otherwise.
+        ...(data.grantedDepositLimit != null ? { grantedDepositLimit: data.grantedDepositLimit } : {}),
+        clerk: data.clerk,
+        edited: new Date().toISOString(),
+      },
+    });
+  }
+
+  /**
+   * Decides a limit request in three steps:
+   *
+   *   1. `POST support/{id}/limit-request-pdf` — the `UserNotes` / `LimitRequestReport` file record the
+   *      sheet produced for every final decision. Filed before the decision because the decision is
+   *      the only step the API refuses to repeat: a failing report leaves the request undecided and
+   *      the whole sequence can simply be retried.
+   *   2. `PUT limitRequest/{id} { decision, acceptedLimit?, grantedDepositLimit?, clerk, edited }` —
+   *      the decision itself. The API closes the support issue, and for an accepting decision a cron
+   *      mails the customer within five minutes. When `grantedDepositLimit` is present the API also
+   *      raises `userData.depositLimit` itself, behind its own finality check on the request — that is
+   *      the difference from the former separate `PUT userData/{id} { depositLimit }` call and closes
+   *      the race with a second, later-clicking clerk who could still raise the limit after another
+   *      clerk had already finalised the request.
+   *   3. `POST kyc/admin/log` — the file note ("Aktennotiz") plus the customer's document, through the
+   *      same builder as the DfxApproval flow. The `KycLogResult` entry for `userData.depositLimit` is
+   *      still written into this note (documenting the limit change) even though the actual write now
+   *      lives inside the decision call.
+   *
+   * Partial progress is reported rather than swallowed — same contract as `saveCallOutcome`.
+   */
+  async function decideLimitRequest(
+    context: { limitRequestId: number; userDataId: number },
+    decision: LimitRequestDecision,
+    options: {
+      clerk: string;
+      requestedLimit: number;
+      grantedLimit?: number;
+      currentDepositLimit?: number;
+      comment?: string;
+      fundOrigin?: string;
+      investmentDate?: string;
+      /** The customer's proof document, filed together with the note. */
+      attachment?: { data: string; name: string };
+    },
+  ): Promise<LimitRequestDecisionResult> {
+    const completedSteps: LimitRequestDecisionStep[] = [];
+    const fail = (step: LimitRequestDecisionStep, err: unknown): LimitRequestDecisionResult => ({
+      success: false,
+      failedStep: step,
+      completedSteps,
+      message: err instanceof Error ? err.message : String(err),
+    });
+
+    const clerk = options.clerk.trim();
+    const grantsLimit = LimitRequestGrantingDecisions.includes(decision);
+    const results: KycLogResult[] = [];
+
+    // A granting decision without an amount would raise nothing and still record an acceptance — the
+    // customer would then be mailed the old limit by the notification cron. Refused rather than skipped.
+    // failedStep is 'limitRequest': that decision call is what would carry (and reject) the missing amount.
+    if (grantsLimit && options.grantedLimit == null)
+      return {
+        success: false,
+        failedStep: 'limitRequest',
+        completedSteps,
+        message: 'An accepted limit request needs the limit it grants',
+      };
+
+    // 1) File the report document, the record the sheet produced for every final decision. Filed before
+    // the decision because the decision is the only step the API refuses to repeat: a failing report
+    // leaves the request undecided and the whole sequence can simply be retried.
+    try {
+      await generateLimitRequestPdf(context.userDataId, {
+        decision,
+        clerk,
+        requestedLimit: options.requestedLimit,
+        grantedLimit: grantsLimit ? options.grantedLimit : undefined,
+        previousLimit: options.currentDepositLimit,
+        fundOrigin: options.fundOrigin,
+        investmentDate: options.investmentDate,
+        note: options.comment,
+      });
+      completedSteps.push('report');
+    } catch (e) {
+      return fail('report', e);
+    }
+
+    // 2) Record the decision. The API raises userData.depositLimit itself when grantedDepositLimit is
+    // present, behind its own finality check — nothing else has to touch the account. acceptedLimit and
+    // grantedDepositLimit are only sent for a decision that grants one; on a rejection either would read
+    // back as an accepted amount, or be rejected outright by the API.
+    try {
+      await updateLimitRequest(context.limitRequestId, {
+        decision,
+        acceptedLimit: grantsLimit ? options.grantedLimit : undefined,
+        grantedDepositLimit: grantsLimit ? options.grantedLimit : undefined,
+        clerk,
+      });
+      if (grantsLimit) results.push({ table: 'userData', column: 'depositLimit', value: String(options.grantedLimit) });
+      results.push({ table: 'limitRequest', column: 'decision', value: decision });
+      completedSteps.push('limitRequest');
+    } catch (e) {
+      return fail('limitRequest', e);
+    }
+
+    // 3) File note
+    try {
+      await createKycLog(
+        context.userDataId,
+        buildKycLogMessage({ description: 'LimitRequest', clerk, results, comment: options.comment }),
+        options.attachment,
+      );
+      completedSteps.push('log');
+    } catch (e) {
+      return fail('log', e);
+    }
+
+    return { success: true, completedSteps };
+  }
+
+  /**
+   * Files a note (and optionally the customer's document) against an already-decided limit request.
+   * The API refuses to change a final decision, so without this a decision whose report or note failed
+   * halfway could never be completed, and a document arriving after the decision would have nowhere to
+   * go. Same log shape as the decision itself, so both entries read alike in the file.
+   */
+  async function fileLimitRequestNote(
+    context: { limitRequestId: number; userDataId: number },
+    options: { clerk: string; decision: string; comment?: string; attachment?: { data: string; name: string } },
+  ): Promise<LimitRequestDecisionResult> {
+    try {
+      await createKycLog(
+        context.userDataId,
+        buildKycLogMessage({
+          description: 'LimitRequest',
+          clerk: options.clerk.trim(),
+          // `Expired`/`Closed` are set by the backend, not by a clerk; anchoring the note to them would
+          // read as a decision somebody made.
+          results: LimitRequestGrantingDecisions.concat(LimitRequestDecision.REJECTED).includes(
+            options.decision as LimitRequestDecision,
+          )
+            ? [{ table: 'limitRequest', column: 'decision', value: options.decision }]
+            : [{ table: 'limitRequest', column: 'note', value: String(context.limitRequestId) }],
+          comment: options.comment,
+        }),
+        options.attachment,
+      );
+      return { success: true, completedSteps: ['log'] };
+    } catch (e) {
+      return {
+        success: false,
+        failedStep: 'log',
+        completedSteps: [],
+        message: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }
+
   async function chargebackTransaction(transactionId: number, data: ChargebackRefundData): Promise<void> {
     return call<void>({
       url: `support/transaction/${transactionId}/refund`,
@@ -1093,6 +1455,13 @@ export function useCompliance() {
     });
   }
 
+  async function resumeTransaction(transactionId: number): Promise<void> {
+    return call<void>({
+      url: `transaction/admin/${transactionId}/resume`,
+      method: 'POST',
+    });
+  }
+
   async function updateBuyCrypto(
     id: number,
     data: { amlCheck?: string; amlReason?: string; comment?: string; priceDefinitionAllowedDate?: string },
@@ -1115,10 +1484,14 @@ export function useCompliance() {
     });
   }
 
-  async function resetBuyCryptoAml(id: number): Promise<void> {
+  async function resetBuyCryptoReviewAml(
+    id: number,
+    expected: { expectedAmlCheck: CheckStatus; expectedAmlReason: AmlReason | null },
+  ): Promise<void> {
     return call<void>({
-      url: `buyCrypto/${id}/amlCheck`,
-      method: 'DELETE',
+      url: `buyCrypto/${id}/amlCheck/reviewReset`,
+      method: 'PUT',
+      data: expected,
     });
   }
 
@@ -1126,6 +1499,22 @@ export function useCompliance() {
     return call<void>({
       url: `buyFiat/${id}/amlCheck`,
       method: 'DELETE',
+    });
+  }
+
+  // Releases a single transaction from its call queue without writing a check date on the account, so
+  // the account is called again on its next transaction. Sets no verdict — the API's AML run decides.
+  async function clearBuyCryptoPhoneCall(id: number): Promise<void> {
+    return call<void>({
+      url: `buyCrypto/${id}/phoneCallCleared`,
+      method: 'PUT',
+    });
+  }
+
+  async function clearBuyFiatPhoneCall(id: number): Promise<void> {
+    return call<void>({
+      url: `buyFiat/${id}/phoneCallCleared`,
+      method: 'PUT',
     });
   }
 
@@ -1210,16 +1599,28 @@ export function useCompliance() {
     });
   }
 
+  async function getKycFile(
+    uid: string,
+    access: 'View' | 'Download',
+  ): Promise<{ content: { type: string; data: number[] }; contentType: string }> {
+    return call<{ content: { type: string; data: number[] }; contentType: string }>({
+      url: `kyc/file/${encodeURIComponent(uid)}?access=${access}`,
+      method: 'GET',
+      version: 'v2',
+    });
+  }
+
   return useMemo(
     () => ({
       search,
+      getTaggedUsers,
       getUserData,
+      setKycStatusCheck,
       getPendingTransactions,
       getPendingReviews,
       getPendingReviewItems,
       getCallQueues,
       getCallQueueItems,
-      getCallQueueClerks,
       saveCallOutcome,
       createKycLog,
       downloadUserFiles,
@@ -1239,22 +1640,30 @@ export function useCompliance() {
       createMros,
       updateMros,
       getRecalls,
+      getPendingChargebacks,
+      getPendingMerges,
       createRecall,
       updateKycStep,
       updateUserData,
       createLimitRequest,
+      updateLimitRequest,
+      decideLimitRequest,
+      fileLimitRequestNote,
+      generateLimitRequestPdf,
       chargebackTransaction,
       stopTransaction,
+      resumeTransaction,
       updateBankData,
       updateBuyCrypto,
       updateBuyFiat,
-      resetBuyCryptoAml,
+      resetBuyCryptoReviewAml,
       resetBuyFiatAml,
       listSupportNotes,
       listSupportNoteUsers,
       createSupportNote,
       updateSupportNote,
       deleteSupportNote,
+      getKycFile,
     }),
     [call],
   );
