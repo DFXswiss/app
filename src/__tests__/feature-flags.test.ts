@@ -166,7 +166,13 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'a missing sixth switch',
-      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: true, debugQuery: true, walletInvitation: true },
+      {
+        serviceNotice: true,
+        passwordWallet: true,
+        walletBusinessHistory: true,
+        debugQuery: true,
+        walletInvitation: true,
+      },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
