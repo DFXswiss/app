@@ -99,6 +99,10 @@ jobs:
           node scripts/checks/visual-image.mjs
           node scripts/checks/passkey-visual-catalog.mjs
 
+      # SEC-085: every deploy job that reads a secret runs only on its branch and in its GitHub environment.
+      - name: Check the deploy environments
+        run: node --test scripts/checks/deploy-environments.test.mjs
+
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
 
