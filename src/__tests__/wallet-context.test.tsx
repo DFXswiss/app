@@ -290,11 +290,17 @@ describe('WalletContextProvider param sessions', () => {
     expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('Partner');
   });
 
-  it('marks no invitation as delivered when the sign-in fails or brings none', async () => {
-    localStorage.removeItem('dfx.srv.deliveredInvite');
+  it('marks no invitation as delivered when the sign-in fails', async () => {
     mockAppParams = { address: 'address', signature: 'signature', invite: 'Partner' };
     mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
     await ready();
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+  });
+
+  it('marks nothing when a sign-in brings no invitation', async () => {
+    mockAppParams = { address: 'address', signature: 'signature' };
+    await ready();
+    expect(mockAuthenticate).toHaveBeenCalled();
     expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 

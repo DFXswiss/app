@@ -287,6 +287,39 @@ async function launchVisitor(page: Page): Promise<{ wallet: unknown; userDataId:
   return { wallet: (response.request().postDataJSON() as { wallet?: unknown }).wallet, userDataId: user.userDataId };
 }
 
+// Signs in an existing customer by mail through the invitation link of `walletName`: the login sends the invitation
+// wallet, and the account is signed in once the mail link is opened.
+async function signInByMailThroughInvitation(page: Page, walletName: string, email: string): Promise<void> {
+  await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+  await page.getByPlaceholder('example@mail.com').fill(email);
+  const mailPost = page.waitForResponse((response) => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+  });
+  await page.getByRole('button', { name: 'Next' }).click();
+  const response = await mailPost;
+  expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+  expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+  const row = await waitForRow<{ data: string }>(
+    `SELECT n.data
+     FROM notification n
+     JOIN user_data ud ON ud.id = n."userDataId"
+     WHERE ud.mail = $1 AND n.context = 'Login'
+     ORDER BY n.id DESC LIMIT 1`,
+    [email],
+    20000,
+  );
+  await page.goto(loginUrlFromNotification(decryptPii(row.data)));
+  await expect
+    .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+      timeout: 30000,
+    })
+    .toBeTruthy();
+}
+
 test.describe('Auth area e2e', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -1467,6 +1500,51 @@ test.describe('Auth area e2e', () => {
     trackRow('user_data', account.id);
   });
 
+  // The control of the case above: an existing customer without another referrer, trades or recommendation takes the
+  // invitation of the link at the mail login, the same as a new account.
+  test('an existing customer without a referrer becomes an invitation when signing in through an invitation link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-existing-plain-referrer');
+    const customer = await createUser({ tag: 'invite-existing-plain-customer', language: 'EN' });
+
+    await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
+
+    await expectWalletInvitation(customer.userDataId, referrer.userDataId);
+  });
+
+  // An existing customer that already trades keeps its own standing: no invitation and no ref code of the wallet. The
+  // buy volume is starting state written by SQL.
+  test('an existing customer with trades is not taken over when signing in through an invitation link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('invite-trading-referrer');
+    const customer = await createUser({ tag: 'invite-trading-customer', language: 'EN' });
+    const before = required(
+      await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [customer.userId]),
+      'trading customer user',
+    ).usedRef;
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET "buyVolume" = 1000 WHERE id = $1`, [customer.userDataId]);
+    });
+
+    await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
+
+    const recommendations = await queryRows<{ id: number }>(
+      `SELECT id FROM recommendation WHERE "recommendedId" = $1`,
+      [customer.userDataId],
+    );
+    expect(recommendations).toEqual([]);
+    const user = await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [
+      customer.userId,
+    ]);
+    expect(user?.usedRef).toBe(before);
+  });
+
   // An existing customer that already has another referrer keeps it: the invitation link sends the invitation wallet,
   // and the API gives the account neither the invitation nor the wallet's ref code. The other referrer's code on the
   // customer's user is starting state written by SQL.
@@ -1489,34 +1567,7 @@ test.describe('Auth area e2e', () => {
       await client.query(`UPDATE "user" SET "usedRef" = $1 WHERE id = $2`, [customerRef, customer.userId]);
     });
 
-    await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
-    await page.waitForLoadState('networkidle');
-    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
-    await page.getByPlaceholder('example@mail.com').fill(email);
-    const mailPost = page.waitForResponse((response) => {
-      const request = response.request();
-      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
-    });
-    await page.getByRole('button', { name: 'Next' }).click();
-    const response = await mailPost;
-    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
-    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
-
-    const row = await waitForRow<{ data: string }>(
-      `SELECT n.data
-       FROM notification n
-       JOIN user_data ud ON ud.id = n."userDataId"
-       WHERE ud.mail = $1 AND n.context = 'Login'
-       ORDER BY n.id DESC LIMIT 1`,
-      [email],
-      20000,
-    );
-    await page.goto(loginUrlFromNotification(decryptPii(row.data)));
-    await expect
-      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
-        timeout: 30000,
-      })
-      .toBeTruthy();
+    await signInByMailThroughInvitation(page, walletName, email);
 
     const recommendations = await queryRows<{ id: number }>(
       `SELECT id FROM recommendation WHERE "recommendedId" = $1`,

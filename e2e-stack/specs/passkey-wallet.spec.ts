@@ -12,9 +12,10 @@
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
  * checked against the shown address, blocking the passkey, wallet-api unreachable at login, a passkey
- * wallet-api never registered, and a new wallet opened through an invitation link signing in to DFX at once.
+ * wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and an
+ * invitation the server already has signing in no more on its own while a new invitation link does again.
  *
- * What the tests plant: nothing in wallet-api; the invitation case adds a referrer and its invitation wallet to the
+ * What the tests plant: nothing in wallet-api; the invitation cases add referrers and their invitation wallets to the
  * DFX database (fixtures/invitation.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
@@ -379,5 +380,38 @@ test.describe('Passkey wallet through an invitation link', () => {
     );
     trackRow('user_data', user.userDataId);
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
+  });
+
+  test('a delivered invitation signs in no more on its own, a new invitation link does again', async ({ page }) => {
+    test.setTimeout(240_000);
+    await setWalletApiReachable(true);
+    const { walletName } = await createInvitationWallet('passkey-invite-delivered-referrer');
+    const { walletName: nextWalletName } = await createInvitationWallet('passkey-invite-next-referrer');
+    await installPrfAuthenticator(page);
+    const signIns: { wallet?: unknown }[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push(request.postDataJSON() as { wallet?: unknown });
+    });
+
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    await registerWallet(page, 'E2E delivered invitation wallet');
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+    expect(signIns[0].wallet).toBe(walletName);
+
+    // Without a DFX session, the same link opens the wallet again: the invitation reached the server, so the open
+    // wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
+    await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    await loginWallet(page);
+    await page.waitForTimeout(5000);
+    expect(signIns).toHaveLength(1);
+
+    // a link with another invitation is not delivered yet: the open wallet signs in for it
+    await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
+    await loginWallet(page);
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
+    expect(signIns[1].wallet).toBe(nextWalletName);
   });
 });

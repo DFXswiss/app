@@ -1859,7 +1859,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-wallet.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and
   inserts a `wallet` row with `usedRef` set to that ref and `autoTradeApproval` false. The case of an existing
   customer with another referrer in `auth.spec.ts` also sets that other referrer's `user.ref` and the customer's
-  `user.usedRef`. A green run proves what the API does for an account signing in through such a wallet, not that a
+  `user.usedRef`, and the case of an existing customer with trades sets the customer's `user_data.buyVolume`. A
+  green run proves what the API does for an account signing in through such a wallet, not that a
   real referrer gets trade approval or that staff create an invitation wallet through the product.
 
 ## Known gaps

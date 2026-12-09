@@ -79,6 +79,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import ConnectMail from '../components/home/wallet/connect-mail';
 import type { WalletType } from '../contexts/wallet.context';
+import { isInviteDelivered } from '../util/invite-delivery';
 
 describe('ConnectMail login redirect', () => {
   const originalEnv = process.env.REACT_APP_PUBLIC_URL;
@@ -89,6 +90,7 @@ describe('ConnectMail login redirect', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     delete process.env.REACT_APP_PUBLIC_URL;
     mockSignInWithMail.mockResolvedValue(undefined);
     mockRequestMailLoginCode.mockResolvedValue({ secret: 'secret' });
@@ -322,6 +324,53 @@ describe('ConnectMail login redirect', () => {
     await submitNext();
 
     expect(mockSignInWithMail.mock.calls[0][3]).toBe('Partner');
+  });
+
+  it('records the invite as delivered once the sign-in mail is sent', async () => {
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ invite: 'Partner', recommendationCode: undefined });
+
+    renderConnectMail();
+    await submitNext();
+
+    await waitFor(() => expect(isInviteDelivered('Partner')).toBe(true));
+  });
+
+  it('records the invite as delivered once the sign-in code is requested', async () => {
+    mockIsWidget.mockReturnValue(true);
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ invite: 'Partner', recommendationCode: undefined });
+
+    renderConnectMail();
+    await submitNext(mockRequestMailLoginCode);
+
+    await waitFor(() => expect(isInviteDelivered('Partner')).toBe(true));
+  });
+
+  it('records no invite when the sign-in mail is refused', async () => {
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ invite: 'Partner', recommendationCode: undefined });
+    mockSignInWithMail.mockRejectedValue({ message: 'boom' });
+
+    renderConnectMail();
+    await submitNext();
+
+    await waitFor(() => expect(screen.getByText('boom')).toBeInTheDocument());
+    expect(isInviteDelivered('Partner')).toBe(false);
+  });
+
+  it('records nothing for a sign-in mail without an invite', async () => {
+    mockRedirectPath.mockReturnValue('/buy');
+
+    renderConnectMail();
+    await submitNext();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('We have sent an email with further instructions to the address provided.'),
+      ).toBeInTheDocument(),
+    );
+    expect(window.localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 
   it('shows the confirmation and Back navigates home clearing user', async () => {

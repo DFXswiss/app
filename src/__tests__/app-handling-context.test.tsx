@@ -495,6 +495,28 @@ describe('AppHandlingContextProvider', () => {
         expect(storedQueryParams()).toEqual({ invite: 'Partner' });
       });
 
+      it.each([42, null, { name: 'Partner' }])('reads no invite a damaged store holds (%p)', async (damaged) => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: damaged, wallet: 'Stored' }));
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Stored');
+      });
+
+      it.each([42, null])('keeps no damaged invite through a logout (%p)', async (damaged) => {
+        FeatureFlags.walletInvitation = true;
+        mockSession = { ...mockSession, isLoggedIn: true };
+        const result = await renderProvider();
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: damaged }));
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
       it('keeps no invite through a logout while switched off', async () => {
         FeatureFlags.walletInvitation = false;
         mockSession = { ...mockSession, isLoggedIn: true };
