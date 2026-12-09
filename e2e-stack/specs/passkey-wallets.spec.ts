@@ -237,6 +237,64 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await reopenUntilRowShows(page, 'Cold storage', '0.0004 BTC');
   });
 
+  test('a secret typed into a watch-only field or as its name is refused on the device and never sent', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets secrets');
+    // Secrets made here: a private key with its raw bytes, a private extended key (also with its key origin) and
+    // recovery words, one per line as well.
+    const key = randomRegtestWif();
+    const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
+    const vprv = regtestAccountVprv(mnemonic);
+    const secrets = [
+      key.wif,
+      key.privateKeyHex,
+      vprv,
+      `[00000000/84h/1h/0h]${vprv}`,
+      mnemonic,
+      mnemonic.replace(/ /g, '\n'),
+    ];
+    await openWallets(page);
+    await page.getByRole('button', { name: 'Add wallet' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+
+    for (const [choice, label, value] of [
+      [/^Addresses/, 'Addresses, one per line', await receiverAddress()],
+      [/^Extended public key/, 'Extended public key', regtestAccountVpub(mnemonic)],
+    ] as const) {
+      for (const secret of secrets) {
+        await sheet.getByRole('button', { name: choice }).click();
+        await sheet.getByLabel(label).fill(secret);
+        await sheet.getByRole('button', { name: 'Add wallet' }).click();
+        await expect(sheet.getByRole('alert')).toContainText('It was not sent.');
+        await sheet.getByRole('button', { name: 'Back' }).click();
+      }
+      // A secret as the name of a watch-only wallet is refused before anything is sent or kept on the device (the
+      // name field takes 64 characters: a key fits, recovery words do not).
+      await sheet.getByRole('button', { name: choice }).click();
+      await sheet.getByLabel(label).fill(value);
+      await sheet.getByLabel('Name').fill(key.wif);
+      await sheet.getByRole('button', { name: 'Add wallet' }).click();
+      await expect(sheet.getByRole('alert')).toHaveText(
+        'The name looks like a key or recovery words. It was not saved. Choose another name.',
+      );
+      await sheet.getByLabel('Name').fill('');
+      await sheet.getByRole('button', { name: 'Back' }).click();
+    }
+
+    // Nothing reached wallet-api, no request carried a secret and no name was kept on the device.
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+    for (const secret of secrets) {
+      const words = secret.split(/\s+/).join(' ');
+      expect(
+        sent.filter((request) => [secret, words].some((text) => request.toLowerCase().includes(text.toLowerCase()))),
+        `a request carried ${secret.slice(0, 6)}…`,
+      ).toEqual([]);
+    }
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
+  });
+
   test('an account key read with the camera and an address pasted from the clipboard are added', async ({ page }) => {
     test.setTimeout(300_000);
     const { walletAccountId } = await newWallet(page, 'E2E wallets scan');

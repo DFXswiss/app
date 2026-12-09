@@ -1,6 +1,7 @@
 const mockWalletAccount = jest.fn();
 // The package's check of a secret answers for the two secrets of these tests; the real check (and that nothing is sent)
-// runs in the browser with the real package: e2e/passkey-wallet-states.spec.ts, "no secret leaves the device".
+// runs against the real wallet-api with the real package: e2e-stack/specs/passkey-wallets.spec.ts, "a secret typed into
+// a watch-only field or as its name is refused on the device and never sent".
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: {},
   looksLikePlaintextSecret: (input: string) =>
