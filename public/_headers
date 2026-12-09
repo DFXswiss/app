@@ -171,6 +171,10 @@
 /robots.txt
   Cache-Control: no-cache, must-revalidate
 
+# The RFC 9116 security.txt has no rule of its own here. It is listed in public/_routes.json include so
+# functions/[[path]].js content-checks it: a missing file is answered 404 instead of the app shell, which a
+# security.txt parser would otherwise read as the file.
+
 # Deploy marker written per CI run and polled by the PRD verify step. Must never be cached:
 # each poll has to reflect the deploy that is currently live, not a previous run's id.
 /deploy-id.txt
