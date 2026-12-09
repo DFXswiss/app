@@ -400,16 +400,22 @@ test.describe('Passkey wallet through an invitation link', () => {
     const { walletName } = await createInvitationWallet('passkey-invite-delivered-referrer');
     const { walletName: nextWalletName } = await createInvitationWallet('passkey-invite-next-referrer');
     await installPrfAuthenticator(page);
-    const signIns: { wallet?: unknown }[] = [];
+    const signIns: { address: string; wallet?: unknown }[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
-        signIns.push(request.postDataJSON() as { wallet?: unknown });
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown });
     });
 
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     await registerWallet(page, 'E2E delivered invitation wallet');
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
     expect(signIns[0].wallet).toBe(walletName);
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [signIns[0].address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
 
     // Without a DFX session, the same link opens the wallet again: the invitation reached the server, so the open
     // wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
@@ -444,6 +450,8 @@ test.describe('Passkey wallet through an invitation link', () => {
     const email = testEmail('passkey-invite-over-session');
     await requestMailLogin(email);
     const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
     await ensurePasskeyPage();
 
     const signIn = page.waitForResponse(

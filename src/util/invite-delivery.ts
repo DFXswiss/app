@@ -12,8 +12,7 @@ function deliveredInvites(): string[] {
 /** Records that the passkey wallet's own DFX sign-in carried this invite, so the API has decided on its account. */
 export function markInviteDelivered(invite: string): void {
   const delivered = deliveredInvites();
-  if (!delivered.includes(invite))
-    storageSetJson('localStorage', DELIVERED_INVITE_KEY, [...delivered, invite]);
+  if (!delivered.includes(invite)) storageSetJson('localStorage', DELIVERED_INVITE_KEY, [...delivered, invite]);
 }
 
 /** Whether the passkey wallet's sign-in already carried this invite; a new invite from a later link is not yet. */
