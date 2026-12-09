@@ -925,9 +925,10 @@ commit the loading page as the baseline.
 When your change affects the UI, regenerate the baselines in CI and keep the
 commit in your pull request:
 
-- Add the label `visual:update` to the pull request (its branch must be in
-  this repository), or run
-  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`.
+- Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
+  (the branch must be in this repository). It is a heavy suite and starts only
+  by hand: no label, no ready for review and no comment starts it (owner
+  decision of 2026-12-09).
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
@@ -941,14 +942,11 @@ commit in your pull request:
   and npm packages with a read-only token and no secret; only the commit job
   writes, and no npm package or app code runs there (only
   `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
-  workflow file, only people with write access change). It removes the label
-  when it starts, so adding the label again starts the next update whatever the
-  outcome.
+  workflow file, only people with write access change).
 - GitHub does not run the workflows of the baseline commits by itself: their
   runs wait for a maintainer's approval ("requires action"). Run
   `gh workflow run visual.yml --ref <branch>` to compare the new head.
-- A pull request from a fork cannot use the label. Its author runs the same
-  workflow in the fork
+- The author of a pull request from a fork runs the same workflow in the fork
   (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
   renders in the same image and commits to the fork's branch.
 
