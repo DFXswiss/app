@@ -128,6 +128,13 @@
     "websocket-driver": "^0.8.3",
     "@dfx.swiss/wallet": {
       "bitbox-api": "$bitbox-api"
+    },
+    "ws@^8": "^8.23.1",
+    "underscore": "^1.13.8",
+    "serialize-javascript": "^7.1.5",
+    "unzipper": "^0.12.5",
+    "resolve-url-loader": {
+      "postcss": "^8.5.34"
     }
   },
   "eslintConfig": {
