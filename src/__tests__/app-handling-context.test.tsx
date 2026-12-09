@@ -766,6 +766,59 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).toBeUndefined();
       expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
     });
+
+    // SEC-074: a link opened as a page of its own must not hide the receiving address
+    describe('hide-target-selection', () => {
+      it('ignores it in a link opened as a page of its own, stores nothing of it and strips it', async () => {
+        window.history.pushState({}, '', '/buy?session=author-jwt&hide-target-selection=true&redirect=/buy');
+
+        await renderProvider();
+
+        expect(ctx.isEmbedded).toBe(false);
+        expect(ctx.params).toMatchObject({ session: 'author-jwt', redirect: '/buy' });
+        expect(ctx.params.hideTargetSelection).toBeUndefined();
+        expect(storedQueryParams()).not.toHaveProperty('hideTargetSelection');
+        expect(window.location.search).toBe('');
+      });
+
+      it('ignores it when it is the only parameter of the link and keeps the stored parameters', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+        window.history.pushState({}, '', '/buy?hide-target-selection=true');
+
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Stored');
+        expect(ctx.params.hideTargetSelection).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+      });
+
+      it('does not take the value an older version stored, and removes it from the store', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored', hideTargetSelection: 'true' }));
+
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Stored');
+        expect(ctx.params.hideTargetSelection).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+      });
+
+      it('accepts it inside an iframe, for this page only', async () => {
+        mockIsUsedByIframe = true;
+        window.history.pushState({}, '', '/buy?wallet=Partner&hide-target-selection=true');
+
+        await renderProvider();
+
+        expect(ctx.isEmbedded).toBe(true);
+        expect(ctx.params).toMatchObject({ wallet: 'Partner', hideTargetSelection: 'true' });
+        expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+        expect(window.location.search).toBe('');
+
+        act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+        expect(ctx.params).toMatchObject({ assetIn: 'EUR', hideTargetSelection: 'true' });
+        expect(storedQueryParams()).toEqual({ wallet: 'Partner', assetIn: 'EUR' });
+      });
+    });
   });
 
   describe('widget', () => {
@@ -873,6 +926,21 @@ describe('AppHandlingContextProvider', () => {
 
       expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig' });
       expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
+    });
+
+    // SEC-074: the widget attribute stays the partner's setting, also after a forced logout, but is never stored
+    it('keeps the hideTargetSelection attribute without storing it', async () => {
+      mockSession = { ...mockSession, isLoggedIn: true };
+      window.history.pushState({}, '', '/host?hide-target-selection=false');
+      const options = { isWidget: true, params: { wallet: 'Partner', hideTargetSelection: 'true' } };
+      const result = await renderProvider(options);
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', hideTargetSelection: 'true' });
+      expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+
+      await setLoggedIn(result, false, options);
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', hideTargetSelection: 'true' });
     });
   });
 

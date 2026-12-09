@@ -1144,6 +1144,29 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
+- **The hide-target-selection cases cover the link and the iframe, not the widget (SEC-074).**
+  In `e2e-stack/specs/buy.spec.ts` and `e2e-stack/specs/sell-swap.spec.ts`, the cases
+  `… a link with hide-target-selection opened as a page of its own …` open `/buy` and `/swap` with
+  `?session=…&hide-target-selection=true` as the top-level page, and `… framed by a partner with hide-target-selection …`
+  load them into an iframe of a loopback embedder page (`e2e-stack/specs/fixtures/embedder.ts`, the same kind of
+  page as the framing case above). A green run proves that the link keeps the address selection with the session's
+  address and stores nothing of the flag, and that the framed page shows the whole receiving address read-only. On
+  `/buy` the cases reach Payment Information through the real quote. The swap form renders in the stack without a
+  quote, so the `/swap` cases prove the form and its address line only, not a swap quote or payment information. It
+  does not prove the widget attribute (closed shadow root, see the widget entries;
+  `src/__tests__/app-handling-context.test.tsx` keeps it in the real context).
+- **The framed settings full-stack case uses the same loopback embedder page (SEC-090).**
+  In `e2e-stack/specs/account.spec.ts`, the case `/settings in a third-party frame offers no account, address or …`
+  frames the app from a Node server on `127.0.0.1` inside the tests container, once after
+  `?session=…&redirect=/settings` and once with `/settings` loaded into the frame. `public/_headers` sends no
+  framing header for `/settings` on purpose (a framed app standing there reloads it as a document), so the app's own
+  refusal is the whole protection, also for a direct load, and a green run proves it (no Delete entry for the
+  address or the bank account, no Delete account button, the note with the link to `/settings` in its own tab,
+  `user_data`, `user` and `bank_data` unchanged); `src/__tests__/security-headers.test.ts` pins that `/settings`
+  stays embeddable. It does not prove that the new tab is logged in (that
+  depends on the browser's storage partitioning of the frame), a cross-site embedder on a real public suffix, or the
+  widget build, which the case does not load. The top-level deletions run in the two cases before it
+  (`/settings deletes a bank account and then the account …`, `/settings deletes an address …`).
 - **The framed invitation case uses the same loopback embedder and answers outside hosts for its whole context.**
   In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
   frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
@@ -1153,8 +1176,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
   cross-site embedder or for the storage partitioning of other browsers.
 - **The embedded unit cases replace the embedding flag.**
-  `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx` and `navigation.test.tsx` set `isEmbedded` of the
-  replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
+  `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx`, `navigation.test.tsx` and
+  `settings-framed-destructive-actions.test.tsx` set `isEmbedded` of the replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
   iframe detection (`useIframe`) or the widget mode that set it.
 - **The payment simulation full-stack case runs on the forwarded local host.**
   In `e2e-stack/specs/buy.spec.ts`, `/buy on a test host: Simulate payment …` opens the buy through
@@ -1326,6 +1349,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `request.text`. A green run proves what the function answers and which sanitised line it logs for a given
   body; it does not prove the Cloudflare Pages runtime, the routing through `public/_routes.json`, real
   browser report bodies, or that Workers Logs receive the lines.
+- **The missing asset function tests replace the Pages asset server.**
+  `src/__tests__/missing-asset-function.test.ts` and `src/__tests__/security-txt.test.ts` call `onRequest` of
+  `functions/[[path]].js` with a hand-built context whose `env.ASSETS.fetch` answers a response the test builds
+  itself, including its content type. `security-txt.test.ts` also reads `public/.well-known/security.txt` and
+  `public/_routes.json` from the repository. A green run proves the RFC 9116 fields of the file, that its path is
+  listed in `public/_routes.json`, and what the function answers for a given asset response (passed through, or 404
+  for an HTML fallback). It does not prove that Cloudflare Pages uploads and serves `/.well-known/` from the build,
+  the content type Pages really sends, the routing through `public/_routes.json`, or the live answer on
+  app.dfx.swiss.
 - **The wallet entry visual spec answers the bootstrap itself.**
   `e2e/wallet-entry.spec.ts` fulfils geolocation-db, the bootstrap GETs and `/v2/**`.
   The loading shot plants an account token and holds `GET /v2/user`. Before that shot, the
@@ -1815,6 +1847,25 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The payment-link foreign-host full-stack cases abort the requests to that host.** The SEC-080 cases in
+  `e2e-stack/specs/payment-links.spec.ts` open `/pl` and `/pl/pos` with a `lightning=` link to
+  `https://attacker.example`, or put that address into `sessionStorage` before `/pl` loads, and abort every request
+  to that host while recording it. A green run proves that the page asks that host nothing and shows the refusal.
+  It does not prove what the page would show for a foreign host that answers.
+- **The payment-link origin unit tests replace the SDK, the network and the session store.**
+  `src/__tests__/payment-link-origin.context.test.tsx` renders the real `PaymentLinkProvider` with the real LNURL
+  helper against stubbed `@dfx.swiss/react` hooks, `fetchJson`, polling, navigation and session store. A green run
+  proves that a foreign link, stored address, callback or polled callback is neither fetched nor kept. It does not
+  prove what the API answers. `src/__tests__/payment-link-origin.test.ts` checks the address rule alone.
+- **The payment-link POS context unit test replaces the SDK and the network.**
+  `src/__tests__/payment-link-pos.context.test.tsx` renders the real `PaymentLinkPosContext` against a stubbed
+  `useApi().call` and `fetchJson`. A green run proves which requests the context sends for a link, a key, a payment,
+  a cancellation and the history, and that a foreign link is never loaded. It does not prove what the API answers.
+- **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
+  `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
+  in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
+  proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
+  does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
   `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
   unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,

@@ -42,6 +42,10 @@ env:
 jobs:
   build-and-deploy:
     name: Build, push, deploy, smoke
+    # Deploy only develop (also on workflow_dispatch); the Docker Hub and SSH deploy secrets
+    # live in the environment, whose deployment-branch policy admits only develop.
+    if: github.ref == 'refs/heads/develop'
+    environment: handbook
     # GitHub-hosted arm64 runner (free for public repositories), the platform of the image.
     runs-on: ubuntu-24.04-arm
     # Build and push take about 1-2 minutes, the deploy seconds; the smoke test below waits at most

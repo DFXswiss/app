@@ -434,6 +434,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
           blockchain: Object.values(Blockchain).find(
             (b) => b.toLowerCase() === getParameter(query, APP_PARAM_URL_NAMES.blockchain)?.toLowerCase(),
           ),
+          // hiding the receiving address is a setting of an embedding partner (iframe), never of a link opened
+          // as a page of its own (SEC-074)
+          hideTargetSelection: isUsedByIframe
+            ? getParameter(query, APP_PARAM_URL_NAMES.hideTargetSelection)
+            : undefined,
         };
   }
 
