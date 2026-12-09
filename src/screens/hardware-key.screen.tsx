@@ -44,6 +44,7 @@ function StaffHomeRedirect(): null {
 // The RealUnit dashboard follows REALUNIT_DASHBOARD_ROLES: a role it leaves out (today RealUnit's own) gets the home
 // page instead of a dashboard that would send it away.
 function staffHome(role: string | undefined): string {
-  const path = (role && STAFF_HOME[role]) ?? '/';
+  if (!role) return '/';
+  const path = STAFF_HOME[role] ?? '/';
   return path === '/realunit' && !(REALUNIT_DASHBOARD_ROLES as string[]).includes(role) ? '/' : path;
 }
