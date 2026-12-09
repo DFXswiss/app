@@ -91,6 +91,11 @@ jest.mock('jwt-decode', () => ({
   jwtDecode: () => ({}),
 }));
 
+// wallet.context renders the link-login gate, which loads the ESM-only component library (url-login-gate.test.tsx).
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ language: mockState.language }),
 }));
