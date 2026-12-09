@@ -140,21 +140,17 @@ describe('registerAppShellWorker', () => {
 
   it('leaves the app as it is when the registration fails', async () => {
     const serviceWorker = container();
-    serviceWorker.register.mockRejectedValue(new Error('SecurityError'));
+    const rejected = Promise.reject(new Error('SecurityError'));
+    const swallow = jest.spyOn(rejected, 'catch');
+    serviceWorker.register.mockReturnValue(rejected);
     const { win, fake } = fakeWindow({ serviceWorker });
-    const unhandled = jest.fn();
-    process.on('unhandledRejection', unhandled);
 
-    try {
-      expect(() => registerAppShellWorker(true, win)).not.toThrow();
-      await flush();
-      await flush();
-    } finally {
-      process.off('unhandledRejection', unhandled);
-    }
+    expect(() => registerAppShellWorker(true, win)).not.toThrow();
+    await flush();
 
-    // The rejection is swallowed: no error reaches the page, no second attempt and no worker is removed.
-    expect(unhandled).not.toHaveBeenCalled();
+    // The rejection is caught at once and turned into nothing: no second attempt and no worker is removed.
+    expect(swallow).toHaveBeenCalledTimes(1);
+    await expect(swallow.mock.results[0].value).resolves.toBeUndefined();
     expect(serviceWorker.register).toHaveBeenCalledTimes(1);
     expect(serviceWorker.getRegistrations).not.toHaveBeenCalled();
     expect(fake.addEventListener).not.toHaveBeenCalled();
@@ -246,23 +242,31 @@ describe('registerAppShellWorker', () => {
     const storage = { keys: jest.fn().mockResolvedValue(['dfx-app-static']), delete: jest.fn() };
     const { win, fake } = fakeWindow({ serviceWorker });
     (fake as unknown as { caches: unknown }).caches = storage;
-    const unhandled = jest.fn();
-    process.on('unhandledRejection', unhandled);
 
-    try {
-      expect(() => registerAppShellWorker(false, win)).not.toThrow();
-      await flush();
-      await flush();
-    } finally {
-      process.off('unhandledRejection', unhandled);
-    }
+    expect(() => registerAppShellWorker(false, win)).not.toThrow();
+    await flush();
 
-    // The rejection is swallowed: no error reaches the page, nothing registers and no cache is touched.
-    expect(unhandled).not.toHaveBeenCalled();
+    // Nothing registers and no cache is touched.
     expect(serviceWorker.getRegistrations).toHaveBeenCalledTimes(1);
     expect(serviceWorker.register).not.toHaveBeenCalled();
     expect(storage.keys).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
+  });
+
+  it('ends the removal with a catch that turns every failure into nothing', () => {
+    const chain = { then: jest.fn(), catch: jest.fn() };
+    chain.then.mockReturnValue(chain);
+    const serviceWorker = container({});
+    serviceWorker.getRegistrations.mockReturnValue(chain);
+    const { win } = fakeWindow({ serviceWorker });
+
+    registerAppShellWorker(false, win);
+
+    // Unregister, then delete the caches, then swallow a failure of either step.
+    expect(chain.then).toHaveBeenCalledTimes(2);
+    expect(chain.catch).toHaveBeenCalledTimes(1);
+    expect(chain.catch.mock.invocationCallOrder[0]).toBeGreaterThan(chain.then.mock.invocationCallOrder[1]);
+    expect(chain.catch.mock.calls[0][0](new Error('InvalidStateError'))).toBeUndefined();
   });
 });
 
