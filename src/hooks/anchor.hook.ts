@@ -1,7 +1,7 @@
 import { RefObject, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-export function useAnchor(anchorName: string, ref: RefObject<HTMLElement>, isReady = true): void {
+export function useAnchor(anchorName: string, ref: RefObject<HTMLElement | null>, isReady = true): void {
   const [searchParams, setSearchParams] = useSearchParams();
   const anchor = searchParams.get('a');
 
