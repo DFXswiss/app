@@ -1,8 +1,18 @@
 // ConfirmDialog: title, labels, the colour of the confirm button and the wrapping of long unbroken values.
 
 jest.mock('@dfx.swiss/react-components', () => ({
-  StyledButton: ({ label, onClick, color }: { label: string; onClick: () => void; color?: string }) => (
-    <button type="button" data-color={color} onClick={onClick}>
+  StyledButton: ({
+    label,
+    onClick,
+    color,
+    className,
+  }: {
+    label: string;
+    onClick: () => void;
+    color?: string;
+    className?: string;
+  }) => (
+    <button type="button" data-color={color} className={className} onClick={onClick}>
       {label}
     </button>
   ),
@@ -35,6 +45,7 @@ describe('ConfirmDialog', () => {
 
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAttribute('data-color', 'blue');
+    expect(screen.getByRole('button', { name: 'Confirm' })).not.toHaveClass('dfx-wallet-danger');
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -59,6 +70,7 @@ describe('ConfirmDialog', () => {
     expect(screen.getByRole('dialog', { name: 'Revoke?' })).toHaveAttribute('aria-modal', 'true');
     expect(screen.getByRole('heading', { name: 'Revoke?' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke' })).toHaveAttribute('data-color', 'red');
+    expect(screen.getByRole('button', { name: 'Revoke' })).toHaveClass('dfx-wallet-danger');
     expect(screen.getByRole('button', { name: 'Keep' })).toBeInTheDocument();
   });
 

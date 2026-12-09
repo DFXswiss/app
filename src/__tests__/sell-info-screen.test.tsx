@@ -424,7 +424,20 @@ describe('SellInfoScreen', () => {
     expect(mockReceiveFor).not.toHaveBeenCalled();
   });
 
-  it('creates an unknown bank account once', async () => {
+  // SEC-077: the unsigned bank-account link parameter never adds an IBAN without the customer's confirmation.
+  it('does not create an unknown bank account from the link without a user action', async () => {
+    mockBankAccounts = [];
+    const { rerender } = await renderScreen();
+    mockBankAccounts = [];
+    rerender(<SellInfoScreen />);
+    await flush();
+    expect(mockCreateAccount).not.toHaveBeenCalled();
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+    expect(screen.getByTestId('bank-account-param-iban')).toHaveTextContent(mockBankAccount.iban);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('creates the bank account once the user confirms it and quotes with it', async () => {
     let resolveAccount: (value: unknown) => void = () => undefined;
     mockCreateAccount.mockImplementation(
       () =>
@@ -433,25 +446,28 @@ describe('SellInfoScreen', () => {
         }),
     );
     mockBankAccounts = [];
-    const { rerender } = await renderScreen();
-    mockBankAccounts = [];
-    rerender(<SellInfoScreen />);
-    await flush();
+    await renderScreen();
+    await clickButton('Add bank account');
     expect(mockCreateAccount).toHaveBeenCalledTimes(1);
     expect(mockCreateAccount).toHaveBeenCalledWith({ iban: mockBankAccount.iban });
+    expect(mockReceiveFor).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveAccount(mockBankAccount);
     });
     await flush();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(mockReceiveFor).toHaveBeenCalledWith(expect.objectContaining({ iban: mockBankAccount.iban }));
   });
 
-  it('shows an error when the bank account cannot be created', async () => {
+  it('shows an error when the confirmed bank account cannot be created', async () => {
     mockCreateAccount.mockRejectedValue({ message: 'not supported' });
     mockBankAccounts = [];
     await renderScreen();
-    expect(screen.getByTestId('error-hint')).toHaveTextContent('Failed to create bank account: not supported');
+    await clickButton('Add bank account');
+    expect(mockCreateAccount).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('not supported');
+    expect(mockReceiveFor).not.toHaveBeenCalled();
   });
 
   it('shows an error for an invalid IBAN', async () => {

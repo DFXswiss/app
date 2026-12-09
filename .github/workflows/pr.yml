@@ -8,7 +8,13 @@
 # not click Approve and run workflows. Never listen to `ready_for_review`
 # here.
 #
-# When Build and test runs, develop PRs without the `ci:full` label run only
+# Build and test is three jobs that run side by side, each on its own runner:
+# Unit tests (Jest), Build app (build:dev) and Build widget (widget:dev). The
+# required check `Build and test` is the summary job after them: it passes
+# only when all three succeeded. The full-stack E2E and the visual regression run
+# only on demand (CONTRIBUTING.md, "Tests on demand").
+#
+# In Unit tests, develop PRs without the `ci:full` label run only
 # Jest `--findRelatedTests` on changed files under `src/**` and `functions/**`.
 # The full suite runs for PRs into main, a bare workflow_dispatch (empty
 # base_ref), the `ci:full` label, test/build infrastructure changes, unsafe
@@ -24,7 +30,7 @@ on:
     branches:
       - main
       - develop
-      # Staging is an enforced base, and this workflow is a required check there.
+      # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
       - staging
     types:
       - opened
@@ -58,6 +64,9 @@ jobs:
   lint:
     name: Lint and Markdown format
     runs-on: ubuntu-latest
+    # Guard, not a target: the job takes about 2 minutes on a 4-vCPU GitHub-hosted runner. No run
+    # started by a pull request may take 10 minutes or more.
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,17 +79,6 @@ jobs:
 
       - name: Install packages
         run: npm ci
-
-      # Pure decision logic and the CLI's injected-fetch tests. No stack, no
-      # network: these protect the pairing contract that both repositories use.
-      - name: Run pairing unit tests
-        run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='.github/e2e-pairing/*.mjs' --test-coverage-exclude='.github/e2e-pairing/*.test.mjs' ".github/e2e-pairing/*.test.mjs"
-
-      - name: Install Python coverage
-        run: python3 -m pip install --user 'coverage==7.10.7'
-
-      - name: Run review-gate unit tests
-        run: python3 -m coverage run --branch --include='.github/e2e-pairing/review-gate.py' -m unittest discover -s .github/e2e-pairing -p 'test_*.py' && python3 -m coverage report -m --fail-under=100
 
       - name: Run linter
         run: npm run lint
@@ -100,6 +98,10 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/visual-image.mjs' --test-coverage-include='scripts/checks/passkey-visual-catalog.mjs' --test-coverage-include='scripts/visual/commit-baselines.mjs' --test-coverage-include='scripts/visual/gate.cjs' --test-coverage-include='scripts/visual/external-images.cjs' --test-coverage-include='scripts/visual/keep-matching.cjs' scripts/checks/visual-image.test.mjs scripts/checks/passkey-visual-catalog.test.mjs scripts/visual/commit-baselines.test.mjs scripts/visual/gate.node-test.cjs scripts/visual/external-images.node-test.cjs scripts/visual/keep-matching.node-test.cjs
           node scripts/checks/visual-image.mjs
           node scripts/checks/passkey-visual-catalog.mjs
+
+      # SEC-085: every deploy job that reads a secret runs only on its branch and in its GitHub environment.
+      - name: Check the deploy environments
+        run: node --test scripts/checks/deploy-environments.test.mjs
 
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
@@ -128,9 +130,16 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright test --project=coverage-gate --no-deps --reporter=list
 
-  build:
-    name: Build and test
+  # The three parts of Build and test run side by side. Their limit is a guard, not a target.
+  # Measured on 4-vCPU GitHub-hosted runners, whose speed varies by a factor of two: checkout and
+  # Node setup 0:10-0:20, npm ci 0:35-2:05 (with the npm cache of setup-node), the Jest run
+  # 0:35-1:30, build:dev 1:35-2:50, widget:dev 1:10-2:15. That makes Unit tests 1.5 to 4 minutes,
+  # Build app 2.5 to 5.25 and Build widget 2 to 4.75. The summary job (1 minute) starts after the
+  # slowest part, so Build and test ends within 8 minutes.
+  test:
+    name: Unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 7
     steps:
       # Full history (fetch-depth: 0): the scope step below diffs against the merge base
       # with the PR's base branch (`origin/BASE...HEAD`), which a shallow single-commit
@@ -140,7 +149,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Decides, inside the job, whether this run needs the full suite or only the tests
+      # Decides, inside the job, whether this run needs the full Jest suite or only the tests
       # related to the PR's changed files. Never a `paths:` filter: a skipped required
       # check counts as passing. This step is not a skip.
       - name: Determine test scope
@@ -307,27 +316,82 @@ jobs:
               ;;
           esac
 
+  build-app:
+    name: Build app
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts: a browser build uses none of the native modules they compile, and the
+      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build:dev
 
+  build-widget:
+    name: Build widget
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts, as in Build app.
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build widget
         run: npm run widget:dev
 
-  # After Build and test so E2E cannot start (and occupy a runner) while unit
-  # tests are still queued. Develop without ci:full is an in-job no-op.
-  e2e:
-    name: Full-stack E2E
-    needs: [build]
-    uses: ./.github/workflows/e2e-stack.yml
-    permissions:
-      contents: read
-      statuses: read
-      pull-requests: read
-    with:
-      called: true
-      pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
-      base_ref: ${{ github.base_ref || inputs.base_ref }}
-      full: ${{ (github.event_name == 'pull_request' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'ci:full'))) || (github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'main')) }}
-    secrets: inherit
+  # The required check. A skipped job counts as passed on GitHub, so this job runs always, also
+  # after a failed or cancelled part, and passes only when every part ended with `success`. Its
+  # job ID stays `build` and its name `Build and test`: .github/pr-guard.json requires the check
+  # by that name.
+  build:
+    name: Build and test
+    needs: [test, build-app, build-widget]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Every part passed
+        env:
+          UNIT_TESTS: ${{ needs.test.result }}
+          BUILD_APP: ${{ needs.build-app.result }}
+          BUILD_WIDGET: ${{ needs.build-widget.result }}
+        run: |
+          failed=0
+          check() {
+            if [ "$2" = 'success' ]; then
+              echo "$1: success"
+            elif [ "$2" = 'cancelled' ]; then
+              # Not a test result: the job ran out of time or the run was cancelled. It still never passes.
+              echo "::error::$1 was cancelled (timeout or cancelled run); run the check again."
+              failed=1
+            else
+              echo "::error::$1 did not succeed (${2:-no result}); see that job's log."
+              failed=1
+            fi
+          }
+          check 'Unit tests' "$UNIT_TESTS"
+          check 'Build app' "$BUILD_APP"
+          check 'Build widget' "$BUILD_WIDGET"
+          exit "$failed"

@@ -211,6 +211,9 @@ jest.mock('src/config/labels', () => ({
   addressLabel: (wallet: any) => wallet?.address ?? '',
   PhoneCallTimeLabels: { H9To10: '09:00 - 10:00', H10To11: '10:00 - 11:00' },
 }));
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ isEmbedded: false }),
+}));
 jest.mock('src/contexts/layout.context', () => ({
   useLayoutContext: () => ({ rootRef: { current: null } }),
 }));

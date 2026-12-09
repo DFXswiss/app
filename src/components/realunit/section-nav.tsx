@@ -1,11 +1,10 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
+import { useAuthContext } from '@dfx.swiss/react';
 import { NavLink } from 'react-router-dom';
+import {
+  REALUNIT_DASHBOARD_ROLES as WIDE_ROLES,
+  REALUNIT_QUOTES_ROLES as QUOTES_ROLES,
+} from 'src/config/realunit-dashboard-roles';
 import { useSettingsContext } from 'src/contexts/settings.context';
-
-const WIDE_ROLES = [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE];
-// Same set as REALUNIT_QUOTES_ROLES. Not imported from the guard hook: that hook
-// pulls the wallet context, which this nav does not need.
-const QUOTES_ROLES = [UserRole.ADMIN, UserRole.REALUNIT, UserRole.COMPLIANCE, UserRole.SUPPORT];
 
 function navClass({ isActive }: { isActive: boolean }): string {
   return `shrink-0 px-2 py-2.5 text-sm whitespace-nowrap border-b-2 ${

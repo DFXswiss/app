@@ -22,6 +22,7 @@ jest.mock('../hooks/iframe.hook', () => ({
 
 import { Router } from '@remix-run/router';
 import { act, render } from '@testing-library/react';
+import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider, AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
@@ -133,12 +134,15 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       expect(ctx.params.specialCode).toBeUndefined();
     });
 
-    it('drops them on a widget mount as well', async () => {
-      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored', firstName: 'Eve' }));
+    // SEC-076: a widget takes nothing from the host page's storage and does not rewrite it
+    it('neither reads nor rewrites them on a widget mount', async () => {
+      const earlier = JSON.stringify({ wallet: 'Stored', firstName: 'Eve' });
+      localStorage.setItem(QUERY_PARAMS_KEY, earlier);
 
       await renderProvider({ wallet: 'Partner' });
 
-      expect(storedQueryParams()).not.toHaveProperty('firstName');
+      expect(ctx.params).toEqual({ wallet: 'Partner' });
+      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBe(earlier);
     });
 
     it('leaves stored parameters without such values as they are', async () => {
@@ -167,6 +171,12 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
   });
 
   describe('change of the signed-in account', () => {
+    const invitationSwitch = FeatureFlags.walletInvitation;
+
+    afterEach(() => {
+      FeatureFlags.walletInvitation = invitationSwitch;
+    });
+
     beforeEach(() => {
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', refcode: '000-111' }));
     });
@@ -256,6 +266,43 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
       expect(storedQueryParams()).toEqual({ wallet: 'Partner', assetOut: 'BTC' });
       expect(ctx.params).toMatchObject({ wallet: 'Partner', assetOut: 'BTC' });
+    });
+
+    it('keeps a stored invitation through the change of the account and drops the rest', async () => {
+      FeatureFlags.walletInvitation = true;
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+      expect(ctx.params).toMatchObject({ wallet: 'Earlier', invite: 'Partner' });
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      expect(ctx.params.invite).toBe('Partner');
+      expect(ctx.params.wallet).toBeUndefined();
+    });
+
+    it('keeps no invitation through the change of the account while the invitation link is switched off', async () => {
+      FeatureFlags.walletInvitation = false;
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.invite).toBeUndefined();
+    });
+
+    it('leaves the host page storage alone for a widget when the account changes (SEC-076)', async () => {
+      const earlier = localStorage.getItem(QUERY_PARAMS_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider({ wallet: 'Partner' });
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } }, { wallet: 'Partner' });
+
+      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBe(earlier);
+      expect(ctx.params).toEqual({ wallet: 'Partner' });
     });
 
     it('drops them for a page load whose address brought only account-changing parameters', async () => {

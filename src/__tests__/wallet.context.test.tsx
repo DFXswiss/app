@@ -136,6 +136,11 @@ jest.mock('../components/home/wallet/passkey-lock', () => ({
   lockOpenPasskey: () => mockLockOpenPasskey(),
 }));
 
+// The link-login decision has its own tests (url-login-gate.test.tsx).
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';
@@ -392,7 +397,9 @@ describe('WalletContextProvider', () => {
     expect(mockAuthenticate).not.toHaveBeenCalled();
   });
 
-  it('resets credentials when authenticate rejects so the same pair can retry', async () => {
+  // Without a session of the same account to restore, a failed pair logs out and may be tried again; a pair that
+  // failed for the signed-in account is never tried again (wallet-context.test.tsx, SEC-083).
+  it('resets credentials when authenticate rejects without a replaced session so the same pair can retry', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = true;
