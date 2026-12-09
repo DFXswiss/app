@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatAssetBalance, type AssetRow } from './passkey-portfolio';
 import { SYNCING } from './passkey-portfolio-chart';

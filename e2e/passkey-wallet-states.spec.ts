@@ -232,6 +232,25 @@ test.describe('Passkey wallet home states', () => {
     await shot(page, 'passkey-home-assets.png');
   });
 
+  test('leaves gaps in the chart and draws a lone value as a short level line', async ({ page }) => {
+    await openWallet(page, { portfolio: 'gaps' });
+    // Three runs of values: the first two points, the lone fourth point and the last point.
+    await expect(page.getByTestId('passkey-portfolio-chart').locator('path').nth(1)).toHaveAttribute(
+      'd',
+      /^M[^M]+M[^M]+M[^M]+$/,
+    );
+    await shot(page, 'passkey-home-chart-gaps.png');
+  });
+
+  test('keeps the wallet rows and shows no asset list while wallet-api has the registry off', async ({ page }) => {
+    await openWallet(page, { portfolio: 'registryOff' });
+    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Your assets' })).toHaveCount(0);
+    await expandWallet(page);
+    await expect(page.getByText('0.0015 BTC', { exact: true }).first()).toBeVisible();
+    await shot(page, 'passkey-home-registry-off.png');
+  });
+
   test('shows the reused-address hint when every address is used', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
     await expandWallet(page);

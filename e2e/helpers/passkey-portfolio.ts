@@ -6,7 +6,10 @@ import type { Page } from '@playwright/test';
 // DESK_FIAT value of the currency, marked as a test value as wallet-api does. They do not prove a real
 // wallet-api answer or a real sync; the full-stack harness covers those.
 
-export type PortfolioFixture = 'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail';
+// `gaps` has a history with points without a value; `registryOff` answers the registry with 403
+// WalletFeatureDisabled (wallet-api's switch assetList off).
+export type PortfolioFixture =
+  'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail' | 'gaps' | 'registryOff';
 
 export const PORTFOLIO_SYNCED_AT = '2026-11-28T08:30:00.000Z';
 
@@ -98,16 +101,27 @@ export function portfolioAnswer(url: URL, fixture: PortfolioFixture): Record<str
   return { ...status, total: fiat, assets: [holding(BTC.id, '150000', fiat, status.state)] };
 }
 
-// Six points of the chosen period; the last one equals the total. A syncing account names no values.
+// Six points of the chosen period; the last one equals the total. A syncing account names no values. `gaps` leaves
+// two points without a value, so the fourth point is a lone value between two gaps.
 export function portfolioHistoryAnswer(url: URL, fixture: PortfolioFixture): Record<string, unknown> {
   const currency = currencyOf(url);
   const fiat = DESK_FIAT[currency];
   const period = url.searchParams.get('period') ?? '1w';
-  const shape = period === '1m' ? [0.2, 0.5, 0.4, 0.8, 0.7, 1] : [0, 0, 0.6, 0.55, 0.9, 1];
+  const shape: (number | null)[] =
+    fixture === 'gaps'
+      ? [0.3, 0.5, null, 0.7, null, 1]
+      : period === '1m'
+        ? [0.2, 0.5, 0.4, 0.8, 0.7, 1]
+        : [0, 0, 0.6, 0.55, 0.9, 1];
   const total = fixture === 'assets' ? fiat + 2 * fiat + 50 : fiat;
   const points = shape.map((factor, index) => ({
     time: 1764288000 - (shape.length - 1 - index) * 86400,
-    value: fixture === 'syncing' ? null : fixture === 'empty' ? 0 : Math.round(total * factor * 100) / 100,
+    value:
+      fixture === 'syncing' || factor === null
+        ? null
+        : fixture === 'empty'
+          ? 0
+          : Math.round(total * factor * 100) / 100,
   }));
   return { ...header(currency, fixture), period, points: fixture === 'none' ? [] : points };
 }
@@ -132,7 +146,14 @@ export function portfolioRoute(
   if (method !== 'GET') return undefined;
   const path = url.pathname;
   const failed = { statusCode: 503, code: 'PricesNotSynced', message: 'Prices are not synced yet' };
-  if (path.endsWith('/wallet/assets')) return { body: PORTFOLIO_REGISTRY, status: 200 };
+  if (path.endsWith('/wallet/assets')) {
+    return fixture === 'registryOff'
+      ? {
+          body: { statusCode: 403, code: 'WalletFeatureDisabled', message: 'This wallet feature is disabled' },
+          status: 403,
+        }
+      : { body: PORTFOLIO_REGISTRY, status: 200 };
+  }
   if (path.endsWith('/wallet/portfolio/history')) {
     return fixture === 'fail'
       ? { body: failed, status: 503 }

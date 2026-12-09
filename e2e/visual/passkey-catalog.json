@@ -433,6 +433,18 @@
       "description": "Several registry assets; a custom token is left out"
     },
     {
+      "id": "portfolio-gaps",
+      "source": "src/components/home/wallet/passkey-portfolio-chart.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-chart-gaps",
+      "description": "A history with points without a value: gaps, and a lone value drawn as a short level line"
+    },
+    {
+      "id": "desk-registry-off",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-registry-off",
+      "description": "Registry off in wallet-api: no asset list, the expanded wallet keeps the account's own rows"
+    },
+    {
       "id": "balance-chart-loading",
       "source": "src/components/home/wallet/passkey-balance-chart.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-balance-loading",

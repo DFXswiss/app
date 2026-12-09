@@ -1,4 +1,5 @@
 import type { WalletPortfolioHistory } from '@dfx.swiss/react';
+import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { CHART_HEIGHT, CHART_WIDTH, PERIOD_LABELS, WALLET_PERIODS, type WalletPeriod } from './passkey-chart';
 import { formatSyncedAt, historyPaths, historyValues } from './passkey-portfolio';
