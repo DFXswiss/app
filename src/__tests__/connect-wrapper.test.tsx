@@ -341,6 +341,23 @@ require(path);`,
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
   });
 
+  it('hands the invite to the passkey connector for a link to another browser', async () => {
+    mockInvite = 'Partner';
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invite: 'Partner' }));
+  });
+
+  it('opens the wallet tab of an embedded app with the invitation the frame came with', async () => {
+    mockIsEmbedded = true;
+    mockInvite = 'Partner & Co';
+    renderConnect(WalletType.PASSKEY);
+
+    const link = await screen.findByRole('link', { name: 'Open in its own tab' });
+    expect(link).toHaveAttribute('href', `${appOrigin()}/wallet?invite=Partner%20%26%20Co`);
+  });
+
   it('renders the frame note instead of the passkey connector when the app is embedded', async () => {
     mockIsEmbedded = true;
     renderConnect(WalletType.PASSKEY);

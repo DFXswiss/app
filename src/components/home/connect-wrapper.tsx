@@ -91,9 +91,14 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectAddress {...props} />;
 
     case WalletType.PASSKEY:
-      if (isEmbedded) return <PasskeyFrameNote />;
+      if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={Boolean(invite && !isInviteDelivered(invite))} />
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={Boolean(invite && !isInviteDelivered(invite))}
+          invite={invite}
+        />
       );
   }
 }

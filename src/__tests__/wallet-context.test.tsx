@@ -438,7 +438,7 @@ describe('WalletContextProvider public API', () => {
     });
 
     expect(mockAuthenticate.mock.calls[0][4]).toBe('Partner');
-    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('Partner');
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('["Partner"]');
   });
 
   it('marks no invitation when the passkey sign-in fails or brings none, nor for a sign-in of another wallet', async () => {

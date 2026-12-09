@@ -1863,6 +1863,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   green run proves what the API does for an account signing in through such a wallet, not that a
   real referrer gets trade approval or that staff create an invitation wallet through the product.
 
+- **The delivered-invitation case ends the DFX session by deleting its token.**
+  `e2e-stack/specs/passkey-wallet.spec.ts` ("a delivered invitation signs in no more on its own…") removes
+  `dfx.authenticationToken` from `localStorage` by script before it opens the link again, so the wallet starts without
+  a DFX session but keeps the stored parameters and the delivery marker. A green run proves what the wallet does in
+  that state, not that a real logout keeps the invitation and its marker (`app-handling-context.test.tsx` covers the
+  invitation through a logout at unit level).
+- **The in-app browser case sets its user agent and clipboard by script.** The same file's case "the link an in-app
+  browser hands to the system browser…" adds `Telegram` to `navigator.userAgent` and replaces
+  `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands
+  for the messenger's in-app browser. A green run proves that the copied link carries the invitation to a browser with
+  its own storage, not how a real messenger detects or opens the page.
+
 ## Known gaps
 
 All six points below concern the full-stack harness.

@@ -473,4 +473,65 @@ test.describe('Passkey wallet through an invitation link', () => {
     trackRow('user_data', user.userDataId);
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
   });
+
+  test('the link an in-app browser hands to the system browser keeps the invitation', async ({ browser, page }) => {
+    test.setTimeout(180_000);
+    await setWalletApiReachable(true);
+    const { referrer, walletName } = await createInvitationWallet('passkey-invite-in-app-referrer');
+    await ensurePasskeyPage();
+
+    // the invitation link opens in a messenger's in-app browser, which has no passkeys and its own storage
+    const inApp = await browser.newContext();
+    try {
+      const inAppPage = await inApp.newPage();
+      await inAppPage.addInitScript(() => {
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: `${navigator.userAgent} Telegram` });
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (text: string) => {
+              (window as unknown as { __copiedLink?: string }).__copiedLink = text;
+            },
+          },
+        });
+      });
+      await inAppPage.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`);
+      await expect(inAppPage.getByText('Open this page in your browser')).toBeVisible({ timeout: 30_000 });
+      // the address bar no longer shows the invitation: it lives in the in-app browser's storage
+      expect(new URL(inAppPage.url()).searchParams.get('invite')).toBeNull();
+      await inAppPage.getByRole('button', { name: 'Copy link' }).click();
+      await expect(inAppPage.getByRole('button', { name: 'Copied' })).toBeVisible();
+      const copied = await inAppPage.evaluate(() => (window as unknown as { __copiedLink?: string }).__copiedLink);
+      expect(new URL(copied ?? '').searchParams.get('invite')).toBe(walletName);
+
+      // the visitor pastes the link into the system browser: another storage, with the passkey
+      await installPrfAuthenticator(page);
+      const signIn = page.waitForResponse(
+        (response) => {
+          const request = response.request();
+          return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+        },
+        { timeout: 60_000 },
+      );
+      const target = new URL(copied ?? '');
+      target.searchParams.set('lang', 'en');
+      await page.goto(target.toString());
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await registerWallet(page, 'E2E invitation from an in-app browser');
+
+      const response = await signIn;
+      expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+      const body = response.request().postDataJSON() as { address: string; wallet?: unknown };
+      expect(body.wallet).toBe(walletName);
+      const user = await waitForRow<{ userDataId: number }>(
+        `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+        [body.address],
+        20000,
+      );
+      trackRow('user_data', user.userDataId);
+      await expectWalletInvitation(user.userDataId, referrer.userDataId);
+    } finally {
+      await inApp.close();
+    }
+  });
 });

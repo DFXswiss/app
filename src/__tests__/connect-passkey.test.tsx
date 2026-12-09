@@ -153,13 +153,14 @@ function namedError(name: string): Error {
   return error;
 }
 
-function renderPasskey(invitation?: boolean) {
+function renderPasskey(invitation?: boolean, invite?: string) {
   const scrollRef = createRef<HTMLDivElement>();
   return render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
       scrollRef={scrollRef}
       invitation={invitation}
+      invite={invite}
       wallet={'Passkey' as never}
       isConnect={false}
       onLogin={mockOnLogin}
@@ -169,9 +170,9 @@ function renderPasskey(invitation?: boolean) {
   );
 }
 
-async function renderReady(report: unknown = READY) {
+async function renderReady(report: unknown = READY, invite?: string) {
   mockCheckPasskeyPlatform.mockResolvedValue(report);
-  const view = renderPasskey();
+  const view = renderPasskey(undefined, invite);
   await act(async () => undefined);
   return view;
 }
@@ -285,6 +286,34 @@ describe('ConnectPasskey', () => {
       ).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
       expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(`${window.location.origin}/wallet`);
+      window.history.pushState({}, '', '/');
+    });
+
+    // the address bar no longer shows the invitation, and the system browser has its own storage
+    it('hands the invitation the page came with to the system browser and the copied link', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      window.history.pushState({}, '', '/wallet?lang=en#section');
+      await renderReady(IN_APP, 'Partner & Co');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+      await click('Copy link');
+
+      const expected = `${window.location.origin}/wallet?lang=en&invite=Partner+%26+Co`;
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(expected);
+      expect(writeText).toHaveBeenCalledWith(expected);
+      window.history.pushState({}, '', '/');
+    });
+
+    it('keeps an invite the address bar still shows', async () => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Android Telegram' });
+      window.history.pushState({}, '', '/wallet?invite=Shown');
+      await renderReady(IN_APP, 'Stored');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+
+      expect(mockOpenInSystemBrowser).toHaveBeenCalledWith(`${window.location.origin}/wallet?invite=Shown`);
       window.history.pushState({}, '', '/');
     });
 
