@@ -402,6 +402,37 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+### npm audit findings
+
+The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` on
+every pull request into `develop` or `main` and reports every high and critical
+finding in its comment: the count, and a table of the packages that carry the
+advisories, with their advisory ids and whether they reach runtime dependencies
+(`npm audit --omit=dev`), followed by the direct dependencies that pull them in.
+A package counts when it has such an advisory or depends on a package that has
+one, as `npm audit` counts. `scripts/checks/npm-audit-report.mjs` builds that
+section; the lint job tests it at full coverage and checks the exceptions file.
+
+A finding is fixed, in this order of preference: by upgrading or removing the
+dependency, by an `overrides` entry in `package.json` that keeps the dependent
+package working, or by an accepted exception. An exception is an entry in
+`.github/npm-audit-exceptions.json`:
+
+```json
+{
+  "advisory": "GHSA-xxxx-xxxx-xxxx",
+  "package": "the package that carries the advisory",
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "decision": "who accepted it, and when"
+}
+```
+
+Only the owner accepts a high or critical finding as an exception; the pull
+request that adds the entry names that decision. The bot leaves accepted
+advisories out of its count, lists them, and names every entry that no longer
+matches a finding, so it can be removed. A file that does not fit this shape is
+reported in the comment, and then none of its entries applies.
+
 ## Local development against STG
 
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey

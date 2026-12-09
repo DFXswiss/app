@@ -111,19 +111,17 @@ jobs:
           if ! jq -se '.[0].metadata.vulnerabilities' audit-output.json >/dev/null 2>&1; then
             npm audit --json > audit-output.json 2> audit-stderr.txt || true
           fi
-          # No `// 0` fallback: a missing key path must read as "audit did not run", not as "clean".
-          # -s so two concatenated documents cannot produce a multi-line value.
-          if HIGH=$(jq -se '.[0].metadata.vulnerabilities.high' audit-output.json 2>/dev/null) &&
-             CRITICAL=$(jq -se '.[0].metadata.vulnerabilities.critical' audit-output.json 2>/dev/null); then
-            echo "status=ok" >> $GITHUB_OUTPUT
-          else
-            HIGH=0; CRITICAL=0
-            echo "status=failed" >> $GITHUB_OUTPUT
+          # Only marks which findings reach runtime dependencies; the report works without it.
+          npm audit --omit=dev --json > audit-runtime.json 2>/dev/null || true
+          # The script writes status, high and critical to the step outputs, and the comment section to
+          # audit-report.md: high and critical findings with their packages, minus the accepted
+          # exceptions of .github/npm-audit-exceptions.json (see CONTRIBUTING.md, "npm audit findings").
+          # A report it cannot read is status=failed, never "clean".
+          if ! node scripts/checks/npm-audit-report.mjs --audit audit-output.json --runtime audit-runtime.json --exceptions .github/npm-audit-exceptions.json --markdown audit-report.md --github-output "$GITHUB_OUTPUT"; then
             echo "::warning::npm audit produced no usable report"
             head -c 300 audit-stderr.txt audit-output.json 2>/dev/null || true
           fi
-          echo "high=$HIGH" >> $GITHUB_OUTPUT
-          echo "critical=$CRITICAL" >> $GITHUB_OUTPUT
+          if [ -s audit-report.md ]; then cat audit-report.md >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Check for new TODOs/FIXMEs
         id: todos
@@ -158,9 +156,6 @@ jobs:
             const eslintWarnings = parseInt('${{ steps.eslint.outputs.warnings }}') || 0;
             const eslintErrors = parseInt('${{ steps.eslint.outputs.errors }}') || 0;
             const tscErrors = parseInt('${{ steps.typescript.outputs.errors }}') || 0;
-
-            const auditHigh = parseInt('${{ steps.audit.outputs.high }}') || 0;
-            const auditCritical = parseInt('${{ steps.audit.outputs.critical }}') || 0;
 
             const todoCount = parseInt('${{ steps.todos.outputs.count }}') || 0;
 
@@ -200,11 +195,14 @@ jobs:
               comments.push(`## ❌ TypeScript: ${tscErrors} errors`);
             }
 
-            // Security audit (only report critical vulnerabilities)
+            // Security audit: high and critical findings with their packages, minus the accepted
+            // exceptions (scripts/checks/npm-audit-report.mjs wrote the section).
             if ('${{ steps.audit.outputs.status }}' !== 'ok') {
               comments.push('## ⚠️ Security: `npm audit` produced no usable output — vulnerability status unknown');
-            } else if (auditCritical > 0) {
-              comments.push(`## ❌ Security: ${auditCritical} critical vulnerabilities`);
+            } else {
+              let auditSection = '';
+              try { auditSection = fs.readFileSync('audit-report.md', 'utf8').trim(); } catch (e) {}
+              if (auditSection) comments.push(auditSection);
             }
 
             // New TODOs
@@ -220,10 +218,26 @@ jobs:
             \`\`\``);
             }
 
-            // Only post if there are issues
+            // Find existing bot comment
+            const existingComments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100
+            });
+
+            const botComment = existingComments.find(c =>
+              c.user?.type === 'Bot' && c.body?.includes('🤖 PR Review Bot')
+            );
+
+            // Only post if there are issues; an earlier comment is cleared, so a fixed issue does
+            // not keep showing.
             if (comments.length === 0) {
-              console.log('No issues found, skipping comment');
-              return;
+              if (!botComment) {
+                console.log('No issues found, skipping comment');
+                return;
+              }
+              comments.push('## ✅ No issues found on the current head');
             }
 
             const body = `# 🤖 PR Review Bot
@@ -232,17 +246,6 @@ jobs:
 
             ---
             <sub>This is an automated review. Please address the issues above.</sub>`;
-
-            // Find existing bot comment
-            const existingComments = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber
-            });
-
-            const botComment = existingComments.data.find(c =>
-              c.user?.type === 'Bot' && c.body?.includes('🤖 PR Review Bot')
-            );
 
             if (botComment) {
               await github.rest.issues.updateComment({

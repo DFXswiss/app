@@ -1,0 +1,512 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import {
+  EXCEPTIONS_FILE,
+  MAX_ROWS,
+  MAX_TITLES,
+  advisoryId,
+  evaluate,
+  main,
+  parseArgs,
+  parseExceptions,
+  render,
+  runEntry,
+} from './npm-audit-report.mjs';
+
+const GHSA_A = 'GHSA-5vhg-9xg4-cv9m';
+const GHSA_B = 'GHSA-7mc2-6phr-23xc';
+const GHSA_C = 'GHSA-qj3p-xc97-xw74';
+const GHSA_D = 'GHSA-wpg7-2c88-r8xv';
+
+const advisory = (name, id, severity, title = `${name} issue`, source = 1000) => ({
+  source,
+  name,
+  dependency: name,
+  title,
+  url: `https://github.com/advisories/${id}`,
+  severity,
+  range: '<9',
+});
+
+/** An npm audit report in the npm 7+ shape: {vulnerabilities, metadata.vulnerabilities}. */
+const report = (vulnerabilities, counts = {}) => ({
+  auditReportVersion: 2,
+  vulnerabilities,
+  metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, ...counts } },
+});
+
+// leaf-high has a high advisory; middle depends on it; app-dep is a direct dependency on middle.
+// crit has a critical advisory; low-only has only a low one; cyc-a and cyc-b depend on each other.
+const sample = () =>
+  report(
+    {
+      'leaf-high': {
+        name: 'leaf-high',
+        severity: 'high',
+        isDirect: false,
+        via: [advisory('leaf-high', GHSA_A, 'high', 'Key | leak\nhere')],
+      },
+      middle: { name: 'middle', severity: 'high', isDirect: false, via: ['leaf-high'] },
+      'app-dep': { name: 'app-dep', severity: 'high', isDirect: true, via: ['middle', 'leaf-high'] },
+      crit: {
+        name: 'crit',
+        severity: 'critical',
+        isDirect: true,
+        via: [advisory('crit', GHSA_C, 'critical'), advisory('crit', GHSA_B, 'high')],
+      },
+      'low-only': { name: 'low-only', severity: 'low', isDirect: true, via: [advisory('low-only', GHSA_D, 'low')] },
+      'cyc-a': { name: 'cyc-a', severity: 'moderate', isDirect: false, via: ['cyc-b', 'gone'] },
+      'cyc-b': {
+        name: 'cyc-b',
+        severity: 'moderate',
+        isDirect: false,
+        via: ['cyc-a', advisory('cyc-b', GHSA_D, 'moderate')],
+      },
+    },
+    { high: 3, critical: 1, low: 1, moderate: 2 },
+  );
+
+const exception = (pkg, id, extra = {}) => ({
+  advisory: id,
+  package: pkg,
+  reason: 'Build tooling only | never shipped',
+  decision: 'Owner, 2026-12-09',
+  ...extra,
+});
+
+test('the PR workflow runs these tests at full coverage in the lint job', () => {
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/pr.yml', import.meta.url), 'utf8');
+  const start = workflow.indexOf('      - name: Check the npm audit report of the review bot\n');
+  assert.ok(start >= 0, 'pr.yml has the step');
+  const lint = workflow.indexOf('\n  lint:\n');
+  const testJob = workflow.indexOf('\n  test:\n');
+  assert.ok(lint < start && start < testJob, 'the step belongs to the lint job, which every pull request runs');
+  const next = workflow.indexOf('\n      - name:', start + 1);
+  const stepText = workflow.slice(start, next);
+  assert.doesNotMatch(stepText, /\n {8}if:/, 'the step has no condition');
+  for (const flag of ['lines', 'branches', 'functions'])
+    assert.match(stepText, new RegExp(`--test-coverage-${flag}=100`));
+  assert.match(stepText, /--test-coverage-include='scripts\/checks\/npm-audit-report\.mjs'/);
+  assert.match(stepText, /scripts\/checks\/npm-audit-report\.test\.mjs/);
+  assert.match(stepText, /node scripts\/checks\/npm-audit-report\.mjs --check-exceptions/);
+});
+
+test('the review bot runs the report on both audits and posts its section', () => {
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/pr-review-bot.yml', import.meta.url), 'utf8');
+  const start = workflow.indexOf('      - name: Security Audit\n');
+  const next = workflow.indexOf('\n      - name:', start + 1);
+  const step = workflow.slice(start, next);
+  assert.match(step, /npm audit --json > audit-output\.json/);
+  assert.match(step, /npm audit --omit=dev --json > audit-runtime\.json/);
+  assert.match(
+    step,
+    /node scripts\/checks\/npm-audit-report\.mjs --audit audit-output\.json --runtime audit-runtime\.json --exceptions \.github\/npm-audit-exceptions\.json --markdown audit-report\.md --github-output "\$GITHUB_OUTPUT"/,
+  );
+  assert.match(step, /cat audit-report\.md >> "\$GITHUB_STEP_SUMMARY"/);
+  const comment = workflow.slice(workflow.indexOf('      - name: Post PR comment\n'));
+  assert.match(comment, /readFileSync\('audit-report\.md', 'utf8'\)/);
+  assert.doesNotMatch(comment, /only report critical/);
+});
+
+test('the committed exceptions file fits the contract', () => {
+  const text = fs.readFileSync(new URL(`../../${EXCEPTIONS_FILE}`, import.meta.url), 'utf8');
+  assert.deepEqual(parseExceptions(text).problems, []);
+});
+
+test('advisoryId takes the GitHub advisory id from the URL, else the npm source number', () => {
+  assert.equal(advisoryId(advisory('x', GHSA_A, 'high')), GHSA_A);
+  assert.equal(advisoryId({ source: 1234, url: 'https://npmjs.com/advisories/1234' }), '1234');
+  assert.equal(advisoryId({ source: 77 }), '77');
+});
+
+test('parseExceptions accepts a valid file and an empty list', () => {
+  const file = { description: 'Accepted npm audit findings', exceptions: [exception('crit', GHSA_C)] };
+  assert.deepEqual(parseExceptions(JSON.stringify(file)), { exceptions: file.exceptions, problems: [] });
+  assert.deepEqual(parseExceptions('{"exceptions": []}'), { exceptions: [], problems: [] });
+});
+
+test('parseExceptions refuses a file that does not fit, and then applies no exception', () => {
+  assert.match(parseExceptions('{').problems[0], /^not valid JSON: /);
+  assert.deepEqual(parseExceptions('[]').problems, ['the file is not an object with an array "exceptions"']);
+  assert.deepEqual(parseExceptions('null').problems, ['the file is not an object with an array "exceptions"']);
+  assert.deepEqual(parseExceptions('{"exceptions": {}}').problems, [
+    'the file is not an object with an array "exceptions"',
+  ]);
+
+  const file = {
+    extra: true,
+    exceptions: [
+      exception('crit', GHSA_C),
+      'text',
+      exception('crit', GHSA_C),
+      { ...exception('x', 'CVE-2024-1'), note: 'n' },
+      { advisory: GHSA_A, package: ' ', reason: 1 },
+    ],
+  };
+  const result = parseExceptions(JSON.stringify(file));
+  assert.deepEqual(result.exceptions, []);
+  assert.deepEqual(result.problems, [
+    'unknown key "extra"',
+    'exceptions[1] is not an object',
+    `exceptions[2] repeats crit ${GHSA_C}`,
+    'exceptions[3] has the unknown key "note"',
+    'exceptions[3]: "CVE-2024-1" is not a GitHub advisory id (GHSA-xxxx-xxxx-xxxx)',
+    'exceptions[4] needs a non-empty "package"',
+    'exceptions[4] needs a non-empty "reason"',
+    'exceptions[4] needs a non-empty "decision"',
+  ]);
+});
+
+test('evaluate counts like npm audit when there is no exception', () => {
+  const result = evaluate(sample(), []);
+  assert.equal(result.high, 3);
+  assert.equal(result.critical, 1);
+  assert.equal(result.npmHigh, 3);
+  assert.equal(result.npmCritical, 1);
+  assert.deepEqual(result.direct, ['app-dep', 'crit']);
+  assert.deepEqual(result.applied, []);
+  assert.deepEqual(result.stale, []);
+  assert.deepEqual(result.findings, [
+    {
+      name: 'crit',
+      severity: 'critical',
+      runtime: null,
+      advisories: [
+        { id: GHSA_C, severity: 'critical', title: 'crit issue' },
+        { id: GHSA_B, severity: 'high', title: 'crit issue' },
+      ],
+    },
+    {
+      name: 'leaf-high',
+      severity: 'high',
+      runtime: null,
+      advisories: [{ id: GHSA_A, severity: 'high', title: 'Key | leak\nhere' }],
+    },
+  ]);
+});
+
+test('evaluate leaves out accepted advisories, also from the packages that depend on them', () => {
+  const exceptions = [exception('leaf-high', GHSA_A), exception('crit', GHSA_C), exception('gone', GHSA_B)];
+  const result = evaluate(sample(), exceptions);
+  assert.equal(result.high, 1, 'crit stays high through its second advisory; leaf-high, middle and app-dep drop');
+  assert.equal(result.critical, 0);
+  assert.deepEqual(result.direct, ['crit']);
+  assert.deepEqual(result.applied, [exceptions[0], exceptions[1]]);
+  assert.deepEqual(result.stale, [exceptions[2]]);
+  assert.deepEqual(
+    result.findings.map((finding) => [finding.name, finding.severity]),
+    [['crit', 'high']],
+  );
+});
+
+test('evaluate orders advisories of the same severity by id, and treats an unknown severity as none', () => {
+  const audit = report({
+    pkg: {
+      name: 'pkg',
+      severity: 'high',
+      isDirect: true,
+      via: [advisory('pkg', GHSA_D, 'high'), advisory('pkg', GHSA_A, 'high'), advisory('pkg', GHSA_B, 'weird')],
+    },
+  });
+  const result = evaluate(audit, []);
+  assert.deepEqual(
+    result.findings[0].advisories.map((entry) => entry.id),
+    [GHSA_A, GHSA_D],
+  );
+  assert.equal(result.high, 1);
+});
+
+test('evaluate never counts a package above the severity npm gives it', () => {
+  // safe-path reaches only a safe version of leaf-high, so npm rates it moderate; odd has no rating.
+  const audit = report({
+    'leaf-high': {
+      name: 'leaf-high',
+      severity: 'high',
+      isDirect: false,
+      via: [advisory('leaf-high', GHSA_A, 'high')],
+    },
+    'safe-path': { name: 'safe-path', severity: 'moderate', isDirect: true, via: ['leaf-high'] },
+    odd: { name: 'odd', isDirect: true, via: ['leaf-high'] },
+  });
+  const result = evaluate(audit, []);
+  assert.equal(result.high, 1);
+  assert.deepEqual(result.direct, []);
+});
+
+test('evaluate marks findings in runtime dependencies when the runtime report is usable', () => {
+  const runtime = report({ crit: {} });
+  const result = evaluate(sample(), [], runtime);
+  assert.deepEqual(
+    result.findings.map((finding) => [finding.name, finding.runtime]),
+    [
+      ['crit', true],
+      ['leaf-high', false],
+    ],
+  );
+  assert.equal(evaluate(sample(), [], { error: 'x' }).findings[0].runtime, null);
+});
+
+test('evaluate refuses what is not an npm audit report', () => {
+  for (const value of [
+    null,
+    [],
+    {},
+    { vulnerabilities: {} },
+    { vulnerabilities: {}, metadata: {} },
+    { vulnerabilities: [], metadata: { vulnerabilities: {} } },
+  ]) {
+    assert.throws(() => evaluate(value, []), /not an npm audit report/);
+  }
+});
+
+test('render shows critical and high findings with the runtime column, the direct dependencies and the exceptions', () => {
+  const exceptions = [exception('leaf-high', GHSA_B), exception('crit', GHSA_B), exception('gone', GHSA_A)];
+  const runtime = report({ crit: {} });
+  const markdown = render(evaluate(sample(), exceptions, runtime));
+  assert.match(markdown, /^## ❌ Security: 1 critical, 3 high npm audit findings\n\n/);
+  assert.match(markdown, /`npm audit` counts 1 critical and 3 high, 1 accepted exceptions excluded\./);
+  assert.match(markdown, /\| Package \| Severity \| Runtime \| Advisories \|\n\| --- \| --- \| --- \| --- \|\n/);
+  assert.match(markdown, /\| `crit` \| critical \| yes \| GHSA-qj3p-xc97-xw74 crit issue \|/);
+  assert.match(markdown, /\| `leaf-high` \| high \| no \| GHSA-5vhg-9xg4-cv9m Key \\\| leak here \|/);
+  assert.match(markdown, /Direct dependencies that pull them in: `app-dep`, `crit`\./);
+  assert.match(
+    markdown,
+    /record an accepted exception with its reason and decision in `\.github\/npm-audit-exceptions\.json`/,
+  );
+  assert.match(
+    markdown,
+    /<summary>Accepted exceptions \(1\)<\/summary>\n\n- `crit` GHSA-7mc2-6phr-23xc: Build tooling only \\\| never shipped \(Owner, 2026-12-09\)\n\n<\/details>/,
+  );
+  assert.match(markdown, /## ℹ️ Security: 2 audit exceptions match no finding any more\n\nRemove them from/);
+  assert.match(markdown, /- `gone` GHSA-5vhg-9xg4-cv9m: /);
+});
+
+test('render shows high findings without a runtime column, and no direct dependency line when none is direct', () => {
+  const audit = report(
+    { only: { name: 'only', severity: 'high', isDirect: false, via: [advisory('only', GHSA_A, 'high')] } },
+    { high: 1 },
+  );
+  const markdown = render(evaluate(audit, []));
+  assert.match(
+    markdown,
+    /^## ⚠️ Security: 0 critical, 1 high npm audit findings\n\n`npm audit` counts 0 critical and 1 high\.\n/,
+  );
+  assert.match(
+    markdown,
+    /\| Package \| Severity \| Advisories \|\n\| --- \| --- \| --- \|\n\| `only` \| high \| GHSA-5vhg-9xg4-cv9m only issue \|/,
+  );
+  assert.doesNotMatch(markdown, /Direct dependencies/);
+  assert.doesNotMatch(markdown, /Accepted exceptions/);
+});
+
+test('render names the first MAX_TITLES advisories of a package with their title, the rest by id', () => {
+  const ids = [
+    'GHSA-2222-2222-2222',
+    'GHSA-3333-3333-3333',
+    'GHSA-4444-4444-4444',
+    'GHSA-5555-5555-5555',
+    'GHSA-6666-6666-6666',
+  ];
+  assert.equal(MAX_TITLES, 3);
+  const audit = report({
+    many: {
+      name: 'many',
+      severity: 'high',
+      isDirect: true,
+      via: ids.map((id) => advisory('many', id, 'high', `title ${id}`)),
+    },
+  });
+  const markdown = render(evaluate(audit, []));
+  assert.match(
+    markdown,
+    /\| `many` \| high \| GHSA-2222-2222-2222 title GHSA-2222-2222-2222<br>GHSA-3333-3333-3333 title GHSA-3333-3333-3333<br>GHSA-4444-4444-4444 title GHSA-4444-4444-4444<br>and GHSA-5555-5555-5555, GHSA-6666-6666-6666 \|/,
+  );
+});
+
+test('render cuts the table after MAX_ROWS packages', () => {
+  const vulnerabilities = {};
+  for (let index = 0; index < MAX_ROWS + 2; index += 1) {
+    const name = `pkg-${String(index).padStart(3, '0')}`;
+    vulnerabilities[name] = { name, severity: 'high', isDirect: false, via: [advisory(name, GHSA_A, 'high')] };
+  }
+  const markdown = render(evaluate(report(vulnerabilities), []));
+  assert.equal(markdown.split('\n').filter((line) => line.startsWith('| `pkg-')).length, MAX_ROWS);
+  assert.match(markdown, /\n\n… and 2 more packages\./);
+});
+
+test('render is empty when nothing is high, and reports only applied exceptions next to a finding', () => {
+  const audit = sample();
+  const allAccepted = [exception('leaf-high', GHSA_A), exception('crit', GHSA_C), exception('crit', GHSA_B)];
+  assert.equal(render(evaluate(audit, allAccepted)), '');
+  assert.equal(render(evaluate(report({}), [])), '');
+});
+
+test('render reports an invalid exceptions file first', () => {
+  const markdown = render(evaluate(report({}), []), ['exceptions[0] needs a non-empty "reason"']);
+  assert.equal(
+    markdown,
+    '## ❌ Security: `.github/npm-audit-exceptions.json` is invalid, so no exception applies\n\n- exceptions[0] needs a non-empty "reason"',
+  );
+});
+
+test('parseArgs reads the options and refuses what does not fit', () => {
+  const base = ['--audit', 'a.json', '--exceptions', 'e.json', '--markdown', 'r.md', '--github-output', 'o.txt'];
+  assert.deepEqual(parseArgs(base), {
+    audit: 'a.json',
+    exceptions: 'e.json',
+    markdown: 'r.md',
+    'github-output': 'o.txt',
+  });
+  assert.equal(parseArgs([...base, '--runtime', 'rt.json']).runtime, 'rt.json');
+  assert.equal(parseArgs(['--check-exceptions', 'e.json']).checkExceptions, 'e.json');
+  assert.equal(parseArgs(['audit', 'a.json']), null);
+  assert.equal(parseArgs(['--other', 'x']), null);
+  assert.equal(parseArgs(['--audit']), null);
+  assert.equal(parseArgs(base.slice(2)), null);
+  assert.equal(parseArgs([]), null);
+});
+
+function withFiles(files, run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-audit-report-'));
+  try {
+    for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), content);
+    return run((name) => path.join(dir, name));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function collect() {
+  const lines = { log: [], error: [] };
+  return { lines, log: (line) => lines.log.push(line), error: (line) => lines.error.push(line) };
+}
+
+const args = (at, extra = []) => [
+  '--audit',
+  at('audit.json'),
+  '--exceptions',
+  at('exceptions.json'),
+  '--markdown',
+  at('report.md'),
+  '--github-output',
+  at('output.txt'),
+  ...extra,
+];
+
+test('main writes the section and the step outputs', () => {
+  withFiles(
+    {
+      'audit.json': JSON.stringify(sample()),
+      'runtime.json': JSON.stringify(report({ crit: {} })),
+      'exceptions.json': JSON.stringify({ exceptions: [exception('crit', GHSA_C)] }),
+      'output.txt': 'earlier=1\n',
+    },
+    (at) => {
+      const io = collect();
+      assert.equal(main({ argv: args(at, ['--runtime', at('runtime.json')]), ...io }), 0);
+      assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'earlier=1\nstatus=ok\nhigh=4\ncritical=0\n');
+      const markdown = fs.readFileSync(at('report.md'), 'utf8');
+      assert.match(markdown, /^## ⚠️ Security: 0 critical, 4 high npm audit findings\n/);
+      assert.match(markdown, /\| `crit` \| high \| yes \|/);
+      assert.ok(markdown.endsWith('</details>\n'));
+      assert.deepEqual(io.lines.log, [
+        'npm audit: 0 critical, 4 high after 1 accepted exceptions (npm counts 1 critical, 3 high).',
+      ]);
+      assert.deepEqual(io.lines.error, []);
+    },
+  );
+});
+
+test('main writes an empty section when nothing is to report', () => {
+  withFiles({ 'audit.json': JSON.stringify(report({})), 'exceptions.json': '{"exceptions": []}' }, (at) => {
+    const io = collect();
+    assert.equal(main({ argv: args(at), ...io }), 0);
+    assert.equal(fs.readFileSync(at('report.md'), 'utf8'), '');
+    assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'status=ok\nhigh=0\ncritical=0\n');
+  });
+});
+
+test('main reports a missing exceptions file and applies no exception', () => {
+  withFiles({ 'audit.json': JSON.stringify(sample()) }, (at) => {
+    const io = collect();
+    assert.equal(main({ argv: args(at), ...io }), 0);
+    const markdown = fs.readFileSync(at('report.md'), 'utf8');
+    assert.match(
+      markdown,
+      /^## ❌ Security: `\.github\/npm-audit-exceptions\.json` is invalid, so no exception applies\n\n- not valid JSON: /,
+    );
+    assert.match(markdown, /## ❌ Security: 1 critical, 3 high npm audit findings/);
+    assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'status=ok\nhigh=3\ncritical=1\n');
+  });
+});
+
+test('main reports an unusable audit as failed', () => {
+  for (const content of ['{"error": {"code": "ENOAUDIT"}}', 'not json']) {
+    withFiles({ 'audit.json': content, 'exceptions.json': '{"exceptions": []}' }, (at) => {
+      const io = collect();
+      assert.equal(main({ argv: args(at), ...io }), 1);
+      assert.equal(fs.readFileSync(at('output.txt'), 'utf8'), 'status=failed\nhigh=0\ncritical=0\n');
+      assert.deepEqual(io.lines.error, ['npm audit produced no usable report: not an npm audit report']);
+      assert.equal(fs.existsSync(at('report.md')), false);
+    });
+  }
+});
+
+test('main checks an exceptions file on its own', () => {
+  withFiles({ 'good.json': '{"exceptions": []}', 'bad.json': '{"exceptions": [{}]}' }, (at) => {
+    const good = collect();
+    assert.equal(main({ argv: ['--check-exceptions', at('good.json')], ...good }), 0);
+    assert.deepEqual(good.lines.log, [`${at('good.json')}: 0 accepted exceptions, valid.`]);
+    const bad = collect();
+    assert.equal(main({ argv: ['--check-exceptions', at('bad.json')], ...bad }), 1);
+    assert.equal(bad.lines.error[0], `${at('bad.json')} is invalid:`);
+    assert.equal(bad.lines.error[1], '  - exceptions[0] needs a non-empty "advisory"');
+    const missing = collect();
+    assert.equal(main({ argv: ['--check-exceptions', at('missing.json')], ...missing }), 1);
+    assert.match(missing.lines.error[1], /^ {2}- not valid JSON: /);
+  });
+});
+
+test('main refuses wrong arguments', () => {
+  const io = collect();
+  assert.equal(main({ argv: ['--audit'], ...io }), 2);
+  assert.match(io.lines.error[0], /^usage: npm-audit-report\.mjs /);
+});
+
+test('main falls back to the process arguments and the console', (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  const saved = process.argv;
+  process.argv = ['node', 'npm-audit-report.mjs'];
+  try {
+    assert.equal(main(), 2);
+  } finally {
+    process.argv = saved;
+  }
+  assert.equal(error.mock.callCount(), 1);
+  assert.equal(log.mock.callCount(), 0);
+});
+
+test('runEntry runs main only as the entry point and sets the exit code', () => {
+  const file = path.resolve('scripts/checks/npm-audit-report.mjs');
+  const url = pathToFileURL(file).href;
+  const processRef = {};
+  assert.equal(
+    runEntry(url, undefined, () => 5, processRef),
+    null,
+  );
+  assert.equal(
+    runEntry(url, 'other.mjs', () => 5, processRef),
+    null,
+  );
+  assert.equal(processRef.exitCode, undefined);
+  assert.equal(
+    runEntry(url, file, () => 3, processRef),
+    3,
+  );
+  assert.equal(processRef.exitCode, 3);
+});
