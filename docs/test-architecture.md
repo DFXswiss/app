@@ -340,12 +340,59 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the payouts file with `toSemicolonCsv`, but the e2e API runs `ENVIRONMENT=loc` (`e2e-stack/env/api.env`), where
   `realUnit` is off and `GET /v1/realunit/referral/admin/payouts` is not mounted, so no payout row reaches the
   panel and its export cannot be clicked against the real API. No green run proves that this export writes a
-  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts:247`
+  formula-leading cell as text. `e2e-stack/specs/realunit.spec.ts`
   (`/realunit/treasury: payouts panel shows the error hint while admin/payouts is not mounted`) accepts the
   unavailable answer: the `404` of that GET, the panel's error hint, a disabled `Export CSV` button and no table. A
   green run proves only that unavailable state, not that the export writes a formula-leading cell as text.
   `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
+- **The RealUnit quote actions and the RealUnit compliance list have no full-stack case.** The e2e API runs
+  `ENVIRONMENT=loc`, where the product switch `realUnit` is off (as on dev, stg and prd), so DFXswiss/backend mounts
+  none of its RealUnit staff controllers (`realunit.module.ts`): `GET /v1/realunit/admin/quotes`,
+  `PUT /v1/realunit/admin/quotes/:id/deactivate` and every `/v1/realunit/compliance/*` route answer `404` for every
+  role. `e2e-stack/specs/realunit.spec.ts` accepts that unavailable answer: a plain User and the RealUnit role both get
+  `404` from `GET /v1/realunit/compliance/customers`; for a quote seeded by SQL, RealUnit and Support see
+  `Failed to load quote details.`, no `Deactivate Quote` and no `Confirm Payment Received`, and the row stays
+  `WaitingForPayment` with no `deactivatedAt`; `/realunit/compliance` keeps its search UI, shows the error hint of the
+  `404` of `GET /v1/realunit/compliance/name-check` and keeps `Screen all` disabled. A green run proves only those
+  unavailable states, not that deactivating or confirming a quote works, not that the server's `RoleGuard` rejects a
+  plain User, and not that the compliance search, list or screening works.
+- **The RealUnit holders list and holder count have no full-stack case.** For the same reason
+  `GET /v1/realunit/admin/holders` (RealUnitController) and `GET /v1/realunit/admin/stats/holders`
+  (RealUnitStatsController) are not mounted and answer `404`. `e2e-stack/specs/realunit.spec.ts` accepts that
+  unavailable answer: `/realunit/holders shows the failure sentence while admin/holders is not mounted` expects the
+  `404`, `Failed to load holders.`, the empty table and disabled paging; the Insights part of
+  `RealUnit opens treasury and insights from the section nav` expects the `404` and `Failed to load holder count.`.
+  A green run proves only those unavailable states, not that the holders list or the holder count loads data. The
+  quotes list expects the `404` of `GET /v1/realunit/admin/quotes` and its load error with no row, and proves no
+  list. The Promo codes part of `RealUnit opens treasury and insights from the section nav` expects the `404` of
+  `GET /v1/realunit/referral/promo` and `GET /v1/realunit/referral/admin/relations` (the staff referral controller
+  `RealUnitReferralAdminController` is mounted only with `realUnit` on; the customer referral controller, mounted in
+  `loc` through `realUnitReferral` since DFXswiss/backend#6643, serves neither route) and the two error hints instead of a promo list or the redemption table's empty hint; it proves
+  neither list nor the redemption search. The other RealUnit staff screens of that spec (transactions, support,
+  referrals, and the quote detail and compliance dossier with an implausible id) accept an empty state or an error
+  hint and prove no more than that the screen does not crash.
+- **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
+  product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no custody controller
+  (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
+  (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
+  the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
+  not that the portfolio, its balances, history or orders load.
+- **Eight payment-link cases do not run until the e2e API switches payment links on.** The e2e API runs
+  `ENVIRONMENT=loc`, where DFXswiss/backend develop keeps the product switches `paymentLinks` and `lightning` off
+  (production has both on), so the payment-link routes are unmounted and `GET /v1/paymentLink` answers `404`. Seven
+  cases of `e2e-stack/specs/payment-links.spec.ts` (`/routes` empty and mixed, `/pl` merchant display and real
+  `lightning=` URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid
+  route case of `e2e-stack/specs/sepa-misc.spec.ts` are marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING`.
+  A green run proves nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice`
+  or `/stickers` with a real route. DFXswiss/backend#6730 turns both on in `loc`, and DFXswiss/app#1809
+  removes the marks together with the fixes those runs need.
+- **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
+  `api` service. The
+  stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
+  pool thread that long; with Node's default of 4 threads such lookups delayed the lookup of the database host when
+  the pool reopened a connection, and `GET /v1/fiat` answered after up to 22 s late in a full run. A green run does
+  not prove how the API behaves with the default pool of 4 threads when outbound name lookups hang.
 - **The compliance CSV list visuals answer the lists themselves.** `e2e/compliance-csv-lists.spec.ts` fulfils
   `GET /v1/support/kycFileList` and `GET /v1/support/transactionList` with synthetic rows. A green run proves
   that the three lists render those rows, not that the API returns them or that the export is escaped (that is
@@ -628,6 +675,13 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
+- **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
+  ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
+  (`assign route opens list with unassigned row and assigns to single buy target` and
+  `public uid assign route opens the guest assign form and assigns to the single buy target`) adds a bank account with
+  its own fresh IBAN (`syntheticSwissIban()`, because an approved IBAN belongs to one account only) and sets `approved`
+  and `status = 'Completed'` with SQL. A green run does **not** prove that compliance approval of bank data, or the name-match fallback of
+  `BankTxService.getUserDataForBankTx`, makes the owner of the sender IBAN see and assign the credit.
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a
