@@ -942,6 +942,7 @@
     "You get": "Si riceve",
     "You get about": "Riceverete circa",
     "Target address": "Indirizzo di destinazione",
+    "Receiving address": "Indirizzo di ricezione",
     "Switch address": "Cambiamento dell'indirizzo",
     "Login with a different address": "Accesso con un altro indirizzo",
     "Are you sure you want to send to a different address?": "Sei sicuro di voler trasmettere a un altro indirizzo?",
@@ -971,6 +972,7 @@
     "Transaction hash": "Hash di transazione",
     "Transaction failed. Click Retry to see the deposit address for manual transfer.": "Transazione fallita. Clicca su Riprova per vedere l'indirizzo di deposito per un trasferimento manuale.",
     "Optional - Account Designation": "Opzionale - Designazione del conto",
+    "The link you opened suggests this bank account for your payout. Add it only if it is your own account.": "Il link che hai aperto propone questo conto bancario per il tuo pagamento. Aggiungilo solo se è il tuo conto.",
     "e.g. Deutsche Bank": "Ad esempio, Deutsche Bank",
     "As soon as the transaction arrives in our wallet, we will transfer your money to your bank account.": "Non appena la transazione arriva nel nostro portafoglio, trasferiamo il denaro sul vostro conto bancario.",
     "The output amount is computed as the input amount times the base rate minus the DFX fee, bank fee and the network fee. That is, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.": "L'importo di output è calcolato come l'importo di input moltiplicato per il tasso base meno la commissione DFX, la commissione bancaria e la commissione di rete. Cioè, {{output}} {{inputSymbol}} = {{input}} {{outputSymbol}} × {{baseRate}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}.",
@@ -1422,7 +1424,9 @@
     "No, don't call me": "No, non chiamatemi",
     "Verification may require a phone call. Should we call you?": "La verifica potrebbe richiedere una telefonata. Dobbiamo chiamarti?",
     "Phone verification": "Verifica telefonica",
-    "Danger Zone": "Zona pericolosa"
+    "Danger Zone": "Zona pericolosa",
+    "Deleting your account, an address or a bank account does not work inside another page. Open the settings in their own tab to do it.": "L’eliminazione dell’account, di un indirizzo o di un conto bancario non funziona all’interno di un’altra pagina. Per farlo, aprire le impostazioni in una scheda separata.",
+    "Open settings in their own tab": "Aprire le impostazioni in una scheda separata"
   },
   "screens/safe": {
     "My DFX Safe": "Il mio DFX Safe",
@@ -1674,6 +1678,12 @@
     "Invite": "Invito",
     "Promo": "Promo"
   },
+  "components/special-code": {
+    "Special code": "Codice speciale",
+    "The link you opened contains a special code. Add it to your account only if you trust the sender.": "Il link che hai aperto contiene un codice speciale. Aggiungilo al tuo account solo se ti fidi del mittente.",
+    "Dismiss": "Ignora",
+    "Add special code": "Aggiungi codice speciale"
+  },
   "screens/partner": {
     "Onboarding fee": "Commissione di onboarding",
     "Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.": "Inserisci l'indirizzo del wallet del tuo cliente e la commissione di onboarding. Il cliente viene attribuito al tuo codice di referenza.",
@@ -1697,6 +1707,16 @@
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",
     "More": "Scopri di più"
+  },
+  "components/url-login": {
+    "Switch account?": "Cambiare conto?",
+    "This link signs you in to another DFX account. Your current account stays signed in unless you switch.": "Questo link ti collega a un altro conto DFX. Il tuo conto attuale resta collegato finché non cambi.",
+    "Signed in now": "Collegato ora",
+    "Account in the link": "Conto nel link",
+    "Account {{account}}": "Conto {{account}}",
+    "Unknown account": "Conto sconosciuto",
+    "Keep current account": "Mantieni il conto attuale",
+    "Switch account": "Cambia conto"
   },
   "screens/hardware-key": {
     "Staff sign-in": "Accesso del personale",

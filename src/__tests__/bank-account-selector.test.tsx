@@ -2,11 +2,15 @@ const mockCreateAccount = jest.fn();
 const mockGetAccount = jest.fn();
 const mockOnChange = jest.fn();
 const mockOnModalToggle = jest.fn();
-const mockValidateIban = jest.fn(() => true as boolean | string);
-const mockFormatIban = jest.fn(() => undefined as string | undefined);
+const mockValidateIban = jest.fn((..._args: unknown[]) => true as boolean | string);
+const mockFormatIban = jest.fn((..._args: unknown[]) => undefined as string | undefined);
 
-const existing = { id: 1, iban: 'CH9300762011623852957', label: 'Main', default: true };
-let mockBankAccounts: typeof existing[] | undefined = [existing];
+function account(id: number, iban: string, extra: Partial<BankAccount> = {}): BankAccount {
+  return { id, iban, active: true, default: false, ...extra };
+}
+
+const existing = account(1, 'CH9300762011623852957', { label: 'Main', default: true });
+let mockBankAccounts: BankAccount[] | undefined = [existing];
 let mockBankAccountParam: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -26,6 +30,16 @@ jest.mock('@dfx.swiss/react-components', () => ({
     </button>
   ),
   StyledVerticalStack: ({ children }: any) => <div>{children}</div>,
+  StyledButton: ({ label, onClick, isLoading }: any) => (
+    <button type="button" aria-busy={isLoading} onClick={onClick}>
+      {label}
+    </button>
+  ),
+  StyledButtonColor: {},
+  StyledButtonWidth: {},
+}));
+jest.mock('src/components/error-hint', () => ({
+  ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div>,
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -71,15 +85,26 @@ jest.mock('src/util/utils', () => ({
   blankedAddress: (value: string) => value,
 }));
 
+import type { BankAccount } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { BankAccountSelector } from 'src/components/order/bank-account-selector';
+import React from 'react';
+import { BankAccountSelector as Selector } from 'src/components/order/bank-account-selector';
+
+// `isModalOpen` is a required prop with a default value; the tests that leave it out exercise that default.
+const BankAccountSelector = Selector as React.FC<
+  Omit<React.ComponentProps<typeof Selector>, 'isModalOpen'> & { isModalOpen?: boolean }
+>;
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+}
 
 describe('BankAccountSelector', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockBankAccounts = [existing];
     mockBankAccountParam = undefined;
-    mockGetAccount.mockImplementation((list: typeof existing[], iban?: string) =>
+    mockGetAccount.mockImplementation((list: BankAccount[], iban?: string) =>
       iban ? list.find((a) => a.iban === iban) : undefined,
     );
     mockCreateAccount.mockResolvedValue({ id: 2, iban: 'DE89370400440532013000' });
@@ -89,46 +114,37 @@ describe('BankAccountSelector', () => {
 
   it('does nothing while bank accounts have not loaded', () => {
     mockBankAccounts = undefined;
-    render(
-      <BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
-    );
+    mockBankAccountParam = 'DE89370400440532013000';
+    render(<BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />);
     expect(mockOnChange).not.toHaveBeenCalled();
     expect(mockCreateAccount).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('bank-account-param-iban')).not.toBeInTheDocument();
   });
 
   it('does not auto-select when several accounts exist and none is default', () => {
-    mockBankAccounts = [
-      { id: 5, iban: 'CH3908307000001001001' },
-      { id: 6, iban: 'CH3908307000001001002' },
-    ];
+    mockBankAccounts = [account(5, 'CH3908307000001001001'), account(6, 'CH3908307000001001002')];
     mockGetAccount.mockReturnValue(undefined);
-    render(
-      <BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
-    );
+    render(<BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />);
     expect(mockOnChange).not.toHaveBeenCalled();
     expect(mockCreateAccount).not.toHaveBeenCalled();
   });
 
   it('selects the only account when none is marked default', () => {
-    const only = { id: 4, iban: 'CH3180869000123456789', label: 'Only' };
+    const only = account(4, 'CH3180869000123456789', { label: 'Only' });
     mockBankAccounts = [only];
     mockGetAccount.mockReturnValue(undefined);
-    render(
-      <BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
-    );
+    render(<BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />);
     expect(mockOnChange).toHaveBeenCalledWith(only);
   });
 
   it('selects the default account when no bank-account param is set', () => {
-    render(
-      <BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
-    );
+    render(<BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />);
     expect(mockOnChange).toHaveBeenCalledWith(existing);
     expect(mockCreateAccount).not.toHaveBeenCalled();
   });
 
   it('does not overwrite a manually selected non-default account when no param is set', () => {
-    const other = { id: 8, iban: 'CH3908307000001001008', label: 'Other' };
+    const other = account(8, 'CH3908307000001001008', { label: 'Other' });
     mockBankAccounts = [existing, other];
     const { rerender } = render(
       <BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
@@ -146,8 +162,9 @@ describe('BankAccountSelector', () => {
     expect(mockOnChange).not.toHaveBeenCalled();
   });
 
-  it('still forces the bank-account param over a different selected value', () => {
-    const other = { id: 8, iban: 'CH3908307000001001008', label: 'Other' };
+  // SEC-077: the unsigned link parameter is only a default for an empty selection.
+  it('does not replace a selected account with the bank-account param', () => {
+    const other = account(8, 'CH3908307000001001008', { label: 'Other' });
     mockBankAccounts = [existing, other];
     mockBankAccountParam = existing.iban;
     render(
@@ -158,7 +175,52 @@ describe('BankAccountSelector', () => {
         onModalToggle={mockOnModalToggle}
       />,
     );
+    expect(mockOnChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps a manual pick after the bank-account param was applied as the default', () => {
+    const other = account(8, 'CH3908307000001001008', { label: 'Other' });
+    mockBankAccounts = [existing, other];
+    mockBankAccountParam = existing.iban;
+    const { rerender } = render(
+      <BankAccountSelector placeholder="IBAN" isModalOpen onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
+    );
+    expect(mockOnChange).toHaveBeenCalledTimes(1);
     expect(mockOnChange).toHaveBeenCalledWith(existing);
+
+    fireEvent.click(screen.getByTestId('pick-8'));
+    expect(mockOnChange).toHaveBeenLastCalledWith(other);
+    rerender(
+      <BankAccountSelector
+        value={other}
+        placeholder="IBAN"
+        isModalOpen
+        onChange={mockOnChange}
+        onModalToggle={mockOnModalToggle}
+      />,
+    );
+    expect(mockOnChange).toHaveBeenCalledTimes(2);
+    expect(mockOnChange).toHaveBeenLastCalledWith(other);
+  });
+
+  it('keeps an account added in the modal while the bank-account param names another one', () => {
+    mockBankAccountParam = existing.iban;
+    const { rerender } = render(
+      <BankAccountSelector placeholder="IBAN" isModalOpen onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
+    );
+    fireEvent.click(screen.getByTestId('add-account'));
+    expect(mockOnChange).toHaveBeenLastCalledWith({ id: 9, iban: 'AT123' });
+    rerender(
+      <BankAccountSelector
+        value={{ id: 9, iban: 'AT123' } as any}
+        placeholder="IBAN"
+        isModalOpen
+        onChange={mockOnChange}
+        onModalToggle={mockOnModalToggle}
+      />,
+    );
+    expect(mockOnChange).toHaveBeenCalledTimes(2);
+    expect(mockOnChange).toHaveBeenLastCalledWith({ id: 9, iban: 'AT123' });
   });
 
   it('selects an existing bank-account param without creating a new account', () => {
@@ -198,9 +260,10 @@ describe('BankAccountSelector', () => {
     expect(mockOnChange.mock.calls.length).toBe(1);
   });
 
-  it('creates once when the param IBAN is not in the list', async () => {
+  // SEC-077: an unknown IBAN from the unsigned link is never added without the customer's confirmation.
+  it('does not create an account for an unknown param IBAN without a user action', async () => {
+    mockBankAccounts = [];
     mockBankAccountParam = 'DE89370400440532013000';
-    mockGetAccount.mockReturnValue(undefined);
     await act(async () => {
       render(
         <BankAccountSelector
@@ -210,16 +273,53 @@ describe('BankAccountSelector', () => {
           onModalToggle={mockOnModalToggle}
         />,
       );
-      await Promise.resolve();
+      await settle();
+    });
+    expect(mockCreateAccount).not.toHaveBeenCalled();
+    expect(mockOnChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('bank-account-param-iban')).toHaveTextContent('DE89370400440532013000');
+  });
+
+  it('keeps the default account selected while an unknown param IBAN waits for confirmation', () => {
+    mockBankAccountParam = 'DE89370400440532013000';
+    render(
+      <BankAccountSelector
+        placeholder="IBAN"
+        isModalOpen={false}
+        onChange={mockOnChange}
+        onModalToggle={mockOnModalToggle}
+      />,
+    );
+    expect(mockOnChange).toHaveBeenCalledTimes(1);
+    expect(mockOnChange).toHaveBeenCalledWith(existing);
+    expect(mockCreateAccount).not.toHaveBeenCalled();
+    expect(screen.getByTestId('bank-account-param-iban')).toBeInTheDocument();
+  });
+
+  it('adds and selects the param IBAN once the user confirms it', async () => {
+    mockBankAccountParam = 'DE89370400440532013000';
+    render(
+      <BankAccountSelector
+        value={existing}
+        placeholder="IBAN"
+        isModalOpen={false}
+        onChange={mockOnChange}
+        onModalToggle={mockOnModalToggle}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
+      await settle();
     });
     expect(mockCreateAccount).toHaveBeenCalledTimes(1);
     expect(mockCreateAccount).toHaveBeenCalledWith({ iban: 'DE89370400440532013000' });
     expect(mockOnChange).toHaveBeenCalledWith({ id: 2, iban: 'DE89370400440532013000' });
+    expect(screen.queryByTestId('bank-account-param-iban')).not.toBeInTheDocument();
   });
 
-  it('does not create an account when the param IBAN is invalid', () => {
+  it('does not offer an invalid param IBAN and does not create it', () => {
+    mockBankAccounts = [];
     mockBankAccountParam = 'not-an-iban';
-    mockGetAccount.mockReturnValue(undefined);
     mockValidateIban.mockReturnValue('Invalid IBAN');
     render(
       <BankAccountSelector
@@ -231,13 +331,13 @@ describe('BankAccountSelector', () => {
     );
     expect(mockCreateAccount).not.toHaveBeenCalled();
     expect(mockOnChange).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('bank-account-param-iban')).not.toBeInTheDocument();
   });
 
-  it('does not apply a create result after the bank-account param has changed', async () => {
+  it('does not apply a confirmed create result after the bank-account param has changed', async () => {
     let resolveCreate: (value: unknown) => void = () => undefined;
     mockBankAccounts = [];
     mockBankAccountParam = 'DE89370400440532013000';
-    mockGetAccount.mockReturnValue(undefined);
     mockCreateAccount.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -252,9 +352,7 @@ describe('BankAccountSelector', () => {
         onModalToggle={mockOnModalToggle}
       />,
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
     expect(mockCreateAccount).toHaveBeenCalledTimes(1);
     mockBankAccountParam = undefined;
     rerender(
@@ -267,16 +365,15 @@ describe('BankAccountSelector', () => {
     );
     await act(async () => {
       resolveCreate({ id: 2, iban: 'DE89370400440532013000' });
-      await Promise.resolve();
+      await settle();
     });
     expect(mockOnChange).not.toHaveBeenCalled();
   });
 
-  it('does not apply a create result after unmount', async () => {
+  it('does not apply a confirmed create result after unmount', async () => {
     let resolveCreate: (value: unknown) => void = () => undefined;
     mockBankAccounts = [];
     mockBankAccountParam = 'DE89370400440532013000';
-    mockGetAccount.mockReturnValue(undefined);
     mockCreateAccount.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -291,21 +388,19 @@ describe('BankAccountSelector', () => {
         onModalToggle={mockOnModalToggle}
       />,
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
     unmount();
     await act(async () => {
       resolveCreate({ id: 2, iban: 'DE89370400440532013000' });
-      await Promise.resolve();
+      await settle();
     });
     expect(mockOnChange).not.toHaveBeenCalled();
   });
 
-  it('does not retry create after createAccount rejects', async () => {
+  it('shows the error of a failed confirmed create and creates again only on the next confirmation', async () => {
+    mockBankAccounts = [];
     mockBankAccountParam = 'DE89370400440532013000';
-    mockGetAccount.mockReturnValue(undefined);
-    mockCreateAccount.mockRejectedValue(new Error('duplicate'));
+    mockCreateAccount.mockRejectedValueOnce(new Error('duplicate'));
     render(
       <BankAccountSelector
         placeholder="IBAN"
@@ -315,20 +410,24 @@ describe('BankAccountSelector', () => {
       />,
     );
     await act(async () => {
-      await Promise.resolve();
+      fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
+      await settle();
     });
     expect(mockCreateAccount).toHaveBeenCalledTimes(1);
     expect(mockOnChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('duplicate');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
+      await settle();
+    });
+    expect(mockCreateAccount).toHaveBeenCalledTimes(2);
+    expect(mockOnChange).toHaveBeenCalledWith({ id: 2, iban: 'DE89370400440532013000' });
   });
 
   it('picks an account from the modal and accepts AddBankAccount', () => {
     render(
-      <BankAccountSelector
-        placeholder="IBAN"
-        isModalOpen
-        onChange={mockOnChange}
-        onModalToggle={mockOnModalToggle}
-      />,
+      <BankAccountSelector placeholder="IBAN" isModalOpen onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
     );
     fireEvent.click(screen.getByTestId('pick-1'));
     expect(mockOnChange).toHaveBeenCalledWith(existing);
@@ -338,11 +437,12 @@ describe('BankAccountSelector', () => {
   });
 
   it('falls back to the last four IBAN digits when an account has no label', () => {
-    mockBankAccounts = [{ id: 3, iban: 'FR1420041010050500013M02606' }];
+    const unlabelled = account(3, 'FR1420041010050500013M02606');
+    mockBankAccounts = [unlabelled];
     mockGetAccount.mockReturnValue(undefined);
     render(
       <BankAccountSelector
-        value={{ id: 3, iban: 'FR1420041010050500013M02606' }}
+        value={unlabelled}
         placeholder="IBAN"
         isModalOpen
         onChange={mockOnChange}
