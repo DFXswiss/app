@@ -28,20 +28,12 @@ describe('invite delivery', () => {
     expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('["A","B"]');
   });
 
-  it('reads the single plain invite an earlier version stored and keeps it when another is added', () => {
-    localStorage.setItem('dfx.srv.deliveredInvite', 'Old');
+  it('counts no invite as delivered when the stored value is no list or does not parse', () => {
+    localStorage.setItem('dfx.srv.deliveredInvite', '"Partner"');
+    expect(isInviteDelivered('Partner')).toBe(false);
 
-    expect(isInviteDelivered('Old')).toBe(true);
-    markInviteDelivered('New');
-
-    expect(isInviteDelivered('Old')).toBe(true);
-    expect(isInviteDelivered('New')).toBe(true);
-  });
-
-  it('reads a plain invite that happens to be valid JSON as that invite', () => {
-    localStorage.setItem('dfx.srv.deliveredInvite', '42');
-
-    expect(isInviteDelivered('42')).toBe(true);
+    localStorage.setItem('dfx.srv.deliveredInvite', 'Partner');
+    expect(isInviteDelivered('Partner')).toBe(false);
   });
 
   it('ignores entries of a stored list that are no text', () => {

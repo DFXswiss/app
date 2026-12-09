@@ -325,7 +325,7 @@ require(path);`,
 
   it('tells the passkey connector nothing is pending once a sign-in carried that invitation', async () => {
     mockInvite = 'Partner';
-    localStorage.setItem('dfx.srv.deliveredInvite', 'Partner');
+    localStorage.setItem('dfx.srv.deliveredInvite', '["Partner"]');
     renderConnect(WalletType.PASSKEY);
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
@@ -334,7 +334,7 @@ require(path);`,
 
   it('tells the passkey connector that a new invitation is pending after an earlier one was carried', async () => {
     mockInvite = 'New';
-    localStorage.setItem('dfx.srv.deliveredInvite', 'Old');
+    localStorage.setItem('dfx.srv.deliveredInvite', '["Old"]');
     renderConnect(WalletType.PASSKEY);
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();

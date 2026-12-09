@@ -33,6 +33,7 @@ import {
   completeMailLogin,
   expect,
   gotoWithSession,
+  isolateFromExternalHosts,
   requestMailLogin,
   test,
   testEmail,
@@ -484,6 +485,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     const inApp = await browser.newContext();
     try {
       const inAppPage = await inApp.newPage();
+      await isolateFromExternalHosts(inAppPage);
       await inAppPage.addInitScript(() => {
         Object.defineProperty(navigator, 'userAgent', { configurable: true, value: `${navigator.userAgent} Telegram` });
         Object.defineProperty(navigator, 'clipboard', {

@@ -28,7 +28,8 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
-  // Read here, outside the wallet folder: the passkey wallet gets only whether an invitation link is pending.
+  // Read here, outside the wallet folder: the passkey wallet gets whether an invitation is still due, and the invitation
+  // itself only to put it in a link to another browser.
   const { invite } = useAppParams();
 
   switch (props.wallet) {

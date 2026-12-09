@@ -288,9 +288,15 @@ async function launchVisitor(page: Page): Promise<{ wallet: unknown; userDataId:
 }
 
 // Signs in an existing customer by mail through the invitation link of `walletName`: the login sends the invitation
-// wallet, and the account is signed in once the mail link is opened.
-async function signInByMailThroughInvitation(page: Page, walletName: string, email: string): Promise<void> {
-  await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
+// wallet, and the account is signed in once the mail link is opened. `start`: the mail login page, by default the
+// invitation link itself; a page that already holds the invitation in its stored parameters opens it without one.
+async function signInByMailThroughInvitation(
+  page: Page,
+  walletName: string,
+  email: string,
+  start = `/login/mail?invite=${encodeURIComponent(walletName)}`,
+): Promise<void> {
+  await page.goto(start);
   await page.waitForLoadState('networkidle');
   await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
   await page.getByPlaceholder('example@mail.com').fill(email);
@@ -1072,6 +1078,52 @@ test.describe('Auth area e2e', () => {
       tab.getByText(/Log in with your passkey|This browser has no passkey support|Preparing your login/).first(),
     ).toBeVisible({ timeout: 20000 });
     await expect(tab.getByRole('link', { name: 'Open in its own tab' })).toHaveCount(0);
+    await tab.close();
+  });
+
+  // The wallet of a framed app opens in its own tab, which does not see the frame's storage: the link carries the
+  // invitation the frame came with, and a sign-in in that tab sends it.
+  test("the framed wallet's own tab keeps the invitation of the link the frame came with", async ({ page }) => {
+    test.setTimeout(120000);
+    const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+    const { referrer, walletName } = await createInvitationWallet('invite-frame-referrer');
+    const customer = await createUser({ tag: 'invite-frame-customer', language: 'EN' });
+
+    // the embedding site, as in the case above: a page on loopback that frames the URL given in ?src
+    const server = createServer((request, response) => {
+      const src = new URL(request.url ?? '/', 'http://embedder').searchParams.get('src') ?? '';
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(
+        `<!doctype html><html><body><iframe id="app" src="${src.replace(/"/g, '&quot;')}" style="width:480px;height:900px;border:0"></iframe></body></html>`,
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const embedder = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    page.once('close', () => server.close());
+
+    const src = `${frontend}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`;
+    await page.goto(`${embedder}/embed?src=${encodeURIComponent(src)}`);
+    const link = page.frameLocator('#app').getByRole('link', { name: 'Open in its own tab' });
+    await expect(link).toBeVisible({ timeout: 20000 });
+    const href = required(await link.getAttribute('href'), 'own tab link');
+    expect(new URL(href).searchParams.get('invite')).toBe(walletName);
+
+    // The link (target _blank, rel noopener) opens a new top-level tab; it is opened here at the link's address, so
+    // the tab answers outside hosts from its first request. Its storage does not hold the frame's invitation.
+    const tab = await page.context().newPage();
+    await isolateFromExternalHosts(tab);
+    await tab.goto(href);
+    expect(normPath(new URL(tab.url()).pathname)).toBe('/wallet');
+    // the tab stored the invitation of its link: a mail login there without an invite in its URL sends it
+    await expect.poll(() => storedInvite(tab), { timeout: 20000 }).toBe(walletName);
+    await signInByMailThroughInvitation(
+      tab,
+      walletName,
+      required(customer.mail, 'frame customer mail'),
+      `${frontend}/login/mail?lang=en`,
+    );
+
+    await expectWalletInvitation(customer.userDataId, referrer.userDataId);
     await tab.close();
   });
 
