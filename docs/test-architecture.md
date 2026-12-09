@@ -1656,7 +1656,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
   fill and submit a form inside the shadow tree. The shipped root is closed; only the test-only `forceOpenShadowRoots`
-  lets Playwright reach it, and no full-stack case logs a user in inside the widget yet.
+  lets Playwright reach it, and no full-stack case fills a form inside the widget as a logged-in user yet.
 - **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
   The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
   `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
@@ -2023,7 +2023,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 ## Known gaps
 
-All six points below concern the full-stack harness.
+All seven points below concern the full-stack harness.
 
 - **The invitation link's phone-call exemption is not driven here.** No case runs the AML check that drops the
   compliance call for a referrer's customers (the processing chain is off, see the next point). It is proven by the

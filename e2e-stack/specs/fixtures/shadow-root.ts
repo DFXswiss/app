@@ -1,4 +1,4 @@
-/** A Playwright `Page` or `BrowserContext` — typed by shape, see the note on imports below. */
+/** A Playwright `Page` or `BrowserContext`, typed by shape, so this file imports no Playwright types. */
 interface InitScriptTarget {
   addInitScript(script: () => void): Promise<void>;
 }
@@ -14,10 +14,6 @@ interface InitScriptTarget {
  *
  * What a run with it does not prove: anything that depends on the root being closed — that the
  * host page cannot read or style the widget's content is exactly what this switches off.
- *
- * The visual suite under `e2e/` imports this file directly from the harness and resolves
- * `@playwright/test` from the repository root, not from `e2e-stack/node_modules`; the two type
- * declarations are not interchangeable, so this file imports nothing.
  */
 export async function forceOpenShadowRoots(target: InitScriptTarget): Promise<void> {
   await target.addInitScript(() => {
