@@ -197,7 +197,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const { getSignMessage } = useAuth();
   const { readBalances } = useBalanceContext();
   const { activeWallet: activeWalletStore } = useStore();
-  const { addSpecialCode, reloadUser } = useUserContext();
+  const { reloadUser } = useUserContext();
   const { getWalletType } = useMetaMask();
 
   const [isInitialized, setIsInitialized] = useState(false);
@@ -247,10 +247,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       lastAppliedCredentials.current = {}; // Reset on logout to allow re-login with same credentials
       if (isInitialized) readBalances(undefined);
     }
-
-    if (isSessionInitialized && isInitialized && isLoggedIn && appParams.specialCode) {
-      addSpecialCode(appParams.specialCode).catch(() => undefined);
-    }
+    // A special code of a link is added to a signed-in account only after the customer confirms it
+    // (special-code-confirmation.tsx, SEC-082).
   }, [isSessionInitialized, isLoggedIn, isInitialized]);
 
   useEffect(() => {
@@ -409,11 +407,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
+    // The API adds a special code sent with the login to the account, also to an existing one: the special code of
+    // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
     const session = await api.authenticate(
       address,
       signature,
       key,
-      appParams.specialCode,
+      undefined,
       walletParam(appParams),
       appParams.refcode,
       authWallet,

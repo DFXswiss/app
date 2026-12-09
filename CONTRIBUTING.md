@@ -311,6 +311,15 @@ The Pages project `dfx-app-stg` and its custom domain must exist before the firs
 | `staging` | [stg-app.dfx.swiss](https://stg-app.dfx.swiss) | `dfx-app-stg` | `.github/workflows/stg.yml` |
 | `main`    | [app.dfx.swiss](https://app.dfx.swiss)         | `dfx-app-prd` | `.github/workflows/prd.yml` |
 
+Each deploy job runs only on the branch of its row, also when it is started by hand (`workflow_dispatch`), and
+declares a GitHub Actions environment: `development`, `staging` and `production`; the handbook deploy
+(`.github/workflows/handbook-deploy.yaml`, `develop`) uses `handbook`. Administrators keep the deploy secrets in
+these environments, not at repository level, each with a deployment-branch policy limited to its branch. A
+Cloudflare Pages token cannot be limited to one Pages project, so `dfx-app-prd` must live in a Cloudflare account of
+its own: only `production` may hold a token of that account, and `staging` and `development` may hold tokens of the
+other account only. Until the owner steps of the SEC-085 fix (#1761) are done, this split and the move of the secrets
+are still pending.
+
 DEV and STG are deliberately not subdomains of `app.dfx.swiss`. A WebAuthn relying-party ID may be the page
 host or any parent domain of it, so code on a subdomain of `app.dfx.swiss` could request the production
 passkey (`rpId: "app.dfx.swiss"`) and derive the production seed from its PRF output. No host that serves
@@ -984,9 +993,10 @@ commit the loading page as the baseline.
 When your change affects the UI, regenerate the baselines in CI and keep the
 commit in your pull request:
 
-- Add the label `visual:update` to the pull request (its branch must be in
-  this repository), or run
-  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`.
+- Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
+  (the branch must be in this repository). It is a heavy suite and starts only
+  by hand: no label, no ready for review and no comment starts it (owner
+  decision of 2026-12-09).
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
@@ -1000,14 +1010,11 @@ commit in your pull request:
   and npm packages with a read-only token and no secret; only the commit job
   writes, and no npm package or app code runs there (only
   `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
-  workflow file, only people with write access change). It removes the label
-  when it starts, so adding the label again starts the next update whatever the
-  outcome.
+  workflow file, only people with write access change).
 - GitHub does not run the workflows of the baseline commits by itself: their
   runs wait for a maintainer's approval ("requires action"). Run
   `gh workflow run visual.yml --ref <branch>` to compare the new head.
-- A pull request from a fork cannot use the label. Its author runs the same
-  workflow in the fork
+- The author of a pull request from a fork runs the same workflow in the fork
   (`gh workflow run visual-update.yml --repo <fork> --ref <branch>`), which
   renders in the same image and commits to the fork's branch.
 
