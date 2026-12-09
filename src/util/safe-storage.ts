@@ -171,12 +171,14 @@ export function isStorageHardBlocked(): boolean {
 
 /** Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, like a logout. */
 export function clearLoginSessionStorage(): void {
-  const invite = storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite;
+  // read only while the switch is on: while it is off, a launch does not parse the stored parameters
+  const invite = FeatureFlags.walletInvitation
+    ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
+    : undefined;
   storageRemove('localStorage', 'dfx.authenticationToken');
   storageRemove('localStorage', 'dfx.srv.activeWallet');
   storageRemove('localStorage', 'dfx.srv.queryParams');
-  if (FeatureFlags.walletInvitation && typeof invite === 'string')
-    storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
+  if (typeof invite === 'string') storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
   // A redirect target stored by an earlier visit must not be inherited by a new session launch.
   storageRemove('localStorage', 'dfx.srv.redirectUri');
   storageClear('sessionStorage');

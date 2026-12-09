@@ -458,8 +458,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function removeUrlParams(query: URLSearchParams) {
-    if (urlParamsToRemove.map((param) => query.has(param)).every((b) => !b)) return;
-    urlParamsToRemove.forEach((param) => query.delete(param));
+    // while walletInvitation is off, the app leaves an invite in the address bar as it did before the switch existed
+    const params = urlParamsToRemove.filter((param) => param !== 'invite' || FeatureFlags.walletInvitation);
+    if (params.map((param) => query.has(param)).every((b) => !b)) return;
+    params.forEach((param) => query.delete(param));
 
     const path = props.router.state.location.pathname;
     props.router.navigate(relativeUrl({ path, params: query }), { replace: true });

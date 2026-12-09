@@ -399,19 +399,23 @@ describe('safe-storage', () => {
     expect(local.getItem('dfx.srv.queryParams')).toBeNull();
   });
 
-  it('clearLoginSessionStorage keeps no invitation while walletInvitation is off', () => {
-    const { local } = installWorkingStorage();
-    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner' }));
-    mockFeatureFlags.walletInvitation = false;
+  it.each([JSON.stringify({ invite: 'Partner' }), '{bad'])(
+    'clearLoginSessionStorage neither reads nor keeps %s while walletInvitation is off',
+    (stored) => {
+      const { local } = installWorkingStorage();
+      local.setItem('dfx.srv.queryParams', stored);
+      mockFeatureFlags.walletInvitation = false;
 
-    try {
-      loadSafeStorage().clearLoginSessionStorage();
-    } finally {
-      mockFeatureFlags.walletInvitation = true;
-    }
+      try {
+        loadSafeStorage().clearLoginSessionStorage();
+      } finally {
+        mockFeatureFlags.walletInvitation = true;
+      }
 
-    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
-  });
+      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+      expect(mockReportClientError).not.toHaveBeenCalled();
+    },
+  );
 
   it('resetDfxStorageAndReload removes dfx. keys, leaves others, and reloads', () => {
     const { local, session } = installWorkingStorage();

@@ -450,6 +450,16 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.wallet).toBe('Widget');
       });
 
+      it('leaves an invite in the address bar while switched off', async () => {
+        FeatureFlags.walletInvitation = false;
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+
+        expect(window.location.search).toBe('?invite=Partner');
+        expect(mockRouterNavigate).not.toHaveBeenCalled();
+      });
+
       it('keeps the invite through a logout and drops the rest of the session state', async () => {
         FeatureFlags.walletInvitation = true;
         mockSession = { ...mockSession, isLoggedIn: true };
