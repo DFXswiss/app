@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual regression: the sell page's red address-check banner for a connected Ethereum wallet.
@@ -124,7 +124,7 @@ const SYNTHETIC_SELL = {
   exactPrice: true,
   estimatedAmount: 245.5,
   currency: CHF_FIAT,
-  beneficiary: { name: 'Synthetic Customer', iban: 'CH9300762011623852957' },
+  beneficiary: { name: 'Synthetic Customer', iban: 'CH4100000994963628619' },
   isValid: true,
 };
 
@@ -153,7 +153,7 @@ async function installSellRoutes(page: Page, addressCheckResult: 'LikelyReturn' 
       return json(route, [
         {
           id: 1,
-          iban: 'CH9300762011623852957',
+          iban: 'CH4100000994963628619',
           preferredCurrency: CHF_FIAT,
           label: 'Main',
           default: true,
@@ -224,7 +224,6 @@ test.describe('Sell address check', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('sell-address-check-01-likely-return.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 
@@ -248,7 +247,6 @@ test.describe('Sell address check', () => {
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('sell-address-check-02-ok.png', {
       fullPage: true,
-      maxDiffPixels: 1000,
     });
   });
 });

@@ -1,7 +1,7 @@
 import { normalizeRoute } from './deleted-address';
 import { personalIbanOnlyParams } from './personal-iban';
 import { storageGet } from './safe-storage';
-import { isSafeRedirectUri } from './utils';
+import { isKnownReturnTarget } from './return-target';
 
 interface LoginRedirectSource {
   isWidget: boolean;
@@ -26,7 +26,7 @@ export function loginCallbackPath(target: string | undefined, params: URLSearchP
 
 // Callback params for a login that leaves the page: `personal-iban` and, standalone only, the stored partner
 // `redirect-uri`, because the return is a new page load whose boot clears the stored target. A value that fails
-// `isSafeRedirectUri` is not forwarded. Embedded as a Web Component the selector is the widget attribute and the
+// `isKnownReturnTarget` is not forwarded. Embedded as a Web Component the selector is the widget attribute and the
 // page query belongs to the embedding page, so the query is ignored.
 export function loginRedirectParams(
   { isWidget, widgetPersonalIban }: LoginRedirectSource,
@@ -35,7 +35,7 @@ export function loginRedirectParams(
   if (!isWidget) {
     const params = personalIbanOnlyParams(search);
     const redirectUri = storageGet('sessionStorage', 'dfx.srv.redirectUri');
-    if (redirectUri && isSafeRedirectUri(redirectUri)) params.set('redirect-uri', redirectUri);
+    if (redirectUri && isKnownReturnTarget(redirectUri)) params.set('redirect-uri', redirectUri);
     return params;
   }
 

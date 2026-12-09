@@ -19,36 +19,11 @@ Reject the pull request when any of these is true:
 
 - It adds or changes a function a visitor can use, and the same pull request
   has no real test of that function.
-- The real test did not run. A job that records `mode=none`, or a suite that
-  does not run in CI, is not a run of the real test. On a pull request into
-  `develop`, the full-stack harness has to have run, which means the `ci:full`
-  label, a run that brings the stack up, or `mode=paired-attested` after the job
-  verified the newest `Full-stack E2E (paired)` status from the pairing App for
-  this exact pair. The app-side `verify-attestation` runs in
-  the app's `pull_request` workflow without a token for the private backend
-  repository: it binds the exact app head, the app pull request, the backend
-  pull request number, and the newest App status; it cannot read the backend
-  head. The backend side (DFXswiss/backend#6154, `scripts/e2e-pairing`
-  `verify-attestation`) binds both exact heads. When the backend head moves, the
-  backend notifier dispatches to the coordinator, which re-resolves and replaces
-  the App status on the app head (`pending` or `failure`), so the app-side check
-  then fails. The status description must name both full heads
-  (`pair app#<A>@<app head> backend#<B>@<backend head> run <run id>`); a
-  7-character prefix is not an attestation. Only a terminal `success` attests;
-  a `pending` running marker is not an attestation. The coordinator polls for up
-  to 60 minutes and then reruns that local `Full-stack E2E` job after it posts
-  the result. Each repository's review state is checked with its own guard pin
-  and the guard identity from `.github/e2e-pairing/guard-identities.json`; a
-  companion merged into `develop` is matched through its merge commit; a
-  companion closed without merge, or merged into `main` or any other base, is a
-  failure. The coordinator also reconciles every open paired pull request in
-  both repositories every 30 minutes, on any base, and repairs divergent and
-  stale pending statuses. It catches a retarget away from `develop` and any lost
-  notification. A stale review-gate pending stays only when every open head
-  carries it; otherwise reconcile invalidates and reruns the local jobs of the
-  open sides. A close-path inspection error and an internal review-gate error
-  are failures, never review-pending verdicts, and the resolve job fails closed
-  before the CLI runs, after setting up Node 24.
+- The real test did not run. A suite that does not run in CI is not a run of
+  the real test. The full-stack harness has to have run on the pull request's
+  current head: the pull request links a green run of the on-demand workflow
+  `Full-stack E2E` (`full-stack-e2e.yml`) whose job summary names that head
+  for this repository.
 - The test offered as coverage of the function replaces the screen, the
   visitor's action, the session, the router, the navigation, this service's
   API, or this service's database.
@@ -91,10 +66,13 @@ Lightning-address lookups go through wallet-api and its sync service only.
 Logic and control belong in the API, as defined under
 [Where the logic lives](CONTRIBUTING.md#where-the-logic-lives) (owner decision of 2026-12-06). Check every pull
 request against it: reject one that adds or changes frontend code holding a state machine, a lock, a retry,
-idempotency, a validation, a calculation or a decision about what the user may do that the API could hold, unless the
+idempotency, a validation, a calculation, data preparation or a decision about what the user may do that the API
+could hold, unless the
 code is the unavoidable minimum (keys and signing on the device, rendering, the user's intent, showing the API's
 answer, a client protocol the package documents). Logic the API does not expose yet is no exception; the pull request
-names the required API work in its body instead of building it here.
+names the required API work in its body instead of building it here. Such logic that is already in the frontend may
+stay until the API provides it; a pull request that changes it, other than removing it, declares that as a deviation
+and names the API work that replaces it.
 
 Wallet logic belongs in DFXswiss/wallet-api. Reject a pull request that prepares Bitcoin or EVM
 balances, prices, fees, input selection, destination checks, history, or an unsigned payment in this repository, or
@@ -118,3 +96,34 @@ launch brings and a later launch clears, an amount field that accepts the
 notation the screen shows, a test that settles a request only after it started,
 and a full-stack case that does not end at a paused answer (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## Visual baselines
+
+The on-demand `Visual regression` workflow compares the screenshots in CI; a pull request that
+changes a screen links a green run of its head. See
+[Visual regression tests (Playwright)](CONTRIBUTING.md#visual-regression-tests-playwright).
+Reject the pull request when any of these is true:
+
+- It changes a screen, and its baselines were not regenerated by the update
+  workflow (`visual:update` label or `visual-update.yml`), or they were taken on
+  another machine or image than the pinned CI image.
+- An updated baseline shows a screen the change does not touch, and the pull
+  request does not explain it.
+- It adds a spec to `e2e/visual/live-backend-specs.json` that could answer its
+  API calls with `page.route` (the map of `spar-place-map.spec.ts` is the one
+  declared exception), or a passkey wallet state without its entry in
+  `e2e/visual/passkey-catalog.json`.
+- A gate screenshot shows the date of today or a time span up to now (an age,
+  a waiting time, a relative date), and its spec does not fix the clock with
+  `page.clock`: the baseline changes with the hour of the run.
+
+A screenshot is still no real test of a function (see above).
+
+## No forced backup
+
+Do not report a missing forced backup, backup reminder or backup step when a
+passkey wallet is created as a defect. Offering no forced backup is a business
+decision; see
+[No forced backup in the passkey wallet](CONTRIBUTING.md#no-forced-backup-in-the-passkey-wallet).
+A pull request that adds such a step or reminder needs the product owner's
+written approval on the pull request.

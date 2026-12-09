@@ -71,7 +71,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import SumsubWebSdk from '@sumsub/websdk-react';
-import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
+import { ReactNode, RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import { isMobile } from 'react-device-detect';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
@@ -147,7 +147,7 @@ export default function KycScreen(): JSX.Element {
   const { isInitialized, params } = useAppHandlingContext();
   // a session or launch credentials from the link are applied once the wallet context is initialized
   const { isInitialized: isWalletInitialized } = useWalletContext();
-  const reloadedForAccount = useRef<number>();
+  const reloadedForAccount = useRef<number | undefined>(undefined);
   const wasWalletInitialized = useRef(false);
 
   const paramKycCode = new URLSearchParams(search).get('code');
@@ -210,6 +210,7 @@ export default function KycScreen(): JSX.Element {
             )}
           </p>
           <StyledButton
+            className="dfx-wallet-danger"
             width={StyledButtonWidth.MIN}
             label={translate('general/actions', 'Logout')}
             onClick={() => logout()}
@@ -374,7 +375,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const { pathname, search } = useLocation();
   const { navigate, goBack } = useNavigation();
   const { logout } = useSessionContext();
-  const { params, setParams } = useAppHandlingContext();
+  const { params, setParams, redirectPath, setRedirectPath } = useAppHandlingContext();
   const { lang } = useAppParams();
 
   const [info, setInfo] = useState<KycInfo | KycSession>();
@@ -567,7 +568,14 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 
       if (e.statusCode === 401 && 'switchToCode' in e) {
         setIsLoading(true);
-        navigate({ search: `?code=${e.switchToCode}` });
+        // the return target of this account does not follow the user into the account switched to
+        if (redirectPath?.startsWith('/kyc?')) setRedirectPath(undefined);
+        try {
+          sessionStorage.removeItem('dfx.kyc.redirect');
+        } catch {
+          // ignore unavailable sessionStorage
+        }
+        navigate({ search: `?code=${e.switchToCode}` }, { clearParams: ['kyc-redirect'] });
         logout();
       } else if (e.code === 'TFA_REQUIRED') {
         setParams({ autoStart: 'true' });
@@ -745,7 +753,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 }
 
 interface EditProps {
-  rootRef: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
   mode: Mode;
   code: string;
   isLoading: boolean;

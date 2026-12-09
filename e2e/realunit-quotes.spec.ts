@@ -1,4 +1,4 @@
-import { test, expect, Page, Route } from '@playwright/test';
+import { test, expect, Page, Route } from './visual/fixtures';
 
 /**
  * E2E Visual Regression Tests: RealUnit quote list + detail variants
@@ -159,7 +159,6 @@ test.describe('RealUnit Quotes - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('realunit-quotes-01-list.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -175,7 +174,6 @@ test.describe('RealUnit Quotes - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('realunit-quotes-02-detail-active-buy.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -193,7 +191,6 @@ test.describe('RealUnit Quotes - Visual Regression Tests', () => {
     // keep the overlay open — do not click Confirm
     await expect(page).toHaveScreenshot('realunit-quotes-03-detail-deactivate-overlay.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -210,7 +207,6 @@ test.describe('RealUnit Quotes - Visual Regression Tests', () => {
 
     await expect(page).toHaveScreenshot('realunit-quotes-04-detail-deactivated.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 
@@ -223,7 +219,6 @@ test.describe('RealUnit Quotes - Visual Regression Tests', () => {
     await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
     await expect(page).toHaveScreenshot('realunit-quotes-05-detail-support-active-buy.png', {
       fullPage: true,
-      maxDiffPixels: 5000,
     });
   });
 });

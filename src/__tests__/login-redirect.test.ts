@@ -43,23 +43,34 @@ describe('loginRedirectParams', () => {
   });
 
   it('forwards the stored partner redirect-uri when not a widget', () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/return/');
 
     const params = loginRedirectParams({ isWidget: false }, '');
 
-    expect(params.get('redirect-uri')).toBe('https://partner.example/return/');
+    expect(params.get('redirect-uri')).toBe('https://app.coinsnap.io/return/');
     expect([...params.keys()]).toEqual(['redirect-uri']);
   });
 
   it('forwards personal-iban and the stored redirect-uri together when not a widget', () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'dfxtaro://?wallet-id=w1');
 
     const params = loginRedirectParams({ isWidget: false }, '?personal-iban=frick');
 
     expect([...params.keys()]).toEqual(['personal-iban', 'redirect-uri']);
     expect(params.get('personal-iban')).toBe('frick');
-    expect(params.get('redirect-uri')).toBe('https://partner.example/return/');
+    expect(params.get('redirect-uri')).toBe('dfxtaro://?wallet-id=w1');
   });
+
+  it.each(['https://partner.example/return/', 'mywallet://callback', 'https://deep.edge.app.evil.example/'])(
+    'does not forward the stored redirect-uri %s that is not a known return target',
+    (redirectUri) => {
+      window.sessionStorage.setItem('dfx.srv.redirectUri', redirectUri);
+
+      const params = loginRedirectParams({ isWidget: false }, '?personal-iban=frick');
+
+      expect([...params.keys()]).toEqual(['personal-iban']);
+    },
+  );
 
   it('does not forward an unsafe stored redirect-uri when not a widget', () => {
     window.sessionStorage.setItem('dfx.srv.redirectUri', 'javascript:alert(1)');
@@ -78,7 +89,7 @@ describe('loginRedirectParams', () => {
   });
 
   it('does not forward the stored redirect-uri when embedded', () => {
-    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://partner.example/return/');
+    window.sessionStorage.setItem('dfx.srv.redirectUri', 'https://app.coinsnap.io/return/');
 
     const params = loginRedirectParams({ isWidget: true }, '');
 

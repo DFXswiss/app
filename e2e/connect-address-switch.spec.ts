@@ -1,4 +1,4 @@
-import { expect, Page, Route, test } from '@playwright/test';
+import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual variants of address-switch / custody failures on /connect:
@@ -14,6 +14,13 @@ import { expect, Page, Route, test } from '@playwright/test';
  * Auth is a synthetic unsigned JWT WITHOUT `address` (a mail-login session); all `/v1/**` and
  * `/v2/**` calls are intercepted via page.route(...).
  */
+
+// The header logo arrives after the first paint; without the wait an update run committed the rejected state
+// without it.
+async function expectScreenshot(page: Page, name: string): Promise<void> {
+  await imagesLoaded(page);
+  await expect(page).toHaveScreenshot(name, { fullPage: true });
+}
 
 const ADDRESS = {
   wallet: 'MetaMask',
@@ -164,7 +171,7 @@ test.describe('Connect address switch', () => {
     );
     expect(api.unexpectedRequests).toEqual([]);
 
-    await expect(page).toHaveScreenshot('connect-address-switch-01-rejected.png', { fullPage: true });
+    await expectScreenshot(page, 'connect-address-switch-01-rejected.png');
 
     // The cleared selection stays usable: choosing the address again starts exactly one new attempt.
     await page.getByText('Select...').click();
@@ -199,7 +206,7 @@ test.describe('Connect address switch', () => {
     expect(knownRejectionReports(api.reports)).toHaveLength(0);
     expect(api.unexpectedRequests).toEqual([]);
 
-    await expect(page).toHaveScreenshot('connect-address-switch-02-generic-error.png', { fullPage: true });
+    await expectScreenshot(page, 'connect-address-switch-02-generic-error.png');
   });
 
   test('custody sign-up failure without a message shows the generic hint', async ({ page }) => {
@@ -219,6 +226,6 @@ test.describe('Connect address switch', () => {
     expect(api.custodyCalls).toBe(1);
     expect(api.unexpectedRequests).toEqual([]);
 
-    await expect(page).toHaveScreenshot('connect-address-switch-03-custody-error.png', { fullPage: true });
+    await expectScreenshot(page, 'connect-address-switch-03-custody-error.png');
   });
 });
