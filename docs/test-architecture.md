@@ -393,18 +393,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   deposit. The `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` accept that answer and assert `NO PAYMENT ACTIVE`;
   the `/pl/pos` case with an access key stays `test.fixme`. A green run proves nothing about a Lightning quote, an
   invoice or a payment through `/pl`.
-- **The empty payment routes list case does not run until the routes context handles a list without swap.** While
-  swap is off (`loc`), `GET /v1/route` leaves out `swap` (DFXswiss/backend: undefined when not loaded), and the payment
-  routes context of `@dfx.swiss/react` filters it unchecked and throws, so `/routes` shows neither its empty state nor
-  routes. The `/routes` empty-user case of `e2e-stack/specs/payment-links.spec.ts` is marked `test.fixme` until
-  DFXswiss/packages#316 fixes the context. A green run proves nothing about the empty payment routes list.
-- **The mixed payment routes list case does not run until the routes context and the screen handle what the API
-  sends.** The routes context of `@dfx.swiss/react` throws on the route list without `swap` (entry above), so `/routes`
-  shows no routes at all; and with the Lightning process off, `GET /v1/route` lists the payment link's Lightning sell
-  route without `deposit`, which `src/screens/payment-routes.screen.tsx` reads unchecked and throws on. The mixed
-  `/routes` case of `e2e-stack/specs/payment-links.spec.ts` (buy, sell, payment link and pending payment) is marked
-  `test.fixme` until DFXswiss/packages#316 fixes the context and DFXswiss/app#1810 fixes the screen. A green run proves
-  nothing about the payment routes list with a buy, a sell and a payment-link route.
+- **The mixed payment routes list case does not run until the screen handles a route without deposit.** With the
+  Lightning process off, `GET /v1/route` lists the payment link's Lightning sell route without `deposit`, which
+  `src/screens/payment-routes.screen.tsx` reads unchecked and throws on. The mixed `/routes` case of
+  `e2e-stack/specs/payment-links.spec.ts` (buy, sell, payment link and pending payment) is marked `test.fixme` until
+  DFXswiss/app#1810 fixes the screen. A green run proves nothing about the payment routes list with a buy, a sell and a
+  payment-link route.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a

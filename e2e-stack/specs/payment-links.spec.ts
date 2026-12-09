@@ -220,9 +220,8 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
-    // GET /v1/route leaves out `swap` while swap is off (loc); the payment routes context of @dfx.swiss/react filters
-    // it unchecked and throws. Declared in docs/test-architecture.md (payment routes list without swap).
-    test.fixme(true, 'the payment routes context throws on a route list without swap until DFXswiss/packages#316');
+    // GET /v1/route leaves out `swap` while swap is off (loc); the payment routes context of @dfx.swiss/react
+    // (1.12.0-beta.6, DFXswiss/packages#317) reads a list it leaves out as no routes.
     const user = await createUser({ tag: 'pl-routes-empty', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     await openScreen(page, '/routes', user.jwt);
@@ -235,14 +234,10 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
-    // While swap is off, GET /route comes without `swap` and the payment routes context of @dfx.swiss/react throws
-    // (DFXswiss/packages#316); the payment link's Lightning sell route also comes without `deposit`, which
-    // payment-routes.screen.tsx on develop reads unchecked and throws on (DFXswiss/app#1810). The mark goes once both
-    // are fixed. Declared in docs/test-architecture.md (reality declaration, payment routes list).
-    test.fixme(
-      true,
-      'the payment routes context throws on a route list without swap until DFXswiss/packages#316, and the screen throws on a route without deposit until DFXswiss/app#1810',
-    );
+    // The payment link's Lightning sell route comes without `deposit` (Lightning process off), which
+    // payment-routes.screen.tsx on develop reads unchecked and throws on; DFXswiss/app#1810 fixes the screen and runs
+    // this case. Declared in docs/test-architecture.md (reality declaration, payment routes list).
+    test.fixme(true, 'the payment routes screen throws on a route without deposit until DFXswiss/app#1810');
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
     const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
