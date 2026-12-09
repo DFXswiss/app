@@ -121,11 +121,17 @@ test.describe('support debug query', () => {
   test('a query the API refuses', async ({ page }) => {
     await openPage(page, {
       status: 400,
-      body: { statusCode: 400, message: ['limit must not be greater than 10000'], error: 'Bad Request' },
+      body: {
+        statusCode: 400,
+        message: ['table must match /^[a-z_][a-z0-9_]{0,63}$/ regular expression', 'limit must not be less than 1'],
+        error: 'Bad Request',
+      },
     });
 
     await page.getByRole('button', { name: 'Run' }).click();
-    await expect(page.getByRole('alert')).toHaveText('limit must not be greater than 10000');
+    await expect(page.getByRole('alert')).toHaveText(
+      'table must match /^[a-z_][a-z0-9_]{0,63}$/ regular expression,limit must not be less than 1',
+    );
     await expect(page).toHaveScreenshot('support-debug-04-refused.png', { fullPage: true });
   });
 

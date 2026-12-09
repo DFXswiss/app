@@ -185,6 +185,10 @@ sets them), and point 5 as follows:
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
+  `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
+  does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
+  positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -1202,8 +1206,9 @@ E2E workflow can name another ref with `wallet_api_ref`, for example `refs/pull/
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
-and proves only the paused state; switch the product on in
-`e2e-stack/env/api.env` and let its cases fail when the answer is paused, and
+and proves only the paused state; switch the product on in `DISABLED_PROCESSES`
+of the api service in `e2e-stack/compose.yml` (it overrides the value in
+`e2e-stack/env/api.env`) and let its cases fail when the answer is paused, and
 keep one separate case that pauses it on purpose (#1677, #1698). Assert the
 paused state on the status and the `code`, not on the wording of the message:
 the API sends one shared message for every product (#1687). A product the

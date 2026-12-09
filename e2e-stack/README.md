@@ -232,7 +232,8 @@ fixtures may still insert plaintext. The key comes from `E2E_PII_ENCRYPTION_KEYS
 
 ### Sell on, swap off
 
-`env/api.env` enables the sell request gate (`!Sell` in `DISABLED_PROCESSES`), so a sell case fails
+The harness enables the sell request gate (`!Sell` in `DISABLED_PROCESSES` of the api service in
+`compose.yml`, which overrides the value in `env/api.env`), so a sell case fails
 on any refusal it does not assert itself, including HTTP 503 `TRANSACTIONS_PAUSED`. The wallet-AML
 refusals, the `/sell/info` KYC and amount errors and the runtime pause each assert their own answer.
 
