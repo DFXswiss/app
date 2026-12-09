@@ -113,7 +113,8 @@ test.describe('Partner wallet selection', () => {
     await installRoutes(page, reports);
 
     await page.goto('/?mode=bitcoinonly&lang=en');
-    await page.waitForLoadState('networkidle');
+    // The start page is ready when its sell tile shows; a network-idle wait here timed out in CI runs.
+    await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible({ timeout: 15000 });
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends straight into the wallet list.
@@ -135,7 +136,8 @@ test.describe('Partner wallet selection', () => {
     await installRoutes(page, reports);
 
     await page.goto('/?mode=kevinsoell&lang=en');
-    await page.waitForLoadState('networkidle');
+    // The start page is ready when its sell tile shows; a network-idle wait here timed out in CI runs.
+    await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible({ timeout: 15000 });
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // kevinsoell-sell also offers an ERC20 tile, so Bitcoin has to be selected explicitly.
