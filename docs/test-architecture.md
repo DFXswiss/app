@@ -1139,6 +1139,17 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
+- **The hide-target-selection cases cover the link and the iframe, not the widget (SEC-074).**
+  In `e2e-stack/specs/buy.spec.ts` and `e2e-stack/specs/sell-swap.spec.ts`, the cases
+  `… a link with hide-target-selection opened as a page of its own …` open `/buy` and `/swap` with
+  `?session=…&hide-target-selection=true` as the top-level page, and `… framed by a partner with hide-target-selection …`
+  load them into an iframe of a loopback embedder page (`e2e-stack/specs/fixtures/embedder.ts`, the same kind of
+  page as the framing case above). A green run proves that the link keeps the address selection with the session's
+  address and stores nothing of the flag, and that the framed page shows the whole receiving address read-only. On
+  `/buy` the cases reach Payment Information through the real quote. The swap form renders in the stack without a
+  quote, so the `/swap` cases prove the form and its address line only, not a swap quote or payment information. It
+  does not prove the widget attribute (closed shadow root, see the widget entries;
+  `src/__tests__/app-handling-context.test.tsx` keeps it in the real context).
 - **The framed settings full-stack case uses the same loopback embedder page (SEC-090).**
   In `e2e-stack/specs/account.spec.ts`, the case `/settings in a third-party frame offers no account, address or …`
   frames the app from a Node server on `127.0.0.1` inside the tests container, once after

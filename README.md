@@ -232,6 +232,7 @@ _Hint: Asset selection parameters may be overwritten when using [wallet login](#
 - Redirect URI (`redirect-uri`): URI to redirect the user to after cancel or completion (only for [standalone](#standalone) or [Iframe](#iframe) integration, see [closing](#closing))
 - Headless (`headless=true`): hides the menu bar
 - Borderless (`borderless=true`): removes the page padding
+- Hide target selection (`hide-target-selection=true`; React prop: `hideTargetSelection`): hides the wallet address selection on buy, sell and swap. Only for an embedded app ([Iframe](#iframe), [web component](#web-component) or [React component](#react-component)); a page opened on its own ignores it. It holds for the current page only and is never stored. Buy and swap still show the receiving address read-only.
 
 #### Hints
 
