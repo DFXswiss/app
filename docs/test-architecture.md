@@ -258,15 +258,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
   the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
   not that the portfolio, its balances, history or orders load.
-- **Eight payment-link cases do not run yet.** The e2e API runs `ENVIRONMENT=loc`, whose configuration on the API's
-  develop branch has the product switches `paymentLinks` and `lightning` on, as production does. Seven cases of
+- **Nine payment-link cases do not run yet.** The e2e API runs `ENVIRONMENT=loc`, whose configuration on the API's
+  develop branch has the product switches `paymentLinks` and `lightning` on, as production does. Eight cases of
   `e2e-stack/specs/payment-links.spec.ts` (`/routes` empty and mixed, `/pl` merchant display and real `lightning=`
-  URL, `/pl/assign`, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the `/stickers` valid route case of
-  `e2e-stack/specs/sepa-misc.spec.ts` stay marked `test.fixme` with the reason `PAYMENT_LINKS_PENDING` until #1809
-  removes the marks together with the fixes those runs need. A green run proves nothing about payment links, the
-  payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice` or `/stickers` with a real route, except the payment
-  of a real link on `/pl` with the injected wallet of an in-app browser (entry "The in-app wallet payment case on
-  `/pl`" below).
+  URL, `/pl/assign` with and without externalId, `/pl/pos` unauthenticated, `/invoice` valid recipient) and the
+  `/stickers` valid route case of `e2e-stack/specs/sepa-misc.spec.ts` stay marked `test.fixme` with the reason
+  `PAYMENT_LINKS_PENDING` until #1809 removes the marks together with the fixes those runs need. A green run proves
+  nothing about payment links, the payment routes list, `/pl`, `/pl/assign`, `/pl/pos`, `/invoice` or `/stickers`
+  with a real route, except the payment of a real link on `/pl` with the injected wallet of an in-app browser (entry
+  "The in-app wallet payment case on `/pl`" below).
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a
@@ -1608,14 +1608,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   link in a new browser context (`browser.newContext()`), which shares no cookies, `localStorage` or
   `sessionStorage` with the WebView: it stands for the mail app or another browser where nobody is signed in. Opening
   the link only shows the preview; the case clicks "Add wallet address", then asserts the confirmation and that
-  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, the case taps OK only 11 seconds after the merge confirmation: the API's
-  `authenticate` reads the user by address through a cache that resets every 10 seconds (`userCache` in the backend's
-  `auth.service.ts`), so within that window a sign-in still returns a session for the wallet's former account and
-  `GET /v2/user` answers 401 "User is merged". The wait models a person who confirms the mail in another app and
-  returns to the wallet later than that. OK must then sign in again with the launch signature (`POST /v1/auth`) and
-  end on `/sell` with the amount, the partner redirect URI in `sessionStorage`, a session for the merged account with
-  a KYC level above 0 and no visit to `/login`. A green run does not prove that a return within 10 seconds of the
-  confirmation renews the session, that a mail reaches a mailbox, that a real
+  "My account" opens `/account` with the verified account's `code`, not the `return-url`. Back on the WebView, OK
+  reloads the user with the session of the merged-away account, which the API rejects with 401. Since SEC-084 the app
+  never sends the launch signature a second time: the case asserts that no `POST /v1/auth` follows, that the session
+  ends and that the page goes to `/login`, and that the launch signature is in neither `localStorage` nor
+  `sessionStorage`. A green run does not prove that a mail reaches a mailbox, that a real
   mail app or WebView keeps its storage as a browser context does, what `/account` shows without a session (the case
   checks only the target the button opens), or that a verified account reaches level 50 through the product path.
 - **The full-stack `/sell` merge case with a session confirms the mail in the signed-in browser context.** A second
@@ -1630,18 +1627,26 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the verified account's `userDataId`. A green run does not prove that a real mail app opens the link in the browser
   where the partner WebView is signed in, that a mail reaches a mailbox, or what the WebView page itself shows after
   the confirmation in the other page.
-- **The re-login after a merge is proven by unit tests against a replaced `fetch`.**
-  `src/__tests__/session-renewal.test.ts` and the session-renewal cases of `src/__tests__/wallet-context.test.tsx`
-  answer `window.fetch` with synthetic 401 and 200 responses and replace `renew` or the SDK's `authenticate`. A green
-  run proves that a 401 for the current session of the launch address (a hex address in any letter case, any other
-  address exactly) signs in once with the launch credentials and resends the request with the new session, and that
-  every other 401 (no launch credentials, another address, a session that is no longer the current one, a session
-  another login replaced during the re-login, the sign-in itself, a failed re-login, a rejected new session) reaches
-  the caller unchanged, and that a wallet login or a set session drops the launch credentials.
-  `session-renewal.test.ts` passes its own current-session reader; the wallet-context cases let the provider read
-  `localStorage['dfx.authenticationToken']`, which they set themselves. It does not prove what the SDK does with the
-  answer, nor that the SDK keeps that key in step with the session it sends; the full-stack merge case above covers
-  the real path.
+- **The single-use sign-in challenge (SEC-084) runs full-stack only against a backend that issues none.** The
+  harness builds the backend from `develop`, which does not issue the challenge of DFXswiss/backend#6214 yet. The
+  full-stack cases of `e2e-stack/specs/auth.spec.ts` that log in with the command-line wallet and with an injected
+  wallet read the answer of `GET /v1/auth/signMessage` and the body of `POST /v1/auth` and accept both shapes: the
+  challenge signed and sent back when the API issues one, the static message without a `challenge` when it does not.
+  A green run against today's backend proves only the second shape. The cases for a custodial Lightning address
+  (static message, no `challenge`, a second sign-in with the stored signature), for a failed sign-in and for the
+  expiry of the shown challenge (the page clock moved forward) branch on the issued shape: against today's backend
+  they prove that the static message stays and is sent without a challenge, not that a new challenge replaces the
+  old one. The challenge path is proven by `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-cli.test.tsx` and `src/__tests__/sign-in-challenge.hook.test.ts` against a replaced API;
+  they do not prove that the backend accepts what the app sends.
+  The pairing with DFXswiss/backend#6214 through `e2e-companion.json`, which would run the challenge shape in the
+  shared stack, cannot work today, so this pull request does not change `e2e-companion.json`: backend#6214 is a
+  draft that conflicts with `develop` (GitHub `mergeable_state` dirty at head `c747388de91e2575a178d52fccb686559ac3766a`),
+  its own `e2e-companion.json` names app#1670 instead of app#1774, and that head carries no A38 review state, which
+  the coordinator requires on every open side before paired code runs. An app file naming backend#6214 would only
+  make the coordinator post a failing `Full-stack E2E (paired)` status. The pair becomes possible once backend#6214
+  is rebased onto `develop`, names app#1774 in its companion file and is reviewed under A38; then this pull request
+  adds `{ "repository": "DFXswiss/backend", "pull_request": 6214, "app_pull_request": 1774 }`.
 - **A widget ignoring a stale redirect URI in the session store is proven by the unit test only.**
   `src/__tests__/app-handling-context.test.tsx` ("does not take the redirect URI an earlier widget left in the
   session store") puts a value in `sessionStorage['dfx.srv.redirectUri']`, mounts the real app-handling context in

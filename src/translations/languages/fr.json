@@ -1247,6 +1247,7 @@
     "Create Payment": "Créer un paiement",
     "Copy POS link": "Copier le lien POS",
     "Assign payment link '{{id}}'": "Attribuer le lien de paiement '{{id}}'",
+    "Assign payment link": "Attribuer le lien de paiement",
     "Assign": "Attribuer",
     "Total amount": "Montant total",
     "You will be redirected to the site shortly": "Vous serez redirigé vers le site dans quelques secondes",

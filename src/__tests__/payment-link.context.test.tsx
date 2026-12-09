@@ -773,6 +773,37 @@ describe('PaymentLinkProvider', () => {
       expect(context.current().isLoadingMetaMask).toBe(false);
     });
 
+    it('keeps dEURO first when it is already listed first', async () => {
+      inAppBrowser();
+      mockAssets = new Map([['Ethereum', [usdtAsset, deuroAsset]]]);
+      mockMetaMask.readBalance.mockResolvedValue({ amount: 10 });
+
+      const context = await renderWithPayRequest(
+        quoted({
+          transferAmounts: [
+            {
+              method: 'Ethereum',
+              minFee: 7,
+              assets: [
+                { asset: 'dEURO', amount: 3 },
+                { asset: 'USDT', amount: 5 },
+              ],
+            },
+          ],
+        }),
+      );
+
+      await waitFor(() =>
+        expect(context.current().metaMaskInfo).toEqual({
+          accountAddress: '0xabc',
+          transferAsset: deuroAsset,
+          transferAmount: 3,
+          minFee: 7,
+        }),
+      );
+      expect(mockMetaMask.readBalance.mock.calls.map(([asset]) => asset.name)).toEqual(['dEURO']);
+    });
+
     it.each([
       ['no account', () => mockMetaMask.requestAccount.mockResolvedValue(undefined), 'Failed to get account'],
       ['no blockchain', () => mockMetaMask.requestBlockchain.mockResolvedValue(undefined), 'Failed to get account'],
@@ -904,14 +935,78 @@ describe('PaymentLinkProvider', () => {
     });
   });
 
-  it('assigns the link and reloads the payment request', async () => {
-    const context = await renderWithPayRequest({ statusCode: 400, message: 'Payment link not assigned' });
+  it('assigns the link by its unique id and reloads the payment request', async () => {
+    const context = await renderWithPayRequest({
+      id: 'pl_blank1',
+      externalId: 'ext-1',
+      statusCode: 400,
+      message: 'Payment link not assigned',
+    });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
 
-    await act(async () => context.current().assignLink('ext-1', 'Shop'));
+    await act(async () => context.current().assignLink('pl_blank1', 'ext-1', 'Shop'));
 
-    expect(mockAssignPaymentLink).toHaveBeenCalledWith({ publicName: 'Shop' }, undefined, 'ext-1');
+    expect(mockAssignPaymentLink).toHaveBeenCalledWith(
+      { uniqueId: 'pl_blank1', publicName: 'Shop' },
+      undefined,
+      'ext-1',
+    );
     expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it('assigns a link without external id by its unique id alone', async () => {
+    const context = await renderWithPayRequest({
+      id: 'pl_blank2',
+      statusCode: 400,
+      message: 'Payment link not assigned',
+    });
+    mockAssignPaymentLink.mockResolvedValue(undefined);
+
+    await act(async () => context.current().assignLink('pl_blank2', undefined, 'Shop'));
+
+    expect(mockAssignPaymentLink).toHaveBeenCalledWith(
+      { uniqueId: 'pl_blank2', publicName: 'Shop' },
+      undefined,
+      undefined,
+    );
+  });
+
+  // The backend's "not assigned" answer carries `"externalId": null` for a blank without one; the SDK's
+  // query builder drops only `undefined`, so a null must not reach it as `externalLinkId=null`.
+  it('sends no external id narrowing when the answer carries externalId null', async () => {
+    const context = await renderWithPayRequest({
+      id: 'pl_blank3',
+      externalId: null,
+      statusCode: 400,
+      message: 'Payment link not assigned',
+    });
+    mockAssignPaymentLink.mockResolvedValue(undefined);
+    const calls = mockFetchJson.mock.calls.length;
+
+    await act(async () => context.current().assignLink('pl_blank3', null, 'Shop'));
+
+    expect(mockAssignPaymentLink).toHaveBeenCalledWith(
+      { uniqueId: 'pl_blank3', publicName: 'Shop' },
+      undefined,
+      undefined,
+    );
+    expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it('propagates an assign failure without reloading the payment request', async () => {
+    const context = await renderWithPayRequest({
+      id: 'pl_blank4',
+      statusCode: 400,
+      message: 'Payment link not assigned',
+    });
+    mockAssignPaymentLink.mockRejectedValue({ statusCode: 404, message: 'Payment link not found' });
+    const calls = mockFetchJson.mock.calls.length;
+
+    await expect(context.current().assignLink('pl_blank4', undefined, 'Shop')).rejects.toEqual({
+      statusCode: 404,
+      message: 'Payment link not found',
+    });
+    expect(mockFetchJson).toHaveBeenCalledTimes(calls);
   });
 });
