@@ -123,6 +123,7 @@ export default function ComplianceBankTxRecallScreen(): JSX.Element {
         )}
 
         <StyledButton
+          className="dfx-wallet-danger"
           type="submit"
           label={translate('general/actions', 'Create recall')}
           onClick={handleSubmit(onSubmit)}

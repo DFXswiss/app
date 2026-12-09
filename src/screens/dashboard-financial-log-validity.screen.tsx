@@ -54,6 +54,7 @@ interface FinancialValidityResponse {
 
 interface PendingConfirmation {
   content: JSX.Element;
+  destructive: boolean;
   run: () => Promise<void>;
 }
 
@@ -122,6 +123,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
           Set validity of log <strong>#{data.id}</strong> to <strong>{String(valid)}</strong>?
         </p>
       ),
+      destructive: !valid,
       run: () => executeId(data, valid),
     });
   }
@@ -312,6 +314,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
           )}
         </p>
       ),
+      destructive: !valid,
       run: () => executeRange(payload),
     });
   }
@@ -326,6 +329,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
             messageContent={confirmation.content}
             cancelLabel="Cancel"
             confirmLabel="Confirm"
+            destructive={confirmation.destructive}
             onCancel={() => setConfirmation(undefined)}
             onConfirm={async () => {
               await confirmation.run();
@@ -360,6 +364,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
               disabled={idLoading}
             />
             <StyledButton
+              className="dfx-wallet-danger"
               label="Set valid = false"
               color={StyledButtonColor.RED}
               onClick={handleIdSubmit((data) => requestIdConfirmation(data, false))}
@@ -421,6 +426,7 @@ export default function DashboardFinancialLogValidityScreen(): JSX.Element {
               disabled={rangeLoading}
             />
             <StyledButton
+              className="dfx-wallet-danger"
               label="Set valid = false"
               color={StyledButtonColor.RED}
               onClick={handleRangeSubmit((data) => requestRangeConfirmation(data, false, false))}

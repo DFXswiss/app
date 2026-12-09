@@ -106,7 +106,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true, passwordWallet: false, walletBusinessHistory: false };
+    const config = { serviceNotice: true, passwordWallet: false, walletBusinessHistory: false, debugQuery: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -114,10 +114,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false, passwordWallet: true, walletBusinessHistory: true };
+    const config = { serviceNotice: false, passwordWallet: true, walletBusinessHistory: true, debugQuery: false };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, walletBusinessHistory: true });
+    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, walletBusinessHistory: true, debugQuery: false });
     expect(flags).not.toBe(config);
   });
 
@@ -134,6 +134,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletBusinessHistory to true or false',
     ],
     [
+      'a missing fourth switch',
+      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: true },
+      'Feature configuration of test does not set debugQuery to true or false',
+    ],
+    [
       'a switch that is not true or false',
       { serviceNotice: 'true', passwordWallet: true, walletBusinessHistory: true },
       'Feature configuration of test does not set serviceNotice to true or false',
@@ -145,7 +150,7 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'an unknown switch',
-      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: true, passkey: true },
+      { serviceNotice: true, passwordWallet: true, walletBusinessHistory: true, debugQuery: true, passkey: true },
       'Feature configuration of test has the unknown switch passkey',
     ],
     ['null', null, 'Feature configuration of test is not an object'],
