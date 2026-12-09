@@ -456,8 +456,9 @@ describe('PasskeyDesk', () => {
     function withLink(state: string) {
       const getDfxLink = jest.fn().mockResolvedValue({ state });
       const saveDfxLink = jest.fn().mockResolvedValue({ state: 'active' });
-      withBusinessHistory(jest.fn().mockResolvedValue({ entries: [], nextCursor: null }), { getDfxLink, saveDfxLink });
-      return { getDfxLink, saveDfxLink };
+      const getHistory = jest.fn().mockResolvedValue({ entries: [], nextCursor: null });
+      withBusinessHistory(getHistory, { getDfxLink, saveDfxLink });
+      return { getDfxLink, saveDfxLink, getHistory };
     }
 
     it('grants the history once at the DFX login of buy and hands only the credential to wallet-api', async () => {
@@ -483,15 +484,16 @@ describe('PasskeyDesk', () => {
     });
 
     it('asks for no credential while the link is active, removed or refused', async () => {
-      const { saveDfxLink, getDfxLink } = withLink('revoked');
+      const { saveDfxLink, getDfxLink, getHistory } = withLink('revoked');
       open();
       await renderDesk();
 
-      const historyReads = getDfxLink.mock.calls.length;
       await click('Send');
       await click('Bank account', page('Send'));
-      // The read of the grant at the login, after the history's own reads.
-      await waitFor(() => expect(getDfxLink).toHaveBeenCalledTimes(historyReads + 1));
+      // Every load of the history reads the link once next to its first page, also the reload when the login changes
+      // the session; the one read beyond those is the read of the grant at the login.
+      await waitFor(() => expect(getDfxLink).toHaveBeenCalledTimes(getHistory.mock.calls.length + 1));
+      await waitFor(() => expect(pathname()).toBe('/sell'));
 
       expect(mockGrantHistory).not.toHaveBeenCalled();
       expect(saveDfxLink).not.toHaveBeenCalled();
