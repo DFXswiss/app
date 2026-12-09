@@ -363,6 +363,10 @@
     "title": "Händlerseite",
     "description": "Zahlungslink mit Händler (/pl?merchant=<Route>), jeweils die ganze Seite: Name, Empfänger, Zahlungsmethoden und die empfohlenen, kompatiblen und teilweise kompatiblen Apps aus der Händler-Info, ohne dass eine Zahlung angelegt wird; die gewählte App mit den Zahlungsmethoden, die sie unterstützt, auch direkt über ?wallet-id=<ID> geöffnet; und der Fehlertext, wenn die Händler-Info nicht geladen werden kann (z.B. unbekannte Route oder Händler ohne öffentliche Händler-Info)."
   },
+  "payment-link-assign": {
+    "title": "Blanko-Zahlungslink zuweisen",
+    "description": "Ein noch nicht zugewiesener Blanko-Zahlungslink (/pl?lightning=<LNURL>, Antwort «Payment link not assigned») öffnet /pl/assign. Hat der Blanko-Link eine externe ID, nennt die Überschrift sie («Assign payment link '<ID>'»); ohne externe ID steht nur «Assign payment link». Der Händler gibt seinen öffentlichen Namen ein und weist den Link mit «Assign» zu; die App sendet dafür die zufällige uniqueId aus dem QR-Code und die externe ID nur, wenn es eine gibt. Schlägt die Zuweisung fehl, steht der allgemeine Fehlerhinweis mit der Meldung der API unter dem Button."
+  },
   "spar-place-map": {
     "title": "SPAR-Standorte",
     "description": "Zahlungslink mit Händler SPAR, jeweils die ganze Seite und fest nur SPAR-Läden in der Schweiz, ohne Länder- oder Shop-Auswahl: Standortkarte, geöffneter Standort, leere Liste, der Fehler wenn die Standortliste nicht geladen werden kann, und das Ladebild bevor die Orte da sind."
