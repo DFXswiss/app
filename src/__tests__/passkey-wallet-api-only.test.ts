@@ -178,6 +178,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'passkey-dfx-account.ts': {
     '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
+    // Whether the page came through an invitation link, which the DFX login then sends as its wallet.
+    'hooks/app-params.hook': new Set(['useAppParams']),
   },
 };
 

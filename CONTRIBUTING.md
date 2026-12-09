@@ -486,7 +486,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`), the device store of a password wallet (`createDefaultKeyValueStore`), and
 `passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+`useWalletContext`, and `useAppParams` for an invitation link, which signs in to DFX as soon as the passkey is
+open). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in

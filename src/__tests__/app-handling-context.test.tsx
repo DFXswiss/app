@@ -28,6 +28,7 @@ import {
   CloseType,
   useAppHandlingContext,
 } from '../contexts/app-handling.context';
+import { FeatureFlags } from '../config/feature-flags';
 import { TRADE_RESET } from '../util/app-param-names';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
@@ -363,6 +364,54 @@ describe('AppHandlingContextProvider', () => {
       expect(mockReadBalances).not.toHaveBeenCalled();
       expect(ctx.availableBlockchains).toEqual(['Bitcoin']);
       expect(mockRouterNavigate).not.toHaveBeenCalled();
+    });
+
+    describe('invitation link', () => {
+      const switchedOn = FeatureFlags.walletInvitation;
+
+      afterEach(() => {
+        FeatureFlags.walletInvitation = switchedOn;
+      });
+
+      it('reads invite from the URL, stores it and strips it from the address bar while switched on', async () => {
+        FeatureFlags.walletInvitation = true;
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner' });
+        expect(window.location.search).toBe('');
+      });
+
+      it('keeps a stored invite on a later visit without parameters while switched on', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+      });
+
+      it('reads no invite from the URL, the store or the widget while switched off', async () => {
+        FeatureFlags.walletInvitation = false;
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+        const fromUrl = await renderProvider();
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Link');
+        expect(storedQueryParams()).not.toHaveProperty('invite');
+        fromUrl.unmount();
+
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        const fromStore = await renderProvider();
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Stored');
+        fromStore.unmount();
+
+        await renderProvider({ isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } });
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Widget');
+      });
     });
 
     it('consumes a cross-trade marker once, preserves unrelated state and persists the sanitized params', async () => {

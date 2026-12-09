@@ -27,6 +27,7 @@ export const APP_PARAM_URL_NAMES: Record<Exclude<keyof AppParams, 'personalIban'
   organizationCity: 'organization-city',
   organizationCountry: 'organization-country',
   phone: 'phone',
+  invite: 'invite',
   wallet: 'wallet',
   wallets: 'wallets',
   refcode: 'refcode',
@@ -50,6 +51,12 @@ export const APP_PARAM_URL_NAMES: Record<Exclude<keyof AppParams, 'personalIban'
   bankAccount: 'bank-account',
   externalTransactionId: 'external-transaction-id',
 };
+
+// The wallet name a DFX sign-in sends: an invitation link names its wallet in `invite`, which is kept in the stored
+// params like `wallet` and wins over it, so the account it opens belongs to that invitation.
+export function walletParam(params: Pick<AppParams, 'invite' | 'wallet'>): string | undefined {
+  return params.invite ?? params.wallet;
+}
 
 export const TRADE_RESET: {
   queryParam: string;

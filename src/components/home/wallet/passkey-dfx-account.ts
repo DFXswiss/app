@@ -1,6 +1,7 @@
 import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
+import { useAppParams } from '../../../hooks/app-params.hook';
 import { walletEnvForHost } from './passkey-host';
 
 // The DFX login address of the passkey wallet: BIP-84 receive chain 0, index 0 on the ring's network
@@ -21,6 +22,9 @@ export interface PasskeyDfxAccount {
   connect: (keys: KeyRing) => Promise<void>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
+  // The page came through an invitation link and no DFX session is open: the wallet signs in at once, so the
+  // DFX account it opens is recorded as that invitation on the server and not only in this browser.
+  invitationPending: boolean;
 }
 
 export function dfxLoginAddress(keys: KeyRing): string {
@@ -33,6 +37,7 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
   const { login, activeWallet } = useWalletContext();
   const { session } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
+  const { invite } = useAppParams();
 
   async function connect(keys: KeyRing): Promise<void> {
     const address = dfxLoginAddress(keys);
@@ -55,5 +60,5 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
     await logout();
   }
 
-  return { connect, disconnect };
+  return { connect, disconnect, invitationPending: Boolean(invite) && !isLoggedIn };
 }

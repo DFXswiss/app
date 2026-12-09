@@ -269,6 +269,24 @@ describe('WalletContextProvider param sessions', () => {
     expect(result.current.isInitialized).toBe(true);
   });
 
+  it('signs a launch in with the wallet of an invitation link instead of the wallet param', async () => {
+    mockAppParams = { address: 'address', signature: 'signature', wallet: 'partner-wallet', invite: 'Partner' };
+    mockBrowserLang.mockReturnValue('de');
+    await ready();
+
+    expect(mockAuthenticate).toHaveBeenCalledWith(
+      'address',
+      'signature',
+      undefined,
+      undefined,
+      'Partner',
+      undefined,
+      undefined,
+      undefined,
+      'DE',
+    );
+  });
+
   it('skips duplicate credentials and does not navigate without a redirect', async () => {
     mockLoggedIn = true;
     mockAppParams = { address: 'address', signature: 'signature' };

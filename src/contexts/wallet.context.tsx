@@ -7,6 +7,7 @@ import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRe
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
+import { walletParam } from '../util/app-param-names';
 import { storageGet } from '../util/safe-storage';
 import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
 import { useAppHandlingContext } from './app-handling.context';
@@ -376,7 +377,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       signature,
       key,
       appParams.specialCode,
-      appParams.wallet,
+      walletParam(appParams),
       appParams.refcode,
       authWallet,
       appParams.recommendationCode,

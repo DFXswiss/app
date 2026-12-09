@@ -16,6 +16,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { useWalletContext } from '../../../contexts/wallet.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { appOrigin } from '../../../util/app-origin';
+import { walletParam } from '../../../util/app-param-names';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
@@ -42,7 +43,9 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   const { navigate } = useNavigation();
   const { redirectPath, isWidget, widgetPersonalIban } = useAppHandlingContext();
   const { search, pathname } = useLocation();
-  const { wallet, recommendationCode } = useAppParams();
+  const appParams = useAppParams();
+  const { recommendationCode } = appParams;
+  const wallet = walletParam(appParams);
 
   const [isLoading, setIsLoading] = useState(false);
   const [mailSent, setMailSent] = useState(false);

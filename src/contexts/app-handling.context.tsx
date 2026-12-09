@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
+import { FeatureFlags } from '../config/feature-flags';
 import { useIframe } from '../hooks/iframe.hook';
 import { useStore } from '../hooks/store.hook';
 import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
@@ -53,6 +54,7 @@ const urlParamsToRemove = [
   'organization-city',
   'organization-country',
   'phone',
+  'invite',
   'wallet',
   'wallets',
   'refcode',
@@ -103,6 +105,8 @@ export interface AppParams {
   organizationCity?: string;
   organizationCountry?: string;
   phone?: string;
+  /** Name of an invitation wallet: it takes the place of `wallet` at every DFX sign-in (see walletParam). */
+  invite?: string;
   wallet?: string;
   wallets?: string;
   refcode?: string;
@@ -339,10 +343,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function loadQueryParams(): AppParams {
-    let queryParams = extractUrlParams(props.params);
+    let queryParams = withoutSwitchedOffParams(extractUrlParams(props.params));
     const urlStoreParams = removeNonStorageParams(queryParams);
 
-    const storedParams = storeQueryParams.get();
+    const stored = storeQueryParams.get();
+    const storedParams = stored && withoutSwitchedOffParams(stored);
     const resetsTrade =
       !props.params &&
       query.get(TRADE_RESET.queryParam) === TRADE_RESET.queryValue &&
@@ -398,6 +403,15 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     setIsInitialized(true);
 
     removeUrlParams(query);
+  }
+
+  // While the invitation link is switched off, the app reads no `invite`: not from the URL, the widget or the
+  // params an earlier visit stored.
+  function withoutSwitchedOffParams(params: AppParams): AppParams {
+    if (FeatureFlags.walletInvitation) return params;
+    const copy = { ...params };
+    delete copy.invite;
+    return copy;
   }
 
   function extractUrlParams(params?: AppParams): AppParams {

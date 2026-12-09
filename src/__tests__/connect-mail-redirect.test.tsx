@@ -314,6 +314,16 @@ describe('ConnectMail login redirect', () => {
     expect(mockSignInWithMail.mock.calls[0][3]).toBe('DFX');
   });
 
+  it('sends the wallet of an invitation link instead of the wallet param', async () => {
+    mockRedirectPath.mockReturnValue('/buy');
+    mockUseAppParams.mockReturnValue({ wallet: 'DFX', invite: 'Partner', recommendationCode: undefined });
+
+    renderConnectMail();
+    await submitNext();
+
+    expect(mockSignInWithMail.mock.calls[0][3]).toBe('Partner');
+  });
+
   it('shows the confirmation and Back navigates home clearing user', async () => {
     mockRedirectPath.mockReturnValue('/buy');
 
