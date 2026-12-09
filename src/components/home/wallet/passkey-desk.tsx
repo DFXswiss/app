@@ -443,8 +443,10 @@ export default function PasskeyDesk({
         if (!isCurrent()) return;
         // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
         // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
-        // account, and the next DFX login tries again.
-        linkDfxAccountAtLogin(businessClient, dfxAccount.grantHistory).catch(() => undefined);
+        // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
+        // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
+        const grant = dfxAccount.sessionHistoryGrant();
+        if (grant) linkDfxAccountAtLogin(businessClient, grant, session.token).catch(() => undefined);
         if (getDeskSend()?.operation) {
           if (mode === 'replace') aliasAttempt.current = undefined;
           return;

@@ -18,7 +18,7 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
 }));
 // The history module beside the detail holds the link of the DFX account; the detail never signs in to DFX.
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({ connect: jest.fn(), disconnect: jest.fn(), grantHistory: jest.fn() }),
+  usePasskeyDfxAccount: () => ({ connect: jest.fn(), disconnect: jest.fn(), sessionHistoryGrant: jest.fn() }),
 }));
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';

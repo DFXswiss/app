@@ -481,7 +481,7 @@ the DFX API for the read-only history credential of the user's DFX account (`POS
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
 `docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
 The grant happens once, at that existing DFX login, while wallet-api has no link of the wallet (`linkDfxAccountAtLogin` in
-`passkey-business.ts`, `grantHistory` in `passkey-dfx-account.ts`): no second login and no consent screen of its own.
+`passkey-business.ts`, `sessionHistoryGrant` in `passkey-dfx-account.ts`): no second login and no consent screen of its own.
 The wallet never reads the DFX history itself; wallet-api's sync service does.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched

@@ -206,12 +206,15 @@ export interface IssuedHistoryGrant {
   revoke: () => Promise<void>;
 }
 
-// The link that runs now: a second DFX login while it runs joins it instead of asking DFX for a second grant.
-let linking: Promise<DfxLinkState | undefined> | undefined;
+// The links that run now, one per wallet session (its wallet-api token): a second DFX login of the same wallet session
+// while its link runs joins it instead of asking DFX for a second grant; another wallet session runs its own.
+const linking = new Map<string, Promise<DfxLinkState | undefined>>();
 
 // The history grant at the existing DFX login (the sign-in for buy and sell, passkey-desk's openDfx), once: only while
 // wallet-api has no link of this wallet (`none`). `grant` asks the DFX API for the read-only history grant with the DFX
-// session that login opened; only its credential goes to wallet-api (PUT wallet/dfx-link), which seals it for its sync
+// session that login opened (bound to that session's token, and refused once another DFX session is open);
+// `walletSession` is the wallet-api session `client` belongs to. Only the credential goes to wallet-api (PUT
+// wallet/dfx-link), which seals it for its sync
 // service. A grant wallet-api did not store (any refusal, also a 409 DfxLinkActive) is revoked at once, so no unused
 // grant stays active at DFX (the DFX API keeps at most 10 per account). A link that is active, being removed, removed or
 // refused by DFX is left as it is: a revocation is never undone by a later login. A 409 DfxLinkActive (another device
@@ -219,16 +222,16 @@ let linking: Promise<DfxLinkState | undefined> | undefined;
 export function linkDfxAccountAtLogin(
   client: BusinessHistoryClient | undefined,
   grant: () => Promise<IssuedHistoryGrant>,
+  walletSession: string,
 ): Promise<DfxLinkState | undefined> {
   const getDfxLink = client?.getDfxLink;
   const saveDfxLink = client?.saveDfxLink;
   if (!getDfxLink || !saveDfxLink) return Promise.resolve(undefined);
-  if (!linking) {
-    linking = link(getDfxLink, saveDfxLink, grant).finally(() => {
-      linking = undefined;
-    });
-  }
-  return linking;
+  const running = linking.get(walletSession);
+  if (running) return running;
+  const started = link(getDfxLink, saveDfxLink, grant).finally(() => linking.delete(walletSession));
+  linking.set(walletSession, started);
+  return started;
 }
 
 async function link(

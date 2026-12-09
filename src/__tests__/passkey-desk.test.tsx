@@ -8,6 +8,7 @@ const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
 const mockGrantHistory = jest.fn();
+let mockNoDfxSession = false;
 const mockPasskeySend = jest.fn();
 const mockPasskeyResubmit = jest.fn();
 const mockClient = {
@@ -57,7 +58,12 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({ connect: mockConnect, disconnect: mockDisconnect, grantHistory: mockGrantHistory }),
+  usePasskeyDfxAccount: () => ({
+    connect: mockConnect,
+    disconnect: mockDisconnect,
+    // The grant bound to the DFX session of the login; none while the test has no DFX session token.
+    sessionHistoryGrant: () => (mockNoDfxSession ? undefined : mockGrantHistory),
+  }),
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
@@ -453,6 +459,10 @@ describe('PasskeyDesk', () => {
   describe('history grant at the DFX login', () => {
     const CREDENTIAL = `dfxh_${'C'.repeat(43)}`;
 
+    afterEach(() => {
+      mockNoDfxSession = false;
+    });
+
     function withLink(state: string) {
       const getDfxLink = jest.fn().mockResolvedValue({ state });
       const saveDfxLink = jest.fn().mockResolvedValue({ state: 'active' });
@@ -513,6 +523,22 @@ describe('PasskeyDesk', () => {
       expect(saveDfxLink).not.toHaveBeenCalled();
       expect(pathname()).toBe('/buy');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('asks for no grant and reads no link for it when the login leaves no DFX session token', async () => {
+      mockNoDfxSession = true;
+      const { saveDfxLink, getDfxLink, getHistory } = withLink('none');
+      open();
+      await renderDesk();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(pathname()).toBe('/buy'));
+
+      // Only the history loads read the link; no link of the grant runs.
+      expect(getDfxLink).toHaveBeenCalledTimes(getHistory.mock.calls.length);
+      expect(mockGrantHistory).not.toHaveBeenCalled();
+      expect(saveDfxLink).not.toHaveBeenCalled();
     });
 
     it('asks for no credential when the DFX login fails', async () => {

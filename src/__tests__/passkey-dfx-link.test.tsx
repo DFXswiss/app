@@ -84,10 +84,12 @@ describe('linkDfxAccountAtLogin', () => {
   });
 
   it('asks for nothing without the merged history or without its link calls', async () => {
-    await expect(linkDfxAccountAtLogin(undefined, grant)).resolves.toBeUndefined();
-    await expect(linkDfxAccountAtLogin(client({ getDfxLink: undefined }), grant)).resolves.toBeUndefined();
+    await expect(linkDfxAccountAtLogin(undefined, grant, WALLET_TOKEN)).resolves.toBeUndefined();
+    await expect(
+      linkDfxAccountAtLogin(client({ getDfxLink: undefined }), grant, WALLET_TOKEN),
+    ).resolves.toBeUndefined();
     const noSave = client({ saveDfxLink: undefined });
-    await expect(linkDfxAccountAtLogin(noSave, grant)).resolves.toBeUndefined();
+    await expect(linkDfxAccountAtLogin(noSave, grant, WALLET_TOKEN)).resolves.toBeUndefined();
     expect(noSave.getDfxLink).not.toHaveBeenCalled();
     expect(grant).not.toHaveBeenCalled();
   });
@@ -95,7 +97,7 @@ describe('linkDfxAccountAtLogin', () => {
   it('grants a wallet without a link once and hands only the credential to wallet-api', async () => {
     const api = client();
 
-    await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBe('active');
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).resolves.toBe('active');
 
     expect(grant).toHaveBeenCalledTimes(1);
     expect(grant).toHaveBeenCalledWith();
@@ -111,8 +113,8 @@ describe('linkDfxAccountAtLogin', () => {
     });
     const api = client({ getDfxLink: jest.fn(() => pendingLink) });
 
-    const first = linkDfxAccountAtLogin(api, grant);
-    const second = linkDfxAccountAtLogin(api, grant);
+    const first = linkDfxAccountAtLogin(api, grant, WALLET_TOKEN);
+    const second = linkDfxAccountAtLogin(api, grant, WALLET_TOKEN);
     answerLink({ state: 'none' });
 
     await expect(first).resolves.toBe('active');
@@ -122,14 +124,43 @@ describe('linkDfxAccountAtLogin', () => {
     expect(api.saveDfxLink).toHaveBeenCalledTimes(1);
 
     // Once it ended, the next login reads the link again.
-    await linkDfxAccountAtLogin(client({ getDfxLink: jest.fn().mockResolvedValue({ state: 'active' }) }), grant);
+    await linkDfxAccountAtLogin(
+      client({ getDfxLink: jest.fn().mockResolvedValue({ state: 'active' }) }),
+      grant,
+      WALLET_TOKEN,
+    );
     expect(grant).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the link of another wallet session on its own, with its own client and grant', async () => {
+    let answerLink: (link: DfxLink) => void = () => undefined;
+    const pendingLink = new Promise<DfxLink>((resolve) => {
+      answerLink = resolve;
+    });
+    const first = client({ getDfxLink: jest.fn(() => pendingLink) });
+    const other = client();
+    const otherRevoke = jest.fn();
+    const otherGrant = jest.fn().mockResolvedValue({ credential: `dfxh_${'B'.repeat(43)}`, revoke: otherRevoke });
+
+    const running = linkDfxAccountAtLogin(first, grant, WALLET_TOKEN);
+    // Another wallet session signs in to DFX while the first link still waits for its link read: it neither joins
+    // that link nor lends it its grant.
+    await expect(linkDfxAccountAtLogin(other, otherGrant, 'other-wallet-session')).resolves.toBe('active');
+    expect(otherGrant).toHaveBeenCalledTimes(1);
+    expect(other.saveDfxLink).toHaveBeenCalledWith({ credential: `dfxh_${'B'.repeat(43)}` });
+    expect(grant).not.toHaveBeenCalled();
+
+    answerLink({ state: 'none' });
+    await expect(running).resolves.toBe('active');
+    expect(grant).toHaveBeenCalledTimes(1);
+    expect(first.saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
+    expect(otherRevoke).not.toHaveBeenCalled();
   });
 
   it('sends no seed, key, password or wallet session to wallet-api', async () => {
     const api = client();
 
-    await linkDfxAccountAtLogin(api, grant);
+    await linkDfxAccountAtLogin(api, grant, WALLET_TOKEN);
 
     const sent = JSON.stringify((api.saveDfxLink as jest.Mock).mock.calls);
     expect(Object.keys((api.saveDfxLink as jest.Mock).mock.calls[0][0])).toEqual(['credential']);
@@ -143,7 +174,7 @@ describe('linkDfxAccountAtLogin', () => {
     async (state) => {
       const api = client({ getDfxLink: jest.fn().mockResolvedValue({ state }) });
 
-      await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBe(state);
+      await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).resolves.toBe(state);
 
       expect(grant).not.toHaveBeenCalled();
       expect(api.saveDfxLink).not.toHaveBeenCalled();
@@ -153,7 +184,7 @@ describe('linkDfxAccountAtLogin', () => {
   it('asks DFX for nothing when the link state is not known', async () => {
     const api = client({ getDfxLink: jest.fn().mockResolvedValue([]) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBeUndefined();
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).resolves.toBeUndefined();
 
     expect(grant).not.toHaveBeenCalled();
   });
@@ -161,7 +192,7 @@ describe('linkDfxAccountAtLogin', () => {
   it('fails without a credential when the link read fails', async () => {
     const api = client({ getDfxLink: jest.fn().mockRejectedValue(new Error('down')) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toThrow('down');
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toThrow('down');
 
     expect(grant).not.toHaveBeenCalled();
   });
@@ -170,7 +201,7 @@ describe('linkDfxAccountAtLogin', () => {
     grant.mockRejectedValueOnce(new Error('DFX did not issue the read-only access to your history.'));
     const api = client();
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toThrow('read-only access');
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toThrow('read-only access');
 
     expect(api.saveDfxLink).not.toHaveBeenCalled();
   });
@@ -178,7 +209,7 @@ describe('linkDfxAccountAtLogin', () => {
   it('counts a link that is already active as linked and revokes the grant it did not need', async () => {
     const api = client({ saveDfxLink: jest.fn().mockRejectedValue({ statusCode: 409, code: 'DfxLinkActive' }) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBe('active');
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).resolves.toBe('active');
 
     expect(revoke).toHaveBeenCalledTimes(1);
   });
@@ -189,7 +220,7 @@ describe('linkDfxAccountAtLogin', () => {
   ])('passes a refusal of wallet-api on and revokes the unused grant (%s)', async (_name, error) => {
     const api = client({ saveDfxLink: jest.fn().mockRejectedValue(error) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(error);
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toBe(error);
 
     expect(revoke).toHaveBeenCalledTimes(1);
     // A refusal of wallet-api is sure: the link is not read again.
@@ -204,7 +235,7 @@ describe('linkDfxAccountAtLogin', () => {
   ])('revokes the grant after %s only while the link still reads none', async (_name, error) => {
     const api = client({ saveDfxLink: jest.fn().mockRejectedValue(error) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(error);
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toBe(error);
 
     expect(api.getDfxLink).toHaveBeenCalledTimes(2);
     expect(revoke).toHaveBeenCalledTimes(1);
@@ -215,7 +246,7 @@ describe('linkDfxAccountAtLogin', () => {
     const getDfxLink = jest.fn().mockResolvedValueOnce({ state: 'none' }).mockResolvedValueOnce({ state: 'active' });
     const api = client({ getDfxLink, saveDfxLink: jest.fn().mockRejectedValue(lost) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(lost);
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toBe(lost);
 
     expect(revoke).not.toHaveBeenCalled();
   });
@@ -225,7 +256,7 @@ describe('linkDfxAccountAtLogin', () => {
     const getDfxLink = jest.fn().mockResolvedValueOnce({ state: 'none' }).mockRejectedValueOnce(new Error('down'));
     const api = client({ getDfxLink, saveDfxLink: jest.fn().mockRejectedValue(lost) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(lost);
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toBe(lost);
 
     expect(revoke).not.toHaveBeenCalled();
   });
@@ -235,6 +266,6 @@ describe('linkDfxAccountAtLogin', () => {
     revoke.mockRejectedValue(new Error('DFX down'));
     const api = client({ saveDfxLink: jest.fn().mockRejectedValue(refused) });
 
-    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(refused);
+    await expect(linkDfxAccountAtLogin(api, grant, WALLET_TOKEN)).rejects.toBe(refused);
   });
 });
