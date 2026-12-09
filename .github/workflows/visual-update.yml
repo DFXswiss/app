@@ -29,9 +29,8 @@
 # then adds what is new or differs from the committed file, removes the linux files no test takes any
 # more, and removes the `*-chromium-darwin.png` baselines of every rendered spec (macOS baselines from
 # before the gate).
-# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). GitHub holds
-# the workflow runs of these commits for a maintainer's approval, so the next push of the branch (or
-# `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
+# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). The visual
+# regression runs on demand: `gh workflow run visual.yml --ref <branch>` compares the new head.
 #
 # The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever
 # this run's outcome. Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (7), and
@@ -116,10 +115,11 @@ jobs:
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
   # Runs side by side with `resolve` (same event fields, same refusal), so the longest chain of jobs is
-  # render 7 + commit 2. Install and dev server take most of every job on the 4-core arm runner; twelve
-  # shards keep the tests of each short (the commit job reads SHARDS below).
+  # render 7 + commit 2. Install and dev server take most of every job on the 4-core arm runner; eighteen
+  # shards keep the tests of each short (the commit job reads SHARDS below). Twelve shards no longer fit:
+  # with the wallet 1.x packages, render shard 4/12 ran out of its 7 minutes three times in a row.
   render:
-    name: Render shard ${{ matrix.shard }}/12
+    name: Render shard ${{ matrix.shard }}/18
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'visual:update' &&
@@ -133,7 +133,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - name: Refuse a protected branch
         env:
@@ -173,7 +173,7 @@ jobs:
           mkdir -p /tmp/visual-committed
           find e2e/screenshots/baseline -name '*-chromium-linux.png' -exec cp {} /tmp/visual-committed/ \;
           find e2e/screenshots/baseline -name '*-chromium-linux.png' -delete
-          npx playwright test --project=chromium --shard=${{ matrix.shard }}/12 --update-snapshots=all
+          npx playwright test --project=chromium --shard=${{ matrix.shard }}/18 --update-snapshots=all
 
       # A rendered file the gate would still accept as its committed baseline gets the committed bytes back,
       # so runner noise within the threshold never rewrites the baseline of an untouched screen.
@@ -244,5 +244,5 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
           EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
-          SHARDS: '12'
+          SHARDS: '18'
         run: node tools/scripts/visual/commit-baselines.mjs

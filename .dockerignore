@@ -14,6 +14,10 @@ playwright-report
 # image from this directory. Without this line the whole of it travels to the Docker daemon as
 # build context on every image build.
 api-repo
+# The same for DFXswiss/wallet-api: CI checks it out as wallet-api-repo/, and e2e-stack/scripts/up.sh fetches
+# the pinned commit into e2e-stack/.cache/. No image of this repository copies either.
+wallet-api-repo
+e2e-stack/.cache
 # Gitignore does not protect the Docker build context: context is whatever is on disk, not what
 # Git tracks. An untracked or gitignored .env still reaches the daemon and lands in builder
 # layers — and CRA (frontend / frontend-widget) bakes any REACT_APP_* values it finds in a .env

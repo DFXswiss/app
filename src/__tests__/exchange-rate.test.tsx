@@ -92,7 +92,7 @@ describe('ExchangeRate standalone disclosure', () => {
     mockWalletDesign = true;
   });
 
-  it('is collapsed by default, leads with the quoted total and expands through native details', () => {
+  it('is collapsed by default, leads with the exchange rate and expands through native details', () => {
     renderRate();
 
     const details = document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement;
@@ -100,8 +100,9 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(details).not.toHaveAttribute('open');
 
     const summaryMetrics = summary.querySelectorAll('.dfx-wallet-rate-metric');
-    expect(summaryMetrics[0]).toHaveTextContent('Total fee9.99 EUR');
-    expect(summaryMetrics[1]).toHaveTextContent('Exchange rate49000 EUR/BTC');
+    expect(summaryMetrics).toHaveLength(1);
+    expect(summaryMetrics[0]).toHaveTextContent('Exchange rate49000 EUR/BTC');
+    expect(summary).not.toHaveTextContent('Total fee');
     expect(within(summary).getByTestId('rate-chevron-icon')).toHaveAttribute('data-icon', 'expand-more');
     expect(within(summary).getByTestId('rate-chevron-icon')).toHaveAttribute('data-size', 'lg');
 
@@ -136,7 +137,7 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(disclosure.queryByText('Bank fee (fixed)')).not.toBeInTheDocument();
     expect(disclosure.queryByText('Bank fee (percent)')).not.toBeInTheDocument();
     expect(disclosure.queryByText('Network start fee')).not.toBeInTheDocument();
-    expect(disclosure.getAllByText('9.99 EUR')).toHaveLength(2);
+    expect(disclosure.getAllByText('9.99 EUR')).toHaveLength(1);
     expect(feeBreakdown.nextElementSibling).toBe(layerTwoHint);
     expect(layerTwoHint.nextElementSibling).toBe(disclaimer);
     expect(details.querySelector('.dfx-wallet-rate-quote-block')).not.toBeInTheDocument();
@@ -347,9 +348,9 @@ describe('ExchangeRate standalone disclosure', () => {
     const details = document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement;
     const summary = within(details).getByText('Details').closest('summary') as HTMLElement;
     expect(details.closest('.dfx-wallet-rate-card')).toHaveClass('dfx-wallet-rate-card-inline');
-    expect(summary.querySelectorAll('.dfx-wallet-rate-metric')[0]).toHaveTextContent('Total fee—');
+    expect(summary.querySelectorAll('.dfx-wallet-rate-metric')[0]).toHaveTextContent('Exchange rate—');
     expect(summary.querySelectorAll('.dfx-wallet-rate-metric')).toHaveLength(1);
-    expect(summary).not.toHaveTextContent('Exchange rate');
+    expect(summary).not.toHaveTextContent('Total fee');
     expect(details).not.toHaveAttribute('open');
 
     fireEvent.click(summary);

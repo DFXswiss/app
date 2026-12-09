@@ -13,6 +13,7 @@ const claims: RouteClaim[] = [
   { path: '/support/user/:id', spec: 'support-dashboard.spec.ts' },
   { path: '/notes', spec: 'support-dashboard.spec.ts' },
   { path: '/templates', spec: 'support-dashboard.spec.ts' },
+  { path: '/support/debug', spec: 'support-debug.spec.ts' },
 ];
 
 export default claims;

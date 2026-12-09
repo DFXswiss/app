@@ -97,7 +97,8 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
         if (data.bankDetails.zip) setValue('creditorZip', data.bankDetails.zip);
         if (data.bankDetails.city) setValue('creditorCity', data.bankDetails.city);
         if (data.bankDetails.country) {
-          const country = allowedCountries.find((c) => c.symbol === data.bankDetails?.country);
+          const countrySymbol = data.bankDetails.country;
+          const country = allowedCountries.find((c) => c.symbol === countrySymbol);
           if (country) setValue('creditorCountry', country);
         }
       }
@@ -260,6 +261,7 @@ export default function ComplianceBankTxReturnScreen(): JSX.Element {
           )}
 
           <StyledButton
+            className="dfx-wallet-danger"
             type="submit"
             label={translate('general/actions', 'Confirm refund')}
             onClick={handleSubmit(onSubmit)}

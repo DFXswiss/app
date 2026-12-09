@@ -14,14 +14,18 @@ import {
 } from './helpers/passkey-wallet';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
-// Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts
-// do not show: the entry states of another host, a copied link, a seed mismatch and a framing page; the chart,
-// address and history states of the home card; the receive page with several families and the reused-address
-// hint; sending without Bitcoin and without fee estimates; a payment that wallet-api prepares as a real PSBT the
-// SDK verifies and signs (preparing, review, sent, already submitted); the sheet states while an action runs or
-// after it failed; and the transaction page. Every state is listed in e2e/visual/passkey-catalog.json. The
-// wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do not prove a signature, a
-// wallet-api answer or a broadcast.
+// Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts do
+// not show: the entry states of another host, a copied link, a seed mismatch and a framing page; the chart, address and
+// history states of the home card; the home while an invitation link signs in and after that failed; the receive page
+// with several families and the reused-address hint; sending without Bitcoin and without fee estimates; a payment that
+// wallet-api prepares as a real PSBT the SDK verifies and signs (preparing, review, sent, already submitted); the sheet
+// states while an action runs or after it failed; and the transaction page. Every state is listed in
+// e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
+// not prove a signature, a wallet-api answer or a broadcast.
+
+// Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
+// CI shards instead of running one after another in one worker (a render shard timed out on them).
+test.describe.configure({ mode: 'parallel' });
 
 const MOBILE = { width: 390, height: 844 };
 
@@ -213,6 +217,39 @@ test.describe('Passkey wallet home states', () => {
     await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByText('Only your most recent transactions are shown.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-history-capped.png');
+  });
+});
+
+// An invitation link (?invite=<wallet name>, kept in the stored parameters) makes the open wallet sign in to DFX at
+// once. The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
+test.describe('Passkey invitation states', () => {
+  test('shows the home while the invitation signs in and the toast when that sign-in fails', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('dfx.srv.queryParams')) {
+        localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner' }));
+      }
+    });
+    await page.setViewportSize(MOBILE);
+    await openDesk(page, 'unlocked', true);
+    let release: (() => Promise<void>) | undefined;
+    await page.route('**/v1/auth/signMessage*', (route) => {
+      release = () =>
+        route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 503, message: 'Service Unavailable' }),
+        });
+    });
+    await registerThroughGuidance(page);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeDisabled();
+    await expect.poll(() => release !== undefined).toBe(true);
+    await shot(page, 'passkey-home-invitation-signing.png');
+
+    await release?.();
+    await expect(page.getByRole('status')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeEnabled();
+    await shot(page, 'passkey-home-invitation-failed.png');
   });
 });
 
