@@ -387,6 +387,17 @@ describe('PasskeyTxDetail', () => {
     expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
   });
 
+  it('shows a payment wallet-api saw confirmed but the loaded history does not hold as confirmed', async () => {
+    mockGetAccount.mockImplementation(
+      answer([], { historyComplete: false }, { outgoing: [{ ...payment('c1', 'confirmed'), blockHeight: 870001 }] }),
+    );
+    open();
+    await renderDetail('c1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Confirmed');
+    expect(fact('Status')).toHaveTextContent('Confirmed');
+    expect(fact('Status')).not.toHaveClass('text-[#8A5A00]');
+  });
+
   it('shows a refused payment of the account answer and a payment listed only as outgoing', async () => {
     mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', 'rejected')] }));
     open();

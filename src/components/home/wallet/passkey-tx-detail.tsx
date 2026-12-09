@@ -28,11 +28,12 @@ type View =
   | { status: 'found'; row: PasskeyBitcoinHistoryRow; sending?: WalletBitcoinOutgoing['status'] };
 
 // A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
-// history; its outbox row in the account answer describes it, with wallet-api's status.
+// history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
+// saw confirmed but the loaded history does not hold (capped, or behind the outbox) is shown as confirmed.
 export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHistoryRow {
   return {
     txid: payment.txid,
-    confirmed: false,
+    confirmed: payment.status === 'confirmed',
     height: payment.blockHeight,
     time: null,
     netAmount: -(payment.amount + payment.fee),
