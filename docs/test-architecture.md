@@ -1172,7 +1172,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   buttons this Chromium offers, only `GET wallet/wallets` asked, and the load error while wallet-api at the commit of
   `wallet-api.ref` has no wallet management (wallet-api#93). It does not prove connecting a Ledger, Trezor or
   BitBox02, registering an account key, the address check on the device or a payment from it; those cases are
-  `test.fixme` until wallet-api#93 and wallet-api#95 and a device emulator are there.
+  `test.fixme` until wallet-api#93 (with the merged wallet-api#95) is in `e2e-stack/wallet-api.ref` and a device
+  emulator is there.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

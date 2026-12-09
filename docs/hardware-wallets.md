@@ -67,18 +67,19 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 
 ## Dependencies
 
-- DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`, which the app pins. Its
+- DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
+  `1.0.0-beta.10`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`, which the app pins with its `@dfx.swiss/core`. wallet-api answers them once wallet-api#93 is
   merged; until then the page says that the accounts could not be loaded.
 - wallet-api#93: xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs wallet-api#95.
-- wallet-api#95: prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
+- wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there today; its cases for adding a device account and paying from it are pending (`test.fixme`) until
-  wallet-api#93 and wallet-api#95 are in the wallet-api commit of `e2e-stack/wallet-api.ref`, the packages above are
-  released in the versions the app pins, and the harness has a device emulator for the signer.
+  wallet-api#93 is merged and in the wallet-api commit of `e2e-stack/wallet-api.ref` (with wallet-api#95), and the
+  harness has a device emulator for the signer.
 
 ## Required API work
 

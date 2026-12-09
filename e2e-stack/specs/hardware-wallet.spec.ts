@@ -15,7 +15,9 @@
  * Pending (test.fixme below), each on what is not merged yet - see docs/hardware-wallets.md:
  * - registering a device account needs xpub wallets in wallet-api (wallet-api#93) at the commit of wallet-api.ref and
  *   a device emulator in the harness for the signer of @dfx.swiss/wallet/hardware;
- * - paying from a device account needs prepared payments with BIP-32 derivations (wallet-api#95) as well.
+ * - paying from a device account needs that device account as well: wallet-api#95 (prepared payments with BIP-32
+ *   derivations, merged) is no help while no device account can be registered and no device can sign in the harness,
+ *   so wallet-api.ref stays where it is until wallet-api#93 is merged.
  * Nothing is planted and no request is answered by the test.
  */
 
@@ -81,8 +83,9 @@ test.describe('Hardware wallets with wallet-api', () => {
   });
 
   test.fixme('a payment from a device account is prepared by wallet-api, signed on the device and sent', async () => {
-    // Pending on wallet-api#95 (prepared payments with BIP-32 derivations for an xpub wallet) in addition to the case
-    // above. The case: fund the device account on regtest, send from it, check that wallet-api's outbox holds the
+    // Pending on the case above (wallet-api#93 and a device emulator); wallet-api#95 (prepared payments with BIP-32
+    // derivations for an xpub wallet) is merged and comes with the wallet-api commit of wallet-api.ref that holds #93.
+    // The case: fund the device account on regtest, send from it, check that wallet-api's outbox holds the
     // transaction the device signed, that the sync service broadcast it, and that it confirms.
   });
 });
