@@ -2976,6 +2976,80 @@ describe('PasskeyDesk', () => {
       expect(routerLocation.search).toBe('?action=payout&currency=EUR');
     });
 
+    it('shows the action that waits for the DFX sign-in and a failed sign-in in the section', async () => {
+      FeatureFlags.fiatBalances = true;
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      let fail: (error: Error) => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+      open();
+      await renderDesk();
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+
+      await click('Deposit CHF');
+      const waiting = within(section).getByRole('button', { name: 'Deposit CHF' });
+      expect(waiting).toHaveTextContent('Opening…');
+      expect(waiting).toHaveAttribute('aria-busy', 'true');
+      expect(within(section).getByRole('button', { name: 'Buy EUR' })).toBeDisabled();
+      expect(within(section).getByRole('button', { name: 'Buy EUR' })).toHaveTextContent('Buy');
+
+      await act(async () => fail(new Error('Signature rejected')));
+      expect(mockNavigate).not.toHaveBeenCalledWith('/fiat-balance?action=deposit&currency=CHF');
+      expect(within(section).getByTestId('passkey-fiat-dfx')).toHaveTextContent('DFX could not be reached');
+      expect(within(section).getByRole('button', { name: 'Deposit CHF' })).toHaveTextContent('Deposit');
+      expect(within(section).getByRole('button', { name: 'Deposit CHF' })).toBeEnabled();
+
+      // A new attempt clears the failure; a bank tile's sign-in is not the section's.
+      await click('Buy EUR');
+      expect(within(section).queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledWith('/fiat-balance?action=buy&currency=EUR');
+    });
+
+    it('does not show the failed sign-in of a bank tile in the section', async () => {
+      FeatureFlags.fiatBalances = true;
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      open();
+      await renderDesk();
+      await click('Pay out EUR');
+      expect(mockNavigate).toHaveBeenCalledWith('/fiat-balance?action=payout&currency=EUR');
+
+      await browse('/wallet');
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      await browse('/wallet/sell');
+      expect(within(page('Send')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      await browse('/wallet');
+      expect(screen.queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
+    });
+
+    it('keeps the newest load when an older one answers later', async () => {
+      FeatureFlags.fiatBalances = true;
+      let late: (value: unknown) => void = () => undefined;
+      let lateFail: (reason: unknown) => void = () => undefined;
+      mockGetFiatBalances
+        .mockImplementationOnce(() => new Promise((resolve) => (late = resolve)))
+        .mockImplementationOnce(() => Promise.resolve(fiat))
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => (lateFail = reject)))
+        .mockImplementationOnce(() => Promise.resolve(fiat));
+      open();
+      await renderDesk();
+      expect(screen.getByText('Loading balances…')).toBeInTheDocument();
+
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+      await act(async () => late({ ...fiat, balances: [], state: 'notLinked' }));
+      expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00');
+      expect(screen.queryByTestId('passkey-fiat-state')).not.toBeInTheDocument();
+
+      await click('Settings');
+      await click('Reload data');
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(4));
+      await act(async () => lateFail(new Error('late')));
+      expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00');
+      expect(screen.queryByText('Balances are not available right now.')).not.toBeInTheDocument();
+    });
+
     it('shows a failed load in the section only and loads again on Reload data', async () => {
       FeatureFlags.fiatBalances = true;
       mockGetFiatBalances.mockRejectedValueOnce(new Error('wallet-api offline'));

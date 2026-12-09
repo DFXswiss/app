@@ -76,15 +76,26 @@ function rowsOf(balances: FiatBalances): { currency: FiatBalanceCurrency; balanc
   return FIAT_CURRENCIES.map((currency) => ({ currency }));
 }
 
+// The action whose DFX sign-in is running: its button says so, and every action waits for it.
+export interface FiatPendingAction {
+  action: FiatAction;
+  currency: FiatBalanceCurrency;
+}
+
 interface PasskeyFiatBalancesProps {
   balances: ShownFiatBalances;
   busy?: boolean;
+  pending?: FiatPendingAction;
+  // The last DFX sign-in failed; the wallet itself is fine.
+  dfxUnreachable?: boolean;
   onAction: (action: FiatAction, currency: FiatBalanceCurrency) => void;
 }
 
 export default function PasskeyFiatBalances({
   balances,
   busy,
+  pending,
+  dfxUnreachable,
   onAction,
 }: PasskeyFiatBalancesProps): JSX.Element | null {
   const { translate, locale } = useSettingsContext();
@@ -132,17 +143,21 @@ export default function PasskeyFiatBalances({
                 </dl>
               )}
               <div className="mt-3 grid grid-cols-4 gap-2">
-                {FIAT_ACTIONS.map((action) => (
-                  <button
-                    key={action}
-                    disabled={busy}
-                    aria-label={`${t(ACTION_LABELS[action])} ${currency}`}
-                    className="min-h-[44px] rounded-[12px] bg-white px-1 text-sm font-medium text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:text-dfxGray-700"
-                    onClick={() => onAction(action, currency)}
-                  >
-                    {t(ACTION_LABELS[action])}
-                  </button>
-                ))}
+                {FIAT_ACTIONS.map((action) => {
+                  const opening = pending?.action === action && pending.currency === currency;
+                  return (
+                    <button
+                      key={action}
+                      disabled={busy || pending !== undefined}
+                      aria-busy={opening || undefined}
+                      aria-label={`${t(ACTION_LABELS[action])} ${currency}`}
+                      className="min-h-[44px] rounded-[12px] bg-white px-1 text-sm font-medium text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:text-dfxGray-700"
+                      onClick={() => onAction(action, currency)}
+                    >
+                      {t(opening ? 'Opening…' : ACTION_LABELS[action])}
+                    </button>
+                  );
+                })}
               </div>
             </li>
           ))}
@@ -156,6 +171,12 @@ export default function PasskeyFiatBalances({
       <h2 id="passkey-fiat-title" className="mb-2 text-[20px] font-bold leading-[1.3]">
         {t('Cash balances')}
       </h2>
+      {dfxUnreachable && (
+        <div role="alert" data-testid="passkey-fiat-dfx" className="mb-2 px-1 text-dfxRed-150">
+          <p className="font-semibold">{t('DFX could not be reached')}</p>
+          <p className="text-sm">{t('Your wallet is fine. Try again in a moment.')}</p>
+        </div>
+      )}
       <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">{body(balances)}</div>
     </section>
   );

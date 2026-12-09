@@ -27,7 +27,12 @@ import {
   type WalletPeriod,
 } from './passkey-chart';
 import { usePasskeyDfxAccount } from './passkey-dfx-account';
-import PasskeyFiatBalances, { fiatOrderPath, loadFiatBalances, type ShownFiatBalances } from './passkey-fiat-balances';
+import PasskeyFiatBalances, {
+  fiatOrderPath,
+  loadFiatBalances,
+  type FiatPendingAction,
+  type ShownFiatBalances,
+} from './passkey-fiat-balances';
 import { PASSKEY_GENERIC_ERROR, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { PASSKEY_LOCKED, passkeyResubmit, passkeySend } from './passkey-payment';
 import {
@@ -242,6 +247,10 @@ export default function PasskeyDesk({
   const [families, setFamilies] = useState<ReceiveFamily[]>();
   const [account, setAccount] = useState<BitcoinAccount>();
   const [fiat, setFiat] = useState<ShownFiatBalances>();
+  // The cash-balance action of the last DFX sign-in; undefined once a bank tile started the last one.
+  const [fiatTarget, setFiatTarget] = useState<FiatPendingAction>();
+  // Only the newest fiat load may set the section; an older answer that arrives later is dropped.
+  const fiatGeneration = useRef(0);
   const busyRef = useRef(false);
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet>();
@@ -404,12 +413,14 @@ export default function PasskeyDesk({
   // and does not touch the Bitcoin balance or the chart.
   async function loadFiat(session: OpenPasskey): Promise<void> {
     if (!FeatureFlags.fiatBalances) return;
+    const generation = ++fiatGeneration.current;
+    const isNewest = () => generation === fiatGeneration.current && isLive(session);
     setFiat(undefined);
     try {
       const loaded = await loadFiatBalances(walletApiRef.current);
-      if (isLive(session)) setFiat(loaded);
+      if (isNewest()) setFiat(loaded);
     } catch {
-      if (isLive(session)) setFiat('failed');
+      if (isNewest()) setFiat('failed');
     }
   }
 
@@ -468,6 +479,7 @@ export default function PasskeyDesk({
     if (!session || busyRef.current) return;
     // A confirmed wallet send still holds this passkey. Refusing here leaves either alias free to try again.
     if (getDeskSend()?.operation) return;
+    if (target === '/buy' || target === '/sell') setFiatTarget(undefined);
     if (mode === 'replace') aliasAttempt.current = `${target}:${session.token}`;
     void openDfx(target, mode);
   }
@@ -905,7 +917,12 @@ export default function PasskeyDesk({
         <PasskeyFiatBalances
           balances={fiat}
           busy={busy || submissionPending}
-          onAction={(action, currency) => startDfx(fiatOrderPath(action, currency), 'push')}
+          pending={dfxPending ? fiatTarget : undefined}
+          dfxUnreachable={noteKind === 'dfx' && note !== undefined && fiatTarget !== undefined}
+          onAction={(action, currency) => {
+            setFiatTarget({ action, currency });
+            startDfx(fiatOrderPath(action, currency), 'push');
+          }}
         />
       )}
       {expanded && (

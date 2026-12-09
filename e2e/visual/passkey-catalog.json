@@ -1115,6 +1115,18 @@
       "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-failed",
       "description": "The fiat balance section when wallet-api did not answer with balances"
+    },
+    {
+      "id": "fiat-opening",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-opening",
+      "description": "A fiat balance action while its DFX sign-in runs"
+    },
+    {
+      "id": "fiat-dfx-error",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-dfx-error",
+      "description": "The fiat balance section after the DFX sign-in of an action failed"
     }
   ]
 }

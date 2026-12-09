@@ -487,4 +487,41 @@ test.describe('Passkey fiat balances', () => {
     await expect(region(page, 'Cash balances').getByRole('alert')).toHaveText('Balances are not available right now.');
     await shot(page, 'passkey-fiat-failed.png');
   });
+
+  // The DFX sign-in of an action: the DFX API (every /v1 route outside /v1/wallet/, and /v2) never answers, so the
+  // clicked action stays in its pending state.
+  test('shows the action whose DFX sign-in runs', async ({ page }) => {
+    await openLoadedWallet(page, { fiat: fiatBalances('ok') });
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await new Promise<void>(() => undefined);
+    });
+    await page.route('**/v2/**', async () => new Promise<void>(() => undefined));
+    const section = region(page, 'Cash balances');
+    const deposit = section.getByRole('button', { name: 'Deposit EUR', exact: true });
+    await deposit.click();
+    await expect(deposit).toHaveText('Opening…');
+    await expect(deposit).toHaveAttribute('aria-busy', 'true');
+    await expect(section.getByRole('button', { name: 'Buy EUR', exact: true })).toBeDisabled();
+    await shot(page, 'passkey-fiat-opening.png');
+  });
+
+  // The DFX API refuses the sign-in: the section says so, the wallet stays as it is, the actions can try again.
+  test('shows a failed DFX sign-in in the section', async ({ page }) => {
+    await openLoadedWallet(page, { fiat: fiatBalances('ok') });
+    const refused = { statusCode: 400, code: 'PasskeyInvalid', message: 'DFX sign-in failed.' };
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await fulfillJson(route, refused, 400);
+    });
+    await page.route('**/v2/**', (route) => fulfillJson(route, refused, 400));
+    const section = region(page, 'Cash balances');
+    await section.getByRole('button', { name: 'Deposit EUR', exact: true }).click();
+    const notice = section.getByTestId('passkey-fiat-dfx');
+    await expect(notice).toContainText('DFX could not be reached');
+    await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+    await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
+    await expect(page).toHaveURL(/\/wallet(?:\?|$)/);
+    await shot(page, 'passkey-fiat-dfx-error.png');
+  });
 });

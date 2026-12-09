@@ -76,6 +76,32 @@ describe('PasskeyFiatBalances', () => {
     ]);
   });
 
+  it('marks the action whose DFX sign-in runs and holds the others', () => {
+    render(
+      <PasskeyFiatBalances balances={balances()} pending={{ action: 'sell', currency: 'CHF' }} onAction={jest.fn()} />,
+    );
+
+    const opening = screen.getByRole('button', { name: 'Sell CHF' });
+    expect(opening).toHaveTextContent('Opening…');
+    expect(opening).toHaveAttribute('aria-busy', 'true');
+    expect(opening).toBeDisabled();
+    const other = screen.getByRole('button', { name: 'Sell EUR' });
+    expect(other).toHaveTextContent('Sell');
+    expect(other).not.toHaveAttribute('aria-busy');
+    expect(other).toBeDisabled();
+  });
+
+  it('says in the section when the DFX sign-in failed', () => {
+    const { rerender } = render(<PasskeyFiatBalances balances={balances()} dfxUnreachable onAction={jest.fn()} />);
+
+    expect(screen.getByTestId('passkey-fiat-dfx')).toHaveTextContent('DFX could not be reached');
+    expect(screen.getByTestId('passkey-fiat-dfx')).toHaveTextContent('Your wallet is fine. Try again in a moment.');
+    expect(screen.getByRole('alert')).toBe(screen.getByTestId('passkey-fiat-dfx'));
+
+    rerender(<PasskeyFiatBalances balances={balances()} onAction={jest.fn()} />);
+    expect(screen.queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
+  });
+
   it('disables the actions while the desk is busy', () => {
     render(<PasskeyFiatBalances balances={balances()} busy onAction={jest.fn()} />);
 

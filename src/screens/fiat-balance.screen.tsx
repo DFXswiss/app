@@ -10,6 +10,7 @@ import {
 import { useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
+import { formatMoney } from '../components/home/wallet/passkey-price';
 import { useSettingsContext } from '../contexts/settings.context';
 import {
   FIAT_BALANCE_CURRENCIES,
@@ -73,16 +74,40 @@ export function fiatErrorCode(caught: unknown): string | undefined {
 }
 
 // An amount as the customer types it: digits, optionally with Swiss grouping (1'000 or 1’000, one kind of apostrophe
-// throughout, groups of three), and up to `decimals` decimals after a point or a comma (two for EUR and CHF, eight for
-// the asset of a sale). Anything else is not an amount; the API checks the range, the limit and the balance.
-export const ASSET_DECIMALS = 8;
-
-export function parseFiatAmount(input: string, decimals = 2): number | undefined {
+// throughout, groups of three), and decimals after a point or a comma: up to two for EUR and CHF, any number for the
+// asset of a sale (`decimals` undefined; the API knows the precision of the asset and refuses with its code). Anything
+// else is not an amount; the API checks the range, the limit and the balance.
+export function parseFiatAmount(input: string, decimals: number | undefined = 2): number | undefined {
   const trimmed = input.trim();
-  const pattern = new RegExp(`^(?:\\d+|\\d{1,3}(['’])\\d{3}(?:\\1\\d{3})*)(?:[.,]\\d{1,${decimals}})?$`);
+  const fraction = decimals === undefined ? '\\d+' : `\\d{1,${decimals}}`;
+  const pattern = new RegExp(`^(?:\\d+|\\d{1,3}(['’])\\d{3}(?:\\1\\d{3})*)(?:[.,]${fraction})?$`);
   if (!pattern.test(trimmed)) return undefined;
   const amount = Number(trimmed.replace(/['’]/g, '').replace(',', '.'));
   return amount > 0 ? amount : undefined;
+}
+
+// An amount of EUR or CHF as the wallet shows it ("CHF 1,234.50" in the locale).
+export function formatFiat(value: number, currency: FiatBalanceCurrency, locale: string): string {
+  return formatMoney(value, currency, locale);
+}
+
+// An amount of an asset in the locale, with every decimal the API sent.
+export function formatAssetAmount(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value);
+}
+
+// The plain transfer of a sale for the transaction helper: the full asset of the API's asset list, the amount and the
+// deposit address. Without an id, gasless data or a prepared deposit transaction the helper takes its plain transfer
+// path and never confirms an order of the /sell route. undefined: the asset is not one the session can send.
+export function plainTransfer(info: FiatBalanceSell, assets: Asset[]): Sell | undefined {
+  const asset = assets.find((candidate) => candidate.id === info.asset.id);
+  if (!asset) return undefined;
+  const transfer: Pick<Sell, 'asset' | 'amount' | 'depositAddress'> = {
+    asset,
+    amount: info.amount,
+    depositAddress: info.depositAddress,
+  };
+  return transfer as Sell;
 }
 
 interface Failure {
@@ -173,7 +198,7 @@ function BackToWallet(): JSX.Element {
 }
 
 function DepositPanel({ currency }: PanelProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const { getDeposit } = useFiatBalance();
   const [deposit, setDeposit] = useState<FiatBalanceDeposit>();
   const [failure, setFailure] = useState<Failure>();
@@ -214,7 +239,7 @@ function DepositPanel({ currency }: PanelProps): JSX.Element {
         {address && <Row label={translate(SCREEN, 'Address')} value={address} />}
         {deposit.reference && <Row label={translate(SCREEN, 'Reference')} value={deposit.reference} />}
         {deposit.minAmount !== undefined && (
-          <Row label={translate(SCREEN, 'Minimum amount')} value={`${deposit.minAmount} ${currency}`} />
+          <Row label={translate(SCREEN, 'Minimum amount')} value={formatFiat(deposit.minAmount, currency, locale)} />
         )}
       </div>
       <BackToWallet />
@@ -320,10 +345,16 @@ function useOrder<T>(): {
   failure?: Failure;
   result?: T;
   submit: (send: () => Promise<T>) => Promise<void>;
+  reset: () => void;
 } {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [result, setResult] = useState<T>();
+
+  function reset(): void {
+    setFailure(undefined);
+    setResult(undefined);
+  }
 
   async function submit(send: () => Promise<T>): Promise<void> {
     setBusy(true);
@@ -337,18 +368,18 @@ function useOrder<T>(): {
     }
   }
 
-  return { busy, failure, result, submit };
+  return { busy, failure, result, submit, reset };
 }
 
 function OrderDone({ order }: { order: FiatBalanceOrder }): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   return (
     <StyledVerticalStack gap={4} full>
       <p className="font-semibold text-dfxBlue-800" role="status">
         {translate(SCREEN, 'Your order was placed.')}
       </p>
       <div className="rounded-md bg-dfxGray-300/50 px-4 py-2" data-testid="fiat-order">
-        <Row label={translate(SCREEN, 'Amount')} value={`${order.amount} ${order.currency}`} />
+        <Row label={translate(SCREEN, 'Amount')} value={formatFiat(order.amount, order.currency, locale)} />
         <Row label={translate(SCREEN, 'Status')} value={translate(SCREEN, order.status)} />
       </div>
       <BackToWallet />
@@ -391,7 +422,7 @@ function BuyPanel({ currency }: PanelProps): JSX.Element {
 }
 
 function SellPanel({ currency }: PanelProps): JSX.Element {
-  const { translate } = useSettingsContext();
+  const { translate, locale } = useSettingsContext();
   const { sell } = useFiatBalance();
   const { sendTransaction, canSendTransaction } = useTxHelper();
   const assets = useSessionAssets({ sellable: true });
@@ -399,7 +430,7 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
   const [assetId, setAssetId] = useState('');
   const order = useOrder<FiatBalanceSell>();
   const payment = useOrder<string>();
-  const parsed = parseFiatAmount(amount, ASSET_DECIMALS);
+  const parsed = parseFiatAmount(amount, undefined);
   const info = order.result;
 
   if (info && payment.result) {
@@ -415,24 +446,43 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
     );
   }
 
-  if (info) {
+  // A sale the API refused: its reason and the way back to the form, never the address or an instruction to pay.
+  if (info && !info.isValid) {
     return (
       <StyledVerticalStack gap={4} full>
-        {info.isValid ? null : (
-          <FailureView failure={failureOf({ code: info.error, message: 'This sale cannot be placed.' })} />
-        )}
+        <FailureView failure={failureOf({ code: info.error, message: 'This sale cannot be placed.' })} />
+        <StyledButton
+          width={StyledButtonWidth.FULL}
+          label={translate(SCREEN, 'Change the sale')}
+          onClick={order.reset}
+        />
+        <BackToWallet />
+      </StyledVerticalStack>
+    );
+  }
+
+  if (info) {
+    const transfer = plainTransfer(info, assets);
+    return (
+      <StyledVerticalStack gap={4} full>
         <div className="rounded-md bg-dfxGray-300/50 px-4 py-2" data-testid="fiat-sell-details">
-          <Row label={translate(SCREEN, 'You send')} value={`${info.amount} ${info.asset.name}`} />
-          <Row label={translate(SCREEN, 'You receive about')} value={`${info.estimatedAmount} ${info.currency}`} />
+          <Row
+            label={translate(SCREEN, 'You send')}
+            value={`${formatAssetAmount(info.amount, locale)} ${info.asset.name}`}
+          />
+          <Row
+            label={translate(SCREEN, 'You receive about')}
+            value={formatFiat(info.estimatedAmount, info.currency, locale)}
+          />
           <Row label={translate(SCREEN, 'Deposit address')} value={info.depositAddress} />
         </div>
         {payment.failure && <FailureView failure={payment.failure} />}
-        {info.isValid && canSendTransaction() ? (
+        {transfer && canSendTransaction() ? (
           <StyledButton
             width={StyledButtonWidth.FULL}
             label={translate(SCREEN, 'Pay from wallet')}
             isLoading={payment.busy}
-            onClick={() => void payment.submit(() => sendTransaction(info as unknown as Sell))}
+            onClick={() => void payment.submit(() => sendTransaction(transfer))}
           />
         ) : (
           <p className="text-dfxGray-800">{translate(SCREEN, 'Send exactly this amount to the deposit address.')}</p>

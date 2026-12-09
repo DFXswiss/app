@@ -50,6 +50,7 @@ jest.mock('../hooks/guard.hook', () => ({ useAddressGuard: () => undefined }));
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
+    locale: 'de-CH',
     translate: (_ns: string, key: string, values?: Record<string, string | number>) =>
       key.replace(/{{(\w+)}}/g, (match, name: string) => (values?.[name] === undefined ? match : String(values[name]))),
   }),
@@ -73,17 +74,22 @@ jest.mock('../hooks/fiat-balance.hook', () => ({
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import FiatBalanceScreen, {
-  ASSET_DECIMALS,
   fiatErrorCode,
+  formatAssetAmount,
+  formatFiat,
   parseFiatAction,
   parseFiatAmount,
   parseFiatCurrency,
+  plainTransfer,
 } from '../screens/fiat-balance.screen';
 
 const ASSETS = [
-  { id: 1, name: 'BTC', blockchain: 'Bitcoin' },
-  { id: 2, name: 'ZCHF', blockchain: 'Ethereum' },
+  { id: 1, name: 'BTC', blockchain: 'Bitcoin', chainId: undefined, decimals: 8 },
+  { id: 2, name: 'ZCHF', blockchain: 'Ethereum', chainId: '0xzchf', decimals: 18 },
 ];
+
+// Swiss German formats with a typographic apostrophe; the tests compare the formatter's own output.
+const fiat = (value: number, currency: 'EUR' | 'CHF') => formatFiat(value, currency, 'de-CH');
 
 const ORDER = {
   id: 7,
@@ -165,9 +171,25 @@ describe('parsers', () => {
     expect(parseFiatAmount(input)).toBeUndefined();
   });
 
-  it('reads up to eight decimals of an asset amount', () => {
-    expect(parseFiatAmount('0.00012345', ASSET_DECIMALS)).toBe(0.00012345);
-    expect(parseFiatAmount('0.000000001', ASSET_DECIMALS)).toBeUndefined();
+  it('reads every decimal of an asset amount and leaves the precision to the API', () => {
+    expect(parseFiatAmount('0.00012345', undefined)).toBe(0.00012345);
+    expect(parseFiatAmount('0,000000000000000001', undefined)).toBe(1e-18);
+    expect(parseFiatAmount('0.', undefined)).toBeUndefined();
+    expect(parseFiatAmount('0.000', undefined)).toBeUndefined();
+  });
+
+  it('formats fiat amounts like the wallet and asset amounts with every decimal', () => {
+    expect(formatFiat(1234.5, 'CHF', 'en-US')).toBe('CHF 1,234.50');
+    expect(formatFiat(1, 'EUR', 'en-US')).toBe('€ 1.00');
+    expect(formatAssetAmount(0.00012345, 'en-US')).toBe('0.00012345');
+    expect(formatAssetAmount(1234, 'en-US')).toBe('1,234');
+  });
+
+  it('builds the plain transfer of a sale from the session asset, without id or gasless data', () => {
+    const transfer = plainTransfer(SELL as never, ASSETS as never);
+    expect(transfer).toEqual({ asset: ASSETS[0], amount: 0.001, depositAddress: 'bcrt1qdeposit' });
+    const foreign = { ...SELL, asset: { id: 99, name: 'X', blockchain: 'Y' } };
+    expect(plainTransfer(foreign as never, ASSETS as never)).toBeUndefined();
   });
 
   it('reads the code of an API failure', () => {
@@ -219,7 +241,7 @@ describe('FiatBalanceScreen', () => {
       expect(details).toHaveTextContent('LI95088110104693K000E');
       expect(details).toHaveTextContent('Bahnhofweg 1, 9490 Vaduz, Liechtenstein');
       expect(details).toHaveTextContent('FB-1234');
-      expect(details).toHaveTextContent('1 EUR');
+      expect(details).toHaveTextContent(fiat(1, 'EUR'));
       expect(mockLayoutOptions).toHaveBeenCalledWith(expect.objectContaining({ title: 'Deposit to your balance' }));
 
       await press('Back to wallet');
@@ -281,7 +303,7 @@ describe('FiatBalanceScreen', () => {
       await press('Buy');
       expect(mockBuy).toHaveBeenCalledWith({ currency: 'EUR', amount: 25.5, assetId: 1 });
       expect(screen.getByRole('status')).toHaveTextContent('Your order was placed.');
-      expect(screen.getByTestId('fiat-order')).toHaveTextContent('25.5 EUR');
+      expect(screen.getByTestId('fiat-order')).toHaveTextContent(fiat(25.5, 'EUR'));
       expect(screen.getByTestId('fiat-order')).toHaveTextContent('Reserved');
     });
 
@@ -318,7 +340,7 @@ describe('FiatBalanceScreen', () => {
 
       expect(mockGetAssets).toHaveBeenCalledWith(['Bitcoin'], { sellable: true, comingSoon: false });
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
-      type('Amount of the asset', '0.000000001');
+      type('Amount of the asset', 'abc');
       expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
       type('Amount of the asset', '0.001');
       await press('Continue');
@@ -326,11 +348,16 @@ describe('FiatBalanceScreen', () => {
 
       const details = screen.getByTestId('fiat-sell-details');
       expect(details).toHaveTextContent('0.001 BTC');
-      expect(details).toHaveTextContent('80.12 CHF');
+      expect(details).toHaveTextContent(fiat(80.12, 'CHF'));
       expect(details).toHaveTextContent('bcrt1qdeposit');
 
       await press('Pay from wallet');
-      expect(mockSendTransaction).toHaveBeenCalledWith(SELL);
+      // Only the plain transfer: the session asset, the amount and the address; no id of the order.
+      expect(mockSendTransaction).toHaveBeenCalledWith({
+        asset: ASSETS[0],
+        amount: 0.001,
+        depositAddress: 'bcrt1qdeposit',
+      });
       expect(screen.getByRole('status')).toHaveTextContent(
         'Your payment was sent. The proceeds are credited to your CHF balance.',
       );
@@ -361,7 +388,18 @@ describe('FiatBalanceScreen', () => {
       expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
     });
 
-    it('shows an invalid sale without a payment', async () => {
+    it('asks for a manual transfer when the sold asset is not one of the session', async () => {
+      mockSell.mockResolvedValue({ ...SELL, asset: { id: 99, name: 'XYZ', blockchain: 'Other' } });
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      expect(screen.getByText('Send exactly this amount to the deposit address.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+    });
+
+    it('shows a sale the API refused without its address, and goes back to the form', async () => {
       mockSell.mockResolvedValueOnce({ ...SELL, isValid: false, error: 'AMOUNT_TOO_LOW' });
       renderAt('?action=sell&currency=EUR');
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
@@ -369,7 +407,25 @@ describe('FiatBalanceScreen', () => {
       await press('Continue');
 
       expect(screen.getByTestId('error-hint')).toHaveTextContent('The amount is too low.');
+      expect(screen.queryByTestId('fiat-sell-details')).not.toBeInTheDocument();
+      expect(screen.queryByText('bcrt1qdeposit')).not.toBeInTheDocument();
+      expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to wallet' })).toBeInTheDocument();
+
+      await press('Change the sale');
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    it('shows the fallback text of a refused sale without a code', async () => {
+      mockSell.mockResolvedValueOnce({ ...SELL, isValid: false });
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('This sale cannot be placed.');
     });
 
     it('shows a refused sale on the form', async () => {

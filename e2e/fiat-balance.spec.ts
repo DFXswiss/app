@@ -91,6 +91,8 @@ function unsignedVisualToken(): string {
 
 interface Answers {
   depositError?: Record<string, unknown>;
+  // The sale the API answers; SELL when absent.
+  sell?: Record<string, unknown>;
 }
 
 async function installRoutes(page: Page, answers: Answers = {}): Promise<string[]> {
@@ -128,7 +130,7 @@ async function installRoutes(page: Page, answers: Answers = {}): Promise<string[
           updated: '2026-12-08T08:00:00.000Z',
         });
       }
-      if (method === 'PUT' && path === '/v1/fiat-balance/sell') return fulfillJson(route, SELL);
+      if (method === 'PUT' && path === '/v1/fiat-balance/sell') return fulfillJson(route, answers.sell ?? SELL);
       if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
 
       unexpected.push(`${method} ${path}`);
@@ -179,7 +181,7 @@ test.describe('Fiat balance orders', () => {
     await expect(page.getByRole('button', { name: 'Buy', exact: true })).toBeEnabled();
     await shot(page, 'fiat-balance-buy.png');
     await page.getByRole('button', { name: 'Buy', exact: true }).click();
-    await expect(page.getByTestId('fiat-order')).toContainText('250 EUR');
+    await expect(page.getByTestId('fiat-order')).toContainText('€ 250.00');
     await shot(page, 'fiat-balance-order-placed.png');
     expect(unexpected).toEqual([]);
   });
@@ -193,6 +195,18 @@ test.describe('Fiat balance orders', () => {
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByTestId('fiat-sell-details')).toContainText(SELL.depositAddress);
     await shot(page, 'fiat-balance-sell-payment.png');
+    expect(unexpected).toEqual([]);
+  });
+
+  test('shows a sale the API refused without its deposit address', async ({ page }) => {
+    const unexpected = await open(page, 'sell', 'CHF', { sell: { ...SELL, isValid: false, error: 'AMOUNT_TOO_LOW' } });
+    await page.getByLabel('Asset', { exact: true }).selectOption(String(BTC.id));
+    await page.getByLabel('Amount of the asset').fill('0.00001');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByText('The amount is too low.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change the sale', exact: true })).toBeVisible();
+    await expect(page.getByText(SELL.depositAddress)).toHaveCount(0);
+    await shot(page, 'fiat-balance-sell-refused.png');
     expect(unexpected).toEqual([]);
   });
 
