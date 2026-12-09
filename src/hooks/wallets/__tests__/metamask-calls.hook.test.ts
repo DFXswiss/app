@@ -452,6 +452,51 @@ describe('createTransaction', () => {
     });
   });
 
+  it.each([
+    ['1e-7', '0x174876e800'],
+    ['1.2345e-10', '0x75bb290'],
+    ['1e-18', '0x1'],
+  ])('sends a coin amount of %s converted to wei without exponent notation', async (amount, value) => {
+    await expect(setup().createTransaction(new BigNumber(amount), coin, ADDRESS, TO)).resolves.toBe(HASH);
+
+    expect(requests()[0]).toEqual({
+      method: 'eth_sendTransaction',
+      params: [
+        {
+          from: LOWER,
+          to: TO.toLowerCase(),
+          value,
+          maxPriorityFeePerGas: null,
+          maxFeePerGas: null,
+          gasPrice: undefined,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ['1e-19', "invalid number value '1e-19', should be a number matching (^-?[0-9.]+)."],
+    ['1.5e-19', "invalid number value '1.5e-19', should be a number matching (^-?[0-9.]+)."],
+    ['0.1234567890123456789', 'while converting number 0.1234567890123456789 to wei, too many decimal places'],
+  ])('refuses a coin amount of %s with more than 18 decimals as web3 did', async (amount, error) => {
+    await expect(setup().createTransaction(new BigNumber(amount), coin, ADDRESS, TO)).rejects.toThrow(error);
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
+  it('refuses a coin amount in wei with decimals below 1e-7 with the text of web3', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber('1.5e-7'), coin, ADDRESS, TO, { isWeiAmount: true }),
+    ).rejects.toThrow('Given value: "1.5e-7"');
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
+  it('refuses a token amount in its smallest unit with decimals below 1e-7 with the text of web3', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber('1.5e-7'), token, ADDRESS, TO, { isWeiAmount: true }),
+    ).rejects.toThrow('invalid BigNumber string (argument="value", value="1.5e-7"');
+    expect(ethereum.request).not.toHaveBeenCalled();
+  });
+
   it('sends a coin amount in wei of 1e21 and above without exponent notation', async () => {
     await expect(
       setup().createTransaction(new BigNumber('1e21'), coin, ADDRESS, TO, { isWeiAmount: true }),

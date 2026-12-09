@@ -49,6 +49,15 @@ export interface SignedEip7702Authorization {
   yParity: number;
 }
 
+/**
+ * An amount as text for a request. bignumber.js writes exponent notation below 1e-7 and from 1e21 on, which no request
+ * takes, so an amount with at most `decimals` decimals is written plainly; one with more keeps its text and fails with
+ * the same error as with web3.
+ */
+function amountText(amount: BigNumber, decimals: number): string {
+  return Number(amount.decimalPlaces()) <= decimals ? amount.toFixed() : amount.toString();
+}
+
 export interface MetaMaskInterface {
   isInstalled: () => boolean;
   getWalletType: () => WalletType | undefined;
@@ -259,16 +268,14 @@ export function useMetaMask(): MetaMaskInterface {
     to: string,
     config?: { isWeiAmount?: boolean; gasPrice?: number },
   ): Promise<string> {
-    // A wei amount is written without exponent (toString gives 1e+21 from 1e21 on); one with decimals still fails
-    // before any wallet request, as it did with web3.
-    const weiAmount = amount.toFixed();
+    const weiAmount = amountText(amount, 0);
 
     // the empty fee fields, as web3 sent them, leave the fees to the wallet
     if (asset.type === AssetType.COIN) {
       return sendTransaction(ethereum(), {
         from,
         to,
-        value: config?.isWeiAmount ? weiAmount : toWei(amount.toString()),
+        value: config?.isWeiAmount ? weiAmount : toWei(amountText(amount, 18)),
         maxPriorityFeePerGas: null,
         maxFeePerGas: null,
         gasPrice: config?.gasPrice,
