@@ -77,4 +77,21 @@ if (( _attempt >= _max_attempts )); then
   exit 1
 fi
 
+# The hosted names of the harness (stg-app.dfx.swiss, dev-app.dfx.swiss, stg.api.dfx.swiss, dev.api.dfx.swiss) are
+# answered by tls-edge with a certificate of a certificate authority made for this run (compose.yml). Chromium on
+# Linux trusts the authorities in the NSS database of the user, so the authority goes there; WebAuthn runs only on
+# a page whose certificate the browser trusts. Which names reach tls-edge is decided per spec
+# (specs/fixtures/hosted-wallet.ts, --host-resolver-rules); every other name keeps its normal resolution.
+TLS_CA="${E2E_TLS_CA:-/tls/ca.pem}"
+if [[ -s "${TLS_CA}" ]]; then
+  mkdir -p "${HOME}/.pki/nssdb"
+  if [[ ! -f "${HOME}/.pki/nssdb/cert9.db" ]]; then
+    certutil -d "sql:${HOME}/.pki/nssdb" -N --empty-password
+  fi
+  certutil -d "sql:${HOME}/.pki/nssdb" -D -n e2e-stack-test-ca >/dev/null 2>&1 || true
+  certutil -d "sql:${HOME}/.pki/nssdb" -A -t "C,," -n e2e-stack-test-ca -i "${TLS_CA}"
+else
+  echo "No certificate authority of tls-edge at ${TLS_CA}: the hosted-name specs cannot open their pages." >&2
+fi
+
 exec npx playwright test "$@"

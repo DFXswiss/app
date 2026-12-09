@@ -188,6 +188,12 @@ build_tests_image
 log_info "Building gateway, price-mock, wallet-db and proxy images..."
 compose build gateway price-mock wallet-db proxy
 
+# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts): the app built for STG and DEV,
+# their gateways and databases, and tls-edge. The two app builds always run here, from this checkout: there is no
+# prebuilt image of them, and a stale one would test old code. They share the dependency layer of `frontend`.
+log_info "Building the STG and DEV app images, their gateways and databases, and tls-edge..."
+compose build frontend-stg frontend-dev gateway-stg gateway-dev wallet-db-stg wallet-db-dev tls-edge
+
 # The regtest chain first: electrs leaves its start-up wait only once bitcoind is past the initial block
 # download, which on a fresh regtest chain means once a block exists.
 log_info "Starting the regtest chain (bitcoind)..."
@@ -230,10 +236,29 @@ if ! wait_for_healthy wallet-api 340; then
   exit 1
 fi
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync service, gateway, proxy)..."
-if ! compose up -d db api frontend wallet-sync gateway proxy; then
+# wallet-api in STG and DEV, each with its own database, started on their own for the same reason as wallet-api.
+log_info "Starting wallet-api in STG and DEV (wallet-db-stg, wallet-db-dev, wallet-api-stg, wallet-api-dev)..."
+compose up -d --no-deps wallet-db-stg wallet-db-dev
+for service in wallet-db-stg wallet-db-dev; do
+  if ! wait_for_healthy "$service" 240; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+compose up -d --no-deps wallet-api-stg wallet-api-dev
+for service in wallet-api-stg wallet-api-dev; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "${service/wallet-api/wallet-db}" "$service" || true
+    exit 1
+  fi
+done
+
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, gateway, proxy)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev gateway proxy; then
   log_error "The stack did not start. Recent logs:"
-  compose logs --tail=200 api wallet-api wallet-sync electrs price-mock gateway || true
+  compose logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock gateway || true
   exit 1
 fi
 
@@ -287,12 +312,36 @@ if ! wait_for_healthy wallet-sync 640; then
   compose logs --tail=200 wallet-sync electrs || true
   exit 1
 fi
+# The sync services of wallet-api in STG and DEV: same budget, same chain.
+for service in wallet-sync-stg wallet-sync-dev; do
+  if ! wait_for_healthy "$service" 640; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" electrs || true
+    exit 1
+  fi
+done
 
 if ! wait_for_healthy gateway 120; then
   log_error "Gateway failed to become healthy. Recent gateway logs:"
   compose logs --tail=200 gateway || true
   exit 1
 fi
+
+# The hosted names: the STG and DEV builds and gateways behind tls-edge. Same budgets as frontend and gateway
+# (85s, rounded up); tls-edge makes this run's certificate authority at its first start.
+log_info "Starting the hosted names (frontend-stg, frontend-dev, gateway-stg, gateway-dev, tls-edge)..."
+if ! compose up -d --no-deps frontend-stg frontend-dev gateway-stg gateway-dev tls-edge; then
+  log_error "The hosted names did not start. Recent logs:"
+  compose logs --tail=200 frontend-stg frontend-dev gateway-stg gateway-dev tls-edge || true
+  exit 1
+fi
+for service in frontend-stg frontend-dev gateway-stg gateway-dev tls-edge; do
+  if ! wait_for_healthy "$service" 120; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.
