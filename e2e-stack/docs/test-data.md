@@ -24,7 +24,8 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
-`env/api.env` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`. `Scorechain`,
+The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`
+(it overrides the older value in `env/api.env`). `Scorechain`,
 `UserDataRiskStatus`, `Buy`, `Sell` and `SupportDebug` are request-path gates, not jobs, so still no cron runs. Swap stays off through the
 API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 

@@ -44,6 +44,12 @@ services:
       # never committed. The API honours it only in its local environment (loc), which this stack runs; dev, stg and
       # prd ignore it. It lets hardware-key.spec.ts run a real self-registration with a stand-in YubiKey.
       LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
+      # list: the processes of env/api.env plus SupportDebug, which opens POST /v1/support/debug for the staff page
+      # /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess setting). It
+      # lives here because the agent platform cannot commit env/api.env: that file holds a throwaway test key that its
+      # commit check refuses. Change the list here; env/api.env keeps its older value.
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the

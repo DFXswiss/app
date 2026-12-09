@@ -253,7 +253,8 @@ an existing entry already states its limit:
 - every SQL write that sets a starting row or value for a new or changed test, directly or through a
   fixture, such as a verified name (#1731) or a failed sale (#1724); cleanup after the test is not one;
 - a `page.route(…)` in an `e2e/` spec that answers or rewrites an API request with a fixture (#1699);
-- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686).
+- a change to `e2e-stack/env/api.env`, in particular to `DISABLED_PROCESSES` (#1686), or to the `DISABLED_PROCESSES`
+  of the api service in `e2e-stack/compose.yml`, which overrides the one in `env/api.env`.
 
 When the change makes an existing entry or statement here wrong, for example by enabling another
 process, correct it in the same pull request (#1684).
@@ -1541,9 +1542,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   enums, the order hook, the debounce hook and the payment-info component. A green run proves the
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
-- **The full-stack harness answers Scorechain through the API's loc mock.** `e2e-stack/env/api.env`
-  enables the Scorechain, risk-status, buy-gate, sell-gate and debug-endpoint processes
-  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`) and maps the address of
+- **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
+  risk-status, buy-gate, sell-gate and debug-endpoint processes
+  (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug`, set for the api service in
+  `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
+  maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy` and `Sell` are the request gates the API checks on the buy and sell routes, not
   jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
@@ -1897,7 +1900,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 All five points below concern the full-stack harness.
 
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/env/api.env`); what that
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
+  overrides `e2e-stack/env/api.env`); what that
   switches off in the API is described in the companion document there — every process-gated cron
   job — so the processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:

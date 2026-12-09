@@ -2,7 +2,7 @@
  * Staff page /support/debug (useDebugQueryGuard, switch debugQuery): a structured query typed as JSON goes to the real
  * POST /v1/support/debug, and the page shows the API's rows or its error message.
  *
- * The harness opens the endpoint (`!SupportDebug` in env/api.env). The case for the switched-off endpoint writes
+ * The harness opens the endpoint (`!SupportDebug` in DISABLED_PROCESSES of the api service in compose.yml). The case for the switched-off endpoint writes
  * the API's `disabledProcess` setting as its starting state and restores it afterwards (reality declaration in
  * docs/test-architecture.md). SuperAdmin has no harness wallet; the role list of the guard is covered by the unit test
  * src/__tests__/support-debug.screen.test.tsx.
