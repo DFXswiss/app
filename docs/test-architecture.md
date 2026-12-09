@@ -1655,7 +1655,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   are hidden for every embedded app. A stale value only makes `canSendTransaction()` true without an active wallet,
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
-  fill and submit a form inside the shadow tree, which Playwright cannot reach.
+  fill and submit a form inside the shadow tree. The shipped root is closed; only the test-only `forceOpenShadowRoots`
+  lets Playwright reach it, and no full-stack case logs a user in inside the widget yet.
 - **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
   The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
   `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
@@ -2007,8 +2008,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   from the same build via `page.route`. The navigation-menu host page surrounds the widget with
   plain host blocks; it contains no real third-party content. Every API answer is real: the code
   request, the 401 for each wrong code and the resend. The expired variant advances the page clock
-  by the code's ten-minute validity. A green run does not prove that the published widget script,
-  chunks and stylesheet load on a third-party page, how the menu behaves next to a real host
+  by the code's ten-minute validity. Both specs need the local widget build and a running local API,
+  so they are listed in `e2e/visual/live-backend-specs.json` and run by hand (project `local`); the
+  CI gate does not compare their baselines. A green run does not prove that the published widget
+  script, chunks and stylesheet load on a third-party page, how the menu behaves next to a real host
   page's own positioned or stacked elements, or that the API itself treats the code as expired at
   the same moment.
 
