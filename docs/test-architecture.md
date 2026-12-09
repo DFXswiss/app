@@ -1962,6 +1962,25 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `realunit-quotes`, `realunit-referral`, `realunit-support`, `sitemap` and `support-message-origin`) name a hardware
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
+- **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
+  `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
+  network behaves.
+- **`e2e-stack/specs/pwa-shell.spec.ts` starts the app offline only from files it loaded under the worker before.** The
+  worker keeps the main script and style on install and the other files of the build only once a page loads them
+  under it. A green run does not prove that a screen whose split file no page loaded under the worker opens offline;
+  it does not (see the Installable app section of CONTRIBUTING.md).
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs in Chromium only.** The iPhone case gives Chromium the user agent, screen
+  and touch of an iPhone. A green run does not prove how Safari on iOS or iPadOS installs the wallet, keeps its worker
+  or treats `maximum-scale=1`.
+- **`e2e-stack/specs/pwa-shell.spec.ts` is served by the harness's nginx, not Cloudflare Pages.**
+  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run does not prove the headers of
+  `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
+  Pages rewrite of `/wallet`.
+- **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
+  (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
+  (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, which checks nothing about the worker. A green run
+  does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
+  the unit tests of `src/pwa/` cover those paths without a browser.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
