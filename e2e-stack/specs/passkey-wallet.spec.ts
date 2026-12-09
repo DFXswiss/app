@@ -11,10 +11,11 @@
  * Covered: registration and login with the passkey, Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (prepare, review, signature, broadcast,
  * confirmation), more than the balance, the passkey status and a diagnostic from Settings, the recovery phrase
- * checked against the shown address, blocking the passkey, wallet-api unreachable at login, and a passkey
- * wallet-api never registered.
+ * checked against the shown address, blocking the passkey, wallet-api unreachable at login, a passkey
+ * wallet-api never registered, and a new wallet opened through an invitation link signing in to DFX at once.
  *
- * What the tests plant: nothing in wallet-api. The starting state of a payment test is a payment from the
+ * What the tests plant: nothing in wallet-api; the invitation case adds a referrer and its invitation wallet to the
+ * DFX database (invitation-helpers.ts). The starting state of a payment test is a payment from the
  * funding wallet of the regtest chain to the address the wallet shows (fixtures/regtest.ts), and blocks the
  * test mines. Outcomes are checked on the screen first, then where they land: wallet-api's tables and the
  * chain.
@@ -26,7 +27,8 @@
  * - Fee estimates: regtest has none, wallet-api answers its fallback rates.
  */
 
-import { expect, test } from './fixtures';
+import { expect, test, trackRow, waitForRow } from './fixtures';
+import { cleanupCreatedData } from './fixtures/factories';
 import {
   backToDesk,
   expectDesk,
@@ -56,6 +58,7 @@ import {
   waitForSyncJobError,
   waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
+import { createInvitationWallet, expectWalletInvitation } from './invitation-helpers';
 
 test.describe('Passkey wallet with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable or whilePriceSource may not have reached its finally;
@@ -337,5 +340,44 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('This passkey is not an account')).toBeVisible({ timeout: 30_000 });
+  });
+});
+
+// An invitation link (?invite=<wallet name>) on the passkey wallet: as soon as the new wallet is open, it signs in to
+// DFX with the invitation wallet, and the API records the new account as the referrer's confirmed wallet invitation.
+test.describe('Passkey wallet through an invitation link', () => {
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('a new passkey wallet signs in to DFX at once as an invitation of the referrer', async ({ page }) => {
+    test.setTimeout(180_000);
+    await setWalletApiReachable(true);
+    const { referrer, walletName } = await createInvitationWallet('passkey-invite-referrer');
+    await installPrfAuthenticator(page);
+
+    const signIn = page.waitForResponse(
+      (response) => {
+        const request = response.request();
+        return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+      },
+      { timeout: 60_000 },
+    );
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    await registerWallet(page, 'E2E invitation wallet');
+
+    // no buy or sell: the open wallet signs in on its own
+    const response = await signIn;
+    expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+    const body = response.request().postDataJSON() as { address: string; wallet?: unknown };
+    expect(body.wallet).toBe(walletName);
+
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [body.address],
+      20000,
+    );
+    trackRow('user_data', user.userDataId);
+    await expectWalletInvitation(user.userDataId, referrer.userDataId);
   });
 });

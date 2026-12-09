@@ -1876,12 +1876,6 @@ All six points below concern the full-stack harness.
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
   and payment-info cases end at the unavailable answer, HTTP 404 while the routes are unmounted or HTTP 503
   `TRANSACTIONS_PAUSED` with the flag on and the process off (see the reality-declaration entry on the swap cases).
-- **The passkey wallet's sign-in through an invitation link does not run here.** The harness has no wallet-api, so no
-  passkey wallet opens and its automatic DFX sign-in for `?invite=<wallet name>` cannot run against the real API. A
-  green run proves the invitation link only for the mail login and for a launch with `address` and `signature`
-  (`e2e-stack/specs/auth.spec.ts`, the two `invite` cases: the sign-in sends the invitation wallet, the invitation
-  outlives the launch, and the API records the confirmed wallet invitation and the trade approval in Postgres). It does
-  not prove that an open passkey wallet signs in to DFX on its own, or that this sign-in sends the invitation wallet.
 - **The harness does not exercise the migration chain.** It builds the schema from the entities,
   because one migration requires a seed row that does not exist at migration time on a fresh
   database. Migrations are covered in `DFXswiss/backend` instead.
