@@ -244,7 +244,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
-    // The login's first request to wallet-api (authenticate/begin) meets a refused connection at the gateway.
+    // The login's first request to wallet-api (authenticate/begin) meets front-api's 503 for an unreachable wallet-api.
     await whileWalletApiUnreachable(async () => {
       await page.getByRole('button', { name: 'Log in' }).click();
       await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.', { timeout: 30_000 });

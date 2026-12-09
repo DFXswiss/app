@@ -1463,6 +1463,7 @@
   "screens/realunit": {
     "Account Summary": "Riepilogo del conto",
     "No data available": "Nessun dato disponibile",
+    "Not available": "Non disponibile",
     "Account Details": "Dettagli del conto",
     "Key": "Chiave",
     "Value": "Valore",
