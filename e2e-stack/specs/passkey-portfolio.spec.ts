@@ -5,10 +5,11 @@
  * the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
- * Pending on DFXswiss/app#1788: this file uses its fixtures (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
+ * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts) and its services (wallet-api, wallet-sync, wallet-db, gateway, price mock, bitcoind,
- * electrs). It also needs a wallet-api in the stack that has DFXswiss/wallet-api#87 (the portfolio routes and the
- * job) with the switches `portfolioHistory` and `assetList` on; the first case checks that before any screen.
+ * electrs). It needs a wallet-api in the stack (`e2e-stack/wallet-api.ref`) that has DFXswiss/wallet-api#87 (the
+ * portfolio routes and the job) with the switches `portfolioHistory` and `assetList` on in its `loc` environment;
+ * the first case checks that before any screen.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
