@@ -459,9 +459,39 @@ test.describe('Passkey wallet list', () => {
     ],
   };
 
-  const BALANCES: Record<string, { total: number; complete: boolean }> = {
+  // A ciphertext no key of this session opens: the package lists its wallet as not readable with this passkey.
+  const SEALED = { payload: { v: 1, nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'AAAA' }, slots: [] };
+  const KEY_ID = '7a1e9c02-4b3d-4f6a-8e15-2c9d0b7f6a31';
+  const SEED_ID = '9c4d2e71-0a5b-4c8e-b3f2-6e1a7d9c0b42';
+  const LIMITED_ID = 'b2f6a813-5e9c-4d07-a1b4-8c3e2f0d9a57';
+
+  // Wallets in the states the list shows besides a balance: a private key and recovery words this passkey cannot open
+  // (the recovery words with coins of a script type that cannot be sent from here), a wallet whose sync failed, and one
+  // whose balance wallet-api refuses over the account budget.
+  const STATE_WALLETS = {
+    items: [
+      walletEntry('passkey', 'passkey', { spendableScriptTypes: ['wpkh'] }),
+      walletEntry(KEY_ID, 'private-key', { spendableScriptTypes: ['wpkh'], secret: SEALED }),
+      walletEntry(SEED_ID, 'seed', {
+        spendableScriptTypes: ['wpkh'],
+        readOnlyReason: 'ScriptTypeNotSpendable',
+        secret: SEALED,
+      }),
+      walletEntry('d4a7c3e9-1f2b-4a6d-9e8c-5b0f3a2d1c76', 'address', {
+        watchOnly: true,
+        readOnlyReason: 'WatchOnly',
+        syncState: 'error',
+      }),
+      walletEntry(LIMITED_ID, 'address', { watchOnly: true, readOnlyReason: 'WatchOnly' }),
+    ],
+  };
+
+  const BALANCES: Record<string, { total: number; complete: boolean } | 'limited'> = {
     '3f0c1c5e-2d1b-4e0a-9a51-6d5c4c3b2a10': { total: 50000000, complete: true },
     '5b8e2f40-7c1d-4b9e-8f0a-1e2d3c4b5a69': { total: 120000, complete: false },
+    [KEY_ID]: { total: 2500000, complete: true },
+    [SEED_ID]: { total: 74000000, complete: true },
+    [LIMITED_ID]: 'limited',
   };
 
   async function openWallets(
@@ -469,7 +499,8 @@ test.describe('Passkey wallet list', () => {
     list: (route: Route) => Promise<void> = (route) => fulfillJson(route, WALLETS),
     options: DeskRouteOptions = {},
   ) {
-    await openLoadedWallet(page, options);
+    // The wallets exist only for a session that names its account; its passkey holds the slot key of private keys.
+    await openLoadedWallet(page, { slotKey: true, ...options });
     await page.route('**/v1/wallet/wallets', (route) =>
       route.request().method() === 'GET' ? list(route) : route.fallback(),
     );
@@ -477,6 +508,13 @@ test.describe('Passkey wallet list', () => {
       const body = JSON.parse(route.request().postData() ?? '{}') as { importId?: string };
       const balance = body.importId ? BALANCES[body.importId] : undefined;
       if (!balance) return route.fallback();
+      if (balance === 'limited') {
+        return fulfillJson(
+          route,
+          { statusCode: 429, code: 'AccountRateLimited', message: 'Too many requests for this account' },
+          429,
+        );
+      }
       return fulfillJson(route, {
         blockchain: 'BitcoinRegtest',
         tipHeight: 120,
@@ -505,6 +543,38 @@ test.describe('Passkey wallet list', () => {
     const dialog = await openWallets(page, () => new Promise<void>(() => undefined));
     await expect(dialog.getByRole('status')).toHaveText('Loading…');
     await shot(page, 'passkey-wallets-list-loading.png');
+  });
+
+  test('shows wallets this passkey cannot read, a failed sync and a refused balance', async ({ page }) => {
+    const dialog = await openWallets(page, (route) => fulfillJson(route, STATE_WALLETS));
+    const rows = dialog.getByRole('list', { name: 'Wallets' }).getByRole('button');
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(1)).toContainText('Not readable with this passkey');
+    await expect(rows.nth(1)).toContainText('Private key · 0.025 BTC');
+    await expect(rows.nth(2)).toContainText('Recovery words · 0.74 BTC');
+    await expect(rows.nth(3)).toContainText('Addresses · Sync error');
+    await expect(rows.nth(4)).toContainText('Too many attempts. Please wait a moment and try again.');
+    await shot(page, 'passkey-wallets-list-states.png');
+
+    // Recovery words whose coins are partly of a script type that cannot be sent from here.
+    await rows.nth(2).click();
+    const detail = page.getByRole('dialog', { name: 'Wallet' });
+    await expect(
+      detail.getByText('Some coins of this wallet are shown but cannot be sent from here yet.', { exact: true }),
+    ).toBeVisible();
+    await shot(page, 'passkey-wallets-detail-partly-spendable.png');
+
+    // Removing a wallet with a key: its coins can no longer be reached without an own backup.
+    await detail.getByRole('button', { name: 'Remove wallet' }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Remove wallet' })
+        .getByText(
+          'Its coins stay on the blockchain. Without your own backup of the key or the recovery words you can no longer reach them.',
+          { exact: true },
+        ),
+    ).toBeVisible();
+    await shot(page, 'passkey-wallets-remove-key.png');
   });
 
   test('shows a list that wallet-api refuses', async ({ page }) => {
@@ -596,6 +666,24 @@ test.describe('Passkey wallet list', () => {
     await add.getByRole('button', { name: 'Scan QR code' }).click();
     await expect(page.getByText('Hold the QR code in front of the camera.')).toBeVisible();
     await shot(page, 'passkey-wallets-scan.png');
+  });
+
+  test('shows the camera stage while the camera starts', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: () => new Promise(() => undefined) },
+      });
+    });
+    const dialog = await openWallets(page);
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await add.getByRole('button', { name: /Watch a whole account/ }).click();
+    await add.getByRole('button', { name: 'Scan QR code' }).click();
+    await expect(page.getByRole('dialog', { name: 'Scan QR code' }).getByRole('status')).toHaveText(
+      'Starting the camera…',
+    );
+    await shot(page, 'passkey-wallets-scan-starting.png');
   });
 
   test('shows the camera stage when the camera is not allowed', async ({ page }) => {

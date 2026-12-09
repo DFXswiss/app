@@ -1123,6 +1123,12 @@
       "description": "The wallets of the account with kinds, watch-only marks and balances, one still syncing"
     },
     {
+      "id": "wallets-list-states",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-states",
+      "description": "Wallets this passkey cannot read, a wallet whose sync failed and a balance refused over the account budget (AccountRateLimited)"
+    },
+    {
       "id": "wallets-list-loading",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list-loading",
@@ -1145,6 +1151,18 @@
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove",
       "description": "The confirmation to remove a watch-only wallet"
+    },
+    {
+      "id": "wallets-detail-partly-spendable",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-partly-spendable",
+      "description": "A wallet whose coins are partly of a script type that cannot be sent from here (ScriptTypeNotSpendable)"
+    },
+    {
+      "id": "wallets-remove-key",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-remove-key",
+      "description": "The confirmation to remove a wallet with a key or recovery words, with the backup warning"
     },
     {
       "id": "wallets-remove-refused",
@@ -1175,6 +1193,12 @@
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-private-key",
       "description": "The private key form with its masked field and the encryption note"
+    },
+    {
+      "id": "qr-scan-starting",
+      "source": "src/components/home/wallet/passkey-qr-scan.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-scan-starting",
+      "description": "The camera stage of the import while the camera starts"
     },
     {
       "id": "qr-scan-live",

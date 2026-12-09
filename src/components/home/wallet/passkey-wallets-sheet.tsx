@@ -117,8 +117,6 @@ export function walletMessage(error: unknown): string {
     : PASSKEY_GENERIC_ERROR;
 }
 
-export const SYNC_RETRY_MS = 15000;
-
 // The addresses of the field: separated by line breaks, spaces, commas or semicolons, as lists are pasted.
 export function addressLines(text: string): string[] {
   return text.split(/[\s,;]+/).filter((line) => line !== '');
@@ -150,7 +148,6 @@ export default function PasskeyWalletsSheet({
   // Only the newest list and the balances of the newest round are shown; an older answer that arrives later is dropped.
   const listAttempt = useRef(0);
   const balanceRound = useRef(0);
-  const retry = useRef<ReturnType<typeof setTimeout>>();
   const content = useRef<HTMLDivElement>(null);
   const [client] = useState(() => createWalletClient());
   const [view, setView] = useState<View>({ name: 'list' });
@@ -162,29 +159,20 @@ export default function PasskeyWalletsSheet({
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
 
-  // The balances of `ids`, one request at a time: wallet-api counts every request of the account against one budget
-  // (`AccountRateLimited`), shared with the wallet home. It answers `complete: false` while it still syncs a wallet and
-  // asks the client to ask again; the wallets still syncing are asked again together after SYNC_RETRY_MS. A new round
-  // (a new list, or that repeat) replaces the running one, so a removed wallet is not asked again. Over the budget the
-  // round stops, the remaining wallets show the refusal and nothing is repeated.
+  // The balance of each wallet in `ids` as wallet-api answers it, asked once per list, one request after the other
+  // (wallet-api counts every request of the account against one budget shared with the wallet home). A wallet still
+  // syncing (`complete: false`) shows "Syncing"; it is not asked again until the list is loaded again. When wallet-api
+  // refuses over the budget (`AccountRateLimited`), the wallets not asked yet show that refusal and are not asked. A new
+  // list replaces the running round, so a removed wallet is not asked.
   async function loadBalances(ids: string[]): Promise<void> {
     const round = ++balanceRound.current;
-    clearTimeout(retry.current);
-    // The last known balance stays while it is asked again.
-    setBalances((current) => ({
-      ...current,
-      ...Object.fromEntries(
-        ids.map((id) => [id, current[id]?.state === 'ok' ? current[id] : ({ state: 'loading' } as Balance)]),
-      ),
-    }));
-    const syncing: string[] = [];
+    setBalances(Object.fromEntries(ids.map((id) => [id, { state: 'loading' } as Balance])));
     for (const [index, id] of ids.entries()) {
       let next: Balance;
       let limited = false;
       try {
         const account: WalletBalanceAnswer = await client.walletAccount(session, id);
         next = { state: 'ok', total: account.balance.total, complete: account.complete !== false };
-        if (!next.complete) syncing.push(id);
       } catch (caught) {
         next = { state: 'error', message: walletMessage(caught) };
         limited = (caught as { code?: unknown } | undefined)?.code === 'AccountRateLimited';
@@ -197,10 +185,10 @@ export default function PasskeyWalletsSheet({
       }
       setBalances((current) => ({ ...current, [id]: next }));
     }
-    if (syncing.length > 0) retry.current = setTimeout(() => void loadBalances(syncing), SYNC_RETRY_MS);
   }
 
-  // A list that arrives after the sheet closed starts no balance request.
+  // A list that arrives after the sheet closed starts no balance request. The passkey wallet's balance is on the wallet
+  // home, and a wallet whose sync failed shows that error: neither is asked.
   async function load(): Promise<void> {
     const attempt = ++listAttempt.current;
     setItems(undefined);
@@ -210,7 +198,11 @@ export default function PasskeyWalletsSheet({
       if (attempt !== listAttempt.current) return;
       setItems(list);
       if (!mounted.current) return;
-      void loadBalances(list.filter((item) => item.wallet.kind !== 'passkey').map((item) => item.wallet.id));
+      void loadBalances(
+        list
+          .filter((item) => item.wallet.kind !== 'passkey' && item.wallet.syncState !== 'error')
+          .map((item) => item.wallet.id),
+      );
     } catch (caught) {
       if (attempt === listAttempt.current) setError(walletMessage(caught));
     }
@@ -221,7 +213,6 @@ export default function PasskeyWalletsSheet({
     void load();
     return () => {
       mounted.current = false;
-      clearTimeout(retry.current);
     };
   }, []);
 
@@ -306,11 +297,15 @@ export default function PasskeyWalletsSheet({
     }
   }
 
+  // A wallet wallet-api no longer knows (removed on another device) is gone as well: the list is loaded again.
   async function remove(id: string): Promise<void> {
     setBusy(true);
     setError(undefined);
     try {
-      await wallets.remove(id);
+      await wallets.remove(id).catch((caught: unknown) => {
+        const code = (caught as { code?: unknown } | undefined)?.code;
+        if (code !== 'WalletNotFound' && code !== 'wallet-not-found') throw caught;
+      });
       dropWalletLabel(id);
       setLabels(walletLabels());
       show({ name: 'list' });

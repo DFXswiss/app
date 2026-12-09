@@ -15,9 +15,11 @@
  * sends is recorded, and no request may carry a private key, a private extended key or the name of a private-key
  * wallet in plaintext.
  *
+ * The QR scan runs with Chromium's own fake camera (fixtures/qr-camera.ts): the browser of this file starts with a
+ * camera that shows the QR code of an account key made here, and the page reads it from the real MediaStream. Paste
+ * reads the real clipboard of the browser.
+ *
  * Not covered here (see docs/test-architecture.md, reality declaration "wallet-api in the harness"):
- * - The QR scan: the virtual camera of the stack shows no code. The scanned text lands in the same field as a pasted
- *   one (src/__tests__/passkey-wallets-sheet.test.tsx covers the scan stage on the device).
  * - Spending from a private-key wallet: the app offers no payment from a further wallet yet.
  */
 
@@ -25,7 +27,8 @@ import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { expect, test } from './fixtures';
 import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
-import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { installPrfAuthenticator, openWallet, PASSKEY_PAGE_ORIGIN, registerWallet } from './fixtures/passkey-wallet';
+import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   setPriceMockMode,
@@ -35,6 +38,12 @@ import {
   walletAccountOfCredential,
   walletDb,
 } from './fixtures/wallet-api';
+
+// Another wallet's recovery words, made here; the camera of this file's browser shows the QR code of its account key.
+// Chromium reads the video when it starts, so the file is written before the browser of this file launches.
+const SCANNED_MNEMONIC = ethers.Wallet.createRandom().mnemonic.phrase;
+const SCANNED_VPUB = regtestAccountVpub(SCANNED_MNEMONIC);
+test.use({ launchOptions: { args: fakeCameraArgs(writeQrVideo('passkey-wallets-vpub', SCANNED_VPUB)) } });
 
 type AccountWallet = { id: string; kind: string; blockchain: string; descriptor: string | null };
 
@@ -219,6 +228,52 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
     await reopenUntilRowShows(page, 'Cold storage', '0.0004 BTC');
+  });
+
+  test('an account key read with the camera and an address pasted from the clipboard are added', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { walletAccountId } = await newWallet(page, 'E2E wallets scan');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
+    await openWallets(page);
+    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
+
+    // Scan QR code opens the camera; the first code it reads lands in the field and the form comes back.
+    await page.getByRole('button', { name: 'Add wallet' }).click();
+    await page.getByRole('button', { name: /^Extended public key/ }).click();
+    await sheet.getByLabel('Name').fill('Scanned account');
+    await sheet.getByRole('button', { name: 'Scan QR code' }).click();
+    await expect(sheet.getByLabel('Extended public key')).toHaveValue(SCANNED_VPUB, { timeout: 30_000 });
+    await expect(sheet.getByLabel('Name')).toHaveValue('Scanned account');
+    await submitAdd(page);
+    await expect(walletRow(page, 'Scanned account')).toContainText('Watch-only');
+
+    // wallet-api stored the scanned key: its first receive address is the one BIP-84 computes here from the words.
+    const [scanned] = await waitFor(
+      'the scanned xpub wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 1,
+    );
+    expect(scanned.kind).toBe('xpub');
+    expect(await walletAddresses(scanned.id)).toContain(regtestReceiveAddress(SCANNED_MNEMONIC, 0));
+
+    // Paste takes the text of the clipboard, trimmed.
+    const pasted = await receiverAddress();
+    await page.evaluate((text) => navigator.clipboard.writeText(text), `  ${pasted}\n`);
+    await page.getByRole('button', { name: 'Add wallet' }).click();
+    await page.getByRole('button', { name: /^Addresses/ }).click();
+    await sheet.getByLabel('Name').fill('Pasted address');
+    await sheet.getByRole('button', { name: 'Paste' }).click();
+    await expect(sheet.getByLabel('Addresses, one per line')).toHaveValue(pasted);
+    await submitAdd(page);
+    await expect(walletRow(page, 'Pasted address')).toContainText('Watch-only');
+
+    const stored = await waitFor(
+      'the pasted address wallet',
+      () => accountWallets(walletAccountId),
+      (r) => r.length === 2,
+    );
+    expect(stored[1].kind).toBe('address');
+    expect(await walletAddresses(stored[1].id)).toEqual([pasted]);
   });
 
   test('a private key is encrypted on the device: wallet-api and every request see only its ciphertext', async ({

@@ -231,8 +231,9 @@ describe('PasskeyWalletsSheet', () => {
     expect(rows[3]).toHaveTextContent('0.000025 BTC · Syncing');
     expect(rows[4]).toHaveTextContent('Addresses');
     expect(rows[4]).toHaveTextContent('Sync error');
-    expect(mockWalletAccount).toHaveBeenCalledTimes(4);
-    expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'key-1', 'xpub-1', 'addr-1']);
+    // The wallet whose sync failed shows that error; its balance is not asked.
+    expect(mockWalletAccount).toHaveBeenCalledTimes(3);
+    expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'key-1', 'xpub-1']);
     expect(mockWalletAccount).toHaveBeenCalledWith(session, 'seed-1');
     expect(mockWalletAccount).not.toHaveBeenCalledWith(session, 'passkey');
   });
@@ -261,7 +262,7 @@ describe('PasskeyWalletsSheet', () => {
     expect(mockWalletAccount).toHaveBeenCalledTimes(2);
   });
 
-  it('asks a removed wallet no more while the others still sync', async () => {
+  it('asks a syncing wallet once per list and a removed wallet no more', async () => {
     jest.useFakeTimers();
     try {
       const wallets = management();
@@ -272,19 +273,38 @@ describe('PasskeyWalletsSheet', () => {
       await act(async () => undefined);
       await act(async () => undefined);
       expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'xpub-1']);
+      // A wallet still syncing is not asked again by itself.
+      await act(async () => {
+        jest.advanceTimersByTime(60000);
+      });
+      expect(mockWalletAccount).toHaveBeenCalledTimes(2);
       fireEvent.click(screen.getByRole('button', { name: /Extended public key/ }));
       click('Remove wallet');
       click('Remove');
       await act(async () => undefined);
       await act(async () => undefined);
       expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'xpub-1', 'seed-1']);
-      await act(async () => {
-        jest.advanceTimersByTime(15000);
-      });
-      expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'xpub-1', 'seed-1', 'seed-1']);
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('drops the balances of an older round when the list is loaded again', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValueOnce([seed, xpub]).mockResolvedValueOnce([seed]);
+    const first = deferred<unknown>();
+    mockWalletAccount.mockReturnValueOnce(first.promise).mockResolvedValue({ balance: { total: 5 }, complete: true });
+    wallets.remove.mockResolvedValue(undefined);
+    renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Extended public key/ }));
+    click('Remove wallet');
+    click('Remove');
+    const list = await screen.findByRole('list', { name: 'Wallets' });
+    await waitFor(() => expect(within(list).getByRole('button')).toHaveTextContent('0.00000005 BTC'));
+    // The first round's answer arrives late and is dropped; its next wallet is not asked.
+    await act(async () => first.resolve({ balance: { total: 100000000 }, complete: true }));
+    expect(within(list).getByRole('button')).toHaveTextContent('0.00000005 BTC');
+    expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'seed-1']);
   });
 
   it('shows a balance that is still loading', async () => {
@@ -404,6 +424,27 @@ describe('PasskeyWalletsSheet', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled();
     expect(wallets.list).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['WalletNotFound', 'wallet-not-found'])(
+    'treats a wallet wallet-api no longer knows (%s) as removed and loads the list again',
+    async (code) => {
+      window.localStorage.setItem(WALLET_LABELS_KEY, JSON.stringify({ 'xpub-1': 'Cold storage' }));
+      const wallets = management();
+      wallets.list.mockResolvedValueOnce([passkey, xpub]).mockResolvedValueOnce([passkey]);
+      mockWalletAccount.mockResolvedValue({ balance: { total: 0 } });
+      const removal = deferred<void>();
+      wallets.remove.mockReturnValue(removal.promise);
+      renderSheet(wallets);
+      fireEvent.click(await screen.findByRole('button', { name: /Cold storage/ }));
+      click('Remove wallet');
+      click('Remove');
+      await act(async () => removal.reject({ code }));
+      expect(await screen.findByRole('heading', { name: 'Wallets' })).toBeInTheDocument();
+      await waitFor(() => expect(wallets.list).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBe('{}');
+    },
+  );
 
   it('does not reload after a removal that finishes once the sheet closed', async () => {
     const wallets = management();
@@ -617,39 +658,26 @@ describe('PasskeyWalletsSheet', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('keeps the newest balance of a wallet and asks again while wallet-api still syncs', async () => {
-    jest.useFakeTimers();
-    try {
-      const wallets = management();
-      wallets.list.mockResolvedValue([seed]);
-      const older = deferred<unknown>();
-      mockWalletAccount
-        .mockReturnValueOnce(older.promise)
-        .mockResolvedValueOnce({ balance: { total: 100000000 }, complete: false })
-        .mockResolvedValueOnce({ balance: { total: 200000000 }, complete: true });
-      wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
-      renderSheet(wallets);
-      await act(async () => undefined);
-      // A reload asks for the same balance again before the first answer came.
-      click('Add wallet');
-      click(/Watch up to 50 Bitcoin addresses/);
-      fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
-      click('Add wallet');
-      await act(async () => undefined);
-      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('1 BTC · Syncing');
-      await act(async () => older.resolve({ balance: { total: 5 }, complete: true }));
-      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('1 BTC · Syncing');
-
-      // The last known balance stays while it asks again.
-      await act(async () => {
-        jest.advanceTimersByTime(15000);
-      });
-      expect(mockWalletAccount).toHaveBeenCalledTimes(3);
-      expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('2 BTC');
-      expect(screen.getByRole('list', { name: 'Wallets' })).not.toHaveTextContent('Syncing');
-    } finally {
-      jest.useRealTimers();
-    }
+  it('keeps the newest balance of a wallet when an older answer arrives later', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([seed]);
+    const older = deferred<unknown>();
+    mockWalletAccount
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce({ balance: { total: 100000000 }, complete: false });
+    wallets.addAddresses.mockResolvedValue({ id: 'addr-1' });
+    renderSheet(wallets);
+    await act(async () => undefined);
+    // A reload asks for the same balance again before the first answer came.
+    click('Add wallet');
+    click(/Watch up to 50 Bitcoin addresses/);
+    fireEvent.change(screen.getByLabelText('Addresses, one per line'), { target: { value: 'bcrt1qone' } });
+    click('Add wallet');
+    await act(async () => undefined);
+    expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('1 BTC · Syncing');
+    await act(async () => older.resolve({ balance: { total: 5 }, complete: true }));
+    expect(screen.getByRole('list', { name: 'Wallets' })).toHaveTextContent('1 BTC · Syncing');
+    expect(mockWalletAccount).toHaveBeenCalledTimes(2);
   });
 
   it('asks no more balances once the sheet closed', async () => {
