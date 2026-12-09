@@ -216,8 +216,11 @@ export function useWalletConnect(): WalletConnectInterface {
         // @wagmi/core 2.x estimated the gas of a send with data on the connector's client before it asked the wallet,
         // and 3.x no longer does: estimate it the same way, so the wallet gets the gas and a send that cannot succeed
         // fails here before the wallet opens
+        // no chain assertion, as in 2.x: when the wallet is on another chain, getProvider({ chainId }) switches it
+        // instead of failing before any request (3.x's own sendTransaction does not assert here either)
         const client = await getConnectorClient(config, {
           account: from as Address,
+          assertChainId: false,
           chainId: chainId as any,
           connector,
         });

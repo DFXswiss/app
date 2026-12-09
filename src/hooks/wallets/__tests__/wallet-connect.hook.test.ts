@@ -452,7 +452,7 @@ describe('createTransaction', () => {
     mockSendTransaction.mockImplementation((_config, { connector: _connector, chainId, ...rest }) =>
       viemSendTransaction(client, { ...rest, chain: { id: chainId } } as any),
     );
-    return requests;
+    return { requests, client };
   }
 
   const answers = (method: string) => {
@@ -463,7 +463,7 @@ describe('createTransaction', () => {
   };
 
   it('sends a coin transaction with the gas the estimate returned, as @wagmi/core 2 did', async () => {
-    const requests = walletRequests(answers);
+    const { requests } = walletRequests(answers);
     const { result } = await setup();
 
     await expect(result.current.createTransaction(amount, coin, ADDRESS, TO)).resolves.toBe('0xhash');
@@ -471,7 +471,7 @@ describe('createTransaction', () => {
     const value = numberToHex(parseEther('1.5'));
     expect(mockGetConnectorClient).toHaveBeenCalledWith(
       { id: 'config' },
-      { account: ADDRESS, chainId: 137, connector },
+      { account: ADDRESS, assertChainId: false, chainId: 137, connector },
     );
     expect(requests.map((r) => r.method)).toEqual(['eth_estimateGas', 'eth_chainId', 'eth_sendTransaction']);
     expect((requests[0].params as unknown[])[0]).toEqual(
@@ -486,8 +486,47 @@ describe('createTransaction', () => {
     );
   });
 
+  it('switches a wallet that is on another chain and sends with the estimated gas, as @wagmi/core 2 did', async () => {
+    let walletChainId = 1;
+    const { requests, client } = walletRequests((method) => {
+      if (method === 'wallet_switchEthereumChain') {
+        walletChainId = 137;
+        return null;
+      }
+      if (method === 'eth_chainId') return numberToHex(walletChainId);
+      return answers(method);
+    });
+    // @wagmi/core 3.6.10 getConnectorClient: with assertChainId (its default) a connection on another chain fails before
+    // any request (lines 117-121); without, it gets the connector's provider for the chain (line 146), and the
+    // WalletConnect connector's getProvider({ chainId }) switches the wallet to it first
+    mockGetConnectorClient.mockImplementation(
+      async (_config: unknown, { assertChainId = true, chainId }: { assertChainId?: boolean; chainId: number }) => {
+        if (walletChainId !== chainId) {
+          if (assertChainId) throw new Error('The current chain of the connector does not match the connection.');
+          await (client as any).request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: numberToHex(chainId) }],
+          });
+        }
+        return client;
+      },
+    );
+    const { result } = await setup();
+
+    await expect(result.current.createTransaction(amount, coin, ADDRESS, TO)).resolves.toBe('0xhash');
+
+    expect(requests.map((r) => r.method)).toEqual([
+      'wallet_switchEthereumChain',
+      'eth_estimateGas',
+      'eth_chainId',
+      'eth_sendTransaction',
+    ]);
+    expect(requests[0].params).toEqual([{ chainId: '0x89' }]);
+    expect((requests[3].params as unknown[])[0]).toEqual(expect.objectContaining({ gas: GAS }));
+  });
+
   it('fails a coin send that cannot succeed before the wallet is asked', async () => {
-    const requests = walletRequests((method) => {
+    const { requests } = walletRequests((method) => {
       if (method === 'eth_estimateGas')
         throw Object.assign(new Error('insufficient funds for gas * price + value'), { code: -32000 });
       return answers(method);
