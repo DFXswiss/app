@@ -226,6 +226,7 @@ const addedHomeKeys = [
   'At least {{min}} characters.',
   'The password needs at least {{min}} characters.',
   'The passwords do not match.',
+  'Please enter the password.',
   'This password is not correct.',
   'Too many attempts. Please wait a while and try again.',
   'Set password',
@@ -239,7 +240,7 @@ const addedHomeKeys = [
   'Unlocked on this device until {{date}}.',
   'Ask for the password on this device',
   'This device now asks for the password at the next sign-in.',
-  'Another device has just set the password of this wallet. Enter that password to open it.',
+  'The password of this wallet is already set. Enter it to open the wallet.',
   'Next, enter the password of this wallet. The words then appear on this screen.',
 ];
 
