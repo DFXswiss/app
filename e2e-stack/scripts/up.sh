@@ -3,101 +3,74 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-if [[ -z "${E2E_API_IMAGE:-}" ]]; then
-  # Default: backend repo checked out as sibling directory "api" next to "app".
-  # Relative paths resolve from the app repository root so caller cwd does not matter.
-  api_repo_raw="${E2E_API_REPO:-../api}"
-  if [[ "$api_repo_raw" = /* ]]; then
-    api_repo="$api_repo_raw"
+# The three backends of the stack: the DFX API, wallet-api (the passkey wallet's backend, with electrs, the chain
+# index of its sync service) and front-api (the public entry in front of both). For each, a prebuilt image wins
+# (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
+# checkout: E2E_API_REPO, E2E_WALLET_API_REPO and E2E_FRONT_API_REPO, by default the sibling directories `api`,
+# `wallet-api` and `front-api` next to this repository. There is no pinned revision: the caller decides which
+# commit each checkout holds (CI builds the images of the resolved commits and passes them as E2E_*_IMAGE).
+resolve_repo() {
+  local raw=$1 marker=$2 what=$3 variable=$4 dir
+  if [[ "$raw" = /* ]]; then
+    dir="$raw"
   else
-    if api_repo="$(cd "$STACK_DIR/.." && cd "$api_repo_raw" 2>/dev/null && pwd)"; then
-      :
-    else
-      api_repo="$(cd "$STACK_DIR/.." && pwd)/${api_repo_raw}"
-    fi
+    dir="$(cd "$STACK_DIR/.." && pwd)/${raw}"
   fi
-
-  if [[ ! -d "$api_repo" ]]; then
-    log_error "API image not set and API repository not found."
-    log_error "Either check out the backend repo as a sibling directory named 'api' next to 'app',"
-    log_error "or set E2E_API_IMAGE to a pre-built image tag (e.g. export E2E_API_IMAGE=dfx-api:e2e)."
-    log_error "Looked for: ${api_repo} (override with E2E_API_REPO)."
+  if [[ ! -f "$dir/$marker" ]]; then
+    log_error "${what}: neither an image nor a checkout was given."
+    log_error "Set ${variable} to a checkout of ${what}, or the matching E2E_*_IMAGE to a prebuilt image."
+    log_error "Looked for: ${dir}/${marker}"
     exit 1
   fi
-
-  log_info "Building API image dfx-api:e2e from ${api_repo} ..."
-  docker build -t dfx-api:e2e --build-arg GIT_COMMIT=e2e-stack "$api_repo"
-  # Export so the probe below (and compose.yml's ${E2E_API_IMAGE}) always see a concrete tag,
-  # matching the image we just built — same default as when the caller sets E2E_API_IMAGE.
-  export E2E_API_IMAGE=dfx-api:e2e
-fi
-
-# wallet-api (the passkey wallet's backend) and electrs (the chain index of its sync service). Like the API:
-# a prebuilt image wins (E2E_WALLET_API_IMAGE, E2E_ELECTRS_IMAGE); otherwise both are built from a checkout of
-# DFXswiss/wallet-api, E2E_WALLET_API_REPO when set, else the commit pinned in wallet-api.ref, fetched into
-# .cache/ (DFXswiss/wallet-api is public, so no credential is needed).
-wallet_api_repo=""
-resolve_wallet_api_repo() {
-  if [[ -n "$wallet_api_repo" ]]; then
-    return 0
-  fi
-  if [[ -n "${E2E_WALLET_API_REPO:-}" ]]; then
-    if [[ "$E2E_WALLET_API_REPO" = /* ]]; then
-      wallet_api_repo="$E2E_WALLET_API_REPO"
-    else
-      wallet_api_repo="$(cd "$STACK_DIR/.." && pwd)/${E2E_WALLET_API_REPO}"
-    fi
-    if [[ ! -f "$wallet_api_repo/Dockerfile" ]]; then
-      log_error "E2E_WALLET_API_REPO does not point at a DFXswiss/wallet-api checkout: ${wallet_api_repo}"
-      exit 1
-    fi
-    return 0
-  fi
-  local pinned
-  pinned="$(tr -d '[:space:]' < "$STACK_DIR/wallet-api.ref")"
-  if ! [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]; then
-    log_error "e2e-stack/wallet-api.ref must hold one full commit SHA of DFXswiss/wallet-api."
-    exit 1
-  fi
-  wallet_api_repo="$STACK_DIR/.cache/wallet-api-${pinned}"
-  if [[ "$(git -C "$wallet_api_repo" rev-parse HEAD 2>/dev/null || true)" != "$pinned" ]]; then
-    log_info "Fetching DFXswiss/wallet-api at ${pinned} ..."
-    rm -rf "$wallet_api_repo"
-    mkdir -p "$wallet_api_repo"
-    git -C "$wallet_api_repo" init -q
-    git -C "$wallet_api_repo" fetch -q --depth 1 https://github.com/DFXswiss/wallet-api.git "$pinned"
-    git -C "$wallet_api_repo" checkout -q --detach FETCH_HEAD
-  fi
+  (cd "$dir" && pwd)
 }
 
-# The tags carry the Compose project, so two stacks on one Docker host (for example parallel runs of another
-# repository's workflow with their own E2E_PROJECT) never retag each other's wallet-api.
+# The tags carry the Compose project, so two stacks on one Docker host (parallel shards or runs with their own
+# E2E_PROJECT) never retag each other's images.
+if [[ -z "${E2E_API_IMAGE:-}" ]]; then
+  api_repo="$(resolve_repo "${E2E_API_REPO:-../api}" Dockerfile 'the DFX API' E2E_API_REPO)"
+  log_info "Building API image dfx-api:${E2E_PROJECT} from ${api_repo} ..."
+  docker build -t "dfx-api:${E2E_PROJECT}" --build-arg GIT_COMMIT=e2e-stack "$api_repo"
+  # Export so the probe below (and compose.yml's ${E2E_API_IMAGE}) always see a concrete tag.
+  export E2E_API_IMAGE="dfx-api:${E2E_PROJECT}"
+fi
+
+if [[ -z "${E2E_WALLET_API_IMAGE:-}" || -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
+  wallet_api_repo="$(resolve_repo "${E2E_WALLET_API_REPO:-../wallet-api}" Dockerfile 'wallet-api' E2E_WALLET_API_REPO)"
+fi
 if [[ -z "${E2E_WALLET_API_IMAGE:-}" ]]; then
-  resolve_wallet_api_repo
   log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} from ${wallet_api_repo} ..."
   docker build -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
   export E2E_WALLET_API_IMAGE="dfx-wallet-api:${E2E_PROJECT}"
 fi
 if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
-  resolve_wallet_api_repo
   # A Rust build of several minutes the first time; Docker's layer cache keeps it afterwards. CI builds it with
-  # the GitHub Actions cache and passes E2E_ELECTRS_IMAGE (.github/workflows/e2e-stack.yml).
+  # the GitHub Actions cache and passes E2E_ELECTRS_IMAGE (.github/workflows/full-stack-e2e.yml).
   log_info "Building electrs image dfx-wallet-api-electrs:${E2E_PROJECT} from ${wallet_api_repo}/docker/electrs ..."
   docker build -t "dfx-wallet-api-electrs:${E2E_PROJECT}" "$wallet_api_repo/docker/electrs"
   export E2E_ELECTRS_IMAGE="dfx-wallet-api-electrs:${E2E_PROJECT}"
 fi
 
-# Same pattern for the two images built from this repository: remember whether the caller
-# provided a prebuilt image BEFORE defaulting — after the exports below the variables are
-# always set and that distinction is gone. CI sets them to tags it already pulled (see
-# .github/workflows/e2e-images.yml); locally they stay unset and the harness builds as usual.
+if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
+  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" server.js 'front-api' E2E_FRONT_API_REPO)"
+  log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
+  docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
+  export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
+fi
+
+# Same pattern for the three images built from this repository (frontend, widget, tests): remember whether the
+# caller provided a prebuilt image BEFORE defaulting — after the exports below the variables are always set and
+# that distinction is gone. CI sets them to the tags it built once per run (see
+# .github/workflows/full-stack-e2e.yml); locally they stay unset and the harness builds as usual.
 frontend_prebuilt=${E2E_FRONTEND_IMAGE:+1}
 widget_prebuilt=${E2E_WIDGET_IMAGE:+1}
+tests_prebuilt=${E2E_TESTS_IMAGE:+1}
 # Export concrete defaults so the ${E2E_FRONTEND_IMAGE}/${E2E_WIDGET_IMAGE} references in
 # compose.yml / compose.tests.yml resolve to the same tag in every compose invocation:
 # `compose build` tags the local build with exactly this name, and `compose up` runs it.
 export E2E_FRONTEND_IMAGE="${E2E_FRONTEND_IMAGE:-dfx-services-frontend:e2e}"
 export E2E_WIDGET_IMAGE="${E2E_WIDGET_IMAGE:-dfx-services-widget:e2e}"
+export E2E_TESTS_IMAGE="${E2E_TESTS_IMAGE:-dfx-e2e-stack-tests:e2e}"
 
 # The API has to be able to survive an unreachable third party on its own. It could not always:
 # a Spark SDK failure reached the process error handler, whose own logging call threw on the value
@@ -146,8 +119,10 @@ printf 'E2E_API_IMAGE=%s\n' "$E2E_API_IMAGE" >> "$generated_env"
 # them to the tags decided here, prebuilt or locally built.
 printf 'E2E_FRONTEND_IMAGE=%s\n' "$E2E_FRONTEND_IMAGE" >> "$generated_env"
 printf 'E2E_WIDGET_IMAGE=%s\n' "$E2E_WIDGET_IMAGE" >> "$generated_env"
+printf 'E2E_TESTS_IMAGE=%s\n' "$E2E_TESTS_IMAGE" >> "$generated_env"
 printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
+printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
@@ -174,7 +149,7 @@ fi
 # (src/index-widget.tsx or anything it imports) would leave the previous widget image running,
 # and widget.spec.ts would keep testing stale code while staying green — the exact failure mode
 # this harness exists to catch. A prebuilt image passed in via E2E_WIDGET_IMAGE does not have
-# that problem: CI pulls it SHA-tagged for exactly the revision it checked out.
+# that problem: CI builds it from exactly the resolved revision of this run.
 if [[ -z "$widget_prebuilt" ]]; then
   log_info "Building frontend-widget image..."
   compose build frontend-widget
@@ -187,14 +162,26 @@ fi
 # started by up.sh and exercised from a separate shell — including a CI rerun that reuses the
 # same Compose project — would otherwise keep running a stale tests image while the checkout
 # already has newer specs. Always rebuild, even when frontend/widget images are prebuilt;
-# normal Docker layer cache still applies.
-build_tests_image
+# normal Docker layer cache still applies. A prebuilt tests image (E2E_TESTS_IMAGE, built by CI from this very
+# checkout) is the one exception.
+if [[ -z "$tests_prebuilt" ]]; then
+  build_tests_image
+else
+  log_info "Using prebuilt tests image ${E2E_TESTS_IMAGE} - skipping the local build."
+fi
 
-# The small images of this directory (gateway, price mock, wallet-api's database, debug proxy): Compose builds a
-# missing image but never rebuilds an existing one, so a changed gateway or mock would otherwise keep running
-# the old one. Layer cache makes this a few seconds when nothing changed.
-log_info "Building gateway, price-mock, wallet-db and proxy images..."
-compose build gateway price-mock wallet-db proxy
+# The small images of this directory (wallet-link, price mock, wallet-api's database, debug proxy): Compose builds
+# a missing image but never rebuilds an existing one, so a changed link or mock would otherwise keep running the
+# old one. Layer cache makes this a few seconds when nothing changed.
+log_info "Building wallet-link, price-mock, wallet-db and proxy images..."
+compose build wallet-link price-mock wallet-db proxy
+
+# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts): the app built for STG and DEV,
+# their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
+# from this checkout: there is no prebuilt image of them, and a stale one would test old code. They share the
+# dependency layer of `frontend`.
+log_info "Building the STG and DEV app images, their databases, and tls-edge..."
+compose build frontend-stg frontend-dev wallet-db-stg wallet-db-dev tls-edge
 
 # The regtest chain first: electrs leaves its start-up wait only once bitcoind is past the initial block
 # download, which on a fresh regtest chain means once a block exists.
@@ -238,10 +225,29 @@ if ! wait_for_healthy wallet-api 340; then
   exit 1
 fi
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync service, gateway, proxy)..."
-if ! compose up -d db api frontend wallet-sync gateway proxy; then
+# wallet-api in STG and DEV, each with its own database, started on their own for the same reason as wallet-api.
+log_info "Starting wallet-api in STG and DEV (wallet-db-stg, wallet-db-dev, wallet-api-stg, wallet-api-dev)..."
+compose up -d --no-deps wallet-db-stg wallet-db-dev
+for service in wallet-db-stg wallet-db-dev; do
+  if ! wait_for_healthy "$service" 240; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+compose up -d --no-deps wallet-api-stg wallet-api-dev
+for service in wallet-api-stg wallet-api-dev; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "${service/wallet-api/wallet-db}" "$service" || true
+    exit 1
+  fi
+done
+
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link)..."
+if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link; then
   log_error "The stack did not start. Recent logs:"
-  compose logs --tail=200 api wallet-api wallet-sync electrs price-mock gateway || true
+  compose logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link || true
   exit 1
 fi
 
@@ -296,11 +302,60 @@ if ! wait_for_healthy wallet-sync 640; then
   exit 1
 fi
 
-if ! wait_for_healthy gateway 120; then
-  log_error "Gateway failed to become healthy. Recent gateway logs:"
-  compose logs --tail=200 gateway || true
+if ! wait_for_healthy wallet-link 120; then
+  log_error "wallet-link failed to become healthy. Recent logs:"
+  compose logs --tail=200 wallet-link || true
   exit 1
 fi
+
+# front-api only now: its first background refresh reads the API (swagger and the public cache), so the API has
+# to be up with its seeded data. The debug proxy sits in front of it.
+log_info "Starting front-api and the debug proxy..."
+if ! compose up -d --no-recreate front-api proxy; then
+  log_error "front-api did not start. Recent logs:"
+  compose logs --tail=200 front-api || true
+  exit 1
+fi
+# front-api healthcheck budget (compose.yml): start_period 5s + retries 40 * (interval 3s + timeout 3s) = 245s.
+# Healthy means its public cache is filled from the API.
+if ! wait_for_healthy front-api 260; then
+  log_error "front-api failed to become healthy. Recent logs:"
+  compose logs --tail=200 front-api api || true
+  exit 1
+fi
+
+# The sync services of wallet-api in STG and DEV: same budget, same chain.
+for service in wallet-sync-stg wallet-sync-dev; do
+  if ! wait_for_healthy "$service" 640; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" electrs || true
+    exit 1
+  fi
+done
+
+# The hosted names: the STG and DEV builds and their front-api behind tls-edge. front-api-stg and front-api-dev
+# have front-api's budget (245s); the builds and tls-edge the frontend's (85s, rounded up); tls-edge makes this
+# run's certificate authority at its first start.
+log_info "Starting the hosted names (frontend-stg, frontend-dev, front-api-stg, front-api-dev, tls-edge)..."
+if ! compose up -d --no-deps frontend-stg frontend-dev front-api-stg front-api-dev tls-edge; then
+  log_error "The hosted names did not start. Recent logs:"
+  compose logs --tail=200 frontend-stg frontend-dev front-api-stg front-api-dev tls-edge || true
+  exit 1
+fi
+for service in front-api-stg front-api-dev; do
+  if ! wait_for_healthy "$service" 260; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
+for service in frontend-stg frontend-dev tls-edge; do
+  if ! wait_for_healthy "$service" 120; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    compose logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.
@@ -322,5 +377,5 @@ api_port="${E2E_PORT_API:-3000}"
 frontend_port="${E2E_PORT_FRONTEND:-3001}"
 
 log_info "E2E stack is up and healthy."
-log_info "  API:      http://localhost:${api_port} (/v1/wallet/* goes to wallet-api)"
+log_info "  API:      http://localhost:${api_port} (front-api: /v1/wallet/* to wallet-api, the rest to the API)"
 log_info "  Frontend: http://localhost:${frontend_port}"

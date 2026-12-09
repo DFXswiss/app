@@ -29,9 +29,8 @@
 # then adds what is new or differs from the committed file, removes the linux files no test takes any
 # more, and removes the `*-chromium-darwin.png` baselines of every rendered spec (macOS baselines from
 # before the gate).
-# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). GitHub holds
-# the workflow runs of these commits for a maintainer's approval, so the next push of the branch (or
-# `gh workflow run visual.yml --ref <branch>`) runs the gate on the new head.
+# It moves the branch only from the exact commit the shards rendered (expectedHeadOid). The visual
+# regression runs on demand: `gh workflow run visual.yml --ref <branch>` compares the new head.
 #
 # The label is removed at the start (job `unlabel`), so adding it again starts the next update whatever
 # this run's outcome. Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (7), and
