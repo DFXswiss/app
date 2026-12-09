@@ -1366,7 +1366,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the `loc` app on localhost); the cases check that the cache is built with that RP ID and with its own key prefix for
   a STG build on localhost. They do not prove which RP ID the real `rpIdFor` picks for a host, nor that the real
   ceremonies use the same one; the full-stack cases in `e2e-stack/specs/passkey-wallet-hosted.spec.ts` check the RP
-  ID the device stored.
+  ID the device stored and the key under which the real SDK keeps the cache.
 - **The passkey cache cleanup unit test uses hand-written cache entries and storage stubs.**
   `src/__tests__/passkey-cache-legacy.test.ts` runs against jsdom's `localStorage`, injects a fixed clock, and uses
   hand-written `Storage` objects that throw on read, write or delete. The old-app entry keeps the keys and nesting seen

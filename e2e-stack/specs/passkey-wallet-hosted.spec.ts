@@ -82,6 +82,19 @@ async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string,
   expect(login.status).toBe(200);
   expect(await openReceiveAddress(page)).toBe(address);
   expect(await device.passkeys()).toHaveLength(1);
+
+  // The wallet's credential cache sits under the relying party of the ceremonies; a STG or DEV build on localhost
+  // gets a key of its own, apart from the loc app on the same address (wallet-client.ts).
+  const cacheKey =
+    rpId === 'localhost' ? `dfx.wallet.credentials.v1.${env}.localhost` : `dfx.wallet.credentials.v1.${rpId}`;
+  const cache = await page.evaluate(() =>
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith('dfx.wallet.credentials.v1'))
+      .map((key) => ({ key, entries: JSON.parse(window.localStorage.getItem(key) ?? '[]') as { rpId?: string }[] })),
+  );
+  expect(cache.map(({ key }) => key)).toEqual([cacheKey]);
+  expect(cache[0].entries.length).toBeGreaterThan(0);
+  expect(cache[0].entries.every((entry) => entry.rpId === rpId)).toBe(true);
 }
 
 test.describe('Passkey wallet on the hosted relying parties', () => {
