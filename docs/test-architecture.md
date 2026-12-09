@@ -69,9 +69,11 @@ skipped and 1 failed, in 9.6 minutes on a single worker. The failure was the rou
 the merge target had gained a route the registry did not claim yet. Re-measure after any change to the
 suite; the number of tests is not pinned anywhere.
 
-Re-measured on the head `e644ed7f` of #1797 (which adds the four hosted relying-party cases), full run on a build
-host on a single worker: 462 tests, of which 353 passed, 12 failed, 3 were skipped and 94 did not run, in 21.4
-minutes. The same 12 cases fail on `develop` `abdd64a1` with the same API; they are not caused by #1797.
+Re-measured on `develop` `4151309f` (after #1797 and #1816; wallet-api and front-api at the head of their `develop`),
+full run with `e2e-stack/scripts/run.sh` on a build host on a single worker: 476 tests, of which 443 passed, 11
+failed, 13 were skipped and 9 did not run, in 23.8 minutes. The six hosted relying-party cases, all added by #1797 and
+unchanged by #1816, pass. The failed cases are nine in `specs/realunit.spec.ts`, `specs/support-debug.spec.ts:82` for
+the Debug role, and `specs/passkey-wallet.spec.ts:106`, which waits for the total balance in euros after a payment.
 
 The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
 wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
