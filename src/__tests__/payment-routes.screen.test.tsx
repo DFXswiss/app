@@ -165,9 +165,16 @@ jest.mock('@dfx.swiss/react-components', () => {
     IconSize: { SM: 'sm' },
     IconVariant: { EDIT: 'edit', SWAP: 'swap' },
     SpinnerSize: { LG: 'lg' },
-    StyledButton: ({ label, onClick, hidden, disabled, isLoading }: any) =>
+    // data-type is the type the screen passes on to the native button (the real StyledButton renders it as type)
+    StyledButton: ({ label, onClick, hidden, disabled, isLoading, type }: any) =>
       hidden ? null : (
-        <button type="button" onClick={onClick} disabled={disabled || isLoading} data-loading={String(!!isLoading)}>
+        <button
+          type="button"
+          data-type={type ?? 'button'}
+          onClick={onClick}
+          disabled={disabled || isLoading}
+          data-loading={String(!!isLoading)}
+        >
           {label}
         </button>
       ),
@@ -1408,6 +1415,8 @@ describe('PaymentRoutesScreen create payment link', () => {
     click(screen.getByText('Skip'));
     click(screen.getByText('Skip'));
     await press('Next');
+    // a plain button: as a submit button inside the form it would submit the form natively and reload the page
+    expect(screen.getByText('Cancel')).toHaveAttribute('data-type', 'button');
     click(screen.getByText('Cancel'));
 
     expect(lastLayout().title).toBe('Payment routes');

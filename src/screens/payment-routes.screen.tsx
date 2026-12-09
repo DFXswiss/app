@@ -253,8 +253,8 @@ export default function PaymentRoutesScreen(): JSX.Element {
   }
 
   async function fetchPosUrl(linkId: string) {
-    // Already fetched or loading. The loading state is kept per link: with one shared value, every render started the
-    // links that were not the last one to load again, without end.
+    // Already fetched or loading. The loading state is kept per link, so a render while other links load starts no
+    // second request for them.
     if (posUrls[linkId] || loadingPos.includes(linkId)) return;
 
     setLoadingPos((prev) => [...prev, linkId]);
@@ -1457,7 +1457,6 @@ function PaymentLinkForm({
           {step === PaymentLinkFormStep.DONE || paymentLinkId || !setStep ? (
             <div className="flex flex-col w-full gap-4">
               <StyledButton
-                type="submit"
                 label={translate('general/actions', 'Cancel')}
                 onClick={() => onClose()}
                 width={StyledButtonWidth.FULL}
