@@ -278,6 +278,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       return undefined;
     }
   });
+  // the address bar of the standalone app; a widget's address bar is the host page's and is not read
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
 
@@ -321,7 +322,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   function clearCustomerSessionState() {
     // An invitation is the link the visitor came with, not session state: a logout keeps it for the next sign-in.
-    const stored = storeQueryParams.get();
+    // A widget or library instance takes no invite from the host page's storage: it keeps only its own attribute.
+    const stored = props.params ? undefined : storeQueryParams.get();
     const invite = stored ? withoutSwitchedOffParams(stored).invite : undefined;
     storeQueryParams.remove();
     if (invite !== undefined) storeQueryParams.set({ invite });
@@ -338,7 +340,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   function setParameters(params: Partial<AppParams>) {
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams))));
+      // a widget keeps its parameters in memory only (see loadQueryParams)
+      if (!props.params)
+        storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams))));
       return updatedParams;
     });
   }
@@ -355,30 +359,34 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     let queryParams = withoutSwitchedOffParams(extractUrlParams(props.params));
     const urlStoreParams = removeBankAccount(removeNonStorageParams(queryParams));
 
-    const stored = storeQueryParams.get();
-    const storedParams = stored && withoutSwitchedOffParams(stored);
-    const resetsTrade =
-      !props.params &&
-      query.get(TRADE_RESET.queryParam) === TRADE_RESET.queryValue &&
-      TRADE_RESET.paths.some((path) => path === props.router.state.location.pathname);
-    if (resetsTrade) {
-      const suppliedParams = Object.fromEntries(
-        Object.entries(queryParams).filter(([, value]) => value !== undefined),
-      ) as AppParams;
-      queryParams = {
-        ...removeRedirectUri(storedParams ?? {}),
-        ...suppliedParams,
-        ...TRADE_RESET.appParams,
-      };
-      storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(queryParams))));
-    } else if (paramsIsNotEmpty(urlStoreParams)) {
-      // An invitation outlives later links: one that brings other parameters but no invite keeps the stored one.
-      if (urlStoreParams.invite === undefined && storedParams?.invite !== undefined) {
-        queryParams.invite = urlStoreParams.invite = storedParams.invite;
+    // A widget or library instance neither stores nor restores parameters: the stored ones belong to the host page's
+    // origin and may come from an earlier mount, an earlier customer or the host URL of an older version (redirect,
+    // type, prefill data), so only the embedder's attributes of this mount apply.
+    if (!props.params) {
+      const stored = storeQueryParams.get();
+      const storedParams = stored && withoutSwitchedOffParams(stored);
+      const resetsTrade =
+        query.get(TRADE_RESET.queryParam) === TRADE_RESET.queryValue &&
+        TRADE_RESET.paths.some((path) => path === props.router.state.location.pathname);
+      if (resetsTrade) {
+        const suppliedParams = Object.fromEntries(
+          Object.entries(queryParams).filter(([, value]) => value !== undefined),
+        ) as AppParams;
+        queryParams = {
+          ...removeRedirectUri(storedParams ?? {}),
+          ...suppliedParams,
+          ...TRADE_RESET.appParams,
+        };
+        storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(queryParams))));
+      } else if (paramsIsNotEmpty(urlStoreParams)) {
+        // An invitation outlives later links: one that brings other parameters but no invite keeps the stored one.
+        if (urlStoreParams.invite === undefined && storedParams?.invite !== undefined) {
+          queryParams.invite = urlStoreParams.invite = storedParams.invite;
+        }
+        storeQueryParams.set(removeRedirectUri(urlStoreParams));
+      } else {
+        Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
       }
-      storeQueryParams.set(removeRedirectUri(urlStoreParams));
-    } else {
-      Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
     }
 
     // standalone only: a redirect URI of the URL that is not a known return target counts as none, and after a reload
@@ -430,14 +438,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     return copy;
   }
 
+  // A widget or library instance takes its parameters only from what the embedder configures: the host page's
+  // own URL query belongs to whoever wrote the link to that page, so it never sets the session, redirect or type.
   function extractUrlParams(params?: AppParams): AppParams {
     return params
-      ? {
-          session: getParameter(query, 'session'),
-          redirect: getParameter(query, 'redirect'),
-          type: getParameter(query, 'type'),
-          ...extractWidgetParams(params),
-        }
+      ? extractWidgetParams(params)
       : {
           ...(Object.fromEntries(
             Object.entries(APP_PARAM_URL_NAMES).map(([key, name]) => [key, getParameter(query, name)]),
@@ -468,7 +473,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     );
   }
 
+  // standalone only: a widget read nothing from the host page's address bar, so it leaves that address alone
   function removeUrlParams(query: URLSearchParams) {
+    if (props.params) return;
     // while walletInvitation is off, the app leaves an invite in the address bar as it did before the switch existed
     const params = urlParamsToRemove.filter((param) => param !== 'invite' || FeatureFlags.walletInvitation);
     if (params.map((param) => query.has(param)).every((b) => !b)) return;

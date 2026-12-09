@@ -130,6 +130,8 @@ DFX services can be integrated as a web component. See the [code example](#web-c
 
 For web component integration, a closing callback (`on-close` attribute) should be provided. On cancel or completion, this callback is called. See [below](#close-message) for details on the message format.
 
+The web component and the [React component](#react-component) take their parameters, including `session`, only from their attributes or props, never from the query of the embedding page's own URL (including `feature`) or from parameters an earlier instance stored in the page's `localStorage`, and they leave the embedding page's address unchanged. Each mount starts with the credentials it is given: a session that an earlier instance left in the page's `localStorage` is discarded, so without `session`, or `address` together with `signature`, the user starts logged out and logs in with a wallet (see [wallet login](#wallet-login)).
+
 Logins that leave the page and return through a link — the e-mail login link — do not return to the embedding page. They continue in the DFX app ([app.dfx.swiss](https://app.dfx.swiss/)), where the user arrives logged in at the selected service. Of the parameters supplied to the widget as attributes, only the personal IBAN provider (`personal-iban`) is carried over to the app; others, such as a preselected asset or amount, are not. Sign-up parameters sent with the login request itself, such as `wallet`, still apply. The login redirect carries the session, so the API only accepts the DFX app itself as its target.
 
 #### React Component
