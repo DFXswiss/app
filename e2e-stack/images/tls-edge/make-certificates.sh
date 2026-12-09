@@ -1,11 +1,16 @@
 #!/bin/sh
-# Makes, once per volume, a certificate authority of this run and one certificate for the four hosted names it
+# Makes, once per volume (again once they near expiry), a certificate authority of this run and one certificate for the four hosted names it
 # signs. The tests container trusts /tls/ca.pem (images/playwright/entrypoint.sh); nothing else does. The private
 # keys stay in the volume e2e-tls, which `down -v` removes.
 set -eu
 
 dir=/tls
-[ -s "$dir/server.pem" ] && [ -s "$dir/server.key" ] && [ -s "$dir/ca.pem" ] && exit 0
+# A kept volume is reused only while both certificates stay valid for another hour; they are made for 2 days.
+if [ -s "$dir/server.pem" ] && [ -s "$dir/server.key" ] && [ -s "$dir/ca.pem" ] &&
+  openssl x509 -checkend 3600 -noout -in "$dir/ca.pem" >/dev/null 2>&1 &&
+  openssl x509 -checkend 3600 -noout -in "$dir/server.pem" >/dev/null 2>&1; then
+  exit 0
+fi
 
 work="$(mktemp -d)"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \

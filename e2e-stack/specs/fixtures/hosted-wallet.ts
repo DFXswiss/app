@@ -68,7 +68,11 @@ function portOpen(port: number): Promise<boolean> {
   });
 }
 
-/** Serves the build of `env` on http://localhost:<localPort>, as `npm run start:stg` or `start:dev` would. */
+/**
+ * Serves the build of `env` on http://localhost:<localPort>. It is the production build of scripts/build.sh, not the
+ * development server of `npm run start:stg` or `start:dev` (port 3001, loc.json): the relying party depends only on
+ * the page host, and 3001 is the loc app's port in this stack.
+ */
 export async function ensureLocalBuildPage(env: HostedEnv): Promise<string> {
   const { localPort, frontend } = HOSTED[env];
   const origin = `http://localhost:${localPort}`;

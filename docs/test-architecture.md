@@ -1239,7 +1239,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api is
   `e2e-stack/images/gateway`, and non-wallet paths go to the harness's DFX API in `loc`. A green run does not prove
   the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
-  publicly trusted certificate, or the production relying party `app.dfx.swiss`.
+  publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the
+  production build of `scripts/build.sh stg` and `dev` on ports 3002 and 3003, not the development server of
+  `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
+  names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
+  not proven by them.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

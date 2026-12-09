@@ -185,7 +185,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
 the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
 only on a page whose certificate the browser trusts. `ensureLocalBuildPage('stg' | 'dev')` serves a build on
-`http://localhost:3002` or `:3003`, as `npm run start:stg` or `start:dev` would. The `page` fixture answers
+`http://localhost:3002` or `:3003`. That is the production build, not the development server of
+`npm run start:stg` or `start:dev` (port 3001, `loc.json`); the relying party depends only on the page host, and
+3001 is the `loc` app's port in this stack. The `page` fixture answers
 every host outside the stack with an empty 200 (`isolateFromExternalHosts`); `allowHostedNames(page)` lets
 the four hosted names through, since they resolve to `tls-edge`. `up.sh` builds both app images
 from the checkout every time; there is no prebuilt image of them.
