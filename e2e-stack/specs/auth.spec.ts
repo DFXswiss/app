@@ -22,6 +22,7 @@ import {
   expect,
   gotoWithSession,
   headerBackButton,
+  isolateContextFromExternalHosts,
   isolateFromExternalHosts,
   loginSignature,
   normPath,
@@ -1108,11 +1109,17 @@ test.describe('Auth area e2e', () => {
     const href = required(await link.getAttribute('href'), 'own tab link');
     expect(new URL(href).searchParams.get('invite')).toBe(walletName);
 
-    // The link (target _blank, rel noopener) opens a new top-level tab; it is opened here at the link's address, so
-    // the tab answers outside hosts from its first request. Its storage does not hold the frame's invitation.
-    const tab = await page.context().newPage();
-    await isolateFromExternalHosts(tab);
-    await tab.goto(href);
+    // The frame's storage is the embedder's partition: the app opened top-level in this browser holds no invitation.
+    await isolateContextFromExternalHosts(page.context());
+    const probe = await page.context().newPage();
+    await probe.goto(`${frontend}/?feature=Passkey&lang=en`);
+    await expect(probe.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+    expect(await storedInvite(probe)).toBeUndefined();
+    await probe.close();
+
+    // The visitor clicks the link, which opens the wallet in its own top-level tab.
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+    await tab.waitForLoadState('domcontentloaded');
     expect(normPath(new URL(tab.url()).pathname)).toBe('/wallet');
     // the tab stored the invitation of its link: a mail login there without an invite in its URL sends it
     await expect.poll(() => storedInvite(tab), { timeout: 20000 }).toBe(walletName);
