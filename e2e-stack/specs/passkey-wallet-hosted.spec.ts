@@ -13,7 +13,8 @@
  *
  * Covered per case: a new wallet is registered with a PRF passkey, the device stores it for the expected relying
  * party, wallet-api in that environment names that relying party and accepts the ceremonies, and after a reload the
- * same passkey logs in again and shows the same receive address.
+ * same passkey logs in again and shows the same receive address. On localhost, a cache the build kept under the
+ * app-host key before it got its own key is moved there on the next start.
  *
  * Not covered here (docs/test-architecture.md, reality declaration "Hosted relying parties in the harness"): the
  * deployed hosts themselves (Cloudflare Pages, front-api and wallet-api of STG and DEV), and the production relying
@@ -46,7 +47,7 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
  * Registers a new wallet on `origin`, checks the relying party on the device and in wallet-api's answers, then
  * reloads and logs in with the same passkey.
  */
-async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string, rpId: string): Promise<void> {
+async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string, rpId: string): Promise<string> {
   const { apiHost } = HOSTED[env];
   await allowHostedNames(page);
   const answers = recordCeremonies(page);
@@ -95,6 +96,18 @@ async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string,
   expect(cache.map(({ key }) => key)).toEqual([cacheKey]);
   expect(cache[0].entries.length).toBeGreaterThan(0);
   expect(cache[0].entries.every((entry) => entry.rpId === rpId)).toBe(true);
+  return address;
+}
+
+/** The credential-cache values on the page, by key. */
+async function cacheValues(page: Page): Promise<Record<string, string>> {
+  return page.evaluate(() =>
+    Object.fromEntries(
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith('dfx.wallet.credentials.v1'))
+        .map((key) => [key, window.localStorage.getItem(key) ?? '']),
+    ),
+  );
 }
 
 test.describe('Passkey wallet on the hosted relying parties', () => {
@@ -114,6 +127,36 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       test.setTimeout(180_000);
       const origin = await ensureLocalBuildPage(env);
       await registerAndLogInAgain(page, env, origin, 'localhost');
+    });
+
+    test(`${env.toUpperCase()}: the build on http://localhost:${localPort} moves the cache it kept under the ${appHost} key`, async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const origin = await ensureLocalBuildPage(env);
+      const address = await registerAndLogInAgain(page, env, origin, 'localhost');
+
+      // The state a build of the previous app version left: the SDK's own cache entries under the app-host key.
+      const ownKey = `dfx.wallet.credentials.v1.${env}.localhost`;
+      const appHostKey = `dfx.wallet.credentials.v1.${appHost}`;
+      const written = (await cacheValues(page))[ownKey];
+      await page.evaluate(
+        ([from, to]) => {
+          window.localStorage.setItem(to, window.localStorage.getItem(from) ?? '');
+          window.localStorage.removeItem(from);
+        },
+        [ownKey, appHostKey],
+      );
+      expect(await cacheValues(page)).toEqual({ [appHostKey]: written });
+
+      // The next start moves them to the build's own key; the same passkey still opens the same wallet.
+      await openWalletAt(page, origin);
+      await loginWallet(page);
+      expect(await openReceiveAddress(page)).toBe(address);
+      const after = await cacheValues(page);
+      expect(Object.keys(after)).toEqual([ownKey]);
+      const ids = (raw: string) => (JSON.parse(raw) as { credentialId: string }[]).map((entry) => entry.credentialId);
+      expect(ids(after[ownKey])).toEqual(expect.arrayContaining(ids(written)));
     });
   }
 });

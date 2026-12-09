@@ -1236,7 +1236,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
-  `http://localhost:3002` and `:3003` (relying party `localhost`). wallet-api runs with `ENVIRONMENT=stg` and `dev`,
+  `http://localhost:3002` and `:3003` (relying party `localhost`). On localhost it also moves a cache that the real SDK wrote, placed under the app-host key, to the build's own key on the next start. wallet-api runs with `ENVIRONMENT=stg` and `dev`,
   its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app is built as `scripts/build.sh stg` and `dev`
   build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
