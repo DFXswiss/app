@@ -1855,7 +1855,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` takes the network away with Chromium's offline mode.** The offline case calls
   `context.setOffline(true)` instead of losing a real connection. A green run does not prove how a phone that loses its
   network behaves.
-- **`e2e-stack/specs/pwa-shell.spec.ts` starts offline only the login screen it loaded under the worker before.** The
+- **`e2e-stack/specs/pwa-shell.spec.ts` starts the app offline only from files it loaded under the worker before.** The
   worker keeps the main script and style on install and the other files of the build only once a page loads them
   under it. A green run does not prove that a screen whose split file no page loaded under the worker opens offline;
   it does not (see the Installable app section of CONTRIBUTING.md).

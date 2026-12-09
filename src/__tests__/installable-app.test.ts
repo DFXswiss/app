@@ -141,12 +141,23 @@ describe('registerAppShellWorker', () => {
   it('leaves the app as it is when the registration fails', async () => {
     const serviceWorker = container();
     serviceWorker.register.mockRejectedValue(new Error('SecurityError'));
-    const { win } = fakeWindow({ serviceWorker });
+    const { win, fake } = fakeWindow({ serviceWorker });
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
 
-    registerAppShellWorker(true, win);
-    await flush();
+    try {
+      expect(() => registerAppShellWorker(true, win)).not.toThrow();
+      await flush();
+      await flush();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
 
+    // The rejection is swallowed: no error reaches the page, no second attempt and no worker is removed.
+    expect(unhandled).not.toHaveBeenCalled();
     expect(serviceWorker.register).toHaveBeenCalledTimes(1);
+    expect(serviceWorker.getRegistrations).not.toHaveBeenCalled();
+    expect(fake.addEventListener).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('does nothing in a frame (switch %s)', (enabled) => {
@@ -232,12 +243,26 @@ describe('registerAppShellWorker', () => {
   it('leaves the app as it is when the registrations cannot be read', async () => {
     const serviceWorker = container({});
     serviceWorker.getRegistrations.mockRejectedValue(new Error('InvalidStateError'));
-    const { win } = fakeWindow({ serviceWorker });
+    const storage = { keys: jest.fn().mockResolvedValue(['dfx-app-static']), delete: jest.fn() };
+    const { win, fake } = fakeWindow({ serviceWorker });
+    (fake as unknown as { caches: unknown }).caches = storage;
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
 
-    registerAppShellWorker(false, win);
-    await flush();
+    try {
+      expect(() => registerAppShellWorker(false, win)).not.toThrow();
+      await flush();
+      await flush();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
 
+    // The rejection is swallowed: no error reaches the page, nothing registers and no cache is touched.
+    expect(unhandled).not.toHaveBeenCalled();
     expect(serviceWorker.getRegistrations).toHaveBeenCalledTimes(1);
+    expect(serviceWorker.register).not.toHaveBeenCalled();
+    expect(storage.keys).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
   });
 });
 
