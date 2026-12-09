@@ -219,6 +219,32 @@ describe('RealunitScreen', () => {
     expect(screen.getByText('2026-01-02T00:00:00.000Z')).toBeInTheDocument();
   });
 
+  // The public holder list and token info answer only while the API has realUnit on; for DFX internal staff with
+  // realUnit off they fail and the overview shows them as not available instead of an error or an endless spinner.
+  it('shows the holder count and the top holders as not available when the holder list fails', () => {
+    setContext({ holders: [], holdersError: true });
+    renderScreen();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not available')).toHaveLength(2);
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+  });
+
+  it('shows shares and total supply as not available when the token info fails', () => {
+    setContext({ tokenInfo: undefined, tokenInfoError: true });
+    renderScreen();
+    expect(screen.getAllByText('Not available')).toHaveLength(2);
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.queryByText('Timestamp')).not.toBeInTheDocument();
+  });
+
+  it('shows the overview with every public figure not available, not the spinner, when both fail', () => {
+    setContext({ holders: [], tokenInfo: undefined, holdersError: true, tokenInfoError: true });
+    renderScreen();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not available')).toHaveLength(4);
+    expect(screen.getByText('Pending Transactions', { selector: 'h2' })).toBeInTheDocument();
+  });
+
   it('shows the medium spinner while token info is loading', () => {
     setContext({ isLoading: true, tokenInfo: undefined, holders: [HOLDER] });
     renderScreen();

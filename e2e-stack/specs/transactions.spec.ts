@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
 import {
   createUser,
@@ -10,6 +10,12 @@ import {
 } from './fixtures/factories';
 
 const ACTION_SECRET = 'ab'.repeat(32);
+
+function syntheticSwissIban(): string {
+  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
+  return `CH${checkDigits}${bban}`;
+}
 
 async function seedActionSecret(uid: string, secret = ACTION_SECRET): Promise<void> {
   const actionSecretHash = createHash('sha256').update(secret).digest('hex');
@@ -590,8 +596,10 @@ test('assign route opens list with unassigned row and assigns to single buy targ
     kycLevel: 30,
     completePersonalData: true,
   });
-  const ba = await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Assign IBAN' });
+  const ba = await createBankAccount(user.jwt, { iban: syntheticSwissIban(), label: 'Assign IBAN' });
   const baRow = await queryOne<{ iban: string }>('SELECT iban FROM bank_data WHERE id = $1', [ba.bankAccountId]);
+  // A verified bank account is the visitor's starting state; backend #6293 accepts only approved sender IBANs.
+  await queryRows(`UPDATE bank_data SET approved = true, status = 'Completed' WHERE id = $1`, [ba.bankAccountId]);
   const buy = await createBuy(user.jwt);
   const unassigned = await createTransaction({
     state: 'bank_tx_only',
@@ -638,8 +646,10 @@ test('public uid assign route opens the guest assign form and assigns to the sin
     kycLevel: 30,
     completePersonalData: true,
   });
-  const ba = await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Assign UID IBAN' });
+  const ba = await createBankAccount(user.jwt, { iban: syntheticSwissIban(), label: 'Assign UID IBAN' });
   const baRow = await queryOne<{ iban: string }>('SELECT iban FROM bank_data WHERE id = $1', [ba.bankAccountId]);
+  // A verified bank account is the visitor's starting state; backend #6293 accepts only approved sender IBANs.
+  await queryRows(`UPDATE bank_data SET approved = true, status = 'Completed' WHERE id = $1`, [ba.bankAccountId]);
   const buy = await createBuy(user.jwt);
   const unassigned = await createTransaction({
     state: 'bank_tx_only',
@@ -930,4 +940,45 @@ test('completed buy is not refundable and shows ErrorHint with DB unchanged', as
   expect(row?.chargebackAmount).toBeNull();
   expect(row?.chargebackIban).toBeNull();
   expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+// The action secret opens the refund data and sets the refund target, and it does not expire. The API
+// writes the reported route into its log in clear, so the error the guest sees must reach it without
+// the secret: the route keeps the transaction and names the secret by its placeholder instead.
+test('a failing guest refund link reports the error without the action secret', async ({ page }) => {
+  const user = await createUser({
+    tag: 'tx-refund-report',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'completed_buy',
+    tag: 'tx-refund-report',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 190,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  const report = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
+    { timeout: 20000 },
+  );
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+
+  await expect(
+    page.getByText('Something went wrong. Please try again. If the issue persists please reach out to our support.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  const response = await report;
+  expect(response.ok()).toBe(true);
+  const sent = response.request().postData() ?? '';
+  expect(JSON.parse(sent).route).toBe(`/tx/${tx.uid}/:secret/refund`);
+  expect(sent).not.toContain(ACTION_SECRET);
 });

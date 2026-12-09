@@ -31,6 +31,8 @@ export default function RealunitScreen(): JSX.Element {
     transactions,
     quotesLoading,
     transactionsLoading,
+    holdersError,
+    tokenInfoError,
     fetchHolders,
     fetchTokenInfo,
     fetchQuotes,
@@ -48,6 +50,12 @@ export default function RealunitScreen(): JSX.Element {
     if (!quotes.length) fetchQuotes();
     if (!transactions.length) fetchTransactions();
   }, [fetchHolders, fetchTokenInfo, fetchQuotes, fetchTransactions]);
+
+  // The public holder list and token info come from routes the API serves only while its `realUnit` switch is on.
+  const notAvailable = translate('screens/realunit', 'Not available');
+  const isBootstrapping = !holders.length && !tokenInfo && !holdersError && !tokenInfoError;
+  const tokenValue = (value: (info: NonNullable<typeof tokenInfo>) => string): string =>
+    tokenInfo ? value(tokenInfo) : tokenInfoError ? notAvailable : '…';
 
   const topHolders = holders.slice(0, 3);
   const pendingQuotes = quotes.filter((quote) => !quoteIsDeactivated(quote));
@@ -82,7 +90,7 @@ export default function RealunitScreen(): JSX.Element {
 
   return (
     <>
-      {!holders.length && !tokenInfo ? (
+      {isBootstrapping ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : (
         <div className="flex flex-col gap-4">
@@ -90,19 +98,19 @@ export default function RealunitScreen(): JSX.Element {
             <div className="bg-white rounded-lg shadow-sm px-4 py-3 text-left">
               <div className="text-xs text-dfxGray-700">{translate('screens/realunit', 'Holders')}</div>
               <div className="text-xl font-semibold text-dfxBlue-800 tabular-nums">
-                {totalCount?.toLocaleString() ?? '0'}
+                {holdersError ? notAvailable : (totalCount?.toLocaleString() ?? '0')}
               </div>
             </div>
             <div className="bg-white rounded-lg shadow-sm px-4 py-3 text-left">
               <div className="text-xs text-dfxGray-700">{translate('screens/realunit', 'Shares')}</div>
               <div className="text-xl font-semibold text-dfxBlue-800 tabular-nums">
-                {tokenInfo ? Number(tokenInfo.totalShares.total).toLocaleString() : '…'}
+                {tokenValue((info) => Number(info.totalShares.total).toLocaleString())}
               </div>
             </div>
             <div className="bg-white rounded-lg shadow-sm px-4 py-3 text-left">
               <div className="text-xs text-dfxGray-700">{translate('screens/realunit', 'Total Supply')}</div>
               <div className="text-xl font-semibold text-dfxBlue-800 tabular-nums">
-                {tokenInfo ? `${Number(tokenInfo.totalSupply.value).toLocaleString()} REALU` : '…'}
+                {tokenValue((info) => `${Number(info.totalSupply.value).toLocaleString()} REALU`)}
               </div>
             </div>
             <div className="bg-white rounded-lg shadow-sm px-4 py-3 text-left">
@@ -156,6 +164,13 @@ export default function RealunitScreen(): JSX.Element {
                       <td className={tdNumericClass}>{holder.percentage.toFixed(2)}%</td>
                     </tr>
                   ))}
+                  {holdersError && (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-3 text-center text-sm text-dfxGray-700">
+                        {notAvailable}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
               {holders.length > 3 && moreButton(() => navigate('/realunit/holders'))}
