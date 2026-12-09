@@ -1,64 +1,62 @@
-# Full-stack E2E: the app, the DFX API, front-api and wallet-api in one Docker Compose stack, driven by
-# Playwright in Chromium (e2e-stack/). The one full-stack check of all four repositories.
+# Full-stack E2E, started on demand only: the app, the DFX API, front-api and wallet-api in one Docker Compose stack,
+# driven by Playwright in Chromium (e2e-stack/). CONTRIBUTING.md, "Tests on demand", says how to start it.
 #
-# Which commits run: every run fixes one commit per repository in the job "Resolve heads" and uses exactly those
-# commits in every later job. All four repositories have the branches develop, staging and main.
-# - Called from pull request CI (workflow_call): `repository` is the calling repository, `sha` its pull request
-#   head and `branch` the pull request base; the other three run at the current head of `branch`.
-# - Started by hand (workflow_dispatch) with a branch: all four run at the current head of that branch.
-# There is no pinned revision and no fallback to another revision: a branch that is missing fails the run.
+# Which commits run: the job "Resolve heads" fixes one commit per repository, and every later job uses exactly those.
+# All four repositories have the branches develop, staging and main. By default each repository runs at the current
+# head of `branch`. An override input runs one repository at a pull request (its number, for example `1816`), a
+# branch, a tag or a full commit SHA instead. There is no pinned revision and no fallback: a ref that does not exist
+# fails the run.
 #
-# Callers: pr.yml of this repository (`./.github/workflows/full-stack-e2e.yml`) and the pull request CI of
-# DFXswiss/wallet-api and DFXswiss/front-api (`DFXswiss/app/.github/workflows/full-stack-e2e.yml@develop`). The
-# private API repository runs the same harness on agent.dfx.swiss (its scripts/agent-ci.sh e2e), because its pull
-# requests run no GitHub Actions.
+# What it never does: no automatic trigger (no pull_request, push, schedule, workflow_run or repository_dispatch), no
+# `environment:`, no deployment, no commit status. Its result is the run itself: the job summary of "Full-stack E2E"
+# with the four commits, and the Playwright HTML report as the artifact `full-stack-e2e-report`.
 #
-# What it never does: no `environment:`, no deployment, no commit status, no repository_dispatch, no schedule.
-# The only check a pull request sees as its result is the job "Full-stack E2E" at the end; the other jobs are its
-# parts, like the parts of `Build and test` in pr.yml.
+# Runners: GitHub-hosted `ubuntu-24.04-arm`, the label visual.yml of this public repository already uses (free for a
+# public repository). No time limit of the pull request checks applies to this run.
 #
-# Secret: E2E_API_CHECKOUT_KEY, a read-only deploy key of the private API repository. A run without it (a pull
-# request from a fork, or a repository that does not have the secret) fails in "Resolve heads" with that reason;
-# it never reports success without having run the suite.
-#
-# The private API source and its image never leave a job unencrypted: the API image is passed to the shards as an
-# artifact encrypted with that key (artifacts of a public repository are public), and no layer of it is written to
-# the GitHub Actions cache (a fork pull request can read the cache of the base branch).
+# Secret: E2E_API_CHECKOUT_KEY, the read-only deploy key of the private API repository; without it the run fails in
+# "Resolve heads" and says so. The private API source and its image never leave a job unencrypted: the API image is
+# passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), and no
+# layer of it is written to the GitHub Actions cache.
 
 name: Full-stack E2E
 
 on:
-  workflow_call:
-    inputs:
-      repository:
-        description: The calling repository (app, wallet-api or front-api); it runs at `sha`
-        required: true
-        type: string
-      sha:
-        description: The commit of the calling repository (the pull request head)
-        required: true
-        type: string
-      branch:
-        description: develop, staging or main; the other three repositories run at the current head of this branch
-        required: true
-        type: string
-    secrets:
-      E2E_API_CHECKOUT_KEY:
-        description: Read-only deploy key of the private API repository
-        required: false
   workflow_dispatch:
     inputs:
       branch:
-        description: All four repositories run at the current head of this branch
+        description: Every repository runs at the current head of this branch, unless overridden below
         required: true
+        default: develop
         type: choice
         options:
           - develop
           - staging
           - main
+      app:
+        description: 'Override DFXswiss/app: a pull request number, a branch, a tag or a commit SHA (empty: head of branch)'
+        required: false
+        type: string
+      wallet_api:
+        description: 'Override DFXswiss/wallet-api: a pull request number, a branch, a tag or a commit SHA'
+        required: false
+        type: string
+      front_api:
+        description: 'Override DFXswiss/front-api: a pull request number, a branch, a tag or a commit SHA'
+        required: false
+        type: string
+      backend:
+        description: 'Override the API repository: a pull request number, a branch, a tag or a commit SHA'
+        required: false
+        type: string
 
 permissions:
   contents: read
+
+# A new run of the same branch and overrides cancels the previous one.
+concurrency:
+  group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}-${{ inputs.wallet_api }}-${{ inputs.front_api }}-${{ inputs.backend }}
+  cancel-in-progress: true
 
 env:
   # The number of shards the suite is split into, each on its own runner with its own stack.
@@ -68,45 +66,33 @@ jobs:
   heads:
     name: Resolve heads
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 2
+    timeout-minutes: 5
     outputs:
       branch: ${{ steps.heads.outputs.branch }}
       app: ${{ steps.heads.outputs.app }}
       api: ${{ steps.heads.outputs.api }}
       wallet_api: ${{ steps.heads.outputs.wallet_api }}
       front_api: ${{ steps.heads.outputs.front_api }}
+      origins: ${{ steps.heads.outputs.origins }}
       shards: ${{ steps.heads.outputs.shards }}
     steps:
       - name: Resolve the four commits
         id: heads
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REPOSITORY: ${{ inputs.repository }}
-          SHA: ${{ inputs.sha }}
           BRANCH: ${{ inputs.branch }}
+          APP: ${{ inputs.app }}
+          WALLET_API: ${{ inputs.wallet_api }}
+          FRONT_API: ${{ inputs.front_api }}
+          BACKEND: ${{ inputs.backend }}
           KEY: ${{ secrets.E2E_API_CHECKOUT_KEY }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
-            REPOSITORY=''
-            SHA=''
-          else
-            case "$REPOSITORY" in
-              app|wallet-api|front-api) ;;
-              *) echo "::error::repository must be app, wallet-api or front-api (got '${REPOSITORY}')."; exit 1 ;;
-            esac
-            if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::sha must be a full commit SHA of DFXswiss/${REPOSITORY} (got '${SHA}')."
-              exit 1
-            fi
-          fi
           case "$BRANCH" in
             develop|staging|main) ;;
             *) echo "::error::branch must be develop, staging or main (got '${BRANCH}')."; exit 1 ;;
           esac
           if [ -z "${KEY:-}" ]; then
             echo '::error::E2E_API_CHECKOUT_KEY is not available to this run, so the private API repository cannot be read and the full stack cannot run.'
-            echo '::error::A pull request from a fork never receives it; a repository that calls this workflow needs it as a repository secret.'
             exit 1
           fi
 
@@ -119,22 +105,40 @@ jobs:
           curl --silent --show-error --fail https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com " + .' > "$known_hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
 
-          head_of() {
-            local url=$1 sha
-            sha="$(git ls-remote "$url" "refs/heads/${BRANCH}" | awk '{print $1}')"
+          origins=''
+          # resolve <name> <url> <override>: prints the commit, records where it came from.
+          resolve() {
+            local name=$1 url=$2 want=$3 ref sha
+            if [ -z "$want" ]; then
+              ref="refs/heads/${BRANCH}"
+            elif [[ "$want" =~ ^#?([1-9][0-9]*)$ ]]; then
+              ref="refs/pull/${BASH_REMATCH[1]}/head"
+            elif [[ "$want" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "$want"
+              return
+            elif [[ "$want" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+              ref="$want"
+            else
+              echo "::error::${name}: '${want}' is no pull request number, branch, tag or commit SHA." >&2
+              return 1
+            fi
+            sha="$(git ls-remote "$url" "$ref" "refs/heads/${ref}" "refs/tags/${ref}" | awk 'NR == 1 {print $1}')"
             if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::${url} has no branch ${BRANCH}."
-              exit 1
+              echo "::error::${name}: ${ref} does not exist." >&2
+              return 1
             fi
             echo "$sha"
           }
-          pick() {
-            if [ "$REPOSITORY" = "$1" ]; then echo "$SHA"; else head_of "https://github.com/DFXswiss/$1.git"; fi
+          origin() {
+            if [ -z "$2" ]; then echo "head of ${BRANCH}"; else echo "override ${2}"; fi
           }
-          app="$(pick app)"
-          wallet_api="$(pick wallet-api)"
-          front_api="$(pick front-api)"
-          api="$(head_of git@github.com:DFXswiss/backend.git)"
+          app="$(resolve app https://github.com/DFXswiss/app.git "$APP")"
+          wallet_api="$(resolve wallet-api https://github.com/DFXswiss/wallet-api.git "$WALLET_API")"
+          front_api="$(resolve front-api https://github.com/DFXswiss/front-api.git "$FRONT_API")"
+          api="$(resolve backend git@github.com:DFXswiss/backend.git "$BACKEND")"
+          origins="$(jq -cn --arg app "$(origin app "$APP")" --arg api "$(origin backend "$BACKEND")" \
+            --arg wallet_api "$(origin wallet-api "$WALLET_API")" --arg front_api "$(origin front-api "$FRONT_API")" \
+            '{app: $app, api: $api, wallet_api: $wallet_api, front_api: $front_api}')"
 
           shards="$(seq -s, 1 "$SHARDS")"
           {
@@ -143,6 +147,7 @@ jobs:
             echo "api=$api"
             echo "wallet_api=$wallet_api"
             echo "front_api=$front_api"
+            echo "origins=$origins"
             echo "shards=[${shards}]"
           } >> "$GITHUB_OUTPUT"
           echo "Branch ${BRANCH}: app ${app}, API ${api}, wallet-api ${wallet_api}, front-api ${front_api}"
@@ -151,7 +156,7 @@ jobs:
     name: Build the API image
     needs: heads
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 9
+    timeout-minutes: 30
     steps:
       - name: Check out the API
         uses: actions/checkout@v4
@@ -195,7 +200,7 @@ jobs:
     name: Build image ${{ matrix.image }}
     needs: heads
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 9
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -238,7 +243,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      # Public sources only, so their layers may live in the GitHub Actions cache of the calling repository.
+      # Public sources only, so their layers may live in the GitHub Actions cache of this repository.
       - name: Build ${{ matrix.image }}
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -271,7 +276,7 @@ jobs:
     name: Shard ${{ matrix.shard }}
     needs: [heads, api-image, images]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 9
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -387,7 +392,7 @@ jobs:
     needs: [heads, api-image, images, shard]
     if: always()
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - name: Stop when the commits were not resolved
         if: needs.heads.result != 'success'
@@ -452,7 +457,7 @@ jobs:
         if: always()
         env:
           BRANCH: ${{ needs.heads.outputs.branch }}
-          REPOSITORY: ${{ inputs.repository }}
+          ORIGINS: ${{ needs.heads.outputs.origins }}
           APP: ${{ needs.heads.outputs.app }}
           API: ${{ needs.heads.outputs.api }}
           WALLET_API: ${{ needs.heads.outputs.wallet_api }}
@@ -472,25 +477,19 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
           now() { git ls-remote "$1" "refs/heads/${BRANCH}" | awk '{print $1}'; }
           row() {
-            local name=$1 url=$2 ran=$3 role head_now
-            if [ "$REPOSITORY" = "$name" ]; then
-              role='pull request head'
-              head_now='-'
-            else
-              role="head of ${BRANCH}"
-              head_now="$(now "$url")"
-            fi
-            echo "| ${name} | \`${ran}\` | ${role} | \`${head_now}\` |"
+            local name=$1 key=$2 url=$3 ran=$4 role
+            role="$(jq -r --arg k "$key" '.[$k]' <<< "$ORIGINS")"
+            echo "| ${name} | \`${ran}\` | ${role} | \`$(now "$url")\` |"
           }
           {
             echo '### Full-stack E2E'
             echo
             echo "| Repository | Commit that ran | Why this commit | Head of ${BRANCH} at the end of the run |"
             echo '| --- | --- | --- | --- |'
-            row app https://github.com/DFXswiss/app.git "$APP"
-            row api git@github.com:DFXswiss/backend.git "$API"
-            row wallet-api https://github.com/DFXswiss/wallet-api.git "$WALLET_API"
-            row front-api https://github.com/DFXswiss/front-api.git "$FRONT_API"
+            row app app https://github.com/DFXswiss/app.git "$APP"
+            row api api git@github.com:DFXswiss/backend.git "$API"
+            row wallet-api wallet_api https://github.com/DFXswiss/wallet-api.git "$WALLET_API"
+            row front-api front_api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
             echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
             echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs.'

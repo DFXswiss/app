@@ -271,19 +271,24 @@ serves swaps. The swap cases that only render the swap form or its asset lists d
 
 ## Relation to the existing suite under `e2e/`
 
-The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on every pull request in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
+The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on demand in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
 
 This harness checks function, not appearance. Both suites exist side by side and serve different purposes.
 
-## In CI: the Full-stack E2E check
+## In CI: the on-demand Full-stack E2E workflow
 
-`.github/workflows/full-stack-e2e.yml` runs this harness for the pull requests of all four repositories (see "The
-Full-stack E2E check" in CONTRIBUTING.md): this repository's `pr.yml`, and the pull request CI of DFXswiss/wallet-api
-and DFXswiss/front-api, call it. The API repository runs the same harness on agent.dfx.swiss through its own script.
+`.github/workflows/full-stack-e2e.yml` runs this harness only when someone starts it (see "Tests on demand" in
+CONTRIBUTING.md); nothing starts it on a pull request, a push or a schedule.
 
-1. `Resolve heads` fixes one commit per repository for the whole run: the pull request head of the calling
-   repository and the current head of the pull request's base branch (`develop`, `staging` or `main`) in the
-   other three. A run started by hand with a branch runs that branch's head in all four.
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop
+```
+
+In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `branch` (`develop`, `staging` or
+`main`) selects the branch whose heads run in all four repositories; `app`, `wallet_api`, `front_api` and
+`backend` run one repository at a pull request number, a branch, a tag or a commit SHA instead.
+
+1. `Resolve heads` fixes one commit per repository for the whole run.
 2. `Build the API image` builds the API from the private API repository with the read-only deploy key
    `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build image <name>` builds
    the frontend, the widget, wallet-api, electrs and front-api side by side, one job each, with the GitHub
@@ -295,15 +300,13 @@ and DFXswiss/front-api, call it. The API repository runs the same harness on age
    route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
    summary and passes only when every part passed.
 
-No job of it uses an `environment:`, creates a deployment, posts a commit status or runs on a schedule.
+No job of it uses an `environment:`, creates a deployment or posts a commit status.
 
 ## Relationship with the other repositories
 
 The harness, the specs and the workflow live here. The three backends come in as checkouts or images
 (`E2E_API_REPO` / `E2E_API_IMAGE`, `E2E_WALLET_API_REPO` / `E2E_WALLET_API_IMAGE`, `E2E_FRONT_API_REPO` /
-`E2E_FRONT_API_IMAGE`). The API repository's script checks this repository out at the head of its pull
-request's base branch to obtain `e2e-stack/`, and wallet-api and front-api call `full-stack-e2e.yml` at this
-repository's `develop`.
+`E2E_FRONT_API_IMAGE`). The other three repositories hold no copy of it and no workflow for it.
 
 ## Troubleshooting
 

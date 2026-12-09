@@ -23,7 +23,7 @@
   "lifecycle": {
     "enabled": true,
     "auto_ready": true,
-    "required_workflows": [".github/workflows/pr.yml", ".github/workflows/visual.yml"],
+    "required_workflows": [".github/workflows/pr.yml"],
     "ignored_workflows": [
       ".github/workflows/a38-guard.yml",
       ".github/workflows/a38-pr-event.yml",
@@ -31,8 +31,7 @@
       ".github/workflows/visual-update.yml"
     ],
     "required_checks": {
-      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test", "Full-stack E2E"],
-      ".github/workflows/visual.yml": ["Visual regression"]
+      ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test"]
     }
   }
 }

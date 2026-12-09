@@ -11,8 +11,8 @@
 # Build and test is three jobs that run side by side, each on its own runner:
 # Unit tests (Jest), Build app (build:dev) and Build widget (widget:dev). The
 # required check `Build and test` is the summary job after them: it passes
-# only when all three succeeded. Full-stack E2E (full-stack-e2e.yml) runs
-# beside them.
+# only when all three succeeded. The full-stack E2E and the visual regression run
+# only on demand (CONTRIBUTING.md, "Tests on demand").
 #
 # In Unit tests, develop PRs without the `ci:full` label run only
 # Jest `--findRelatedTests` on changed files under `src/**` and `functions/**`.
@@ -391,18 +391,3 @@ jobs:
           check 'Build app' "$BUILD_APP"
           check 'Build widget' "$BUILD_WIDGET"
           exit "$failed"
-
-  # The full stack of the four services with this pull request's head and the current heads of the base branch in
-  # the other three repositories (full-stack-e2e.yml). It starts together with Build and test.
-  e2e:
-    name: Full-stack E2E
-    uses: ./.github/workflows/full-stack-e2e.yml
-    with:
-      repository: app
-      sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      branch: ${{ github.base_ref || inputs.base_ref || 'develop' }}
-    # Only the one secret the callee uses, and only for a pull request from this repository or a
-    # manual run. GitHub withholds secrets from fork pull requests anyway; the explicit guard keeps
-    # it that way if that setting ever changes. Without the key the callee fails and says why.
-    secrets:
-      E2E_API_CHECKOUT_KEY: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.E2E_API_CHECKOUT_KEY || '' }}

@@ -288,9 +288,8 @@ protection yet, so nothing but this rule stops a force push (see
 A pull request into `staging` runs PR CI like one into `develop`: Jest runs
 `--findRelatedTests` on the changed files under `src/` and `functions/` unless
 `ci:full` or another full-run trigger applies, and lint, Markdown format,
-`build:dev` and `widget:dev` run in full. Its `Full-stack E2E` runs the pull
-request's head with the current `staging` heads of the API, wallet-api and
-front-api (see [The Full-stack E2E check](#the-full-stack-e2e-check)).
+`build:dev` and `widget:dev` run in full. The full-stack E2E of `staging` is
+started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
 `staging` deploy runs.
@@ -632,8 +631,9 @@ same pull request contains a real test of that function and that test has run.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
 A green check that did not run the real test does not satisfy this rule. The
-full-stack harness runs on every pull request as the check `Full-stack E2E`
-(see [The Full-stack E2E check](#the-full-stack-e2e-check)). A function this pull request does not touch is not
+full-stack harness runs on demand: start the Full-stack E2E workflow with the
+pull request as override (see [Tests on demand](#tests-on-demand)) and link the
+green run in the pull request. A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
 
@@ -763,8 +763,8 @@ starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 and test is three jobs that run side by side, each on its own runner: Unit
 tests, Build app and Build widget (7 each). The required check
 `Build and test` is the summary job after them (1); it passes only when all
-three succeeded, so a failed, cancelled or skipped part fails it. Full-stack
-E2E runs beside them (see [The Full-stack E2E check](#the-full-stack-e2e-check)). The deploys that a push starts are
+three succeeded, so a failed, cancelled or skipped part fails it. The heavy
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploys that a push starts are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
@@ -814,11 +814,13 @@ for it rather than discovering it in review.
 ### Visual regression tests (Playwright)
 
 The Playwright specs under `e2e/` render the app and compare screenshots with
-the committed baselines in `e2e/screenshots/baseline/`. **Every pull request
-runs the comparison in GitHub Actions** (`.github/workflows/visual.yml`, check
-`Visual regression`). A difference or a missing baseline fails the check, and
-the `visual-diff-*` artifact of the run holds the expected, actual and diff
-images.
+the committed baselines in `e2e/screenshots/baseline/`. The comparison runs in
+GitHub Actions on demand (`.github/workflows/visual.yml`, see
+[Tests on demand](#tests-on-demand)): a pull request that changes a screen
+starts it on its branch and links the green run. A difference or a missing
+baseline fails the run, and the `visual-diff-*` artifact of the run holds the
+expected, actual and diff images. The lint job of every pull request still
+checks that every passkey wallet state has its committed baseline.
 
 #### One environment
 
@@ -869,7 +871,7 @@ commit the loading page as the baseline.
   `e2e/visual/live-backend-specs.json`. Ten shards run side by side, each with
   `timeout-minutes: 7`, and the summary job `Visual regression` (1 minute)
   passes only when every shard passed. A cancelled shard (timeout or cancelled
-  run) is reported as such and still fails the check. The only tolerance is
+  run) is reported as such and still fails the run. The only tolerance is
   Playwright's per-pixel colour threshold of 0.2 (written out in
   `playwright.config.ts`), which absorbs anti-aliasing noise: one pixel beyond
   it fails the check. A gate spec sets no tolerance of its own (`maxDiffPixels`,
@@ -1101,52 +1103,55 @@ mocked. Unlike the visual-regression gate under `e2e/` — see
 above, which answers the API itself — this harness runs the real services and
 real HTTP between them, driven by Playwright in Chromium.
 
-### The Full-stack E2E check
+### Tests on demand
 
-Every pull request of this repository, of DFXswiss/wallet-api and of
-DFXswiss/front-api runs the same reusable workflow
-[`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml);
-the API repository runs the same harness as its platform check `agent/e2e` on
-agent.dfx.swiss, because its pull requests run no GitHub Actions. The result is
-one check, `Full-stack E2E`. Its parts are visible beside it: `Resolve heads`,
-`Build the API image`, one `Build image <name>` per public image (frontend,
-widget, wallet-api, electrs, front-api) and one `Shard <n>` per part of the
-suite.
+Pull request CI runs only the fast checks (lint, Markdown format, unit tests,
+the app and widget builds), each job with a limit of 9 minutes or less. The
+heavy suites run only when someone starts them, never on a pull request, a push
+or a schedule, and they create no check on a pull request, no commit status
+and no deployment. Start them on the branch you want to test and link the run
+in the pull request.
 
-- **Which commits run.** All four repositories have the branches `develop`,
-  `staging` and `main`. `Resolve heads` reads the heads once at the start and
-  every later job uses exactly those commits: the pull request head of the
-  calling repository, and the current head of the pull request's base branch
-  in the other three. A run started by hand
-  (`gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=<develop|staging|main>`)
-  runs the current head of that branch in all four. There is no pinned
-  revision. The job summary of `Full-stack E2E` lists the commit each
-  repository ran and the head of the branch at the end of the run, and the
-  shards check that front-api reaches the API at the resolved commit (its
-  `/version`).
-- **What it reports.** `Full-stack E2E` passes only when every part passed and
-  the route gate (below) holds over all shards. The merged Playwright HTML
-  report, with traces, screenshots and videos of failed tests, is the
-  artifact `full-stack-e2e-report`; every shard artifact (`e2e-shard-<n>`)
-  holds its raw results and the logs of all services.
-- **What it never does.** No deployment, no `environment:`, no commit status,
-  no `repository_dispatch` and no schedule. Nothing runs between repositories:
-  each repository tests its own pull requests against the current heads of the
-  others.
-- **Time.** The suite is split into shards, each on its own GitHub-hosted
-  runner with its own stack. The API image is built once per run from the
-  private API repository and handed to the shards encrypted, because artifacts
-  of this public repository are public; no layer of it goes into the GitHub
-  Actions cache, which a fork pull request can read.
-- **Secret.** The run reads the private API repository with the read-only
-  deploy key `E2E_API_CHECKOUT_KEY`. A pull request from a fork does not
-  receive it, so its `Full-stack E2E` fails in `Resolve heads` and says so; it
-  never passes without having run the suite.
+| Suite             | Workflow                                                                       | Start it                                                                   |
+| ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Full-stack E2E    | [`.github/workflows/full-stack-e2e.yml`](.github/workflows/full-stack-e2e.yml) | `gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop` |
+| Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
 
-Draft pull requests run the check. GitHub holds fork runs from external
-contributors as `action_required`. Ready does not start CI. After a fresh A38
-enforce pass on the current head, `dfx pr guard` approves those waiting initial
-runs. Do not ask a maintainer to approve workflow runs.
+In the web: **Actions** → the workflow (**Full-stack E2E** or **Visual
+regression**) → **Run workflow**, choose the inputs, **Run workflow**.
+
+**Full-stack E2E** runs the four services of the product at their current
+heads. All four repositories have the branches `develop`, `staging` and `main`.
+The input `branch` (default `develop`) selects the branch whose heads run; the
+optional inputs `app`, `wallet_api`, `front_api` and `backend` run one
+repository at a pull request (its number), a branch, a tag or a commit SHA
+instead, for example a pull request together with the heads of `develop`:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=1816 -f backend=6731
+```
+
+- `Resolve heads` fixes one commit per repository at the start, and every later
+  job uses exactly those commits. There is no pinned revision and no fallback:
+  a ref that does not exist fails the run.
+- `Build the API image` builds the API from the private API repository with
+  the read-only deploy key `E2E_API_CHECKOUT_KEY` and hands it to the shards
+  encrypted, because artifacts of this public repository are public; no layer
+  of it goes into the GitHub Actions cache. One `Build image <name>` job per
+  public image (frontend, widget, wallet-api, electrs, front-api) runs beside
+  it.
+- Each `Shard <n>` brings the stack up, checks through front-api's `/version`
+  that the API at the resolved commit answers, and runs its part of the suite.
+- `Full-stack E2E` passes only when every part passed and the route gate
+  (below) holds over all shards. Its job summary lists the commit each
+  repository ran, why (head of the branch or override) and the head of the
+  branch at the end of the run. The merged Playwright HTML report, with
+  traces, screenshots and videos of failed tests, is the artifact
+  `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
+  results and the logs of all services.
+
+Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
+uses free of charge. No time limit of the pull request checks applies to them.
 
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness, and that test must have run. See
@@ -1155,8 +1160,8 @@ does not meet that rule.
 
 Coverage of the route tree is enforced, not tracked by hand. The suite reads the
 route definitions out of `src/App.tsx` and fails if a route is claimed by no test
-file or by more than one, and — on a full run (`E2E_FULL_RUN=1`, which CI sets
-whenever it brings the stack up) — if a route
+file or by more than one, and — on a full run (`E2E_FULL_RUN=1`, which the
+Full-stack E2E workflow sets over all its shards) — if a route
 was never actually opened by any test. The browser records every navigation it
 makes, and the gate compares that recording against the route list, so a claim
 pointing at a file that never visits the route does not satisfy it. Adding a route
@@ -1189,10 +1194,9 @@ therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`).
 
-wallet-api, front-api and the API run at the current head of the pull request's base branch (see
-[The Full-stack E2E check](#the-full-stack-e2e-check)). A change that needs both sides lands in the order
-that keeps each base branch green: the backend change first, then the app change that uses it; the app pull
-request's check turns green once the backend change is on the base branch.
+wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
+branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
+both an app and a backend pull request is tested together by naming both as overrides in one run.
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`

@@ -55,14 +55,9 @@
       "reason": "Summary of the PR suite parts test, build-app and build-widget (passes only when all three succeeded). Not a code or test suite of its own."
     },
     {
-      "workflow": ".github/workflows/pr.yml",
-      "job": "e2e",
-      "reason": "Reusable-workflow caller of full-stack-e2e.yml. Classifying both would double-count one suite. The callee is GitHub-hosted (see the full-stack-e2e.yml jobs)."
-    },
-    {
       "workflow": ".github/workflows/full-stack-e2e.yml",
       "job": "heads",
-      "reason": "Resolves the commits of the four repositories for the full-stack E2E run (git ls-remote). GitHub-hosted, needs the API deploy key; not a local author-measured job."
+      "reason": "On-demand full-stack E2E (workflow_dispatch only): resolves the commits of the four repositories (git ls-remote). GitHub-hosted, needs the API deploy key; not a local author-measured job."
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",
@@ -87,7 +82,7 @@
     {
       "workflow": ".github/workflows/visual.yml",
       "job": "compare",
-      "reason": "GitHub-hosted visual regression shards in the pinned Playwright image on ubuntu-24.04-arm. The baselines exist only for that image, so the comparison is not a local author-measured job."
+      "reason": "On-demand (workflow_dispatch only) visual regression shards in the pinned Playwright image on ubuntu-24.04-arm. The baselines exist only for that image, so the comparison is not a local author-measured job."
     },
     {
       "workflow": ".github/workflows/visual.yml",

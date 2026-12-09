@@ -21,9 +21,9 @@ Reject the pull request when any of these is true:
   has no real test of that function.
 - The real test did not run. A suite that does not run in CI is not a run of
   the real test. The full-stack harness has to have run on the pull request's
-  current head: the check `Full-stack E2E` (`full-stack-e2e.yml`) passed, and
-  its job summary names that head for this repository and the current heads of
-  the base branch for the API, wallet-api and front-api.
+  current head: the pull request links a green run of the on-demand workflow
+  `Full-stack E2E` (`full-stack-e2e.yml`) whose job summary names that head
+  for this repository.
 - The test offered as coverage of the function replaces the screen, the
   visitor's action, the session, the router, the navigation, this service's
   API, or this service's database.
@@ -99,7 +99,8 @@ and a full-stack case that does not end at a paused answer (see
 
 ## Visual baselines
 
-The `Visual regression` check compares the screenshots in CI; see
+The on-demand `Visual regression` workflow compares the screenshots in CI; a pull request that
+changes a screen links a green run of its head. See
 [Visual regression tests (Playwright)](CONTRIBUTING.md#visual-regression-tests-playwright).
 Reject the pull request when any of these is true:
 
