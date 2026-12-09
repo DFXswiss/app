@@ -1040,14 +1040,15 @@ test.describe('Sell + Swap e2e', () => {
       completePersonalData: true,
       language: 'EN',
     });
-    const redirectUri = 'https://wallet.e2e.test/trade-return';
+    // No redirect-uri: the trade tabs belong to the standalone design, which a page with a known return target
+    // (isKnownReturnTarget) does not show because it can close, and any other redirect-uri is ignored (cross-cutting
+    // spec). The integration context here is the session and the feature, scope, ref and client parameters.
     await gotoWithSession(
       page,
       '/buy?amount=300&amount-in=300&amount-out=0.01&asset=BTC&assets=Bitcoin&asset-in=CHF&asset-out=BTC' +
         '&currency=CHF&blockchain=Bitcoin&payment-method=Bank&bank-account=old-bank' +
         '&external-transaction-id=old-order&lightning=old-invoice&key=old-key' +
-        '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat' +
-        `&redirect-uri=${encodeURIComponent(redirectUri)}`,
+        '&feature=trade-tabs&scope=orders&ref=campaign&client=Aktionariat',
       user.jwt,
     );
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -1064,7 +1065,6 @@ test.describe('Sell + Swap e2e', () => {
       ['client', 'Aktionariat'],
     ]);
     expect(await sessionAccount(page)).toBe(user.userDataId);
-    expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri'))).toBe(redirectUri);
 
     const stored = await page.evaluate(() => {
       const raw = window.localStorage.getItem('dfx.srv.queryParams');
@@ -2959,29 +2959,22 @@ test.describe('Sell + Swap e2e', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Partner sell wallet lists', () => {
-  test('bitcoinonly sell offers only the partner wallet tiles and opens the hardware wallets', async ({ page }) => {
+  test('bitcoinonly sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
     test.setTimeout(90000);
 
     await page.goto('/?mode=bitcoinonly&lang=en');
     await page.waitForLoadState('networkidle');
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
-    // bitcoinonly-sell has a single Bitcoin tile, so the app descends straight into the wallet list.
-    await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-
-    // The DFX app tile supports only Lightning, so the preset Bitcoin blockchain hides it here.
-    const tileIds = await page
+    // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX Wallet
+    // and the hardware-wallet tile. The DFX Wallet tile needs the feature `passkey` (or a test network), which the e2e
+    // build does not have, so the hardware-wallet tile is the only one left and the app descends one step further into
+    // the hardware-wallet selection right away (as in the kevinsoell case below).
+    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
+    const hardwareTileIds = await page
       .locator('[data-dfx-tile]:visible')
       .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-    expect(tileIds.sort()).toEqual(['hw-wallet']);
-
-    await page.locator('[data-dfx-tile="hw-wallet"]').click();
-
-    // The hardware-wallet selection, still without Alby.
-    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('[data-dfx-tile="ledger"]')).toBeVisible();
-    await expect(page.locator('[data-dfx-tile="trezor"]')).toBeVisible();
+    expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
     await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
   });
 

@@ -259,6 +259,10 @@
     "title": "Sitemap",
     "description": "Die Sitemap listet die Seiten. Unter Auth & Account steht der Eintrag Passkey login (/wallet)."
   },
+  "support-debug": {
+    "title": "Mitarbeiterbereich: Debug Query",
+    "description": "Die interne Seite /support/debug (Debug, Support, Compliance, Admin) schickt eine strukturierte Abfrage als JSON an POST /v1/support/debug und zeigt das Ergebnis als Tabelle. Gezeigt werden die Seite mit der Beispielabfrage, das Ergebnis, ein Text, der kein JSON ist, eine Abfrage, die die API ablehnt, und der in der API abgeschaltete Endpunkt."
+  },
   "signature-login": {
     "title": "Signatur-Login",
     "description": "Wallet-Signatur-Login: Home, Buy, Sell, Settings, Transaktionen und Fehlerfall."

@@ -363,6 +363,14 @@ async function completeSellInWallet(page: Page): Promise<void> {
   const complete = page.getByRole('button', { name: 'Complete transaction in your wallet' });
   await expect(complete).toBeEnabled({ timeout: 15_000 });
   await complete.click();
+  await restPointer(page);
+}
+
+// Moves the pointer off the control it just clicked, to the top-left corner of the page. Otherwise the pointer rests on
+// that control, and whether a screenshot shows its hover state depends on when Chromium updates the hover after the
+// re-render. toHaveScreenshot disables transitions (playwright.config.ts), so no hover transition is caught halfway.
+async function restPointer(page: Page): Promise<void> {
+  await page.mouse.move(0, 0);
 }
 
 // An injected wallet on Ethereum with no connected account that rejects the account request with `rejection`.
@@ -386,6 +394,7 @@ async function openMetaMask(page: Page): Promise<void> {
   await page.goto('/login?blockchain=Ethereum&lang=en');
   await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15_000 });
   await page.locator('[data-dfx-tile="metamask"]').click();
+  await restPointer(page);
 }
 
 test.describe('Cancel in the wallet', () => {
