@@ -24,7 +24,9 @@
  * enters the mail of a verified account there, confirms the merge mail in a new browser context and checks
  * that OK in the WebView stays on /sell, signed in to the verified account. A third one starts the same way but
  * confirms the merge mail in a new page of the signed-in browser context and checks that "My account" returns to
- * /sell with a session of the verified account.
+ * /sell with a session of the verified account. A fourth one opens an invitation link before the partner launch,
+ * merges the launched account into the verified one through the merge mail and checks that the verified account is
+ * the referrer's wallet invitation.
  */
 
 import type { Locator, Page, Response } from '@playwright/test';
@@ -597,13 +599,13 @@ async function userDataRow<T>(id: number, columns: string): Promise<T> {
 }
 
 /**
- * The start of both merge cases: a verified account from `createUser` (KYC level 50) and a fresh sign-up without a
+ * The start of the merge cases: a verified account from `createUser` (KYC level 50) and a fresh sign-up without a
  * mail as the KYC level 0 account. `page` opens `/sell` like a partner WebView with `address`+`signature` of that
  * wallet, the amount, the asset and the partner redirect URI, follows "I am already verified with DFX" to `/link`,
  * enters the verified account's mail there and checks the `redirectUri` it sends. Returns the two accounts, the launch
  * signature, the spend field and the `/account-merge` link of the merge mail, whose `return-url` is that redirectUri.
+ * `beforeLaunch`: what the browser opens before the partner launch, such as an invitation link.
  */
-// `beforeLaunch`: what the browser opens before the partner launch, such as an invitation link.
 async function startPartnerMerge(
   page: Page,
   tag: string,
