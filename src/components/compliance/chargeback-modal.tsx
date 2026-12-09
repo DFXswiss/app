@@ -341,6 +341,7 @@ export function ChargebackModal({
                     disabled={isSubmitting}
                   />
                   <StyledButton
+                    className="dfx-wallet-danger"
                     type="submit"
                     label={translate('general/actions', 'Confirm refund')}
                     onClick={handleSubmit(onSubmit)}

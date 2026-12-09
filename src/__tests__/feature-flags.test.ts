@@ -107,7 +107,7 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = { serviceNotice: true, passwordWallet: false, ultra: false };
+    const config = { serviceNotice: true, passwordWallet: false, debugQuery: false, ultra: false };
 
     expect(exactFeatureFlags(config)).toBe(config);
   });
@@ -115,10 +115,10 @@ describe('exactFeatureFlags', () => {
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = { serviceNotice: false, passwordWallet: true, ultra: true };
+    const config = { serviceNotice: false, passwordWallet: true, debugQuery: false, ultra: true };
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, ultra: true });
+    expect(flags).toEqual({ serviceNotice: false, passwordWallet: true, debugQuery: false, ultra: true });
     expect(flags).not.toBe(config);
   });
 
@@ -141,12 +141,12 @@ describe('checkedFeatureFlags', () => {
     ],
     [
       'a configuration without the Ultra switch',
-      { serviceNotice: true, passwordWallet: true },
+      { serviceNotice: true, passwordWallet: true, debugQuery: true },
       'Feature configuration of test does not set ultra to true or false',
     ],
     [
       'an unknown switch',
-      { serviceNotice: true, passwordWallet: true, passkey: true },
+      { serviceNotice: true, passwordWallet: true, debugQuery: true, passkey: true },
       'Feature configuration of test has the unknown switch passkey',
     ],
     ['null', null, 'Feature configuration of test is not an object'],

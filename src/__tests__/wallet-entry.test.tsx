@@ -682,14 +682,14 @@ describe('/wallet passkey entry', () => {
     missing.unmount();
   });
 
-  it('renders the service title, the fallback header, and the bottom image', () => {
+  it('renders the DFX title, the fallback header, and the bottom image', () => {
     mockHomePage = {
       id: 'home',
       dfxStyle: true,
       tiles: [{ id: 'buy', img: '/buy.jpg' }],
     };
     const styled = renderAt('/');
-    expect(screen.getByText('DFX Services')).toBeInTheDocument();
+    expect(screen.getByText('DFX')).toBeInTheDocument();
     expect(document.querySelector('img[src="https://dfx.swiss/images/app/berge.jpg"]')).not.toBeNull();
     styled.unmount();
 

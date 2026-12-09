@@ -33,27 +33,20 @@ function formatQuoteValue(value: number | string): string {
 }
 
 interface WalletRateDisclosureProps {
-  totalFee?: string;
   rate?: string;
   children?: ReactNode;
 }
 
-function WalletRateDisclosure({ totalFee, rate, children }: WalletRateDisclosureProps): JSX.Element {
+function WalletRateDisclosure({ rate, children }: WalletRateDisclosureProps): JSX.Element {
   const { translate } = useSettingsContext();
 
   return (
     <details className="dfx-wallet-rate-details">
       <summary className={rate == null ? 'dfx-wallet-rate-summary-unavailable' : undefined}>
         <span className="dfx-wallet-rate-metric">
-          <span>{translate('screens/payment', 'Total fee')}</span>
-          <strong>{totalFee ?? '—'}</strong>
+          <span>{translate('screens/payment', 'Exchange rate')}</span>
+          <strong>{rate ?? '—'}</strong>
         </span>
-        {rate != null && (
-          <span className="dfx-wallet-rate-metric">
-            <span>{translate('screens/payment', 'Exchange rate')}</span>
-            <strong>{rate}</strong>
-          </span>
-        )}
         <span className="dfx-wallet-rate-control">
           <span>{translate('screens/payment', 'Details')}</span>
           <span className="dfx-wallet-rate-chevron" aria-hidden="true">
@@ -310,7 +303,7 @@ export function ExchangeRate({
   if (!walletDesign) return legacy;
 
   return (
-    <WalletRateDisclosure totalFee={standaloneFee(fees.total)} rate={rateText}>
+    <WalletRateDisclosure rate={rateText}>
       {renderStandaloneBreakdown()}
     </WalletRateDisclosure>
   );
