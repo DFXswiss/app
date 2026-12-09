@@ -91,11 +91,14 @@ export default function PasskeyBusinessHistory({
     setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
     Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }).then(checkedPage), readLink(api)])
       .then(([page, link]) => {
-        if (current === generation.current)
-          setView({ status: 'loaded', entries: page.entries, nextCursor: page.nextCursor, link });
+        if (current !== generation.current) return;
+        // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
+        generation.current += 1;
+        setView({ status: 'loaded', entries: page.entries, nextCursor: page.nextCursor, link });
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
+        generation.current += 1;
         setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
       });
   }, [token, available, attempt, reload]);
@@ -105,7 +108,8 @@ export default function PasskeyBusinessHistory({
     const api = clientRef.current as BusinessHistoryClient;
     const page = checkedPage(await api.getHistory({ limit: HISTORY_PAGE_SIZE, cursor }));
     if (current !== generation.current) return;
-    // Only a loaded list offers more pages, and every other state starts a new generation.
+    // Only a loaded list offers more pages. Every load start and every answer of a first page raises the generation, so
+    // a page that comes back here belongs to the list shown now.
     setView((shown) => ({
       ...(shown as Loaded),
       entries: [...(shown as Loaded).entries, ...page.entries],

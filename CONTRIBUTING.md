@@ -188,11 +188,13 @@ sets them), and point 5 as follows:
 - `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
   wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
   `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
-  credential at the DFX login; no export button, no link to the CoinTracking connection and no link notice show.
-  The same holds while the installed `@dfx.swiss/react` offers no history calls, and when wallet-api answers 403
-  `WalletFeatureDisabled` (its switches `dfxHistory` and `businessReceipts`).
-  `src/__tests__/passkey-business-history.test.tsx` and `src/__tests__/passkey-business-detail.test.tsx` test both
-  positions.
+  credential at the DFX login; no export button and no link notice show. The same holds while the installed
+  `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
+  `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
+  its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
+  and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
+  a failed download. `src/__tests__/passkey-business-history.test.tsx` and
+  `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -499,10 +501,11 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `walletApiBitcoinNetwork`),
 the device store of a password wallet (`createDefaultKeyValueStore`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
-`WalletType`, `useWalletContext`, `useApi`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
-in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
-`WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
-`return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
+`WalletType`, `useWalletContext`, `useApi`). These per-file names stay in their file: they may not be re-exported
+(`export { X } from`), and in the file they may only be called, constructed, have a member read
+(`new DfxHttpClient(…)`, `useWalletContext()`, `WalletType.PASSKEY`) or stand right of `instanceof`; any other use
+(`export { X }`, `const Y = X`, `{ X }`, `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails.
+`WalletApi` itself may be imported only in
 `wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js` and
 `@dfx.swiss/react-components`; any other package fails. Type-only imports are free. `import()` and `require` may load
 only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a

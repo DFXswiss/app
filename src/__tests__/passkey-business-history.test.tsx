@@ -404,6 +404,53 @@ describe('PasskeyBusinessHistory', () => {
       expect(screen.getByText('Bank deposit')).toBeInTheDocument();
       expect(screen.queryByText('Sent to yourself')).not.toBeInTheDocument();
     });
+
+    // A reload keeps the shown list, so its next page can be asked for while the first page loads again.
+    async function pageDuringReload(first: Promise<unknown>) {
+      const more = deferred<{ entries: BusinessEntry[]; nextCursor: null }>();
+      const api = client({
+        getHistory: jest
+          .fn()
+          .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: 'c2' })
+          .mockReturnValueOnce(first)
+          .mockReturnValueOnce(more.promise),
+      });
+      mockUseWalletApi.mockReturnValue(api);
+      const view = await show();
+      view.rerender(
+        <MemoryRouter>
+          <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} reload={1} />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c2' });
+      return more;
+    }
+
+    it('drops a page asked for during a reload whose first page then came in', async () => {
+      const first = deferred<{ entries: BusinessEntry[]; nextCursor: null }>();
+      const more = await pageDuringReload(first.promise);
+
+      await act(async () => first.resolve({ entries: [entry('fresh', { kind: 'deposit' })], nextCursor: null }));
+      await act(async () => more.resolve({ entries: [entry('stale', { kind: 'self' })], nextCursor: null }));
+
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+      expect(screen.queryByText('Swapped')).not.toBeInTheDocument();
+      expect(screen.queryByText('Sent to yourself')).not.toBeInTheDocument();
+    });
+
+    it('drops a page asked for during a reload that then failed, and keeps the failed load', async () => {
+      const first = deferred<never>();
+      const more = await pageDuringReload(first.promise);
+
+      await act(async () => first.reject(new Error('down')));
+      await act(async () => more.resolve({ entries: [entry('stale', { kind: 'self' })], nextCursor: null }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+      expect(screen.queryByText('Sent to yourself')).not.toBeInTheDocument();
+    });
   });
 
   it('downloads the CoinTracking export of wallet-api and names a failed one', async () => {
