@@ -6,10 +6,10 @@
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
- * Needs wallet-api with the `/v1/wallet/wallets` routes (DFXswiss/wallet-api#93): e2e-stack/wallet-api.ref pins its
- * head until it is merged, then the merged commit on wallet-api's develop. Open outside condition: at that head
- * wallet-api's loc environment, which the harness runs, has `walletManagement` off and no switch to turn it on, so
- * these tests cannot pass until wallet-api gives the harness a way to switch the feature on.
+ * Needs wallet-api with the `/v1/wallet/wallets` routes (DFXswiss/wallet-api#93): until it is merged, a run names it
+ * as the wallet-api override (`-f wallet_api=93`), then the head of wallet-api's develop. Open outside condition:
+ * at that head wallet-api's loc environment, which the harness runs, has `walletManagement` off and no switch to turn
+ * it on, so these tests cannot pass until wallet-api gives the harness a way to switch the feature on.
  *
  * What the tests plant: nothing in wallet-api. The keys and addresses a visitor brings are made here, independently of
  * the app and of `@dfx.swiss/wallet` (fixtures/bip84.ts); payments to them come from the funding wallet of the regtest
