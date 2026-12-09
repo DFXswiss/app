@@ -426,6 +426,86 @@ describe('PasskeyHardwarePage', () => {
     expect(sessionStorage.length).toBe(0);
   });
 
+  // No device stays held by this tab after the page or the open wallet is left.
+  async function connectLedger(): Promise<void> {
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    await act(async () => fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' })));
+  }
+
+  it('closes the connected device when the page is left', async () => {
+    const device = opened;
+    setOpenPasskey(session());
+    const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    await connectLedger();
+    expect(mockCloseDevice).not.toHaveBeenCalled();
+
+    unmount();
+
+    expect(mockCloseDevice.mock.calls).toEqual([[device]]);
+  });
+
+  it('closes the connected device when the open wallet changes', async () => {
+    const device = opened;
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    await connectLedger();
+
+    act(() => setOpenPasskey(session('mainnet', 'other')));
+
+    expect(mockCloseDevice.mock.calls).toEqual([[device]]);
+    expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
+  });
+
+  it('closes a held device before it connects it again, and keeps one device per account', async () => {
+    const first = signer();
+    const again = signer();
+    const trezor = signer();
+    mockOpenDevice
+      .mockImplementationOnce(async () => first)
+      .mockImplementationOnce(async () => again)
+      .mockImplementationOnce(async () => trezor);
+    getWallets.mockResolvedValue({ items: [wallet()] });
+    setOpenPasskey(session());
+    render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+
+    await connectLedger();
+    expect(mockCloseDevice).not.toHaveBeenCalled();
+    // The same Ledger again: the tab closes it first, so the device can be opened.
+    await connectLedger();
+    expect(mockCloseDevice.mock.calls).toEqual([[first]]);
+    expect(mockCloseDevice.mock.invocationCallOrder[0]).toBeLessThan(mockOpenDevice.mock.invocationCallOrder[1]);
+
+    // A Trezor with the same seed answers the same account: the Ledger stays untouched until the account is known,
+    // then only the device connected last stays open for it.
+    const trezorItem = screen.getByRole('heading', { name: 'Trezor' }).closest('li') as HTMLElement;
+    await act(async () => fireEvent.click(within(trezorItem).getByRole('button', { name: 'Connect with USB' })));
+    expect(mockCloseDevice.mock.calls).toEqual([[first], [again]]);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Check the address on the device' })));
+    expect(trezor.showAddress).toHaveBeenCalledWith(0, 0);
+    expect(again.showAddress).not.toHaveBeenCalled();
+  });
+
+  it('closes the device of a connect that ends after the page was left', async () => {
+    const device = opened;
+    const connecting = deferred<typeof opened>();
+    mockOpenDevice.mockReturnValueOnce(connecting.promise);
+    setOpenPasskey(session());
+    const { unmount } = render(<PasskeyHardwarePage platform={CHROME} />);
+    await waitFor(() => expect(getWallets).toHaveBeenCalled());
+    const ledger = screen.getByRole('heading', { name: 'Ledger' }).closest('li') as HTMLElement;
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Connect with USB' }));
+
+    unmount();
+    expect(mockCloseDevice).not.toHaveBeenCalled();
+    await act(async () => connecting.resolve(device));
+
+    await waitFor(() => expect(mockCloseDevice.mock.calls).toEqual([[device]]));
+  });
+
   it('says when wallet-api refuses the account', async () => {
     createXpubWallet.mockRejectedValue(new Error('409'));
     setOpenPasskey(session());

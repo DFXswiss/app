@@ -147,15 +147,6 @@ const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.
 
 setupLanguages();
 
-// A route behind a feature switch answers like an unknown path while its switch is off: the router shows the error
-// screen and never loads the screen's code. The route stays declared literally for the route-coverage gate.
-export function featureRoute(feature: Feature): () => null {
-  return () => {
-    if (!FeatureFlags[feature]) throw new Response('Not Found', { status: 404 });
-    return null;
-  };
-}
-
 export const Routes = [
   {
     path: '/',
@@ -235,7 +226,7 @@ export const Routes = [
       {
         // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
         path: 'wallet/hardware',
-        loader: featureRoute('hardwareWallets'),
+        loader: () => featureRoute('hardwareWallets'),
         element: withSuspense(<HardwareWalletScreen />),
       },
       {

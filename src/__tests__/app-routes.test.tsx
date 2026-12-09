@@ -226,9 +226,9 @@ describe('App routes', () => {
       const serviceNotice = FeatureFlags.serviceNotice;
       try {
         FeatureFlags.serviceNotice = false;
-        expect(() => featureRoute('serviceNotice')()).toThrow(Response);
+        expect(() => featureRoute('serviceNotice')).toThrow(Response);
         FeatureFlags.serviceNotice = true;
-        expect(featureRoute('serviceNotice')()).toBeNull();
+        expect(featureRoute('serviceNotice')).toBeNull();
       } finally {
         FeatureFlags.serviceNotice = serviceNotice;
       }

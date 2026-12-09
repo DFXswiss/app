@@ -83,6 +83,20 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
   const [selected, setSelected] = useState<string>();
   const [verify, setVerify] = useState<VerifyState>({ step: 'idle' });
   const connected = useRef(new Map<string, ConnectedDevice>());
+  // Counts the sessions this page has left: a connect that ends after the page unmounted or the open wallet changed
+  // closes its device instead of keeping it.
+  const generation = useRef(0);
+
+  // No device stays held by this tab: leaving the page or the open wallet closes every connected device.
+  useEffect(() => {
+    const devices = connected.current;
+    const left = generation;
+    return () => {
+      left.current += 1;
+      for (const { signer } of devices.values()) void closeDeviceTransport(signer);
+      devices.clear();
+    };
+  }, [open]);
 
   // Shows the device accounts of wallet-api; an answer for a session that is no longer open is dropped.
   async function load(api: HardwareWalletBackend, session: OpenPasskey): Promise<void> {
@@ -109,8 +123,15 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
     api: HardwareWalletBackend,
   ): Promise<void> {
     const { device, transport } = entry;
+    const started = generation.current;
     setConnect({ step: 'connecting', device });
     setVerify({ step: 'idle' });
+    // A device this tab still holds is closed first, so it can be opened again.
+    for (const [id, held] of connected.current) {
+      if (held.device !== device) continue;
+      connected.current.delete(id);
+      await closeDeviceTransport(held.signer);
+    }
     let signer: DeviceSigner | undefined;
     try {
       // The signer opens the device and reads its public account (xpub, master fingerprint, path).
@@ -129,6 +150,13 @@ export default function PasskeyHardwarePage({ platform }: PasskeyHardwarePagePro
           extendedKey,
           scriptType: 'wpkh',
         }));
+      if (generation.current !== started) {
+        await closeDeviceTransport(signer);
+        return;
+      }
+      // The same account on another device (one seed on two devices): only the device connected last stays open.
+      const previous = connected.current.get(wallet.id);
+      if (previous) await closeDeviceTransport(previous.signer);
       connected.current.set(wallet.id, { device, signer });
       setSelected(wallet.id);
       setConnect({ step: 'idle' });
