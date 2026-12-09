@@ -30,7 +30,7 @@ on:
     branches:
       - main
       - develop
-      # Staging is an enforced base, and this workflow is a required check there.
+      # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
       - staging
     types:
       - opened

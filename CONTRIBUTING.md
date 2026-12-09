@@ -248,8 +248,10 @@ the rollout; `staging` deploys Staging with the feature configuration of Product
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
 the release into `staging`). A38 does not apply to the release pull requests (`.github/pr-guard.json` excludes
-`staging` and `main`). Branch protection of `staging` and `main` (no force push, the required check
-`Release source branch`) is a repository setting.
+`staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
+`staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
+no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
+`main`.
 
 ## Pull requests
 
