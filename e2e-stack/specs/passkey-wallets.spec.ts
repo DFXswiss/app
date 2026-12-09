@@ -1,13 +1,15 @@
 /**
- * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in loc.json and in
- * wallet-api's loc environment): the wallet list, adding addresses, an extended public key and a private key, and
- * removing a wallet, end to end: the real frontend, wallet-api with its own Postgres and its sync service, and the
- * Bitcoin regtest chain. The device is the Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
+ * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in loc.json): the
+ * wallet list, adding addresses, an extended public key and a private key, and removing a wallet, end to end: the real
+ * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
+ * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
  * Needs wallet-api with the `/v1/wallet/wallets` routes (DFXswiss/wallet-api#93): e2e-stack/wallet-api.ref pins its
- * head until it is merged, then the merged commit on wallet-api's develop.
+ * head until it is merged, then the merged commit on wallet-api's develop. Open outside condition: at that head
+ * wallet-api's loc environment, which the harness runs, has `walletManagement` off and no switch to turn it on, so
+ * these tests cannot pass until wallet-api gives the harness a way to switch the feature on.
  *
  * What the tests plant: nothing in wallet-api. The keys and addresses a visitor brings are made here, independently of
  * the app and of `@dfx.swiss/wallet` (fixtures/bip84.ts); payments to them come from the funding wallet of the regtest
@@ -110,9 +112,12 @@ async function reopenUntilRowShows(page: Page, name: string, text: string, timeo
     }
     // wallet-api counts every balance request of the account against one budget: no faster than a visitor.
     await page.waitForTimeout(6_000);
-    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByRole('button', { name: /^Manage wallets/ }).click();
-    await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
+    // The sheet has two buttons named Close (its header and its foot); the header one is first. Closing it leaves the
+    // wallet home, so the list is opened again through Settings.
+    const sheet = page.getByRole('dialog', { name: 'Wallets' });
+    await sheet.getByRole('button', { name: 'Close', exact: true }).first().click();
+    await expect(sheet).toBeHidden();
+    await openWallets(page);
   }
 }
 
