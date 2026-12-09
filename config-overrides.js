@@ -11,7 +11,7 @@ function publishMapWorker() {
   fs.copyFileSync(source, target);
 }
 
-module.exports = function override(config, env) {
+function override(config, env) {
   publishMapWorker();
   config.resolve.fallback = {
     ...config.resolve.fallback,
@@ -104,4 +104,18 @@ module.exports = function override(config, env) {
   }
 
   return config;
-};
+}
+
+// CRA's own pattern that leaves every file below node_modules untransformed. react-app-rewired appends the
+// `transformIgnorePatterns` of package.json to CRA's list instead of replacing it, so without this the exception there
+// (the ES modules of @dfx.swiss, @scure, @noble, ...) never applied, and a test could not load the real wallet packages.
+const CRA_NODE_MODULES_PATTERN = '[/\\\\]node_modules[/\\\\].+\\.(js|jsx|mjs|cjs|ts|tsx)$';
+
+function jest(config) {
+  config.transformIgnorePatterns = config.transformIgnorePatterns.filter(
+    (pattern) => pattern !== CRA_NODE_MODULES_PATTERN,
+  );
+  return config;
+}
+
+module.exports = { webpack: override, jest };
