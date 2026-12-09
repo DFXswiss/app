@@ -91,18 +91,13 @@
     },
     {
       "workflow": ".github/workflows/visual-update.yml",
-      "job": "unlabel",
-      "reason": "Removes the visual:update label so the next update can start. Housekeeping, not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/visual-update.yml",
       "job": "resolve",
       "reason": "Resolves the branch and commit of a baseline update from the event. Housekeeping, not a code or test suite."
     },
     {
       "workflow": ".github/workflows/visual-update.yml",
       "job": "render",
-      "reason": "Renders the visual baselines of a same-repository branch in the pinned image on request (label or dispatch). Baseline maintenance, not author CI."
+      "reason": "Renders the visual baselines of a same-repository branch in the pinned image on an explicit manual start (workflow_dispatch only). Baseline maintenance, not author CI."
     },
     {
       "workflow": ".github/workflows/visual-update.yml",
