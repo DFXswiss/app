@@ -4,6 +4,7 @@ import { Router } from '@remix-run/router';
 import { ComponentType, Suspense, lazy, useRef } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
@@ -98,6 +99,7 @@ const SupportDashboardOverviewScreen = lazyScreen(() => import('./screens/suppor
 const SupportDashboardScreen = lazyScreen(() => import('./screens/support-dashboard.screen'));
 const SupportDashboardIssueScreen = lazyScreen(() => import('./screens/support-dashboard-issue.screen'));
 const SupportDashboardCreateScreen = lazyScreen(() => import('./screens/support-dashboard-create.screen'));
+const SupportDebugScreen = lazyScreen(() => import('./screens/support-debug.screen'));
 const NotesScreen = lazyScreen(() => import('./screens/notes.screen'));
 const TemplatesScreen = lazyScreen(() => import('./screens/support-templates.screen'));
 const RealunitScreen = lazyScreen(() => import('./screens/realunit.screen'));
@@ -596,6 +598,12 @@ export const Routes = [
         element: withHardwareKey(<SupportDashboardCreateScreen />),
       },
       {
+        path: 'support/debug',
+        // switch debugQuery: while it is off, the path answers like an unknown one
+        loader: () => featureRoute('debugQuery'),
+        element: withHardwareKey(<SupportDebugScreen />),
+      },
+      {
         path: 'notes',
         element: withHardwareKey(<NotesScreen />),
       },
@@ -808,6 +816,13 @@ function App({ routerFactory, params }: AppProps) {
       </DfxContextProvider>
     </WindowContextProvider>
   );
+}
+
+// A route of a feature switch: while the switch is off, the route answers 404 like a path the app does not know, so
+// the screen never mounts and sends no request.
+export function featureRoute(feature: Feature): null {
+  if (!FeatureFlags[feature]) throw new Response('Not Found', { status: 404, statusText: 'Not Found' });
+  return null;
 }
 
 function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
