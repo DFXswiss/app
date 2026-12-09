@@ -1350,8 +1350,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e-stack/specs/cross-cutting.spec.ts`: injected transaction errors.**
   The API-error tests fulfil transaction fetches with HTTP 500, 400 and 403 and with the injected message, and one test answers later API calls with 401. The 401 case accepts a Login control or a path of `/` or `/login` as logged out. A green run does not prove the API returns those statuses or that a real session ends that way.
 - **The wallet-client unit test replaces the wallet package and the core HTTP client.**
-  `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`
-  and `walletApiBitcoinNetwork` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
+  `src/__tests__/wallet-client.test.ts` replaces `WalletApiAuth`, `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`,
+  `walletApiBitcoinNetwork`, `rpIdFor` and `RP_IDS` from `@dfx.swiss/wallet` and `DfxHttpClient` and `WalletApi` from `@dfx.swiss/core`. It
   also replaces `walletEnvForHost` from `passkey-host` and feeds it `stg`, and sets `Api.url` with a trailing slash. A
   green run proves that the wallet-api client is built on `<api>/<version>` without a customer token, that
   `WalletApiAuth` gets the environment, its relying party and the credential cache, that the network comes from
@@ -1362,6 +1362,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   then succeeds. `register` gets a wallet name and the case checks that the replaced `WalletApiAuth.register` receives it as
   `{ walletName }`, and that a rejection of the replaced `register` reaches the caller unchanged; it does not prove
   what WebAuthn user name and display name the real SDK sets, nor what the real SDK throws for an invalid name.
+  The replaced `rpIdFor` returns a fixed RP ID per case (`stg-app.dfx.swiss`, or `localhost` for a STG build and for
+  the `loc` app on localhost); the cases check that the cache is built with that RP ID and with its own key prefix for
+  a STG build on localhost. They do not prove which RP ID the real `rpIdFor` picks for a host, nor that the real
+  ceremonies use the same one; the full-stack cases in `e2e-stack/specs/passkey-wallet-hosted.spec.ts` check the RP
+  ID the device stored.
 - **The passkey cache cleanup unit test uses hand-written cache entries and storage stubs.**
   `src/__tests__/passkey-cache-legacy.test.ts` runs against jsdom's `localStorage`, injects a fixed clock, and uses
   hand-written `Storage` objects that throw on read, write or delete. The old-app entry keeps the keys and nesting seen
