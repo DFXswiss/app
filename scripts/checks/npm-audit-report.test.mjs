@@ -39,33 +39,27 @@ const report = (vulnerabilities, counts = {}) => ({
   metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, ...counts } },
 });
 
+const entry = (name, severity, isDirect, via, nodes = [`node_modules/${name}`]) => ({
+  name,
+  severity,
+  isDirect,
+  via,
+  nodes,
+});
+
 // leaf-high has a high advisory; middle depends on it; app-dep is a direct dependency on middle.
-// crit has a critical advisory; low-only has only a low one; cyc-a and cyc-b depend on each other.
+// crit has a critical and a high advisory; low-only has only a low one; cyc-a and cyc-b depend on
+// each other, and cyc-a also names a package that is not in the report.
 const sample = () =>
   report(
     {
-      'leaf-high': {
-        name: 'leaf-high',
-        severity: 'high',
-        isDirect: false,
-        via: [advisory('leaf-high', GHSA_A, 'high', 'Key | leak\nhere')],
-      },
-      middle: { name: 'middle', severity: 'high', isDirect: false, via: ['leaf-high'] },
-      'app-dep': { name: 'app-dep', severity: 'high', isDirect: true, via: ['middle', 'leaf-high'] },
-      crit: {
-        name: 'crit',
-        severity: 'critical',
-        isDirect: true,
-        via: [advisory('crit', GHSA_C, 'critical'), advisory('crit', GHSA_B, 'high')],
-      },
-      'low-only': { name: 'low-only', severity: 'low', isDirect: true, via: [advisory('low-only', GHSA_D, 'low')] },
-      'cyc-a': { name: 'cyc-a', severity: 'moderate', isDirect: false, via: ['cyc-b', 'gone'] },
-      'cyc-b': {
-        name: 'cyc-b',
-        severity: 'moderate',
-        isDirect: false,
-        via: ['cyc-a', advisory('cyc-b', GHSA_D, 'moderate')],
-      },
+      'leaf-high': entry('leaf-high', 'high', false, [advisory('leaf-high', GHSA_A, 'high', 'Key | leak\nhere')]),
+      middle: entry('middle', 'high', false, ['leaf-high']),
+      'app-dep': entry('app-dep', 'high', true, ['middle', 'leaf-high']),
+      crit: entry('crit', 'critical', true, [advisory('crit', GHSA_C, 'critical'), advisory('crit', GHSA_B, 'high')]),
+      'low-only': entry('low-only', 'low', true, [advisory('low-only', GHSA_D, 'low')]),
+      'cyc-a': entry('cyc-a', 'moderate', false, ['cyc-b', 'gone']),
+      'cyc-b': entry('cyc-b', 'moderate', false, ['cyc-a', advisory('cyc-b', GHSA_D, 'moderate')]),
     },
     { high: 3, critical: 1, low: 1, moderate: 2 },
   );
@@ -73,33 +67,39 @@ const sample = () =>
 const exception = (pkg, id, extra = {}) => ({
   advisory: id,
   package: pkg,
+  paths: [`node_modules/${pkg}`],
   reason: 'Build tooling only | never shipped',
   decision: 'Owner, 2026-12-09',
   ...extra,
 });
 
-test('the PR workflow runs these tests at full coverage in the lint job', () => {
+function lintStep(name) {
   const workflow = fs.readFileSync(new URL('../../.github/workflows/pr.yml', import.meta.url), 'utf8');
-  const start = workflow.indexOf('      - name: Check the npm audit report of the review bot\n');
-  assert.ok(start >= 0, 'pr.yml has the step');
+  const start = workflow.indexOf(`      - name: ${name}\n`);
+  assert.ok(start >= 0, `pr.yml has the step "${name}"`);
   const lint = workflow.indexOf('\n  lint:\n');
   const testJob = workflow.indexOf('\n  test:\n');
   assert.ok(lint < start && start < testJob, 'the step belongs to the lint job, which every pull request runs');
-  const next = workflow.indexOf('\n      - name:', start + 1);
-  const stepText = workflow.slice(start, next);
+  return workflow.slice(start, workflow.indexOf('\n      - name:', start + 1));
+}
+
+test('the PR workflow runs these tests at full coverage in the lint job and checks the exceptions file', () => {
+  const stepText = lintStep('Check the npm audit report of the review bot');
   assert.doesNotMatch(stepText, /\n {8}if:/, 'the step has no condition');
   for (const flag of ['lines', 'branches', 'functions'])
     assert.match(stepText, new RegExp(`--test-coverage-${flag}=100`));
   assert.match(stepText, /--test-coverage-include='scripts\/checks\/npm-audit-report\.mjs'/);
   assert.match(stepText, /scripts\/checks\/npm-audit-report\.test\.mjs/);
-  assert.match(stepText, /node scripts\/checks\/npm-audit-report\.mjs --check-exceptions/);
+  assert.match(
+    stepText,
+    /\n {10}node scripts\/checks\/npm-audit-report\.mjs --check-exceptions \.github\/npm-audit-exceptions\.json/,
+  );
 });
 
-test('the review bot runs the report on both audits and posts its section', () => {
+test('the review bot runs the report on both audits and puts its section into the summary and the comment', () => {
   const workflow = fs.readFileSync(new URL('../../.github/workflows/pr-review-bot.yml', import.meta.url), 'utf8');
   const start = workflow.indexOf('      - name: Security Audit\n');
-  const next = workflow.indexOf('\n      - name:', start + 1);
-  const step = workflow.slice(start, next);
+  const step = workflow.slice(start, workflow.indexOf('\n      - name:', start + 1));
   assert.match(step, /npm audit --json > audit-output\.json/);
   assert.match(step, /npm audit --omit=dev --json > audit-runtime\.json/);
   assert.match(
@@ -108,8 +108,8 @@ test('the review bot runs the report on both audits and posts its section', () =
   );
   assert.match(step, /cat audit-report\.md >> "\$GITHUB_STEP_SUMMARY"/);
   const comment = workflow.slice(workflow.indexOf('      - name: Post PR comment\n'));
-  assert.match(comment, /readFileSync\('audit-report\.md', 'utf8'\)/);
-  assert.doesNotMatch(comment, /only report critical/);
+  assert.match(comment, /AUDIT_STATUS: \$\{\{ steps\.audit\.outputs\.status \}\}/);
+  assert.match(comment, /auditSection: read\('audit-report\.md'\)/);
 });
 
 test('the committed exceptions file fits the contract', () => {
@@ -131,12 +131,11 @@ test('parseExceptions accepts a valid file and an empty list', () => {
 
 test('parseExceptions refuses a file that does not fit, and then applies no exception', () => {
   assert.match(parseExceptions('{').problems[0], /^not valid JSON: /);
-  assert.deepEqual(parseExceptions('[]').problems, ['the file is not an object with an array "exceptions"']);
-  assert.deepEqual(parseExceptions('null').problems, ['the file is not an object with an array "exceptions"']);
-  assert.deepEqual(parseExceptions('{"exceptions": {}}').problems, [
-    'the file is not an object with an array "exceptions"',
-  ]);
+  for (const text of ['[]', 'null', '{"exceptions": {}}']) {
+    assert.deepEqual(parseExceptions(text).problems, ['the file is not an object with an array "exceptions"']);
+  }
 
+  const paths = 'needs "paths": the install paths it is accepted at, each starting with "node_modules/"';
   const file = {
     extra: true,
     exceptions: [
@@ -144,7 +143,10 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
       'text',
       exception('crit', GHSA_C),
       { ...exception('x', 'CVE-2024-1'), note: 'n' },
-      { advisory: GHSA_A, package: ' ', reason: 1 },
+      { advisory: GHSA_A, package: ' ', reason: 1, paths: [] },
+      exception('y', GHSA_A, { paths: 'node_modules/y' }),
+      exception('z', GHSA_A, { paths: ['node_modules/z', 'z'] }),
+      exception('w', GHSA_A, { paths: [' '] }),
     ],
   };
   const result = parseExceptions(JSON.stringify(file));
@@ -158,6 +160,10 @@ test('parseExceptions refuses a file that does not fit, and then applies no exce
     'exceptions[4] needs a non-empty "package"',
     'exceptions[4] needs a non-empty "reason"',
     'exceptions[4] needs a non-empty "decision"',
+    `exceptions[4] ${paths}`,
+    `exceptions[5] ${paths}`,
+    `exceptions[6] ${paths}`,
+    `exceptions[7] ${paths}`,
   ]);
 });
 
@@ -169,12 +175,13 @@ test('evaluate counts like npm audit when there is no exception', () => {
   assert.equal(result.npmCritical, 1);
   assert.deepEqual(result.direct, ['app-dep', 'crit']);
   assert.deepEqual(result.applied, []);
+  assert.deepEqual(result.uncovered, []);
   assert.deepEqual(result.stale, []);
   assert.deepEqual(result.findings, [
     {
       name: 'crit',
       severity: 'critical',
-      runtime: null,
+      inDependencies: null,
       advisories: [
         { id: GHSA_C, severity: 'critical', title: 'crit issue' },
         { id: GHSA_B, severity: 'high', title: 'crit issue' },
@@ -183,19 +190,20 @@ test('evaluate counts like npm audit when there is no exception', () => {
     {
       name: 'leaf-high',
       severity: 'high',
-      runtime: null,
+      inDependencies: null,
       advisories: [{ id: GHSA_A, severity: 'high', title: 'Key | leak\nhere' }],
     },
   ]);
 });
 
-test('evaluate leaves out accepted advisories, also from the packages that depend on them', () => {
+test('evaluate leaves out accepted advisories at their paths, also from the packages that depend on them', () => {
   const exceptions = [exception('leaf-high', GHSA_A), exception('crit', GHSA_C), exception('gone', GHSA_B)];
   const result = evaluate(sample(), exceptions);
   assert.equal(result.high, 1, 'crit stays high through its second advisory; leaf-high, middle and app-dep drop');
   assert.equal(result.critical, 0);
   assert.deepEqual(result.direct, ['crit']);
   assert.deepEqual(result.applied, [exceptions[0], exceptions[1]]);
+  assert.deepEqual(result.uncovered, []);
   assert.deepEqual(result.stale, [exceptions[2]]);
   assert.deepEqual(
     result.findings.map((finding) => [finding.name, finding.severity]),
@@ -203,33 +211,45 @@ test('evaluate leaves out accepted advisories, also from the packages that depen
   );
 });
 
-test('evaluate orders advisories of the same severity by id, and treats an unknown severity as none', () => {
+test('evaluate counts an accepted advisory again where the package is installed at a path the exception does not name', () => {
+  const audit = sample();
+  audit.vulnerabilities['leaf-high'].nodes = ['node_modules/leaf-high', 'node_modules/app-dep/node_modules/leaf-high'];
+  audit.vulnerabilities['leaf-high'].via.push(advisory('leaf-high', GHSA_A, 'high', 'Key leak', 1001));
+  const accepted = exception('leaf-high', GHSA_A);
+  const result = evaluate(audit, [accepted]);
+  assert.equal(result.high, 3);
+  assert.deepEqual(result.applied, []);
+  assert.deepEqual(result.uncovered, [{ exception: accepted, nodes: ['node_modules/app-dep/node_modules/leaf-high'] }]);
+  assert.deepEqual(evaluate(audit, [{ ...accepted, paths: audit.vulnerabilities['leaf-high'].nodes }]).applied, [
+    { ...accepted, paths: audit.vulnerabilities['leaf-high'].nodes },
+  ]);
+});
+
+test('evaluate treats a package without nodes as installed nowhere, so its exception applies', () => {
   const audit = report({
-    pkg: {
-      name: 'pkg',
-      severity: 'high',
-      isDirect: true,
-      via: [advisory('pkg', GHSA_D, 'high'), advisory('pkg', GHSA_A, 'high'), advisory('pkg', GHSA_B, 'weird')],
-    },
+    bare: { name: 'bare', severity: 'high', isDirect: true, via: [advisory('bare', GHSA_A, 'high')] },
   });
-  const result = evaluate(audit, []);
-  assert.deepEqual(
-    result.findings[0].advisories.map((entry) => entry.id),
-    [GHSA_A, GHSA_D],
-  );
-  assert.equal(result.high, 1);
+  const result = evaluate(audit, [exception('bare', GHSA_A)]);
+  assert.equal(result.high, 0);
+  assert.equal(result.applied.length, 1);
+});
+
+test('evaluate lists an advisory once per package with its highest severity', () => {
+  const audit = report({
+    dup: entry('dup', 'high', true, [
+      advisory('dup', GHSA_A, 'moderate', 'low range', 1),
+      advisory('dup', GHSA_A, 'high', 'high range', 2),
+      advisory('dup', GHSA_A, 'moderate', 'other range', 3),
+    ]),
+  });
+  assert.deepEqual(evaluate(audit, []).findings[0].advisories, [{ id: GHSA_A, severity: 'high', title: 'high range' }]);
 });
 
 test('evaluate never counts a package above the severity npm gives it', () => {
   // safe-path reaches only a safe version of leaf-high, so npm rates it moderate; odd has no rating.
   const audit = report({
-    'leaf-high': {
-      name: 'leaf-high',
-      severity: 'high',
-      isDirect: false,
-      via: [advisory('leaf-high', GHSA_A, 'high')],
-    },
-    'safe-path': { name: 'safe-path', severity: 'moderate', isDirect: true, via: ['leaf-high'] },
+    'leaf-high': entry('leaf-high', 'high', false, [advisory('leaf-high', GHSA_A, 'high')]),
+    'safe-path': entry('safe-path', 'moderate', true, ['leaf-high']),
     odd: { name: 'odd', isDirect: true, via: ['leaf-high'] },
   });
   const result = evaluate(audit, []);
@@ -237,41 +257,69 @@ test('evaluate never counts a package above the severity npm gives it', () => {
   assert.deepEqual(result.direct, []);
 });
 
-test('evaluate marks findings in runtime dependencies when the runtime report is usable', () => {
-  const runtime = report({ crit: {} });
+test('evaluate orders advisories of the same severity by id, and treats an unknown severity as none', () => {
+  const audit = report({
+    pkg: entry('pkg', 'high', true, [
+      advisory('pkg', GHSA_D, 'high'),
+      advisory('pkg', GHSA_A, 'high'),
+      advisory('pkg', GHSA_B, 'weird'),
+    ]),
+  });
+  const result = evaluate(audit, []);
+  assert.deepEqual(
+    result.findings[0].advisories.map((item) => item.id),
+    [GHSA_A, GHSA_D],
+  );
+  assert.equal(result.high, 1);
+});
+
+test('evaluate marks a finding as in dependencies only when one of its high advisories is in the runtime report', () => {
+  const runtime = report({
+    crit: entry('crit', 'high', true, [advisory('crit', GHSA_B, 'high')]),
+    'leaf-high': entry('leaf-high', 'low', false, [advisory('leaf-high', GHSA_D, 'low')]),
+  });
   const result = evaluate(sample(), [], runtime);
   assert.deepEqual(
-    result.findings.map((finding) => [finding.name, finding.runtime]),
+    result.findings.map((finding) => [finding.name, finding.inDependencies]),
     [
       ['crit', true],
       ['leaf-high', false],
     ],
   );
-  assert.equal(evaluate(sample(), [], { error: 'x' }).findings[0].runtime, null);
+  const none = evaluate(sample(), [], report({}));
+  assert.deepEqual(
+    none.findings.map((finding) => finding.inDependencies),
+    [false, false],
+  );
+  assert.equal(evaluate(sample(), [], { error: 'x' }).findings[0].inDependencies, null);
 });
 
 test('evaluate refuses what is not an npm audit report', () => {
-  for (const value of [
+  const values = [
     null,
     [],
     {},
     { vulnerabilities: {} },
     { vulnerabilities: {}, metadata: {} },
     { vulnerabilities: [], metadata: { vulnerabilities: {} } },
-  ]) {
-    assert.throws(() => evaluate(value, []), /not an npm audit report/);
-  }
+  ];
+  for (const value of values) assert.throws(() => evaluate(value, []), /not an npm audit report/);
 });
 
-test('render shows critical and high findings with the runtime column, the direct dependencies and the exceptions', () => {
+test('render shows critical and high findings with the dependencies column, the direct dependencies and the exceptions', () => {
   const exceptions = [exception('leaf-high', GHSA_B), exception('crit', GHSA_B), exception('gone', GHSA_A)];
-  const runtime = report({ crit: {} });
+  const runtime = report({ crit: entry('crit', 'critical', true, [advisory('crit', GHSA_C, 'critical')]) });
   const markdown = render(evaluate(sample(), exceptions, runtime));
   assert.match(markdown, /^## ❌ Security: 1 critical, 3 high npm audit findings\n\n/);
   assert.match(markdown, /`npm audit` counts 1 critical and 3 high, 1 accepted exceptions excluded\./);
-  assert.match(markdown, /\| Package \| Severity \| Runtime \| Advisories \|\n\| --- \| --- \| --- \| --- \|\n/);
+  assert.match(
+    markdown,
+    /\| Package \| Severity \| In dependencies \| Advisories \|\n\| --- \| --- \| --- \| --- \|\n/,
+  );
   assert.match(markdown, /\| `crit` \| critical \| yes \| GHSA-qj3p-xc97-xw74 crit issue \|/);
   assert.match(markdown, /\| `leaf-high` \| high \| no \| GHSA-5vhg-9xg4-cv9m Key \\\| leak here \|/);
+  assert.match(markdown, /"In dependencies": the advisory is also in `npm audit --omit=dev`/);
+  assert.match(markdown, /it is not the browser bundle\./);
   assert.match(markdown, /Direct dependencies that pull them in: `app-dep`, `crit`\./);
   assert.match(
     markdown,
@@ -285,11 +333,8 @@ test('render shows critical and high findings with the runtime column, the direc
   assert.match(markdown, /- `gone` GHSA-5vhg-9xg4-cv9m: /);
 });
 
-test('render shows high findings without a runtime column, and no direct dependency line when none is direct', () => {
-  const audit = report(
-    { only: { name: 'only', severity: 'high', isDirect: false, via: [advisory('only', GHSA_A, 'high')] } },
-    { high: 1 },
-  );
+test('render shows high findings without the dependencies column, and no direct dependency line when none is direct', () => {
+  const audit = report({ only: entry('only', 'high', false, [advisory('only', GHSA_A, 'high')]) }, { high: 1 });
   const markdown = render(evaluate(audit, []));
   assert.match(
     markdown,
@@ -299,6 +344,7 @@ test('render shows high findings without a runtime column, and no direct depende
     markdown,
     /\| Package \| Severity \| Advisories \|\n\| --- \| --- \| --- \|\n\| `only` \| high \| GHSA-5vhg-9xg4-cv9m only issue \|/,
   );
+  assert.doesNotMatch(markdown, /In dependencies/);
   assert.doesNotMatch(markdown, /Direct dependencies/);
   assert.doesNotMatch(markdown, /Accepted exceptions/);
 });
@@ -313,12 +359,12 @@ test('render names the first MAX_TITLES advisories of a package with their title
   ];
   assert.equal(MAX_TITLES, 3);
   const audit = report({
-    many: {
-      name: 'many',
-      severity: 'high',
-      isDirect: true,
-      via: ids.map((id) => advisory('many', id, 'high', `title ${id}`)),
-    },
+    many: entry(
+      'many',
+      'high',
+      true,
+      ids.map((id) => advisory('many', id, 'high', `title ${id}`)),
+    ),
   });
   const markdown = render(evaluate(audit, []));
   assert.match(
@@ -331,18 +377,30 @@ test('render cuts the table after MAX_ROWS packages', () => {
   const vulnerabilities = {};
   for (let index = 0; index < MAX_ROWS + 2; index += 1) {
     const name = `pkg-${String(index).padStart(3, '0')}`;
-    vulnerabilities[name] = { name, severity: 'high', isDirect: false, via: [advisory(name, GHSA_A, 'high')] };
+    vulnerabilities[name] = entry(name, 'high', false, [advisory(name, GHSA_A, 'high')]);
   }
   const markdown = render(evaluate(report(vulnerabilities), []));
   assert.equal(markdown.split('\n').filter((line) => line.startsWith('| `pkg-')).length, MAX_ROWS);
   assert.match(markdown, /\n\n… and 2 more packages\./);
 });
 
-test('render is empty when nothing is high, and reports only applied exceptions next to a finding', () => {
-  const audit = sample();
+test('render is empty when everything high is accepted, and hides the accepted list then', () => {
   const allAccepted = [exception('leaf-high', GHSA_A), exception('crit', GHSA_C), exception('crit', GHSA_B)];
-  assert.equal(render(evaluate(audit, allAccepted)), '');
+  assert.equal(render(evaluate(sample(), allAccepted)), '');
   assert.equal(render(evaluate(report({}), [])), '');
+});
+
+test('render reports exceptions that do not cover where the package is installed now', () => {
+  const audit = sample();
+  audit.vulnerabilities.crit.nodes = ['node_modules/crit', 'node_modules/x/node_modules/crit'];
+  const accepted = [exception('crit', GHSA_C), exception('crit', GHSA_B), exception('leaf-high', GHSA_A)];
+  const markdown = render(evaluate(audit, accepted));
+  assert.match(markdown, /^## ❌ Security: 1 critical, 0 high npm audit findings/);
+  assert.match(
+    markdown,
+    /## ⚠️ Security: 2 accepted exceptions do not cover where the package is now\n\nThese advisories count again until the owner accepts the new install paths or they are fixed:\n\n- `crit` GHSA-qj3p-xc97-xw74 at node_modules\/x\/node_modules\/crit\n- `crit` GHSA-7mc2-6phr-23xc at node_modules\/x\/node_modules\/crit/,
+  );
+  assert.match(markdown, /<summary>Accepted exceptions \(1\)<\/summary>/);
 });
 
 test('render reports an invalid exceptions file first', () => {
@@ -362,7 +420,7 @@ test('parseArgs reads the options and refuses what does not fit', () => {
     'github-output': 'o.txt',
   });
   assert.equal(parseArgs([...base, '--runtime', 'rt.json']).runtime, 'rt.json');
-  assert.equal(parseArgs(['--check-exceptions', 'e.json']).checkExceptions, 'e.json');
+  assert.deepEqual(parseArgs(['--check-exceptions', 'e.json']), { checkExceptions: 'e.json' });
   assert.equal(parseArgs(['audit', 'a.json']), null);
   assert.equal(parseArgs(['--other', 'x']), null);
   assert.equal(parseArgs(['--audit']), null);
@@ -401,7 +459,7 @@ test('main writes the section and the step outputs', () => {
   withFiles(
     {
       'audit.json': JSON.stringify(sample()),
-      'runtime.json': JSON.stringify(report({ crit: {} })),
+      'runtime.json': JSON.stringify(report({ crit: entry('crit', 'high', true, [advisory('crit', GHSA_B, 'high')]) })),
       'exceptions.json': JSON.stringify({ exceptions: [exception('crit', GHSA_C)] }),
       'output.txt': 'earlier=1\n',
     },

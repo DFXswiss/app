@@ -405,13 +405,20 @@ reason to leave the bug unreported.
 ### npm audit findings
 
 The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` on
-every pull request into `develop` or `main` and reports every high and critical
-finding in its comment: the count, and a table of the packages that carry the
-advisories, with their advisory ids and whether they reach runtime dependencies
-(`npm audit --omit=dev`), followed by the direct dependencies that pull them in.
-A package counts when it has such an advisory or depends on a package that has
-one, as `npm audit` counts. `scripts/checks/npm-audit-report.mjs` builds that
-section; the lint job tests it at full coverage and checks the exceptions file.
+every pull request into `develop` or `main` and reports its high and critical
+findings: the count, and a table of the packages that carry the advisories
+(the first 60 packages, then the number of the rest), with their advisory ids,
+followed by the direct dependencies that pull them in. A package counts when it
+has such an advisory or depends on a package that has one, never above the
+severity `npm audit` gives it, so the count equals npm's when nothing is
+excepted. The column "In dependencies" says whether a high advisory of the
+package is also in `npm audit --omit=dev`, the `dependencies` tree of
+`package.json`. That tree includes build tooling such as `react-scripts`; it is
+not the browser bundle. The section goes into the bot's comment and into the
+job summary; a pull request from a fork gets no comment (its token is
+read-only), only the job summary. `scripts/checks/npm-audit-report.mjs` builds
+the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
+lint job tests both at full coverage and checks the exceptions file.
 
 A finding is fixed, in this order of preference: by upgrading or removing the
 dependency, by an `overrides` entry in `package.json` that keeps the dependent
@@ -422,16 +429,21 @@ package working, or by an accepted exception. An exception is an entry in
 {
   "advisory": "GHSA-xxxx-xxxx-xxxx",
   "package": "the package that carries the advisory",
+  "paths": ["node_modules/the-package"],
   "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
   "decision": "who accepted it, and when"
 }
 ```
 
-Only the owner accepts a high or critical finding as an exception; the pull
-request that adds the entry names that decision. The bot leaves accepted
-advisories out of its count, lists them, and names every entry that no longer
-matches a finding, so it can be removed. A file that does not fit this shape is
-reported in the comment, and then none of its entries applies.
+`paths` are the install paths of the package (the `nodes` that
+`npm audit --json` names for it) the exception was accepted for. The same
+advisory at any other path counts again, and the bot names that path, because
+the reason may not hold there. Only the owner accepts a high or critical
+finding as an exception; the pull request that adds the entry names that
+decision. The bot leaves accepted advisories out of its count, lists them next
+to the other findings, and names every entry that no longer matches a finding,
+so it can be removed. A file that does not fit this shape is reported in the
+comment, and then none of its entries applies.
 
 ## Local development against STG
 

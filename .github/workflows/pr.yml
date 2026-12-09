@@ -100,12 +100,12 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
           node scripts/checks/translation-catalogs.mjs
 
-      # The review bot (pr-review-bot.yml) reports high and critical npm audit findings with this
-      # script, minus the accepted exceptions of .github/npm-audit-exceptions.json. See
-      # CONTRIBUTING.md, "npm audit findings".
+      # The review bot (pr-review-bot.yml) builds its comment with pr-review-bot-comment.mjs and
+      # reports high and critical npm audit findings with npm-audit-report.mjs, minus the accepted
+      # exceptions of .github/npm-audit-exceptions.json. See CONTRIBUTING.md, "npm audit findings".
       - name: Check the npm audit report of the review bot
         run: |
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' scripts/checks/npm-audit-report.test.mjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/npm-audit-report.mjs' --test-coverage-include='scripts/checks/pr-review-bot-comment.mjs' scripts/checks/npm-audit-report.test.mjs scripts/checks/pr-review-bot-comment.test.mjs
           node scripts/checks/npm-audit-report.mjs --check-exceptions .github/npm-audit-exceptions.json
 
       # The visual gate (visual.yml) compares in one pinned Playwright image, and every passkey wallet

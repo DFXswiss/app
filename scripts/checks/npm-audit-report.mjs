@@ -3,10 +3,11 @@
 // instead of only being counted.
 //
 // - A package counts as high (critical) when it has an advisory of that severity, or depends on a
-//   package that has one: the way `npm audit` counts its vulnerabilities.
+//   package that has one, never above the severity npm gives it: the way `npm audit` counts.
 // - An advisory accepted as an exception in .github/npm-audit-exceptions.json (one entry per package
-//   and advisory, with the reason and the decision) does not count. The section names every
-//   exception it applied, and every exception that no longer matches a finding.
+//   and advisory, with the install paths it was accepted at, the reason and the decision) does not
+//   count at those paths. The same advisory at any other path counts, and the section says so.
+// - The section names every exception it applied and every exception that matches no finding.
 // - An exceptions file that does not fit the contract is reported, and none of its entries applies.
 //
 // The review bot runs it after `npm audit --json`:
@@ -29,7 +30,8 @@ const RANK = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 };
 const HIGH = RANK.high;
 const CRITICAL = RANK.critical;
 const GHSA = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
-const ENTRY_KEYS = ['advisory', 'package', 'reason', 'decision'];
+const TEXT_KEYS = ['advisory', 'package', 'reason', 'decision'];
+const ENTRY_KEYS = [...TEXT_KEYS, 'paths'];
 const FILE_KEYS = ['description', 'exceptions'];
 
 function isPlainObject(value) {
@@ -73,9 +75,17 @@ export function parseExceptions(text) {
     }
     for (const key of Object.keys(entry))
       if (!ENTRY_KEYS.includes(key)) problems.push(`${at} has the unknown key "${key}"`);
-    for (const key of ENTRY_KEYS) if (!isText(entry[key])) problems.push(`${at} needs a non-empty "${key}"`);
+    for (const key of TEXT_KEYS) if (!isText(entry[key])) problems.push(`${at} needs a non-empty "${key}"`);
     if (isText(entry.advisory) && !GHSA.test(entry.advisory)) {
       problems.push(`${at}: "${entry.advisory}" is not a GitHub advisory id (GHSA-xxxx-xxxx-xxxx)`);
+    }
+    const paths = entry.paths;
+    if (
+      !Array.isArray(paths) ||
+      paths.length === 0 ||
+      !paths.every((p) => isText(p) && p.startsWith('node_modules/'))
+    ) {
+      problems.push(`${at} needs "paths": the install paths it is accepted at, each starting with "node_modules/"`);
     }
     const key = `${entry.package} ${entry.advisory}`;
     if (seen.has(key)) problems.push(`${at} repeats ${entry.package} ${entry.advisory}`);
@@ -89,33 +99,53 @@ function isAuditReport(audit) {
   return isPlainObject(audit) && isPlainObject(audit.vulnerabilities) && isPlainObject(audit.metadata?.vulnerabilities);
 }
 
+/** The advisory ids of each package of a report, as {name: Set of ids}. */
+function advisoryIds(audit) {
+  const ids = new Map();
+  for (const [name, entry] of Object.entries(audit.vulnerabilities)) {
+    ids.set(name, new Set(entry.via.filter((via) => typeof via !== 'string').map(advisoryId)));
+  }
+  return ids;
+}
+
 /**
  * Evaluates an `npm audit --json` report (npm 7 or later) against the exceptions. `runtime` is the
- * report of `npm audit --omit=dev --json`, or null; it marks the findings that reach runtime
- * dependencies. Throws when `audit` is not such a report.
+ * report of `npm audit --omit=dev --json`, or null; it marks the findings whose high or critical
+ * advisory is also in the `dependencies` tree. Throws when `audit` is not such a report.
  */
 export function evaluate(audit, exceptions, runtime = null) {
   if (!isAuditReport(audit)) throw new Error('not an npm audit report');
   const vulnerabilities = audit.vulnerabilities;
   const accepted = new Map(exceptions.map((entry) => [`${entry.package} ${entry.advisory}`, entry]));
   const applied = new Map();
+  const uncovered = [];
   const present = new Set();
 
+  // The advisories of each package that count, once per id (npm lists an advisory once per
+  // vulnerable range) with its highest severity.
   const own = new Map();
   for (const [name, entry] of Object.entries(vulnerabilities)) {
-    const advisories = [];
+    const advisories = new Map();
+    const nodes = entry.nodes ?? [];
     for (const via of entry.via) {
       if (typeof via === 'string') continue;
       const id = advisoryId(via);
       const key = `${via.name} ${id}`;
       present.add(key);
-      if (accepted.has(key)) {
-        applied.set(key, accepted.get(key));
-        continue;
+      const exception = accepted.get(key);
+      if (exception !== undefined) {
+        const outside = nodes.filter((node) => !exception.paths.includes(node));
+        if (outside.length === 0) {
+          applied.set(key, exception);
+          continue;
+        }
+        if (!uncovered.some((item) => item.exception === exception)) uncovered.push({ exception, nodes: outside });
       }
-      advisories.push({ id, severity: via.severity, title: via.title, rank: RANK[via.severity] ?? 0 });
+      const rank = RANK[via.severity] ?? 0;
+      if ((advisories.get(id)?.rank ?? -1) < rank)
+        advisories.set(id, { id, severity: via.severity, title: via.title, rank });
     }
-    own.set(name, advisories);
+    own.set(name, [...advisories.values()]);
   }
 
   // The highest severity a package reaches through its own advisories and the packages it depends on,
@@ -138,16 +168,18 @@ export function evaluate(audit, exceptions, runtime = null) {
     effective.set(name, Math.min(rank, RANK[entry.severity] ?? 0));
   }
 
-  const runtimeNames = isAuditReport(runtime) ? new Set(Object.keys(runtime.vulnerabilities)) : null;
+  const runtimeIds = isAuditReport(runtime) ? advisoryIds(runtime) : null;
   const findings = [];
   for (const [name, advisories] of own) {
     const serious = advisories.filter((advisory) => advisory.rank >= HIGH);
     if (serious.length === 0) continue;
     serious.sort((a, b) => b.rank - a.rank || a.id.localeCompare(b.id));
+    const inDependencies =
+      runtimeIds === null ? null : serious.some((advisory) => runtimeIds.get(name)?.has(advisory.id) ?? false);
     findings.push({
       name,
       severity: serious[0].severity,
-      runtime: runtimeNames === null ? null : runtimeNames.has(name),
+      inDependencies,
       advisories: serious.map(({ id, severity, title }) => ({ id, severity, title })),
     });
   }
@@ -166,6 +198,7 @@ export function evaluate(audit, exceptions, runtime = null) {
     findings,
     direct,
     applied: [...applied.values()],
+    uncovered,
     stale: exceptions.filter((entry) => !present.has(`${entry.package} ${entry.advisory}`)),
   };
 }
@@ -195,23 +228,30 @@ export function render(result, problems = []) {
     const lines = [`## ${icon} Security: ${result.critical} critical, ${result.high} high npm audit findings`, ''];
     const without = result.applied.length === 0 ? '' : `, ${result.applied.length} accepted exceptions excluded`;
     lines.push(`\`npm audit\` counts ${result.npmCritical} critical and ${result.npmHigh} high${without}.`, '');
-    const withRuntime = result.findings.some((finding) => finding.runtime !== null);
+    const withColumn = result.findings.some((finding) => finding.inDependencies !== null);
     lines.push(
-      withRuntime ? '| Package | Severity | Runtime | Advisories |' : '| Package | Severity | Advisories |',
-      withRuntime ? '| --- | --- | --- | --- |' : '| --- | --- | --- |',
+      withColumn ? '| Package | Severity | In dependencies | Advisories |' : '| Package | Severity | Advisories |',
+      withColumn ? '| --- | --- | --- | --- |' : '| --- | --- | --- |',
     );
     for (const finding of result.findings.slice(0, MAX_ROWS)) {
       const named = finding.advisories.slice(0, MAX_TITLES).map((advisory) => `${advisory.id} ${cell(advisory.title)}`);
       const rest = finding.advisories.slice(MAX_TITLES).map((advisory) => advisory.id);
       const advisories = [...named, ...(rest.length > 0 ? [`and ${rest.join(', ')}`] : [])].join('<br>');
-      const runtime = finding.runtime ? 'yes' : 'no';
+      const inDependencies = finding.inDependencies ? 'yes' : 'no';
       lines.push(
-        withRuntime
-          ? `| \`${finding.name}\` | ${finding.severity} | ${runtime} | ${advisories} |`
+        withColumn
+          ? `| \`${finding.name}\` | ${finding.severity} | ${inDependencies} | ${advisories} |`
           : `| \`${finding.name}\` | ${finding.severity} | ${advisories} |`,
       );
     }
     if (result.findings.length > MAX_ROWS) lines.push('', `… and ${result.findings.length - MAX_ROWS} more packages.`);
+    if (withColumn) {
+      lines.push(
+        '',
+        '"In dependencies": the advisory is also in `npm audit --omit=dev`, the `dependencies` tree of ' +
+          '`package.json`. That tree includes build tooling (for example `react-scripts`); it is not the browser bundle.',
+      );
+    }
     if (result.direct.length > 0) {
       lines.push(
         '',
@@ -220,6 +260,16 @@ export function render(result, problems = []) {
     }
     lines.push('', `Fix them, or record an accepted exception with its reason and decision in \`${EXCEPTIONS_FILE}\`.`);
     parts.push(lines.join('\n'));
+  }
+
+  if (result.uncovered.length > 0) {
+    parts.push(
+      `## ⚠️ Security: ${result.uncovered.length} accepted exceptions do not cover where the package is now\n\n` +
+        'These advisories count again until the owner accepts the new install paths or they are fixed:\n\n' +
+        result.uncovered
+          .map(({ exception, nodes }) => `- \`${exception.package}\` ${exception.advisory} at ${nodes.join(', ')}`)
+          .join('\n'),
+    );
   }
 
   if (result.applied.length > 0 && parts.length > 0) {
