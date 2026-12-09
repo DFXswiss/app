@@ -404,7 +404,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
           />
 
           <StyledButton
-            className="mt-4 dfx-wallet-primary-action"
+            className={`mt-4 dfx-wallet-primary-action${isLoggedIn ? ' dfx-wallet-danger' : ''}`}
             label={translate('general/actions', isLoggedIn ? 'Logout' : 'Login')}
             onClick={isLoggedIn ? logout : login}
             color={StyledButtonColor.STURDY_WHITE}
