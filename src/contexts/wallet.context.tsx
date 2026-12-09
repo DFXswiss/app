@@ -384,8 +384,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       appParams.recommendationCode,
       browserLanguage,
     );
-    // the invitation now belongs to the account on the server: the passkey wallet no longer signs in for it alone
-    if (appParams.invite) markInviteDelivered(appParams.invite);
+    // The passkey wallet's own account has signed in with the invitation, and the API has decided on it: the open
+    // wallet no longer signs in for it alone. Any other sign-in is another account and leaves the passkey wallet's due.
+    if (wallet === WalletType.PASSKEY && appParams.invite) markInviteDelivered(appParams.invite);
     return session;
   }
 

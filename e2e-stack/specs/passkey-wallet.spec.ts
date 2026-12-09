@@ -404,7 +404,12 @@ test.describe('Passkey wallet through an invitation link', () => {
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     await loginWallet(page);
-    await page.waitForTimeout(5000);
+    // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
+    // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
     expect(signIns).toHaveLength(1);
 
     // a link with another invitation is not delivered yet: the open wallet signs in for it

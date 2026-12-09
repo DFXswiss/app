@@ -17,7 +17,6 @@ import { useWalletContext } from '../../../contexts/wallet.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { appOrigin } from '../../../util/app-origin';
 import { walletParam } from '../../../util/app-param-names';
-import { markInviteDelivered } from '../../../util/invite-delivery';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
@@ -84,27 +83,16 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
       // The code's validity starts when it is requested, not when the response arrives.
       const requestedAt = Date.now();
       requestMailLoginCode(mail, redirectUri, recommendationCode, wallet)
-        .then(({ secret }) => {
-          inviteDelivered();
-          setCodeMode({ mail, secret, requestedAt });
-        })
+        .then(({ secret }) => setCodeMode({ mail, secret, requestedAt }))
         .catch((error: ApiError) => setError(error.statusCode === 429 ? TOO_MANY_ATTEMPTS : GENERIC_ERROR))
         .finally(() => setIsLoading(false));
       return;
     }
 
     signInWithMail(mail, redirectUri, recommendationCode, wallet)
-      .then(() => {
-        inviteDelivered();
-        setMailSent(true);
-      })
+      .then(() => setMailSent(true))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
       .finally(() => setIsLoading(false));
-  }
-
-  // The mail sign-in carried the invitation wallet to the server, where the invitation now belongs to the account.
-  function inviteDelivered(): void {
-    if (appParams.invite) markInviteDelivered(appParams.invite);
   }
 
   async function resendCode(mail: string): Promise<number> {
