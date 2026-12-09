@@ -43,7 +43,6 @@ import { WALLET_LABELS_KEY } from '../components/home/wallet/passkey-wallet-labe
 import PasskeyWalletsSheet, {
   addressLines,
   NAME_IS_SECRET,
-  scannedValue,
   walletMessage,
 } from '../components/home/wallet/passkey-wallets-sheet';
 
@@ -136,7 +135,7 @@ function deferred<T>() {
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
-describe('walletMessage and scannedValue', () => {
+describe('walletMessage and addressLines', () => {
   it('names what to do for the codes of wallet-api and of the wallet package', () => {
     expect(walletMessage({ code: 'AddressInvalid' })).toBe('Enter 1 to 50 valid Bitcoin addresses.');
     expect(walletMessage({ code: 'extended-private-key' })).toBe(
@@ -176,12 +175,6 @@ describe('walletMessage and scannedValue', () => {
     expect(walletMessage({ code: 'constructor' })).toBe(general);
     expect(walletMessage({ code: 5 })).toBe(general);
     expect(walletMessage(undefined)).toBe(general);
-  });
-
-  it('takes the address of a scanned payment request and trims anything else', () => {
-    expect(scannedValue('bitcoin:bc1qabc?amount=1')).toBe('bc1qabc');
-    expect(scannedValue('BITCOIN:bc1qabc')).toBe('bc1qabc');
-    expect(scannedValue('  zpub123  ')).toBe('zpub123');
   });
 
   it('splits pasted addresses at line breaks, spaces, commas and semicolons', () => {
@@ -304,6 +297,27 @@ describe('PasskeyWalletsSheet', () => {
     // The first round's answer arrives late and is dropped; its next wallet is not asked.
     await act(async () => first.resolve({ balance: { total: 100000000 }, complete: true }));
     expect(within(list).getByRole('button')).toHaveTextContent('0.00000005 BTC');
+    expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'seed-1']);
+  });
+
+  it('ends the running balance round as soon as the list is loaded again', async () => {
+    const wallets = management();
+    const second = deferred<ManagedWallet[]>();
+    wallets.list.mockResolvedValueOnce([seed, xpub]).mockReturnValueOnce(second.promise);
+    const first = deferred<unknown>();
+    mockWalletAccount.mockReturnValueOnce(first.promise).mockResolvedValue({ balance: { total: 5 }, complete: true });
+    wallets.remove.mockResolvedValue(undefined);
+    renderSheet(wallets);
+    fireEvent.click(await screen.findByRole('button', { name: /Extended public key/ }));
+    click('Remove wallet');
+    click('Remove');
+    await waitFor(() => expect(wallets.list).toHaveBeenCalledTimes(2));
+    // The old round's answer arrives while the new list is still loading: the removed wallet is not asked.
+    await act(async () => first.resolve({ balance: { total: 100000000 }, complete: true }));
+    expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1']);
+    await act(async () => second.resolve([seed]));
+    const list = await screen.findByRole('list', { name: 'Wallets' });
+    await waitFor(() => expect(within(list).getByRole('button')).toHaveTextContent('0.00000005 BTC'));
     expect(mockWalletAccount.mock.calls.map((call) => call[1])).toEqual(['seed-1', 'seed-1']);
   });
 
@@ -487,7 +501,10 @@ describe('PasskeyWalletsSheet', () => {
     click('Leave camera');
     click('Scan QR code');
     click('Read code');
-    expect(screen.getByLabelText('Addresses, one per line')).toHaveValue('bcrt1qpasted\nbc1qscanned');
+    // The scanned text is handed on as read; the app does not take a payment request apart.
+    expect(screen.getByLabelText('Addresses, one per line')).toHaveValue(
+      'bcrt1qpasted\nbitcoin:bc1qscanned?amount=0.1',
+    );
     fireEvent.change(screen.getByLabelText('Addresses, one per line'), {
       target: { value: 'bcrt1qpasted\n\nbc1qscanned  bcrt1qthird' },
     });

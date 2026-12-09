@@ -122,12 +122,6 @@ export function addressLines(text: string): string[] {
   return text.split(/[\s,;]+/).filter((line) => line !== '');
 }
 
-// A scanned payment request (`bitcoin:<address>?amount=…`) carries its address before the query.
-export function scannedValue(text: string): string {
-  const trimmed = text.trim();
-  return /^bitcoin:/i.test(trimmed) ? trimmed.slice('bitcoin:'.length).split('?')[0] : trimmed;
-}
-
 // The further wallets of the account (wallet-api walletManagement): the list with balances, adding addresses and
 // extended public keys (watch-only) and private keys, and removing one. Keys are checked and encrypted on this device
 // by the wallet package; only addresses, public keys and ciphertexts are sent.
@@ -162,8 +156,8 @@ export default function PasskeyWalletsSheet({
   // The balance of each wallet in `ids` as wallet-api answers it, asked once per list, one request after the other
   // (wallet-api counts every request of the account against one budget shared with the wallet home). A wallet still
   // syncing (`complete: false`) shows "Syncing"; it is not asked again until the list is loaded again. When wallet-api
-  // refuses over the budget (`AccountRateLimited`), the wallets not asked yet show that refusal and are not asked. A new
-  // list replaces the running round, so a removed wallet is not asked.
+  // refuses over the budget (`AccountRateLimited`), the wallets not asked yet show that refusal and are not asked. Loading
+  // the list again ends the running round at once, so a removed wallet is not asked.
   async function loadBalances(ids: string[]): Promise<void> {
     const round = ++balanceRound.current;
     setBalances(Object.fromEntries(ids.map((id) => [id, { state: 'loading' } as Balance])));
@@ -191,6 +185,8 @@ export default function PasskeyWalletsSheet({
   // home, and a wallet whose sync failed shows that error: neither is asked.
   async function load(): Promise<void> {
     const attempt = ++listAttempt.current;
+    // The running round stops at once, not only when the new list arrives: a wallet just removed is not asked.
+    balanceRound.current += 1;
     setItems(undefined);
     setError(undefined);
     try {
@@ -343,7 +339,8 @@ export default function PasskeyWalletsSheet({
         <PasskeyQrScan
           onCancel={() => show({ name: 'input', kind })}
           onResult={(text) => {
-            const scanned = scannedValue(text);
+            // Handed on as read, like the send flow does: wallet-api and the package judge what the code holds.
+            const scanned = text.trim();
             setValue((current) =>
               kind === 'address' && current.trim() !== '' ? `${current.trim()}\n${scanned}` : scanned,
             );

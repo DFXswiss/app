@@ -1195,6 +1195,24 @@
       "description": "The confirmation to remove a watch-only wallet"
     },
     {
+      "id": "wallets-detail-passkey",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-passkey",
+      "description": "The passkey wallet's own entry: its balance is on the wallet home, and it has no Remove wallet"
+    },
+    {
+      "id": "wallets-removing",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-removing",
+      "description": "The removal while wallet-api runs it: Removing… and Cancel disabled"
+    },
+    {
+      "id": "wallets-adding",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-adding",
+      "description": "A new wallet while it is added: Adding… and the fields disabled"
+    },
+    {
       "id": "wallets-detail-partly-spendable",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-partly-spendable",

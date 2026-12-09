@@ -609,6 +609,48 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-remove.png');
   });
 
+  // Every change of the wallets (adding, removing) stays unanswered, so the running state stays on screen.
+  async function holdChanges(page: Page) {
+    await page.route(/\/v1\/wallet\/wallets/, (route) =>
+      route.request().method() === 'GET' ? route.fallback() : new Promise<void>(() => undefined),
+    );
+  }
+
+  test('shows the passkey wallet, which cannot be removed, and a removal while it runs', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await dialog.getByRole('button', { name: /Shown on the wallet home/ }).click();
+    const own = page.getByRole('dialog', { name: 'Wallet' });
+    await expect(own.getByText('Shown on the wallet home', { exact: true })).toBeVisible();
+    await expect(own.getByRole('button', { name: 'Remove wallet' })).toHaveCount(0);
+    await shot(page, 'passkey-wallets-detail-passkey.png');
+
+    await holdChanges(page);
+    await own.getByRole('button', { name: 'Back' }).click();
+    await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
+    await page.getByRole('button', { name: 'Remove wallet' }).click();
+    const remove = page.getByRole('dialog', { name: 'Remove wallet' });
+    await remove.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(remove.getByRole('button', { name: 'Removing…' })).toBeDisabled();
+    await expect(remove.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await shot(page, 'passkey-wallets-removing.png');
+  });
+
+  test('shows a new wallet while it is added', async ({ page }) => {
+    const dialog = await openWallets(page);
+    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await holdChanges(page);
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await add.getByLabel('Name').fill('Shop till');
+    await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
+    await add.getByRole('button', { name: 'Add wallet' }).click();
+    await expect(add.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+    await expect(add.getByLabel('Name')).toBeDisabled();
+    await shot(page, 'passkey-wallets-adding.png');
+  });
+
   test('shows a removal wallet-api refuses while a payment of the wallet is not final', async ({ page }) => {
     const dialog = await openWallets(page);
     await page.route('**/v1/wallet/wallets/*/delete', (route) =>
