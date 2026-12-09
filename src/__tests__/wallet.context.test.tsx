@@ -136,6 +136,11 @@ jest.mock('../components/home/wallet/passkey-lock', () => ({
   lockOpenPasskey: () => mockLockOpenPasskey(),
 }));
 
+// The link-login decision has its own tests (url-login-gate.test.tsx).
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import { Router } from '@remix-run/router';
@@ -319,34 +324,24 @@ describe('WalletContextProvider', () => {
     await waitFor(() => expect(mockReadBalances).toHaveBeenCalledWith(undefined));
   });
 
-  it('adds a special code only when set and swallows a rejection', async () => {
+  // SEC-082: a special code of a link is added only after the customer confirms it (special-code-confirmation.tsx)
+  it('never adds a special code of the link by itself, also not when the session starts again', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = true;
-    mockParams.current = {};
+    mockParams.current = { specialCode: 'SPECIAL' };
     const view = await renderProvider();
     await waitFor(() => expect(ctx.isInitialized).toBe(true));
-    expect(mockAddSpecialCode).not.toHaveBeenCalled();
 
-    mockParams.current.specialCode = 'SPECIAL';
-    mockSession.isInitialized = false;
-    await rerenderProvider(view);
-
-    mockAddSpecialCode.mockResolvedValueOnce(undefined);
-    mockSession.isInitialized = true;
-    await rerenderProvider(view);
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('SPECIAL'));
-
-    mockAddSpecialCode.mockClear();
-    mockAddSpecialCode.mockRejectedValueOnce(new Error('special failed'));
     mockSession.isInitialized = false;
     await rerenderProvider(view);
     mockSession.isInitialized = true;
     await rerenderProvider(view);
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('SPECIAL'));
     await act(async () => {
       await Promise.resolve();
     });
+
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 
   it('creates a session from address and signature, then skips the same pair', async () => {
@@ -402,7 +397,9 @@ describe('WalletContextProvider', () => {
     expect(mockAuthenticate).not.toHaveBeenCalled();
   });
 
-  it('resets credentials when authenticate rejects so the same pair can retry', async () => {
+  // Without a session of the same account to restore, a failed pair logs out and may be tried again; a pair that
+  // failed for the signed-in account is never tried again (wallet-context.test.tsx, SEC-083).
+  it('resets credentials when authenticate rejects without a replaced session so the same pair can retry', async () => {
     mockSession.isInitialized = true;
     mockSession.isLoggedIn = true;
     mockParams.isInitialized = true;

@@ -5,11 +5,13 @@ const mockReadBalances = jest.fn();
 const mockSendMessage = jest.fn();
 const mockRouterNavigate = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
+let mockAuth: { isInitialized: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
+  useAuthContext: () => mockAuth,
 }));
 
 jest.mock('../contexts/balance.context', () => ({
@@ -20,6 +22,7 @@ jest.mock('../hooks/iframe.hook', () => ({
   useIframe: () => ({ isUsedByIframe: mockIsUsedByIframe, sendMessage: mockSendMessage }),
 }));
 
+import type { JSX } from 'react';
 import { Router } from '@remix-run/router';
 import { act, render } from '@testing-library/react';
 import {
@@ -28,7 +31,8 @@ import {
   CloseType,
   useAppHandlingContext,
 } from '../contexts/app-handling.context';
-import { TRADE_RESET } from '../util/app-param-names';
+import { FeatureFlags } from '../config/feature-flags';
+import { TRADE_RESET, walletParam } from '../util/app-param-names';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -138,6 +142,7 @@ describe('AppHandlingContextProvider', () => {
     sessionStorage.removeItem(LAUNCH_CREDENTIALS_KEY);
     window.history.pushState({}, '', '/');
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: ['Bitcoin', 'Ethereum'] };
+    mockAuth = { isInitialized: true, session: undefined };
     mockIsUsedByIframe = false;
   });
 
@@ -223,8 +228,12 @@ describe('AppHandlingContextProvider', () => {
         mail: 'customer@example.com',
       });
       expect(mockReadBalances).toHaveBeenCalledWith('BTC:1');
-      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', mode: 'partner' });
-      expect(storedQueryParams()?.session).toBeUndefined();
+      expect(storedQueryParams()).toEqual({
+        wallet: 'Partner',
+        mode: 'partner',
+        blockchain: 'Ethereum',
+        balances: 'BTC:1',
+      });
       expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBe('https://app.coinsnap.io/done');
       expect(localStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
@@ -363,6 +372,202 @@ describe('AppHandlingContextProvider', () => {
       expect(mockReadBalances).not.toHaveBeenCalled();
       expect(ctx.availableBlockchains).toEqual(['Bitcoin']);
       expect(mockRouterNavigate).not.toHaveBeenCalled();
+    });
+
+    describe('invitation link', () => {
+      const switchedOn = FeatureFlags.walletInvitation;
+
+      afterEach(() => {
+        FeatureFlags.walletInvitation = switchedOn;
+      });
+
+      it('reads invite from the URL, stores it and strips it from the address bar while switched on', async () => {
+        FeatureFlags.walletInvitation = true;
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner' });
+        expect(window.location.search).toBe('');
+      });
+
+      it('keeps a stored invite on a later visit without parameters while switched on', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+      });
+
+      it('keeps a stored invite when a later link brings other parameters but no invite', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        window.history.pushState({}, '', '/buy?blockchain=ethereum');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(ctx.params.wallet).toBeUndefined();
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', blockchain: 'Ethereum' });
+        expect(storedQueryParams()).not.toHaveProperty('wallet');
+      });
+
+      it('signs in with a stored invite also when a later link names its own wallet', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        window.history.pushState({}, '', '/buy?wallet=Other');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(ctx.params.wallet).toBe('Other');
+        expect(walletParam(ctx.params)).toBe('Partner');
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', wallet: 'Other' });
+      });
+
+      it('replaces a stored invite with the one a later link brings', async () => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Old' }));
+        window.history.pushState({}, '', '/buy?invite=New');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('New');
+        expect(storedQueryParams()).toMatchObject({ invite: 'New' });
+      });
+
+      it.each(['', '%20'])('keeps a stored invite when a later link brings an empty invite (%p)', async (empty) => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        window.history.pushState({}, '', `/buy?invite=${empty}&wallet=Other`);
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(walletParam(ctx.params)).toBe('Partner');
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', wallet: 'Other' });
+      });
+
+      it('signs in with the wallet of a link whose invite is empty and nothing is stored', async () => {
+        FeatureFlags.walletInvitation = true;
+        window.history.pushState({}, '', '/buy?invite=&wallet=Link');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(walletParam(ctx.params)).toBe('Link');
+        expect(storedQueryParams()).not.toHaveProperty('invite');
+      });
+
+      it('reads no invite from the URL, the store or the widget while switched off', async () => {
+        FeatureFlags.walletInvitation = false;
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+        const fromUrl = await renderProvider();
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Link');
+        expect(storedQueryParams()).not.toHaveProperty('invite');
+        fromUrl.unmount();
+
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        const fromStore = await renderProvider();
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Stored');
+        fromStore.unmount();
+
+        await renderProvider({ isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } });
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Widget');
+      });
+
+      it('leaves an invite in the address bar while switched off', async () => {
+        FeatureFlags.walletInvitation = false;
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+
+        expect(window.location.search).toBe('?invite=Partner');
+        expect(mockRouterNavigate).not.toHaveBeenCalled();
+      });
+
+      it('keeps the invite through a logout and drops the rest of the session state', async () => {
+        FeatureFlags.walletInvitation = true;
+        mockSession = { ...mockSession, isLoggedIn: true };
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link&mode=partner');
+        const result = await renderProvider();
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({ invite: 'Partner' });
+        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      });
+
+      it.each([42, null, { name: 'Partner' }])('reads no invite a damaged store holds (%p)', async (damaged) => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: damaged, wallet: 'Stored' }));
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Stored');
+      });
+
+      it.each([42, null])('keeps no damaged invite through a logout (%p)', async (damaged) => {
+        FeatureFlags.walletInvitation = true;
+        mockSession = { ...mockSession, isLoggedIn: true };
+        const result = await renderProvider();
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: damaged }));
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      it('keeps no invite through a logout while switched off', async () => {
+        FeatureFlags.walletInvitation = false;
+        mockSession = { ...mockSession, isLoggedIn: true };
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        const result = await renderProvider();
+
+        await setLoggedIn(result, false);
+
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      it('gives a widget its own invite back after a logout only while switched on', async () => {
+        const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
+        mockSession = { ...mockSession, isLoggedIn: true };
+
+        FeatureFlags.walletInvitation = true;
+        const switchedOnWidget = await renderProvider(options);
+        await setLoggedIn(switchedOnWidget, false, options);
+        expect(ctx.params).toEqual({ invite: 'Partner', wallet: 'Widget' });
+        switchedOnWidget.unmount();
+        localStorage.clear();
+
+        mockSession = { ...mockSession, isLoggedIn: true };
+        FeatureFlags.walletInvitation = false;
+        const switchedOffWidget = await renderProvider(options);
+        await setLoggedIn(switchedOffWidget, false, options);
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
+      });
+
+      // SEC-076: the host page's storage may hold the invite of an earlier standalone visit or another widget
+      it('gives a widget no invite of the host page storage after a logout', async () => {
+        FeatureFlags.walletInvitation = true;
+        const options = { isWidget: true, params: { wallet: 'Widget' } };
+        mockSession = { ...mockSession, isLoggedIn: true };
+        const result = await renderProvider(options);
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'HostPage' }));
+
+        await setLoggedIn(result, false, options);
+
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
+        expect(storedQueryParams()).toBeUndefined();
+      });
     });
 
     it('consumes a cross-trade marker once, preserves unrelated state and persists the sanitized params', async () => {
@@ -552,6 +757,33 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).not.toHaveProperty('redirectUri');
     });
 
+    // SEC-077: the unsigned `bank-account` link parameter applies to this visit only and is never stored.
+    it('uses the bank-account link parameter for this visit without storing it', async () => {
+      window.history.pushState({}, '', '/sell?wallet=Partner&bank-account=DE89370400440532013000');
+
+      await renderProvider();
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', bankAccount: 'DE89370400440532013000' });
+      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner' });
+      expect(storedQueryParams()).not.toHaveProperty('bankAccount');
+
+      act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+      expect(ctx.params.bankAccount).toBe('DE89370400440532013000');
+      expect(storedQueryParams()).toMatchObject({ wallet: 'Partner', assetIn: 'EUR' });
+      expect(storedQueryParams()).not.toHaveProperty('bankAccount');
+    });
+
+    it('keeps the stored parameters when the URL carries only the bank-account link parameter', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+      window.history.pushState({}, '', '/sell?bank-account=DE89370400440532013000');
+
+      await renderProvider();
+
+      expect(ctx.params).toMatchObject({ wallet: 'Stored', bankAccount: 'DE89370400440532013000' });
+      expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+    });
+
     it('keeps the redirect path', async () => {
       await renderProvider();
 
@@ -582,6 +814,59 @@ describe('AppHandlingContextProvider', () => {
       expect(storedQueryParams()).toBeUndefined();
       expect(sessionStorage.getItem(REDIRECT_URI_KEY)).toBeNull();
     });
+
+    // SEC-074: a link opened as a page of its own must not hide the receiving address
+    describe('hide-target-selection', () => {
+      it('ignores it in a link opened as a page of its own, stores nothing of it and strips it', async () => {
+        window.history.pushState({}, '', '/buy?session=author-jwt&hide-target-selection=true&redirect=/buy');
+
+        await renderProvider();
+
+        expect(ctx.isEmbedded).toBe(false);
+        expect(ctx.params).toMatchObject({ session: 'author-jwt', redirect: '/buy' });
+        expect(ctx.params.hideTargetSelection).toBeUndefined();
+        expect(storedQueryParams()).not.toHaveProperty('hideTargetSelection');
+        expect(window.location.search).toBe('');
+      });
+
+      it('ignores it when it is the only parameter of the link and keeps the stored parameters', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+        window.history.pushState({}, '', '/buy?hide-target-selection=true');
+
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Stored');
+        expect(ctx.params.hideTargetSelection).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+      });
+
+      it('does not take the value an older version stored, and removes it from the store', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored', hideTargetSelection: 'true' }));
+
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Stored');
+        expect(ctx.params.hideTargetSelection).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+      });
+
+      it('accepts it inside an iframe, for this page only', async () => {
+        mockIsUsedByIframe = true;
+        window.history.pushState({}, '', '/buy?wallet=Partner&hide-target-selection=true');
+
+        await renderProvider();
+
+        expect(ctx.isEmbedded).toBe(true);
+        expect(ctx.params).toMatchObject({ wallet: 'Partner', hideTargetSelection: 'true' });
+        expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+        expect(window.location.search).toBe('');
+
+        act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+        expect(ctx.params).toMatchObject({ assetIn: 'EUR', hideTargetSelection: 'true' });
+        expect(storedQueryParams()).toEqual({ wallet: 'Partner', assetIn: 'EUR' });
+      });
+    });
   });
 
   describe('widget', () => {
@@ -599,7 +884,7 @@ describe('AppHandlingContextProvider', () => {
       personalIban: 'frick',
     };
 
-    it('reads the widget attributes, the session from the host URL and keeps personalIban live', async () => {
+    it('reads the widget attributes, ignores session, redirect and type of the host URL and keeps personalIban live', async () => {
       window.history.pushState({}, '', '/host?session=host-jwt&redirect=/sell&type=Address');
 
       await renderProvider({ isWidget: true, params: { wallet: 'Partner', personalIban: 'frick' } });
@@ -607,9 +892,41 @@ describe('AppHandlingContextProvider', () => {
       expect(ctx.isWidget).toBe(true);
       expect(ctx.isEmbedded).toBe(true);
       expect(ctx.widgetPersonalIban).toBe('frick');
-      expect(ctx.params).toMatchObject({ wallet: 'Partner', session: 'host-jwt', redirect: '/sell', type: 'Address' });
+      expect(ctx.params).toEqual({ wallet: 'Partner' });
       expect(ctx.params.personalIban).toBeUndefined();
+      expect(ctx.hasSession).toBe(false);
+      expect(mockReadBalances).not.toHaveBeenCalled();
+    });
+
+    it('takes session, redirect and type only from the widget attributes', async () => {
+      window.history.pushState({}, '', '/host?session=host-jwt&redirect=/buy&type=Mail');
+
+      await renderProvider({
+        isWidget: true,
+        params: { wallet: 'Partner', session: 'widget-jwt', redirect: '/sell', type: 'Address' },
+      });
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', session: 'widget-jwt', redirect: '/sell', type: 'Address' });
       expect(ctx.hasSession).toBe(true);
+    });
+
+    it('does not take an address/signature pair from the host URL', async () => {
+      window.history.pushState({}, '', '/host?address=addr&signature=sig');
+
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
+
+      expect(ctx.params).toEqual({ wallet: 'Partner' });
+      expect(ctx.hasSession).toBe(false);
+    });
+
+    it('leaves the host page address and the router as they are', async () => {
+      window.history.pushState({}, '', '/host?session=host-jwt&wallet=Other&lang=fr&headless=true');
+
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner' } });
+
+      expect(window.location.pathname).toBe('/host');
+      expect(window.location.search).toBe('?session=host-jwt&wallet=Other&lang=fr&headless=true');
+      expect(mockRouterNavigate).not.toHaveBeenCalled();
     });
 
     it('does not consume a cross-trade marker for a widget', async () => {
@@ -638,8 +955,26 @@ describe('AppHandlingContextProvider', () => {
 
       expect(ctx.params.wallet).toBe('Partner');
       expect(ctx.params.redirectUri).toBeUndefined();
-      expect(ctx.redirectUri).toBeUndefined();
       expect(ctx.canClose).toBe(false);
+    });
+
+    it('does not restore parameters an earlier mount or an older version stored on the host page (SEC-076)', async () => {
+      const earlier = JSON.stringify({ redirect: '/sell', type: 'Address', mail: 'earlier@example.com', wallet: 'X' });
+      localStorage.setItem(QUERY_PARAMS_KEY, earlier);
+
+      await renderProvider({ isWidget: true, params: { session: 'widget-jwt' } });
+
+      expect(ctx.params).toEqual({ session: 'widget-jwt' });
+      expect(ctx.hasSession).toBe(true);
+      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBe(earlier);
+    });
+
+    it('does not store its attributes or later parameters on the host page', async () => {
+      await renderProvider({ isWidget: true, params: { wallet: 'Partner', mail: 'customer@example.com' } });
+      act(() => ctx.setParams({ assetIn: 'EUR' }));
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', mail: 'customer@example.com', assetIn: 'EUR' });
+      expect(storedQueryParams()).toBeUndefined();
     });
 
     it('keeps a redirect URI of the widget attributes that is not a known return target', async () => {
@@ -673,14 +1008,32 @@ describe('AppHandlingContextProvider', () => {
 
       await setLoggedIn(result, false, options);
 
+      // the next sign-in after a forced logout may be another customer: the mail and special code of the
+      // attributes do not pre-fill that customer's forms (SEC-075)
       expect(ctx.params).toEqual({
         mode: 'partner',
         wallet: 'Partner',
-        specialCode: 'CODE',
         lang: 'de',
-        mail: 'customer@example.com',
       });
       expect(ctx.widgetPersonalIban).toBe('frick');
+      expect(storedQueryParams()).toBeUndefined();
+    });
+
+    // SEC-077 drops the unsigned link parameter only from the stored parameters; a widget's `bank-account` attribute
+    // is host configuration and returns with the other attributes after a forced logout.
+    it('keeps its bank-account attribute after a forced logout and never stores it', async () => {
+      mockSession = { ...mockSession, isLoggedIn: true };
+      const options = { isWidget: true, params: { wallet: 'Partner', bankAccount: 'DE89370400440532013000' } };
+      const result = await renderProvider(options);
+      expect(ctx.params.bankAccount).toBe('DE89370400440532013000');
+      act(() => ctx.setParams({ assetIn: 'EUR' }));
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', assetIn: 'EUR' });
+      // a widget stores no parameters at all (SEC-076)
+      expect(storedQueryParams()).toBeUndefined();
+
+      await setLoggedIn(result, false, options);
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', bankAccount: 'DE89370400440532013000' });
       expect(storedQueryParams()).toBeUndefined();
     });
 
@@ -689,6 +1042,22 @@ describe('AppHandlingContextProvider', () => {
 
       expect(ctx.params).toMatchObject({ address: 'addr', signature: 'sig' });
       expect(sessionStorage.getItem(LAUNCH_CREDENTIALS_KEY)).toBeNull();
+    });
+
+    // SEC-074: the widget attribute stays the partner's setting, also after a forced logout, but is never stored
+    it('keeps the hideTargetSelection attribute without storing it', async () => {
+      mockSession = { ...mockSession, isLoggedIn: true };
+      window.history.pushState({}, '', '/host?hide-target-selection=false');
+      const options = { isWidget: true, params: { wallet: 'Partner', hideTargetSelection: 'true' } };
+      const result = await renderProvider(options);
+
+      expect(ctx.params).toMatchObject({ wallet: 'Partner', hideTargetSelection: 'true' });
+      // a widget stores no parameters at all (SEC-076)
+      expect(storedQueryParams()).toBeUndefined();
+
+      await setLoggedIn(result, false, options);
+
+      expect(ctx.params).toEqual({ wallet: 'Partner', hideTargetSelection: 'true' });
     });
   });
 
