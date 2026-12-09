@@ -44,6 +44,8 @@ interface WalletConnectProvider {
   };
   // the UniversalProvider, a private field of EthereumProvider
   signer?: { events?: SessionEvents };
+  // the WalletConnect session, undefined while there is none
+  session?: unknown;
 }
 
 type Emit = (event: string, ...args: unknown[]) => boolean;
@@ -158,10 +160,14 @@ export function useWalletConnect(): WalletConnectInterface {
 
   async function signMessage(msg: string, address: string, _blockchain: Blockchain): Promise<string> {
     try {
+      const connector = getWalletConnectConnector();
+      // without a session develop ended the signature as a cancel (code 4001), so the app keeps doing that
+      if (!(await hasSession(connector))) throw new UserRejectedError();
+
       return await wagmiSignMessage(config, {
         message: msg,
         account: address as any,
-        connector: getWalletConnectConnector(),
+        connector,
       });
     } catch (error) {
       handleError(error);
@@ -184,18 +190,29 @@ export function useWalletConnect(): WalletConnectInterface {
       }
     } catch (error) {
       if (!(error instanceof UserRejectedRequestError)) handleError(error);
-
-      // wagmi reports any failure to add the chain as a rejection, so only the wallet's own answer tells a cancel
-      // apart: its code, or without one the message wagmi itself checks for a rejected switch
-      const { code, message } = (error.cause ?? {}) as { code?: unknown; message?: unknown };
-      const isRejection =
-        typeof code === 'number'
-          ? code === USER_REJECTED_CODE || code === WALLET_CONNECT_REJECTED_CODE
-          : /user rejected/i.test(String(message));
-      if (isRejection) throw new UserRejectedError();
-
-      throw new Error(typeof message === 'string' && message ? message : 'An unexpected error occurred.');
+      throw fromWalletAnswer(error);
     }
+  }
+
+  // wagmi's WalletConnect connector reports any failed chain switch as UserRejectedRequestError, also when the wallet
+  // could not add the chain or the session does not allow the switch, so only the wallet's own answer in `cause` tells
+  // a cancel apart: its code, or without one the message the connector itself checks for a rejected switch
+  function fromWalletAnswer(error: UserRejectedRequestError): Error {
+    const { code, message } = (error.cause ?? {}) as { code?: unknown; message?: unknown };
+    const isRejection =
+      typeof code === 'number'
+        ? code === USER_REJECTED_CODE || code === WALLET_CONNECT_REJECTED_CODE
+        : /user rejected/i.test(String(message));
+    if (isRejection) return new UserRejectedError();
+
+    return new Error(typeof message === 'string' && message ? message : 'An unexpected error occurred.');
+  }
+
+  // Whether the WalletConnect provider holds a session. Without one (ended in the wallet, expired, or not restored after
+  // a reload) @wagmi/core 3 fails a request before the wallet is asked, with other errors than develop had.
+  async function hasSession(connector: Connector): Promise<boolean> {
+    const provider = (await connector.getProvider()) as WalletConnectProvider;
+    return provider.session !== undefined;
   }
 
   // Runs a chain switch of the app so that the WalletConnect connection keeps the session's account, as with the
@@ -257,6 +274,8 @@ export function useWalletConnect(): WalletConnectInterface {
     try {
       if (asset.type === AssetType.COIN) {
         const connector = getWalletConnectConnector();
+        // without a session develop ended a coin send as a cancel (code 4001), so the app keeps doing that
+        if (!(await hasSession(connector))) throw new UserRejectedError();
         const chainId = Number(toChainId(asset.blockchain));
         const transaction = {
           to: to as Address,
@@ -305,6 +324,11 @@ export function useWalletConnect(): WalletConnectInterface {
         // simulateContract without an account gets it from the connector's client for the chain, and writeContract the
         // client for the request's chain: both switch the wallet when it is on another chain
         const connector = getWalletConnectConnector();
+        // without a session develop failed a token send with an ordinary error (not a cancel), so the screens show
+        // their retry message; the app keeps that, with a message that says what happened
+        if (!(await hasSession(connector))) {
+          throw new Error('The WalletConnect session has ended. Please connect your wallet again.');
+        }
         const { request } = await keepSessionAccounts(connector, () =>
           simulateContract(config, {
             abi: ERC20_ABI,
@@ -319,6 +343,9 @@ export function useWalletConnect(): WalletConnectInterface {
         return await keepSessionAccounts(connector, () => writeContract(config, request));
       }
     } catch (error) {
+      // a chain switch inside the send that failed without a cancel (the wallet could not add the chain, or the session
+      // does not allow the switch) is a failure, not a cancel the screens would end silently
+      if (error instanceof UserRejectedRequestError) throw fromWalletAnswer(error);
       handleError(error);
     }
   }

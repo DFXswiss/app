@@ -14,7 +14,11 @@ const mockWagmiDisconnect = jest.fn();
 const mockWagmiSignMessage = jest.fn();
 const mockConnector = {
   id: 'walletConnect',
-  getProvider: () => Promise.resolve({ events: { on: () => undefined, removeListener: () => undefined } }),
+  getProvider: () =>
+    Promise.resolve({
+      events: { on: () => undefined, removeListener: () => undefined },
+      session: { topic: 'session' },
+    }),
 };
 
 interface MockAdapter {

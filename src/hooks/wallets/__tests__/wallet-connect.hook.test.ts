@@ -145,6 +145,7 @@ beforeEach(() => {
   walletProvider = {
     events: { on: mockProviderOn, removeListener: mockProviderRemoveListener },
     request: mockProviderRequest,
+    session: { topic: 'session' },
   };
   mockIsMobile = false;
   mockGetConnection.mockReturnValue({ isDisconnected: false, chainId: 1 });
@@ -818,5 +819,99 @@ describe('createTransaction', () => {
     await expect(result.current.createTransaction(amount, asset, ADDRESS, '0xto')).rejects.toThrow(
       'Contract not found.',
     );
+  });
+
+  // wagmi's WalletConnect connector wraps every failed switch in UserRejectedRequestError (connectors 8.2.5
+  // src/walletConnect.ts lines 363-405); its cause is the wallet's own answer
+  const failedSwitch = (message: string, code?: number) =>
+    new UserRejectedRequestError(Object.assign(new Error(message), code === undefined ? {} : { code }));
+  const token = { type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset;
+
+  it('fails a coin send whose chain switch failed without a cancel, instead of ending it silently', async () => {
+    mockGetConnectorClient.mockRejectedValue(failedSwitch('Internal JSON-RPC error.', -32603));
+    const { result } = await setup();
+
+    const transaction = result.current.createTransaction(amount, coin, ADDRESS, TO);
+    await expect(transaction).rejects.toThrow('Internal JSON-RPC error.');
+    await expect(transaction).rejects.not.toBeInstanceOf(UserRejectedError);
+    expect(mockSendTransaction).not.toHaveBeenCalled();
+  });
+
+  it('fails a token send whose session does not allow the switch, instead of ending it silently', async () => {
+    const message =
+      "Failed to switch to chain 'eip155:137'. The chain is not approved or the wallet does not support 'wallet_switchEthereumChain' method.";
+    mockReadContract.mockResolvedValue(6);
+    mockSimulateContract.mockRejectedValue(failedSwitch(message));
+    const { result } = await setup();
+
+    const transaction = result.current.createTransaction(amount, token, ADDRESS, TO);
+    await expect(transaction).rejects.toThrow(message);
+    await expect(transaction).rejects.not.toBeInstanceOf(UserRejectedError);
+    expect(mockWriteContract).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a coin send', 4001],
+    ['a token send', 5000],
+  ])('cancels %s whose switch the user rejected in the wallet (code %s)', async (kind, code) => {
+    const rejected = failedSwitch('User rejected the request.', code);
+    mockGetConnectorClient.mockRejectedValue(rejected);
+    mockReadContract.mockResolvedValue(6);
+    mockSimulateContract.mockRejectedValue(rejected);
+    const { result } = await setup();
+
+    const transaction = result.current.createTransaction(amount, kind === 'a coin send' ? coin : token, ADDRESS, TO);
+    await expect(transaction).rejects.toBeInstanceOf(UserRejectedError);
+    await expect(transaction).rejects.toHaveProperty('code', 4001);
+  });
+});
+
+// Without a WalletConnect session (ended in the wallet, expired, or not restored after a reload) while the DFX login is
+// still valid, @wagmi/core 3 fails before the wallet is asked with other errors than develop had; the app keeps
+// develop's outcome per path.
+describe('without a WalletConnect session', () => {
+  const amount = new BigNumber(1.5);
+  const TO = '0x000000000000000000000000000000000000dEaD';
+  // what @wagmi/core 3.6.10 getConnectorClient answers then: it checks the account before it asks the provider
+  const accountNotFound = new Error(`Account "${ADDRESS}" not found for connector "WalletConnect".`);
+
+  beforeEach(() => {
+    delete walletProvider.session;
+  });
+
+  it('ends a signature as a cancel (code 4001), as on develop', async () => {
+    mockSignMessage.mockRejectedValue(accountNotFound);
+    const { result } = await setup();
+
+    const signature = result.current.signMessage('message', ADDRESS, Blockchain.ETHEREUM);
+    await expect(signature).rejects.toBeInstanceOf(UserRejectedError);
+    await expect(signature).rejects.toHaveProperty('code', 4001);
+    expect(mockSignMessage).not.toHaveBeenCalled();
+  });
+
+  it('ends a coin send as a cancel (code 4001), as on develop', async () => {
+    mockGetConnectorClient.mockRejectedValue(accountNotFound);
+    const { result } = await setup();
+    const coin = { type: AssetType.COIN, blockchain: Blockchain.POLYGON } as Asset;
+
+    const transaction = result.current.createTransaction(amount, coin, ADDRESS, TO);
+    await expect(transaction).rejects.toBeInstanceOf(UserRejectedError);
+    await expect(transaction).rejects.toHaveProperty('code', 4001);
+    expect(mockGetConnectorClient).not.toHaveBeenCalled();
+  });
+
+  it('fails a token send with an ordinary error that says what happened, as on develop (no cancel)', async () => {
+    mockReadContract.mockResolvedValue(6);
+    // the connector's switch without a session: 'Please call connect() before request()', wrapped as a rejection
+    mockSimulateContract.mockRejectedValue(
+      new UserRejectedRequestError(new Error('Please call connect() before request()')),
+    );
+    const { result } = await setup();
+    const token = { type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset;
+
+    const transaction = result.current.createTransaction(amount, token, ADDRESS, TO);
+    await expect(transaction).rejects.toThrow('The WalletConnect session has ended. Please connect your wallet again.');
+    await expect(transaction).rejects.not.toBeInstanceOf(UserRejectedError);
+    expect(mockSimulateContract).not.toHaveBeenCalled();
   });
 });
