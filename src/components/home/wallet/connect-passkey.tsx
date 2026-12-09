@@ -132,13 +132,18 @@ function discardSession(session: OpenPasskey): void {
   endWalletSession(session);
 }
 
-function pageUrl(): string {
+// The page for another browser. The address bar no longer shows an invitation the page came with (it lives in this
+// browser's storage), so the link carries it again: the other browser has its own storage.
+function pageUrl(invite?: string): string {
   const [beforeHash] = window.location.href.split('#');
-  return beforeHash;
+  if (!invite) return beforeHash;
+  const url = new URL(beforeHash);
+  if (!url.searchParams.has('invite')) url.searchParams.set('invite', invite);
+  return url.toString();
 }
 
-async function copyPageUrl(): Promise<boolean> {
-  const url = pageUrl();
+async function copyPageUrl(invite?: string): Promise<boolean> {
+  const url = pageUrl(invite);
   const clipboard = navigator.clipboard;
   if (clipboard && typeof clipboard.writeText === 'function') {
     try {
@@ -169,8 +174,10 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // Register and log in on the page host, then keep the account in this tab so the rest of the
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
 // stays behind ?feature=Passkey.
-export default function ConnectPasskey(props: ConnectProps): JSX.Element {
-  const { onCancel, scrollRef }: ConnectProps = props;
+// `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
+// invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
+export default function ConnectPasskey(props: ConnectProps & { invitation?: boolean; invite?: string }): JSX.Element {
+  const { onCancel, scrollRef, invitation, invite } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -631,7 +638,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
 
   async function onCopyLink(): Promise<void> {
     try {
-      if (await copyPageUrl()) markCopied();
+      if (await copyPageUrl(invite)) markCopied();
     } catch {
       return;
     }
@@ -684,6 +691,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
           receiveError={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeyReceiveError}
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
+          invitation={invitation}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />
@@ -735,7 +743,7 @@ export default function ConnectPasskey(props: ConnectProps): JSX.Element {
             <PasskeyFlowButton
               tone="primary"
               label={translate('screens/home', PASSKEY_OPEN_BROWSER)}
-              onClick={() => openInSystemBrowser(pageUrl())}
+              onClick={() => openInSystemBrowser(pageUrl(invite))}
             />
             <PasskeyFlowButton
               tone="secondary"

@@ -1129,6 +1129,28 @@ describe('SwapScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/connect', { setRedirect: true });
   });
 
+  // SEC-074: an embedding partner may hide the address selection, but never the address that receives the asset
+  it('shows the receiving address read-only when the address selection is hidden', async () => {
+    mockSession = { address: '0xabc0000000000000000000000000000000000def', blockchains: ['Ethereum', 'Bitcoin'] };
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: 'true' }));
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+    const receivingAddress = screen.getByTestId('receiving-address');
+    expect(receivingAddress).toHaveTextContent('Receiving address');
+    expect(receivingAddress).toHaveTextContent('0xabc0000000000000000000000000000000000def');
+    expect(receivingAddress).toHaveTextContent('Ethereum');
+  });
+
+  it('shows no receiving address while no address of the customer is known', async () => {
+    mockSession = undefined;
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: 'true' }));
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('receiving-address')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+  });
+
   it('does not complete from form submit after the spend amount changes before the new quote', async () => {
     mockCanSendTransaction.mockReturnValue(false);
     render(<SwapScreen />);

@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { gotoWithSession, signatureLogin, testWallet } from './auth';
 import { normPath, recordVisitedRoute } from './routes';
 
@@ -110,12 +110,23 @@ function stackHosts(): Set<string> {
  * It covers `page` only: a spec that opens another page calls it there before the first `goto`.
  */
 export async function isolateFromExternalHosts(page: Page): Promise<void> {
-  const allowed = stackHosts();
-  await page.route('**/*', async (route) => {
+  await page.route('**/*', answerExternalHosts(stackHosts()));
+}
+
+function answerExternalHosts(allowed: Set<string>): (route: Route) => Promise<void> {
+  return async (route) => {
     const host = new URL(route.request().url()).hostname;
     if (allowed.has(host)) return route.continue();
     return route.fulfill({ status: 200, contentType: 'text/plain', body: '' });
-  });
+  };
+}
+
+/**
+ * The same answer for every page of a browser context, also a page the app opens itself (a link with target _blank),
+ * which a spec cannot reach before its first request.
+ */
+export async function isolateContextFromExternalHosts(context: BrowserContext): Promise<void> {
+  await context.route('**/*', answerExternalHosts(stackHosts()));
 }
 
 /**

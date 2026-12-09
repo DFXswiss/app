@@ -69,9 +69,11 @@ skipped and 1 failed, in 9.6 minutes on a single worker. The failure was the rou
 the merge target had gained a route the registry did not claim yet. Re-measure after any change to the
 suite; the number of tests is not pinned anywhere.
 
-Re-measured on the head `e644ed7f` of #1797 (which adds the four hosted relying-party cases), full run on a build
-host on a single worker: 462 tests, of which 353 passed, 12 failed, 3 were skipped and 94 did not run, in 21.4
-minutes. The same 12 cases fail on `develop` `abdd64a1` with the same API; they are not caused by #1797.
+Re-measured on `develop` `4151309f` (after #1797 and #1816; wallet-api and front-api at the head of their `develop`),
+full run with `e2e-stack/scripts/run.sh` on a build host on a single worker: 476 tests, of which 443 passed, 11
+failed, 13 were skipped and 9 did not run, in 23.8 minutes. The six hosted relying-party cases, all added by #1797 and
+unchanged by #1816, pass. The failed cases are nine in `specs/realunit.spec.ts`, `specs/support-debug.spec.ts:82` for
+the Debug role, and `specs/passkey-wallet.spec.ts:106`, which waits for the total balance in euros after a payment.
 
 The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
 wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
@@ -1022,6 +1024,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
+- **`e2e/passkey-wallet-states.spec.ts`: invitation sign-in answer.**
+  The invitation shots store `{ "invite": "Partner" }` in the stored parameters before the page loads, hold
+  `GET /v1/auth/signMessage` for the busy home and then answer it with 503. A green run does not prove a real DFX
+  sign-in, a real API error or that the API knows the invitation wallet.
 - **Visual gate: closed API port and no other host.**
   The gate's dev server talks to `http://127.0.0.1:9`, a closed port, and `playwright.config.ts` sends every request to another host through a proxy that refuses it; the specs answer what they need with `page.route`. Every gate spec takes its `test` from `e2e/visual/fixtures.ts`, which answers pictures of other hosts (the DFX logo, the wallet card background, tiles, partner logos) from copies taken once into `e2e/fixtures/external/<host>/<path>`; a picture without a copy fails the test with its address. `e2e/visual/screenshot.css` hides the moving arc of the loading spinner (spinners-react `SpinnerCircular`) in every gate screenshot. A green run does not prove what those hosts serve today, any answer of a deployed environment, or how that spinner arc looks.
 - **`e2e/test-simulation.spec.ts`: simulation fixtures.**
@@ -1141,9 +1147,40 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `/wallet` in its own tab); it does not prove the `frame-ancestors`/`X-Frame-Options` headers of Cloudflare Pages
   (`src/__tests__/security-headers.test.ts` checks the file), a cross-site embedder on a real public suffix, or the
   widget build, which the case does not load.
+- **The hide-target-selection cases cover the link and the iframe, not the widget (SEC-074).**
+  In `e2e-stack/specs/buy.spec.ts` and `e2e-stack/specs/sell-swap.spec.ts`, the cases
+  `… a link with hide-target-selection opened as a page of its own …` open `/buy` and `/swap` with
+  `?session=…&hide-target-selection=true` as the top-level page, and `… framed by a partner with hide-target-selection …`
+  load them into an iframe of a loopback embedder page (`e2e-stack/specs/fixtures/embedder.ts`, the same kind of
+  page as the framing case above). A green run proves that the link keeps the address selection with the session's
+  address and stores nothing of the flag, and that the framed page shows the whole receiving address read-only. On
+  `/buy` the cases reach Payment Information through the real quote. The swap form renders in the stack without a
+  quote, so the `/swap` cases prove the form and its address line only, not a swap quote or payment information. It
+  does not prove the widget attribute (closed shadow root, see the widget entries;
+  `src/__tests__/app-handling-context.test.tsx` keeps it in the real context).
+- **The framed settings full-stack case uses the same loopback embedder page (SEC-090).**
+  In `e2e-stack/specs/account.spec.ts`, the case `/settings in a third-party frame offers no account, address or …`
+  frames the app from a Node server on `127.0.0.1` inside the tests container, once after
+  `?session=…&redirect=/settings` and once with `/settings` loaded into the frame. `public/_headers` sends no
+  framing header for `/settings` on purpose (a framed app standing there reloads it as a document), so the app's own
+  refusal is the whole protection, also for a direct load, and a green run proves it (no Delete entry for the
+  address or the bank account, no Delete account button, the note with the link to `/settings` in its own tab,
+  `user_data`, `user` and `bank_data` unchanged); `src/__tests__/security-headers.test.ts` pins that `/settings`
+  stays embeddable. It does not prove that the new tab is logged in (that
+  depends on the browser's storage partitioning of the frame), a cross-site embedder on a real public suffix, or the
+  widget build, which the case does not load. The top-level deletions run in the two cases before it
+  (`/settings deletes a bank account and then the account …`, `/settings deletes an address …`).
+- **The framed invitation case uses the same loopback embedder and answers outside hosts for its whole context.**
+  In `e2e-stack/specs/auth.spec.ts`, `the framed wallet's own tab keeps the invitation of the link the frame came with`
+  frames `/wallet?invite=…` in the same kind of `127.0.0.1` embedder page, and `isolateContextFromExternalHosts`
+  (`e2e-stack/specs/fixtures/index.ts`) answers every outside host with an empty 200 on every page of the browser
+  context, the tab the link opens included. A top-level probe page checks that the frame's storage is kept apart
+  before the link is clicked. A green run proves that the link carries the invitation into a tab that does not see
+  the frame's storage, in the harness's Chromium against a loopback embedder; it does not prove that for a real
+  cross-site embedder or for the storage partitioning of other browsers.
 - **The embedded unit cases replace the embedding flag.**
-  `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx` and `navigation.test.tsx` set `isEmbedded` of the
-  replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
+  `src/__tests__/wallet-entry.test.tsx`, `connect-wrapper.test.tsx`, `navigation.test.tsx` and
+  `settings-framed-destructive-actions.test.tsx` set `isEmbedded` of the replaced app-handling context. A green run proves what the screens do with that flag; it does not prove the real
   iframe detection (`useIframe`) or the widget mode that set it.
 - **The payment simulation full-stack case runs on the forwarded local host.**
   In `e2e-stack/specs/buy.spec.ts`, `/buy on a test host: Simulate payment …` opens the buy through
@@ -1334,6 +1371,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `request.text`. A green run proves what the function answers and which sanitised line it logs for a given
   body; it does not prove the Cloudflare Pages runtime, the routing through `public/_routes.json`, real
   browser report bodies, or that Workers Logs receive the lines.
+- **The missing asset function tests replace the Pages asset server.**
+  `src/__tests__/missing-asset-function.test.ts` and `src/__tests__/security-txt.test.ts` call `onRequest` of
+  `functions/[[path]].js` with a hand-built context whose `env.ASSETS.fetch` answers a response the test builds
+  itself, including its content type. `security-txt.test.ts` also reads `public/.well-known/security.txt` and
+  `public/_routes.json` from the repository. A green run proves the RFC 9116 fields of the file, that its path is
+  listed in `public/_routes.json`, and what the function answers for a given asset response (passed through, or 404
+  for an HTML fallback). It does not prove that Cloudflare Pages uploads and serves `/.well-known/` from the build,
+  the content type Pages really sends, the routing through `public/_routes.json`, or the live answer on
+  app.dfx.swiss.
 - **The wallet entry visual spec answers the bootstrap itself.**
   `e2e/wallet-entry.spec.ts` fulfils geolocation-db, the bootstrap GETs and `/v2/**`.
   The loading shot plants an account token and holds `GET /v2/user`. Before that shot, the
@@ -1823,6 +1869,25 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   fake timers. A green run proves which quote the screen passes to `closeServices` and when it asks for a new one.
   It also proves that an amount or KYC error in a quote replaces the payment view and that the amount error cancels.
   It does not prove that the API returns or expires such a quote, that a wallet sends, or that a redirect happens.
+- **The payment-link foreign-host full-stack cases abort the requests to that host.** The SEC-080 cases in
+  `e2e-stack/specs/payment-links.spec.ts` open `/pl` and `/pl/pos` with a `lightning=` link to
+  `https://attacker.example`, or put that address into `sessionStorage` before `/pl` loads, and abort every request
+  to that host while recording it. A green run proves that the page asks that host nothing and shows the refusal.
+  It does not prove what the page would show for a foreign host that answers.
+- **The payment-link origin unit tests replace the SDK, the network and the session store.**
+  `src/__tests__/payment-link-origin.context.test.tsx` renders the real `PaymentLinkProvider` with the real LNURL
+  helper against stubbed `@dfx.swiss/react` hooks, `fetchJson`, polling, navigation and session store. A green run
+  proves that a foreign link, stored address, callback or polled callback is neither fetched nor kept. It does not
+  prove what the API answers. `src/__tests__/payment-link-origin.test.ts` checks the address rule alone.
+- **The payment-link POS context unit test replaces the SDK and the network.**
+  `src/__tests__/payment-link-pos.context.test.tsx` renders the real `PaymentLinkPosContext` against a stubbed
+  `useApi().call` and `fetchJson`. A green run proves which requests the context sends for a link, a key, a payment,
+  a cancellation and the history, and that a foreign link is never loaded. It does not prove what the API answers.
+- **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
+  `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
+  in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
+  proves that the balances are read dEURO first, wherever the pay request lists dEURO, and which asset is chosen. It
+  does not prove what a wallet reports or that a payment is sent.
 - **The staff hardware-key handbook spec answers the API and the local signing helper itself.**
   `e2e/staff-hardware-key.spec.ts` opens `/compliance`, `/sitemap` and `/admin/hardware-keys` with synthetic
   unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,
@@ -1877,10 +1942,36 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
 
+- **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
+  `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
+  `passkey-wallet.spec.ts` and the invitation merge case of `sell-swap.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and
+  inserts a `wallet` row with `usedRef` set to that ref and `autoTradeApproval` false. The case of an existing
+  customer with another referrer in `auth.spec.ts` also sets that other referrer's `user.ref` and the customer's
+  `user.usedRef`, and the case of an existing customer with trades sets the customer's `user_data.buyVolume`. A
+  green run proves what the API does for an account signing in through such a wallet, not that a
+  real referrer gets trade approval or that staff create an invitation wallet through the product.
+
+- **The delivered-invitation case ends the DFX session by deleting its token.**
+  `e2e-stack/specs/passkey-wallet.spec.ts` ("a delivered invitation signs in no more on its own…") removes
+  `dfx.authenticationToken` from `localStorage` by script before it opens the link again, so the wallet starts without
+  a DFX session but keeps the stored parameters and the delivery marker. A green run proves what the wallet does in
+  that state, not that a real logout keeps the invitation and its marker (`app-handling-context.test.tsx` covers the
+  invitation through a logout at unit level).
+- **The in-app browser case sets its user agent and clipboard by script.** The same file's case "the link an in-app
+  browser hands to the system browser…" adds `Telegram` to `navigator.userAgent` and replaces
+  `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands
+  for the messenger's in-app browser. A green run proves that the copied link carries the invitation to a browser with
+  its own storage, not how a real messenger detects or opens the page.
+
 ## Known gaps
 
-All five points below concern the full-stack harness.
+All six points below concern the full-stack harness.
 
+- **The invitation link's phone-call exemption is not driven here.** No case runs the AML check that drops the
+  compliance call for a referrer's customers (the processing chain is off, see the next point). It is proven by the
+  flow specs of the backend pull request DFXswiss/backend#6710, against a real database; a green run here does not
+  prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
+  account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
   `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that
