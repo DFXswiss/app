@@ -422,6 +422,7 @@ export default function SettingsScreen(): JSX.Element {
                   )}
                 </p>
                 <StyledButton
+                  className="dfx-wallet-danger"
                   width={StyledButtonWidth.FULL}
                   label={translate('general/actions', 'Delete account')}
                   onClick={() => setOverlayType(OverlayType.DELETE_ACCOUNT)}
@@ -465,6 +466,7 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
           }
           cancelLabel={translate('general/actions', 'Cancel')}
           confirmLabel={translate('general/actions', 'Delete')}
+          destructive
           onCancel={onClose}
           onConfirm={async () => {
             if (data) {
@@ -485,6 +487,7 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
           )}
           cancelLabel={translate('general/actions', 'Cancel')}
           confirmLabel={translate('general/actions', 'Delete')}
+          destructive
           onCancel={onClose}
           onConfirm={async () => {
             await deleteAccount();
@@ -536,6 +539,7 @@ export function SettingsOverlay({ type, data, onClose }: SettingsOverlayProps): 
           }
           cancelLabel={translate('general/actions', 'Cancel')}
           confirmLabel={translate('general/actions', 'Delete')}
+          destructive
           onCancel={onClose}
           onConfirm={async () => {
             await updateAccount(bankAccount.id, { active: false });

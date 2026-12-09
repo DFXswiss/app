@@ -148,14 +148,14 @@ describe('PasskeyPassword', () => {
       <Screen
         mode="unlock"
         busy={false}
-        notice="Another device has just set the password of this wallet. Enter that password to open it."
+        notice="The password of this wallet is already set. Enter it to open the wallet."
         rememberDays={7}
         onSubmit={jest.fn()}
         onCancel={jest.fn()}
       />,
     );
     expect(
-      screen.getByText('Another device has just set the password of this wallet. Enter that password to open it.'),
+      screen.getByText('The password of this wallet is already set. Enter it to open the wallet.'),
     ).toBeInTheDocument();
   });
 
@@ -174,6 +174,9 @@ describe('PasskeyPassword', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password');
     press('Unlock');
     expect(onSubmit).not.toHaveBeenCalled();
+    // An empty field says what is missing instead of doing nothing.
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter the password.');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
 
     type('Password', 'short');
     fireEvent.keyDown(screen.getByLabelText('Password'), { key: 'a' });
@@ -221,6 +224,8 @@ describe('PasskeyPasswordForm in the mode change', () => {
     type('Confirm password', GOOD);
     press('Change password');
     expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter the password.');
+    expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'true');
 
     type('Current password', 'old password 1');
     fireEvent.keyDown(screen.getByLabelText('Current password'), { key: 'Enter' });
@@ -231,6 +236,8 @@ describe('PasskeyPasswordForm in the mode change', () => {
     const { rerender } = render(
       <PasskeyPasswordForm mode="change" busy={false} onSubmit={jest.fn()} onCancel={jest.fn()} />,
     );
+    // A submit marks the form as touched; the failure below resets that.
+    press('Change password');
     type('Current password', 'old password 1');
     rerender(
       <PasskeyPasswordForm
@@ -242,6 +249,8 @@ describe('PasskeyPasswordForm in the mode change', () => {
       />,
     );
     expect(screen.getByLabelText('Current password')).toHaveValue('');
+    // The emptied field is not marked as missing until the next submit.
+    expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'false');
 
     rerender(
       <PasskeyPasswordForm
@@ -328,6 +337,31 @@ describe('PasskeyPasswordSheet', () => {
     expect(onClose).not.toHaveBeenCalled();
     unmount();
     await act(async () => finish());
+  });
+
+  it('ignores Escape and a click beside the sheet while a change runs, and closes on them afterwards', async () => {
+    let finish: () => void = () => undefined;
+    const onChange = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const onClose = jest.fn();
+    render(
+      <PasskeyPasswordSheet onChange={onChange} loadDeviceUntil={noDevice} onForgetDevice={forget} onClose={onClose} />,
+    );
+    await fill();
+    const backdrop = screen.getByRole('dialog').parentElement as HTMLElement;
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => finish());
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it('ignores a failure that comes after it closed', async () => {

@@ -352,14 +352,29 @@ test.describe('Account area e2e', () => {
   // /safe — custody dashboard empty/setup state (no custody factory)
   // ---------------------------------------------------------------------------
 
-  test('/safe renders portfolio shell for logged-in user with no custody accounts', async ({ page }) => {
+  // The e2e API runs ENVIRONMENT=loc, where the product switch `custody` is off (as on dev, stg and prd), so
+  // DFXswiss/backend mounts no custody controller and GET /v1/custody/account answers 404. The screen shows its error
+  // hint instead of the portfolio; see the custody entry of docs/test-architecture.md for what a green run does not prove.
+  test('/safe shows the error hint while the custody routes are not mounted', async ({ page }) => {
     const user = await createUser({ tag: 'acct-safe', language: 'EN' });
+
+    let custodyAccount404 = 0;
+    page.on('response', (response) => {
+      if (response.status() === 404 && new URL(response.url()).pathname === '/v1/custody/account') {
+        custodyAccount404 += 1;
+      }
+    });
+
     await openScreen(page, '/safe', user.jwt);
 
-    // Safe-specific chrome: layout title + portfolio header (empty balances still render the shell).
     await expect(page.getByText('My DFX Safe', { exact: true }).first()).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText('Portfolio', { exact: true })).toBeVisible();
-    await expect(page.getByText('Total portfolio value', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Something went wrong. Please try again. If the issue persists please reach out to our support.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Total portfolio value', { exact: true })).toHaveCount(0);
+    expect(custodyAccount404, 'GET /v1/custody/account answered 404').toBeGreaterThan(0);
   });
 
   test('/safe without session redirects away (useUserGuard → /login)', async ({ page }) => {

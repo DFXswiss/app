@@ -23,6 +23,7 @@ export const PASSKEY_PASSWORD_NEW_LABEL = 'New password';
 export const PASSKEY_PASSWORD_HINT = 'At least {{min}} characters.';
 export const PASSKEY_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
 export const PASSKEY_PASSWORD_MISMATCH = 'The passwords do not match.';
+export const PASSKEY_PASSWORD_EMPTY = 'Please enter the password.';
 export const PASSKEY_PASSWORD_WRONG = 'This password is not correct.';
 export const PASSKEY_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
 export const PASSKEY_PASSWORD_SET = 'Set password';
@@ -36,8 +37,7 @@ export const PASSKEY_PASSWORD_REMEMBER =
 export const PASSKEY_PASSWORD_DEVICE_UNTIL = 'Unlocked on this device until {{date}}.';
 export const PASSKEY_PASSWORD_DEVICE_FORGET = 'Ask for the password on this device';
 export const PASSKEY_PASSWORD_DEVICE_FORGOTTEN = 'This device now asks for the password at the next sign-in.';
-export const PASSKEY_PASSWORD_SET_ELSEWHERE =
-  'Another device has just set the password of this wallet. Enter that password to open it.';
+export const PASSKEY_PASSWORD_ALREADY_SET = 'The password of this wallet is already set. Enter it to open the wallet.';
 
 export type PasskeyPasswordMode = 'set' | 'unlock' | 'change';
 
@@ -187,11 +187,13 @@ export function PasskeyPasswordForm({
     firstRef.current?.focus();
   }, []);
 
-  // A failed attempt clears what was typed for the password that failed, so the next try starts empty.
+  // A failed attempt clears what was typed for the password that failed, so the next try starts empty; the emptied
+  // field shows no "enter the password" message until the next submit.
   useEffect(() => {
     if (error === undefined) return;
     if (mode === 'unlock') setPassword('');
     if (mode === 'change') setCurrent('');
+    setTouched(false);
     firstRef.current?.focus();
   }, [error]);
 
@@ -221,6 +223,7 @@ export function PasskeyPasswordForm({
           autoComplete="current-password"
           onChange={setCurrent}
           onEnter={submit}
+          error={touched && missingCurrent ? t(PASSKEY_PASSWORD_EMPTY) : undefined}
           inputRef={firstRef}
         />
       ) : null}
@@ -232,7 +235,13 @@ export function PasskeyPasswordForm({
         onChange={setPassword}
         onEnter={submit}
         hint={isNew ? t(PASSKEY_PASSWORD_HINT) : undefined}
-        error={touched && lengthError !== undefined ? t(lengthError) : undefined}
+        error={
+          touched && lengthError !== undefined
+            ? t(lengthError)
+            : touched && missingPassword
+              ? t(PASSKEY_PASSWORD_EMPTY)
+              : undefined
+        }
         inputRef={mode === 'change' ? undefined : firstRef}
       />
       {isNew ? (
@@ -299,6 +308,8 @@ export function PasskeyPasswordSheet({
   const mounted = useRef(true);
   // One removal of the device key at a time; a second click while it runs does nothing.
   const forgetting = useRef(false);
+  // A password change is running (set in the click, cleared when its answer is in).
+  const changing = useRef(false);
 
   useEffect(
     () => () => {
@@ -335,6 +346,7 @@ export function PasskeyPasswordSheet({
 
   // The form passes the current password in the mode `change` and takes no second submit while busy.
   function submit(password: string, current?: string): void {
+    changing.current = true;
     setBusy(true);
     setError(undefined);
     setDone(undefined);
@@ -349,14 +361,21 @@ export function PasskeyPasswordSheet({
         if (mounted.current) setError(passkeyPasswordError(caught) ?? PASSKEY_GENERIC_ERROR);
       })
       .finally(() => {
+        changing.current = false;
         if (mounted.current) setBusy(false);
       });
+  }
+
+  // While a change runs, Escape and a click beside the sheet do nothing either, like both Close buttons: the sheet
+  // stays open until it can show which password is valid.
+  function closeUnlessChanging(): void {
+    if (!changing.current) onClose();
   }
 
   return (
     <PasskeySheet
       title={translate('screens/home', PASSKEY_PASSWORD_CHANGE)}
-      onClose={onClose}
+      onClose={closeUnlessChanging}
       busy={busy}
       returnFocus={returnFocus}
     >

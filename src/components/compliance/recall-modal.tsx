@@ -139,6 +139,7 @@ export function RecallModal({ isOpen, bankTxId, onClose, onSuccess }: RecallModa
                 disabled={isSubmitting}
               />
               <StyledButton
+                className="dfx-wallet-danger"
                 type="submit"
                 label={translate('general/actions', 'Create recall')}
                 onClick={handleSubmit(onSubmit)}
