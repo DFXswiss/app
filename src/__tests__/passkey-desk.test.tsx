@@ -3197,6 +3197,9 @@ describe('PasskeyDesk with the portfolio', () => {
     mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
     mockGetAccount.mockImplementation((_blockchain: string, body: { addresses: string[] }) => account(2)(body));
     mockClient.syncAddresses.mockResolvedValue(undefined);
+    // no invitation of an earlier test may make these cases sign in to DFX
+    mockConnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
     mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
       if (typeof to === 'number') routerNavigate(to);
       else routerNavigate(to, options);
