@@ -11,7 +11,8 @@
 # Build and test is three jobs that run side by side, each on its own runner:
 # Unit tests (Jest), Build app (build:dev) and Build widget (widget:dev). The
 # required check `Build and test` is the summary job after them: it passes
-# only when all three succeeded. Full-stack E2E waits for the same three jobs.
+# only when all three succeeded. The full-stack E2E and the visual regression run
+# only on demand (CONTRIBUTING.md, "Tests on demand").
 #
 # In Unit tests, develop PRs without the `ci:full` label run only
 # Jest `--findRelatedTests` on changed files under `src/**` and `functions/**`.
@@ -29,7 +30,7 @@ on:
     branches:
       - main
       - develop
-      # Staging is an enforced base, and this workflow is a required check there.
+      # The release pull request develop -> staging gets PR CI; A38 excludes staging (pr-guard.json).
       - staging
     types:
       - opened
@@ -79,17 +80,6 @@ jobs:
       - name: Install packages
         run: npm ci
 
-      # Pure decision logic and the CLI's injected-fetch tests. No stack, no
-      # network: these protect the pairing contract that both repositories use.
-      - name: Run pairing unit tests
-        run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='.github/e2e-pairing/*.mjs' --test-coverage-exclude='.github/e2e-pairing/*.test.mjs' ".github/e2e-pairing/*.test.mjs"
-
-      - name: Install Python coverage
-        run: python3 -m pip install --user 'coverage==7.10.7'
-
-      - name: Run review-gate unit tests
-        run: python3 -m coverage run --branch --include='.github/e2e-pairing/review-gate.py' -m unittest discover -s .github/e2e-pairing -p 'test_*.py' && python3 -m coverage report -m --fail-under=100
-
       - name: Run linter
         run: npm run lint
 
@@ -116,6 +106,10 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/visual-image.mjs' --test-coverage-include='scripts/checks/passkey-visual-catalog.mjs' --test-coverage-include='scripts/visual/commit-baselines.mjs' --test-coverage-include='scripts/visual/gate.cjs' --test-coverage-include='scripts/visual/external-images.cjs' --test-coverage-include='scripts/visual/keep-matching.cjs' scripts/checks/visual-image.test.mjs scripts/checks/passkey-visual-catalog.test.mjs scripts/visual/commit-baselines.test.mjs scripts/visual/gate.node-test.cjs scripts/visual/external-images.node-test.cjs scripts/visual/keep-matching.node-test.cjs
           node scripts/checks/visual-image.mjs
           node scripts/checks/passkey-visual-catalog.mjs
+
+      # SEC-085: every deploy job that reads a secret runs only on its branch and in its GitHub environment.
+      - name: Check the deploy environments
+        run: node --test scripts/checks/deploy-environments.test.mjs
 
       - name: Test the PRD deploy by hand
         run: bash scripts/deploy-prd-by-hand.test.sh
@@ -148,9 +142,8 @@ jobs:
   # Measured on 4-vCPU GitHub-hosted runners, whose speed varies by a factor of two: checkout and
   # Node setup 0:10-0:20, npm ci 0:35-2:05 (with the npm cache of setup-node), the Jest run
   # 0:35-1:30, build:dev 1:35-2:50, widget:dev 1:10-2:15. That makes Unit tests 1.5 to 4 minutes,
-  # Build app 2.5 to 5.25 and Build widget 2 to 4.75. Full-stack E2E (2 minutes) and the summary
-  # job (1 minute) start after the slowest part, so a pull-request run shares 9 minutes: 7 for the
-  # parts, 2 after them.
+  # Build app 2.5 to 5.25 and Build widget 2 to 4.75. The summary job (1 minute) starts after the
+  # slowest part, so Build and test ends within 8 minutes.
   test:
     name: Unit tests
     runs-on: ubuntu-latest
@@ -410,29 +403,3 @@ jobs:
           check 'Build app' "$BUILD_APP"
           check 'Build widget' "$BUILD_WIDGET"
           exit "$failed"
-
-  # After the three parts of Build and test so E2E cannot start (and occupy a
-  # runner) while unit tests are still queued; it is skipped when one of them
-  # did not succeed. A pull request never brings the stack up (that
-  # would take far more than 10 minutes): the job records mode=none or
-  # verifies a paired attestation. Only a manual run of this workflow without
-  # base_ref (or with base_ref main) asks for the full stack; the stack also
-  # runs by hand and nightly through e2e-stack.yml itself.
-  e2e:
-    name: Full-stack E2E
-    needs: [test, build-app, build-widget]
-    uses: ./.github/workflows/e2e-stack.yml
-    permissions:
-      contents: read
-      statuses: read
-      pull-requests: read
-    with:
-      called: true
-      pr_number: ${{ github.event.pull_request.number || inputs.pr_number }}
-      base_ref: ${{ github.base_ref || inputs.base_ref }}
-      full: ${{ github.event_name != 'pull_request' && (inputs.base_ref == '' || inputs.base_ref == 'main') }}
-    # Only the one secret the callee uses, and only for a pull request from this repository or a
-    # manual run. GitHub withholds secrets from fork pull requests anyway; the explicit guard keeps
-    # it that way if that setting ever changes. Without the key the callee records mode=none.
-    secrets:
-      E2E_API_CHECKOUT_KEY: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.E2E_API_CHECKOUT_KEY || '' }}

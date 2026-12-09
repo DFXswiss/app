@@ -47,6 +47,7 @@ import { displayWalletAddress } from 'src/util/lnurl';
 import { isProvisionalApproval } from 'src/util/provisional-approval';
 import { ErrorHint } from '../components/error-hint';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
+import { ReceivingAddress } from '../components/order/receiving-address';
 import { AddressSwitch } from '../components/payment/address-switch';
 import { BuyCompletion } from '../components/payment/buy-completion';
 import { PrivateAssetHint } from '../components/private-asset-hint';
@@ -1246,7 +1247,7 @@ export default function BuyScreen(): JSX.Element {
                       </div>
                     </StyledHorizontalStack>
 
-                    {!hideTargetSelection && (
+                    {!hideTargetSelection ? (
                       <StyledDropdown<Address>
                         rootRef={rootRef}
                         name="address"
@@ -1256,7 +1257,9 @@ export default function BuyScreen(): JSX.Element {
                         full
                         forceEnable
                       />
-                    )}
+                    ) : selectedAddress?.chain ? (
+                      <ReceivingAddress address={selectedAddress.address} blockchain={selectedAddress.label} />
+                    ) : null}
                   </StyledVerticalStack>
 
                   {walletDesign &&

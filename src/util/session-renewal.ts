@@ -22,17 +22,17 @@ export const launchCredentials = {
   remove: () => storageRemove('sessionStorage', LAUNCH_CREDENTIALS_KEY),
 };
 
-function headerList(headers: HeadersInit = []): [string, string][] {
+export function headerList(headers: HeadersInit = []): [string, string][] {
   if (Array.isArray(headers)) return headers as [string, string][];
   if (typeof (headers as Headers).entries === 'function') return Array.from((headers as Headers).entries());
   return Object.entries(headers);
 }
 
-function isAuthorization([name]: [string, string]): boolean {
+export function isAuthorization([name]: [string, string]): boolean {
   return name.toLowerCase() === 'authorization';
 }
 
-function requestUrl(input: RequestInfo | URL): string {
+export function requestUrl(input: RequestInfo | URL): string {
   return typeof input === 'object' && 'url' in input ? input.url : String(input);
 }
 
@@ -48,7 +48,7 @@ const HEX_ADDRESS = /^0x[0-9a-f]+$/i;
 
 // A hex (EVM) address is case-insensitive: the launch URL carries the checksummed form, the session may carry another
 // case. Base58 addresses (Bitcoin legacy, Solana, Tron, Monero) are case-sensitive and must match exactly.
-function isSameAddress(sessionAddress: string | undefined, launchAddress: string): boolean {
+export function isSameAddress(sessionAddress: string | undefined, launchAddress: string): boolean {
   return (
     sessionAddress === launchAddress ||
     (sessionAddress !== undefined &&

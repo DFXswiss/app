@@ -121,6 +121,9 @@ jobs:
   deploy:
     name: Deploy to STG
     needs: [verify, build-app, build-widget]
+    # Deploy only staging (also on workflow_dispatch); the deploy secrets live in the environment.
+    if: github.ref == 'refs/heads/staging'
+    environment: staging
     runs-on: ubuntu-latest
     # Download, wrangler and the upload take under 1 minute (as in dev.yml); the smoke test waits
     # at most 75 s (45 s for the deploy marker to propagate, with the last poll ending at most
