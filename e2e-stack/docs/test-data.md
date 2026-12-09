@@ -18,7 +18,8 @@ A local forwarder on `127.0.0.1:3000` (started by the tests image entrypoint) al
 The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
 `TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the
 non-bank clearing number `00000`; the fixture module rejects missing, malformed or equal values
-before a test can write them, and the entrypoint does not log them.
+before a test can write them, and the entrypoint does not log them. A case that approves its bank data takes its own
+fresh IBAN (`syntheticSwissIban()` in `specs/transactions.spec.ts`), because an approved IBAN belongs to one account only.
 
 The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`.
 
@@ -31,11 +32,11 @@ API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 
-Elevated API endpoints (Admin / Compliance / Support / RealUnit) also require staff KYC
+Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also require staff KYC
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
-`global.setup.ts` seeds the `staffKycClearance` setting for the six roles User, Admin, Compliance,
-Support, Marketing and RealUnit once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+`global.setup.ts` seeds the `staffKycClearance` setting for the seven roles User, Admin, Compliance,
+Support, Marketing, RealUnit and Debug once per test run (the Partner routes do not require it) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**

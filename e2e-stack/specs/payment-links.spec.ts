@@ -189,6 +189,13 @@ async function fetchPaymentLinkDto(jwt: string, uniqueId: string, paymentLinkId:
 
 test.describe.configure({ mode: 'serial' });
 
+// The e2e API runs DFXswiss/backend with ENVIRONMENT=loc, whose product switches `paymentLinks` and `lightning` are
+// off on develop: the payment-link routes are unmounted and GET /paymentLink answers 404. Production has both on, so
+// these cases get real runs once DFXswiss/backend#6730 switches them on in loc; DFXswiss/app#1809 removes this mark
+// with the fixes those runs need. Declared in docs/test-architecture.md (reality declaration, payment links).
+const PAYMENT_LINKS_PENDING =
+  'payment links and Lightning are off in the e2e API (loc) until DFXswiss/backend#6730; DFXswiss/app#1809 runs this case';
+
 test.describe('Payment links / routes / invoice', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -210,6 +217,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/routes: empty user sees empty-state copy', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-routes-empty', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     await openScreen(page, '/routes', user.jwt);
@@ -222,6 +230,7 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-routes-mixed', language: 'EN', kycLevel: 30, completePersonalData: true });
     const buy = await createBuy(user.jwt);
     const { sellId } = await createSell(user.jwt, { blockchain: 'Ethereum' });
@@ -298,6 +307,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl: valid lightning param renders merchant display from a real payment link', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-pay-view', language: 'EN', kycLevel: 30, completePersonalData: true });
     const externalId = 'e2e-pl-view-x';
     const pl = await createPaymentLink(user.jwt, {
@@ -357,6 +367,7 @@ test.describe('Payment links / routes / invoice', () => {
   test('/pl: the real lightning= URL from GET /paymentLink now resolves through the tests-container forwarder', async ({
     page,
   }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     // Previously fixme'd: LightningHelper.createLnurlp/createEncodedLnurlp build the lnurl from
     // Config.url(), which under ENVIRONMENT=loc is hardcoded to `http://localhost:<port>`
     // (api/src/config/config.ts `url()`) -- correct for a single-machine local dev setup, and
@@ -483,6 +494,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl/assign: unassigned Lightning link form creates payment_link by externalId', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     // The "not assigned" -> /pl/assign redirect requires a payment_link whose status is
     // PaymentLinkStatus.UNASSIGNED (api/src/subdomains/core/payment-link/services/
     // payment-link.service.ts handleNoPendingPayment) with no pending payment. No application
@@ -644,6 +656,7 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   test('/pl/pos: unauthenticated (lightning only) shows Authenticate', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     // Reachable now via the tests-container forwarder (commit "Forward localhost:3000 to the
     // api service in the tests container") -- uses the real, unmodified lnurl GET /paymentLink
     // hands out for a factory-created Lightning link, same as the /pl real-lnurl test above, no
@@ -776,6 +789,7 @@ test.describe('Payment links / routes / invoice', () => {
   // =========================================================================
 
   test('/invoice: valid recipient is accepted; invalid recipient shows not-recognized message', async ({ page }) => {
+    test.fixme(true, PAYMENT_LINKS_PENDING);
     const user = await createUser({ tag: 'pl-invoice', language: 'EN', kycLevel: 30, completePersonalData: true });
     // getPaymentRecipient -> DepositRouteService.getPaymentRoute requires the route's deposit
     // blockchain to be exactly Lightning (same restriction as the ad-hoc invoice endpoint used

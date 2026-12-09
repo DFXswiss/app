@@ -1,3 +1,8 @@
+/* In the utilities layer: plain CSS there keeps the cascade it had next to the Tailwind 3 utilities (specificity,
+   then order), instead of beating every layered utility. No layer order line here: this file never comes first in a
+   bundle, and the CSS minimizer keeps only the last of identical @layer statements, so a copy here would remove the
+   one at the top of src/wallet-design.css (see CONTRIBUTING.md). */
+@layer utilities {
 /* Inter faces and --passkey-font come from passkey-fonts.css. */
 
 section:has(.passkey-camera-surface .passkey-camera-text[role='alert']):not(:has(.passkey-camera-surface [role='dialog']))
@@ -480,4 +485,5 @@ section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
     padding-top: 4px;
     padding-bottom: 4px;
   }
+}
 }

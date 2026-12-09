@@ -18,10 +18,10 @@ export const EXAMPLE_QUERY = JSON.stringify(
   2,
 );
 
-// The text of a failed query: the API's message (a 400 lists one line per failed check), else a fixed text.
+// The text of a failed query: the message of the ApiException that useApi of @dfx.swiss/react throws (for a 400 with
+// several failed checks, the package hands them on as one text joined by commas), else a fixed text.
 export function errorText(error: unknown): string {
   const message = (error as { message?: unknown } | undefined)?.message;
-  if (Array.isArray(message)) return message.join('\n');
   return typeof message === 'string' && message !== '' ? message : 'The query failed.';
 }
 
@@ -78,7 +78,7 @@ export default function SupportDebugScreen(): JSX.Element {
       <StyledButton label="Run" onClick={run} isLoading={isRunning} width={StyledButtonWidth.MIN} />
 
       {error && (
-        <p role="alert" className="w-full text-left text-dfxRed-100 whitespace-pre-wrap">
+        <p role="alert" className="w-full text-left text-dfxRed-100">
           {error}
         </p>
       )}
@@ -88,8 +88,9 @@ export default function SupportDebugScreen(): JSX.Element {
           <table className="w-full border-collapse bg-white text-left text-sm text-dfxBlue-800" aria-label="Result">
             <thead>
               <tr className="bg-dfxGray-300">
-                {result.keys.map((key) => (
-                  <th key={key} className="px-2 py-1 font-semibold">
+                {result.keys.map((key, columnIndex) => (
+                  // by position: the API may return the same column name twice
+                  <th key={columnIndex} className="px-2 py-1 font-semibold">
                     {key}
                   </th>
                 ))}
