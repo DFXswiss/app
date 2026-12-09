@@ -22,6 +22,28 @@ compose() {
   docker compose -p "$E2E_PROJECT" "${env_file[@]}" "${files[@]}" "$@"
 }
 
+# `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
+# workflow, whose job logs are public) the private API's service `api` is left out; when nothing else is named,
+# nothing is printed.
+service_logs() {
+  local args=() arg
+  for arg in "$@"; do
+    if [[ "${E2E_PUBLIC_LOGS:-}" == "1" && "$arg" == "api" ]]; then
+      continue
+    fi
+    args+=("$arg")
+  done
+  local named=0
+  for arg in "${args[@]}"; do
+    [[ "$arg" == -* ]] || named=1
+  done
+  if (( named == 0 )); then
+    log_warn "The log of the private API is not printed here (E2E_PUBLIC_LOGS=1)."
+    return 0
+  fi
+  compose logs "${args[@]}"
+}
+
 # Rebuild the `tests` image so that spec-file edits are actually picked up. The image COPYs
 # spec files in at build time (no bind mounts in this environment), so a stale image silently
 # runs an old spec — this makes a rebuild happen automatically before every test run instead of
@@ -78,7 +100,7 @@ wait_for_healthy() {
       fi
       if [[ "$status" == "unhealthy" ]]; then
         log_error "Service '${service}' reported unhealthy after ${elapsed}s; not waiting out the full timeout. Recent logs:"
-        compose logs --tail=50 "$service" || true
+        service_logs --tail=50 "$service" || true
         return 1
       fi
       # A container without a healthcheck, or one that stopped before Docker marked it unhealthy, is caught
@@ -86,7 +108,7 @@ wait_for_healthy() {
       case "$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || true)" in
         exited|dead)
           log_error "Service '${service}' stopped after ${elapsed}s; not waiting out the full timeout. Recent logs:"
-          compose logs --tail=50 "$service" || true
+          service_logs --tail=50 "$service" || true
           return 1
           ;;
       esac
