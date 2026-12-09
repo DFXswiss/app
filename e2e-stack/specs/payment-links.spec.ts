@@ -235,9 +235,10 @@ test.describe('Payment links / routes / invoice', () => {
   test('/routes: buy, sell, payment link and pending payment appear; Create Payment Link stays hidden', async ({
     page,
   }) => {
-    // The payment link's Lightning sell route comes without `deposit` from GET /route, and payment-routes.screen.tsx
-    // on develop reads route.deposit unchecked and throws. DFXswiss/app#1810 fixes the screen; this mark goes with it.
-    // Declared in docs/test-architecture.md (reality declaration, payment routes list).
+    // While swap is off, GET /route comes without `swap` and the payment routes context of @dfx.swiss/react throws
+    // (DFXswiss/packages#316); the payment link's Lightning sell route also comes without `deposit`, which
+    // payment-routes.screen.tsx on develop reads unchecked and throws on (DFXswiss/app#1810). The mark goes once both
+    // are fixed. Declared in docs/test-architecture.md (reality declaration, payment routes list).
     test.fixme(
       true,
       'the payment routes context throws on a route list without swap until DFXswiss/packages#316, and the screen throws on a route without deposit until DFXswiss/app#1810',
