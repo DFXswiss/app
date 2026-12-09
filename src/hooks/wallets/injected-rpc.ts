@@ -1,0 +1,303 @@
+import { Abi, decodeFunctionResult, encodeFunctionData, getAddress, parseEther, stringToHex } from 'viem';
+import ERC20_ABI from '../../static/erc20.abi.json';
+import { USER_REJECTED_CODE } from '../../util/user-rejection';
+
+// The JSON-RPC requests to the injected EVM wallet (window.ethereum). They carry the parameters web3 1.x sent and give
+// the results and errors web3 1.x gave, so neither the wallet nor the screens see a difference since web3 was removed.
+
+type Callback = (error: unknown, response?: any) => void;
+
+export interface InjectedProvider {
+  request?: (args: { method: string; params: unknown[] }) => Promise<any>;
+  sendAsync?: (payload: unknown, callback: Callback) => void;
+  send?: (payload: unknown, callback: Callback) => void;
+}
+
+export interface Receipt {
+  transactionHash: string;
+  blockHash?: string | null;
+  status?: boolean | null;
+  [key: string]: unknown;
+}
+
+const ERC20 = ERC20_ABI as unknown as Abi;
+const HEX = /^(-)?0x[0-9a-f]*$/i;
+const ADDRESS = /^(0x)?[0-9a-f]{40}$/i;
+
+// web3 polled for the receipt every second and gave up after 750 polls
+export const RECEIPT_POLL_INTERVAL = 1000;
+export const RECEIPT_POLL_LIMIT = 750;
+
+let messageId = 0;
+
+// --- errors --- //
+
+// A rejection by the user keeps its EIP-1193 code. A rejection without any value becomes an Error, as web3's
+// util.callbackify made it.
+function fromRequest(e: any): unknown {
+  if (!e) return Object.assign(new Error('Promise was rejected with a falsy value'), { reason: e });
+  if (!(e instanceof Error) && e.code === USER_REJECTED_CODE) return Object.assign(new Error(e.message), e);
+  return e;
+}
+
+// How web3 passed a failure on: an Error as it is, a plain object with data as a new Error with the data on new lines.
+function web3Error(e: any): unknown {
+  if (e && typeof e === 'object' && !(e instanceof Error) && e.data) {
+    const data = typeof e.data === 'object' ? JSON.stringify(e.data, null, 2) : e.data;
+    return new Error(`${e.message}\n${data}`);
+  }
+  return e;
+}
+
+// --- transport --- //
+
+async function send(provider: InjectedProvider | undefined, method: string, params: unknown[]): Promise<any> {
+  if (!provider) throw new Error('Provider not set or invalid');
+
+  if (typeof provider.request === 'function') {
+    try {
+      return await provider.request({ method, params });
+    } catch (e) {
+      throw fromRequest(e);
+    }
+  }
+
+  // a wallet from before EIP-1193
+  const legacySend = provider.sendAsync ?? provider.send;
+  if (typeof legacySend !== 'function') throw new Error('Provider does not have a request or send method to use.');
+
+  const payload = { jsonrpc: '2.0', id: ++messageId, method, params };
+  return new Promise((resolve, reject) =>
+    legacySend.call(provider, payload, (error, response) => {
+      if (response?.id && response.id !== payload.id) {
+        return reject(new Error(`Wrong response id ${response.id} (expected: ${payload.id}) in ${JSON.stringify(payload)}`));
+      }
+      if (error) return reject(error);
+      if (response?.error) {
+        const message = response.error.message || JSON.stringify(response);
+        return reject(Object.assign(new Error(`Returned error: ${message}`), { data: response.error.data || null }));
+      }
+      if (response?.jsonrpc !== '2.0' || !response.id || response.result === undefined) {
+        return reject(new Error(`Invalid JSON RPC response: ${JSON.stringify(response)}`));
+      }
+      resolve(response.result);
+    }),
+  );
+}
+
+// web3 formats every item of an array result, and a result that is not empty
+function formatOutput<T>(result: any, format: (value: any) => T): any {
+  if (Array.isArray(result)) return result.map((item) => (item ? format(item) : item));
+  return result ? format(result) : result;
+}
+
+async function rpc(
+  provider: InjectedProvider | undefined,
+  method: string,
+  params: unknown[],
+  format?: (value: any) => unknown,
+): Promise<any> {
+  try {
+    const result = await send(provider, method, params);
+    return format ? formatOutput(result, format) : result;
+  } catch (e) {
+    throw web3Error(e);
+  }
+}
+
+// --- formatters --- //
+
+export function toChecksumAddress(address: string): string {
+  if (!ADDRESS.test(address)) throw new Error(`Given address "${address}" is not a valid Ethereum address.`);
+  return getAddress(`0x${address.toLowerCase().replace(/^0x/, '')}`);
+}
+
+function isAddress(address: string): boolean {
+  if (!ADDRESS.test(address)) return false;
+  if (/^(0x|0X)?[0-9a-f]{40}$/.test(address) || /^(0x|0X)?[0-9A-F]{40}$/.test(address)) return true;
+  return toChecksumAddress(address) === `0x${address.slice(-40)}`;
+}
+
+function inputAddress(address: string): string {
+  if (isAddress(address)) return `0x${address.toLowerCase().replace('0x', '')}`;
+  throw new Error(
+    `Provided address ${address} is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.`,
+  );
+}
+
+function hexToNumber(value: any): any {
+  if (!value) return value;
+  if (typeof value === 'string' && !HEX.test(value)) throw new Error(`Given value "${value}" is not a valid hex string.`);
+  return Number(value);
+}
+
+export function toBigInt(value: string | number): bigint {
+  const text = String(value).toLowerCase().trim();
+  if (!/^-?(0x[0-9a-f]+|[0-9]+)$/.test(text)) {
+    throw new Error(
+      `[number-to-bn] while converting number ${JSON.stringify(value)} to BN.js instance, error: invalid number value. Value must be an integer, hex string, BN or BigNumber instance. Note, decimals are not supported.`,
+    );
+  }
+  const number = BigInt(text.replace('-', ''));
+  return text.startsWith('-') ? -number : number;
+}
+
+function numberToHex(value: any): any {
+  if (value === null || value === undefined) return value;
+  if (!isFinite(value) && !HEX.test(value)) throw new Error(`Given input "${value}" is not a number.`);
+  const number = toBigInt(value);
+  return number < 0n ? `-0x${(-number).toString(16)}` : `0x${number.toString(16)}`;
+}
+
+/** An amount in ether as a decimal string, in wei. */
+export function toWei(ether: string): string {
+  if (!/^-?[0-9.]+$/.test(ether)) {
+    throw new Error(`while converting number to string, invalid number value '${ether}', should be a number matching (^-?[0-9.]+).`);
+  }
+  if ((ether.split('.')[1]?.length ?? 0) > 18) {
+    throw new Error(`[ethjs-unit] while converting number ${ether} to wei, too many decimal places`);
+  }
+  return parseEther(ether).toString();
+}
+
+function signInput(data: string): string {
+  // web3 left out \u0000 padding on either side of a text
+  return HEX.test(data) ? data : stringToHex(data.replace(/^\u0000+/, '').replace(/\u0000+$/, ''));
+}
+
+function inputTransaction(transaction: Record<string, unknown>): Record<string, unknown> {
+  const options = { ...transaction };
+  options.from = inputAddress(options.from as string);
+  if (options.to) options.to = inputAddress(options.to as string);
+  for (const key of ['gasPrice', 'value', 'maxPriorityFeePerGas', 'maxFeePerGas']) {
+    if (options[key] !== undefined) options[key] = numberToHex(options[key]);
+  }
+  return options;
+}
+
+// A reverted transaction has no logs, and of a successful one only the hash is used, so the logs stay as they came.
+function formatReceipt(receipt: any): Receipt {
+  if (typeof receipt !== 'object') throw new Error(`Received receipt is invalid: ${receipt}`);
+
+  const formatted = { ...receipt };
+  if (formatted.blockNumber !== null) formatted.blockNumber = hexToNumber(formatted.blockNumber);
+  if (formatted.transactionIndex !== null) formatted.transactionIndex = hexToNumber(formatted.transactionIndex);
+  formatted.cumulativeGasUsed = hexToNumber(formatted.cumulativeGasUsed);
+  formatted.gasUsed = hexToNumber(formatted.gasUsed);
+  if (formatted.effectiveGasPrice) formatted.effectiveGasPrice = hexToNumber(formatted.effectiveGasPrice);
+  if (formatted.contractAddress) formatted.contractAddress = toChecksumAddress(formatted.contractAddress);
+  if (formatted.status !== undefined && formatted.status !== null) formatted.status = Boolean(parseInt(formatted.status));
+  return formatted;
+}
+
+// --- requests --- //
+
+export function getAccounts(provider?: InjectedProvider): Promise<string[]> {
+  return rpc(provider, 'eth_accounts', [], toChecksumAddress);
+}
+
+export function requestAccounts(provider?: InjectedProvider): Promise<string[]> {
+  return rpc(provider, 'eth_requestAccounts', [], toChecksumAddress);
+}
+
+export function getChainId(provider?: InjectedProvider): Promise<number> {
+  return rpc(provider, 'eth_chainId', [], hexToNumber);
+}
+
+/** The balance in wei as a decimal string. */
+export async function getBalance(provider: InjectedProvider | undefined, address: string): Promise<string> {
+  return rpc(provider, 'eth_getBalance', [inputAddress(address), 'latest'], (balance) => toBigInt(balance).toString());
+}
+
+export async function personalSign(
+  provider: InjectedProvider | undefined,
+  message: string,
+  address: string,
+): Promise<string> {
+  return rpc(provider, 'personal_sign', [signInput(message), inputAddress(address), '']);
+}
+
+/** Calls a read function of an ERC-20 token; numbers come back as decimal strings. */
+export async function callToken(
+  provider: InjectedProvider | undefined,
+  token: string | undefined,
+  functionName: 'symbol' | 'decimals' | 'balanceOf',
+  args: unknown[] = [],
+): Promise<string | null> {
+  const to = tokenAddress(token);
+  const data = encodeFunctionData({ abi: ERC20, functionName, args });
+  // the empty fields are the ones web3 handed over, too
+  const call = { data, from: undefined, gasPrice: undefined, gas: undefined, to };
+  const result: string = await rpc(provider, 'eth_call', [call, 'latest']);
+
+  if (!result) return null;
+  if (result.length <= 2) {
+    throw new Error(
+      "Returned values aren't valid, did it run Out of Gas? You might also see this error if you are not using the correct ABI for the contract you are retrieving data from, requesting data from a block number that does not exist, or querying a node which is not fully synced.",
+    );
+  }
+
+  const value = decodeFunctionResult({ abi: ERC20, functionName, data: result as `0x${string}` });
+  return typeof value === 'string' ? value : String(value);
+}
+
+/** The address of an ERC-20 token, which every request to it needs. */
+export function tokenAddress(token: string | undefined): string {
+  if (!token) throw new Error("This contract object doesn't have address set yet, please set an address first.");
+  return inputAddress(token);
+}
+
+export function encodeTransfer(to: string, amount: string): string {
+  return encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [to, toBigInt(amount)] });
+}
+
+/** Hands the transaction to the wallet and waits until it is mined, like web3; returns the hash of the receipt. */
+export async function sendTransaction(
+  provider: InjectedProvider | undefined,
+  transaction: Record<string, unknown>,
+): Promise<string> {
+  const hash = await rpc(provider, 'eth_sendTransaction', [inputTransaction(transaction)]);
+  const receipt = await waitForReceipt(provider, hash);
+  return receipt.transactionHash;
+}
+
+function getReceipt(provider: InjectedProvider | undefined, hash: string): Promise<Receipt | null> {
+  return rpc(provider, 'eth_getTransactionReceipt', [hash], formatReceipt);
+}
+
+async function waitForReceipt(provider: InjectedProvider | undefined, hash: string): Promise<Receipt> {
+  // a failure of the first look only starts the polling
+  const first = await getReceipt(provider, hash).catch(() => undefined);
+  if (first?.blockHash) return checkReceipt(first);
+
+  for (let poll = 1; ; poll++) {
+    await new Promise((resolve) => setTimeout(resolve, RECEIPT_POLL_INTERVAL));
+
+    let receipt: Receipt | null;
+    try {
+      receipt = await getReceipt(provider, hash);
+    } catch (e) {
+      throw web3Error({ message: 'Failed to check for transaction receipt:', data: e });
+    }
+    if (receipt?.blockHash) return checkReceipt(receipt);
+
+    if (poll > RECEIPT_POLL_LIMIT) {
+      throw Object.assign(
+        new Error(
+          `Transaction was not mined within ${RECEIPT_POLL_LIMIT} seconds, please make sure your transaction was properly sent. Be aware that it might still be mined!`,
+        ),
+        { receipt: undefined },
+      );
+    }
+  }
+}
+
+function checkReceipt(receipt: Receipt): Receipt {
+  if (receipt.status === true || receipt.status === undefined) return receipt;
+
+  const message =
+    receipt.status === false
+      ? 'Transaction has been reverted by the EVM:'
+      : 'Transaction ran out of gas. Please provide more gas:';
+  throw Object.assign(new Error(`${message}\n${JSON.stringify(receipt, null, 2)}`), { receipt });
+}

@@ -1,6 +1,13 @@
-// useMetaMask against the real web3 and a replaced injected provider: a request the user rejected in the wallet keeps
-// its EIP-1193 code through web3, which rewrites a rejection that is not an Error but carries data into a new Error
-// without the code. Other failures reach the caller exactly as before.
+// useMetaMask with a replaced injected provider: a request the user rejected in the wallet keeps its EIP-1193 code,
+// although a rejection that is not an Error but carries data otherwise becomes a new Error without the code, as web3
+// made it. Other failures reach the caller exactly as they did through web3.
+
+// the real viem, which needs the encoders jsdom does not provide
+jest.mock('viem', () => {
+  const { TextDecoder, TextEncoder } = jest.requireActual('util');
+  Object.assign(global, { TextDecoder, TextEncoder });
+  return jest.requireActual('viem');
+});
 
 jest.mock('@dfx.swiss/react', () => ({
   AssetType: { COIN: 'Coin', TOKEN: 'Token' },
@@ -20,7 +27,6 @@ jest.mock('react-device-detect', () => ({ isMobile: false }));
 import { Asset, AssetType, Blockchain } from '@dfx.swiss/react';
 import { renderHook } from '@testing-library/react';
 import BigNumber from 'bignumber.js';
-import Web3 from 'web3';
 import { AbortError } from '../../../util/abort-error';
 import { TranslatedError } from '../../../util/translated-error';
 import { useMetaMask } from '../metamask.hook';
@@ -30,7 +36,6 @@ const ADDRESS = '0x1234567890123456789012345678901234567890';
 type Handler = (params?: unknown) => Promise<unknown>;
 
 let handlers: Record<string, Handler>;
-let givenProvider: unknown;
 
 function createProvider() {
   return {
@@ -43,7 +48,6 @@ function createProvider() {
 
 function useProvider(provider: unknown) {
   (window as any).ethereum = provider;
-  (Web3 as any).givenProvider = provider;
 }
 
 function setup() {
@@ -55,15 +59,9 @@ function rejectWith(code: number, message: string, data?: unknown): Handler {
 }
 
 beforeEach(() => {
-  givenProvider = (Web3 as any).givenProvider;
-  // its keccak rejects the Uint8Array of jsdom, and the address is checksummed already
-  jest.spyOn(Web3.utils, 'toChecksumAddress').mockImplementation((address: string) => address);
-
   handlers = {
     eth_accounts: () => Promise.resolve([ADDRESS]),
     eth_requestAccounts: () => Promise.resolve([ADDRESS]),
-    eth_getBlockByNumber: () => Promise.resolve({ baseFeePerGas: '0x1' }),
-    eth_gasPrice: () => Promise.resolve('0x1'),
   };
   useProvider(createProvider());
 });
@@ -71,7 +69,6 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   delete (window as any).ethereum;
-  (Web3 as any).givenProvider = givenProvider;
 });
 
 const REJECT_ALL = { cause: 'rejectAllApprovals' };
@@ -171,16 +168,7 @@ describe('requestChangeToBlockchain', () => {
   });
 });
 
-describe('provider passed to web3', () => {
-  it('passes the subscriptions of web3 on to the wallet', () => {
-    const provider = createProvider();
-    useProvider(provider);
-
-    setup();
-
-    expect(provider.on).toHaveBeenCalledWith('message', expect.any(Function));
-  });
-
+describe('injected provider', () => {
   it('works with a wallet that does not emit events', async () => {
     const { request } = createProvider();
     useProvider({ request });
@@ -188,13 +176,13 @@ describe('provider passed to web3', () => {
     await expect(setup().requestAccount()).resolves.toBe(ADDRESS);
   });
 
-  it('leaves a legacy provider without request to web3', async () => {
+  it('works with a legacy wallet without request', async () => {
     const legacy = {
       sendAsync: jest.fn((payload: { id: number }, callback: (e: unknown, r: unknown) => void) =>
         callback(null, { jsonrpc: '2.0', id: payload.id, result: [ADDRESS] }),
       ),
     };
-    (Web3 as any).givenProvider = legacy;
+    useProvider(legacy);
 
     await expect(setup().getAccount()).resolves.toBe(ADDRESS);
     expect(legacy.sendAsync).toHaveBeenCalled();

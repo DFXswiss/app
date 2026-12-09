@@ -1,43 +1,15 @@
-// useMetaMask with a replaced web3: the wallet type, the event registration, the connection check, balances, adding
-// a token, transactions and the EIP-5792 and EIP-7702 calls, each with the failures the hook handles itself.
+// useMetaMask against a replaced injected wallet: the wallet type, the event registration, the connection check,
+// balances, adding a token, transactions and the EIP-5792 and EIP-7702 calls, each with the requests the wallet receives
+// (those web3 1.x sent before) and the failures the hook handles itself.
 
-const mockGetAccounts = jest.fn();
-const mockGetChainId = jest.fn();
-const mockRequestAccounts = jest.fn();
-const mockGetBalance = jest.fn();
-const mockPersonalSign = jest.fn();
-const mockSendTransaction = jest.fn();
 const mockTimeout = jest.fn();
-const mockContractMethods = {
-  symbol: jest.fn(),
-  decimals: jest.fn(),
-  balanceOf: jest.fn(),
-  transfer: jest.fn(),
-};
-const mockContract = jest.fn();
 let mockIsMobile = false;
 
-jest.mock('web3', () => {
-  function MockWeb3() {
-    return {
-      eth: {
-        getAccounts: (...args: unknown[]) => mockGetAccounts(...args),
-        getChainId: (...args: unknown[]) => mockGetChainId(...args),
-        requestAccounts: (...args: unknown[]) => mockRequestAccounts(...args),
-        getBalance: (...args: unknown[]) => mockGetBalance(...args),
-        personal: { sign: (...args: unknown[]) => mockPersonalSign(...args) },
-        sendTransaction: (...args: unknown[]) => mockSendTransaction(...args),
-        Contract: function Contract(...args: unknown[]) {
-          mockContract(...args);
-          return { methods: mockContractMethods };
-        },
-      },
-      utils: { toWei: (value: string) => `${value}-wei` },
-    };
-  }
-  MockWeb3.givenProvider = undefined;
-  MockWeb3.utils = { toChecksumAddress: (address: string) => `checksum(${address})` };
-  return MockWeb3;
+// the real viem, which needs the encoders jsdom does not provide
+jest.mock('viem', () => {
+  const { TextDecoder, TextEncoder } = jest.requireActual('util');
+  Object.assign(global, { TextDecoder, TextEncoder });
+  return jest.requireActual('viem');
 });
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -67,6 +39,18 @@ import BigNumber from 'bignumber.js';
 import { AbortError } from '../../../util/abort-error';
 import { Eip7702AuthorizationData, useMetaMask } from '../metamask.hook';
 
+const ADDRESS = '0x52908400098527886E0F7030069857D2E4169EE7';
+const LOWER = ADDRESS.toLowerCase();
+const TO = '0xde709f2102306220921060314715629080e2fb77';
+const TOKEN = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+const HASH = `0x${'11'.repeat(32)}`;
+const CALL_FIELDS = { from: undefined, gasPrice: undefined, gas: undefined };
+
+const word = (value: bigint) => value.toString(16).padStart(64, '0');
+
+type Answer = (params: any) => unknown;
+
+let answers: Record<string, Answer>;
 let ethereum: { request: jest.Mock; on: jest.Mock };
 const originalLocation = window.location;
 
@@ -74,16 +58,39 @@ function setup() {
   return renderHook(() => useMetaMask()).result.current;
 }
 
-function call(value: unknown) {
-  return { call: () => (value instanceof Error ? Promise.reject(value) : Promise.resolve(value)) };
+function minedReceipt() {
+  return { transactionHash: HASH, blockHash: `0x${'22'.repeat(32)}`, blockNumber: '0x1', gasUsed: '0x5208', status: '0x1' };
+}
+
+// the token answers its decimals, its balance and its symbol
+function tokenAnswers(decimals: bigint, balance = 0n) {
+  answers.eth_call = ([{ data }]: [{ data: string }]) => {
+    if (data === '0x313ce567') return `0x${word(decimals)}`;
+    if (data.startsWith('0x70a08231')) return `0x${word(balance)}`;
+    return `0x${word(32n)}${word(3n)}${Buffer.from('DFX').toString('hex').padEnd(64, '0')}`;
+  };
+}
+
+function requests() {
+  return ethereum.request.mock.calls.map(([args]) => args);
 }
 
 beforeEach(() => {
   mockIsMobile = false;
-  ethereum = { request: jest.fn(), on: jest.fn() };
+  answers = {
+    eth_accounts: () => [LOWER],
+    eth_sendTransaction: () => HASH,
+    eth_getTransactionReceipt: () => minedReceipt(),
+  };
+  ethereum = {
+    request: jest.fn(async ({ method, params }: { method: string; params: unknown }) => {
+      if (!answers[method]) throw { code: 4200, message: `Unsupported method ${method}` };
+      return answers[method](params);
+    }),
+    on: jest.fn(),
+  };
   (window as any).ethereum = ethereum;
   mockTimeout.mockImplementation((promise: Promise<unknown>) => promise);
-  mockGetAccounts.mockResolvedValue(['0xabc']);
 });
 
 afterEach(() => {
@@ -119,16 +126,20 @@ describe('getWalletType', () => {
 });
 
 describe('register', () => {
-  it('reports the current and every changed account and chain', () => {
+  it('reports the current and every changed account and chain', async () => {
+    answers.eth_chainId = () => '0x1';
     const onAccountChanged = jest.fn();
     const onBlockchainChanged = jest.fn();
-    mockGetAccounts.mockImplementation((callback: (e: unknown, a: string[]) => void) => callback(null, ['0xabc']));
-    mockGetChainId.mockImplementation((callback: (e: unknown, c: number) => void) => callback(null, 1));
 
     setup().register(onAccountChanged, onBlockchainChanged);
 
-    expect(onAccountChanged).toHaveBeenLastCalledWith('checksum(0xabc)');
+    await new Promise(process.nextTick);
+    expect(onAccountChanged).toHaveBeenLastCalledWith(ADDRESS);
     expect(onBlockchainChanged).toHaveBeenLastCalledWith('chain-1');
+    expect(requests()).toEqual([
+      { method: 'eth_accounts', params: [] },
+      { method: 'eth_chainId', params: [] },
+    ]);
 
     const listeners = Object.fromEntries(ethereum.on.mock.calls);
     listeners.accountsChanged([]);
@@ -138,20 +149,41 @@ describe('register', () => {
     expect(onBlockchainChanged).toHaveBeenLastCalledWith('chain-0x89');
   });
 
-  it('registers only the web3 callbacks without an injected wallet', () => {
-    delete (window as any).ethereum;
+  it('reports no account for a wallet that answers without accounts', async () => {
+    answers.eth_accounts = () => undefined;
+    answers.eth_chainId = () => '0x1';
     const onAccountChanged = jest.fn();
-    mockGetAccounts.mockImplementation((callback: (e: unknown, a?: string[]) => void) => callback(null, undefined));
 
     setup().register(onAccountChanged, jest.fn());
 
+    await new Promise(process.nextTick);
     expect(onAccountChanged).toHaveBeenCalledWith(undefined);
+  });
+
+  it('reports no account and no chain without an injected wallet', async () => {
+    delete (window as any).ethereum;
+    const onAccountChanged = jest.fn();
+    const onBlockchainChanged = jest.fn();
+
+    setup().register(onAccountChanged, onBlockchainChanged);
+
+    await new Promise(process.nextTick);
+    expect(onAccountChanged).toHaveBeenCalledWith(undefined);
+    expect(onBlockchainChanged).toHaveBeenCalledWith(undefined);
   });
 });
 
 describe('requestAccount', () => {
   beforeEach(() => {
-    mockRequestAccounts.mockResolvedValue(['0xdef']);
+    answers.eth_requestAccounts = () => [LOWER];
+  });
+
+  it('checks the connection, then requests the account', async () => {
+    await expect(setup().requestAccount()).resolves.toBe(ADDRESS);
+    expect(requests()).toEqual([
+      { method: 'eth_accounts', params: [] },
+      { method: 'eth_requestAccounts', params: [] },
+    ]);
   });
 
   it('reloads the page when the wallet does not answer in time', async () => {
@@ -160,7 +192,7 @@ describe('requestAccount', () => {
     mockTimeout.mockRejectedValue(new Error('Timeout'));
 
     try {
-      await expect(setup().requestAccount()).resolves.toBe('checksum(0xdef)');
+      await expect(setup().requestAccount()).resolves.toBe(ADDRESS);
       expect(reload).toHaveBeenCalled();
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
@@ -173,7 +205,7 @@ describe('requestAccount', () => {
     mockTimeout.mockRejectedValue(new Error('Locked'));
 
     try {
-      await expect(setup().requestAccount()).resolves.toBe('checksum(0xdef)');
+      await expect(setup().requestAccount()).resolves.toBe(ADDRESS);
       expect(reload).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
@@ -182,7 +214,7 @@ describe('requestAccount', () => {
 
   it('passes on a failure the hook does not handle', async () => {
     const error = { code: -32603, message: 'Internal error' };
-    mockRequestAccounts.mockRejectedValue(error);
+    answers.eth_requestAccounts = () => Promise.reject(error);
 
     await expect(setup().requestAccount()).rejects.toBe(error);
   });
@@ -190,16 +222,16 @@ describe('requestAccount', () => {
 
 describe('requestBlockchain and requestBalance', () => {
   it('returns the chain of the wallet', async () => {
-    mockGetChainId.mockResolvedValue(137);
+    answers.eth_chainId = () => '0x89';
 
     await expect(setup().requestBlockchain()).resolves.toBe('chain-137');
   });
 
-  it('returns the balance of the account', async () => {
-    mockGetBalance.mockResolvedValue('42');
+  it('returns the balance of the account in wei', async () => {
+    answers.eth_getBalance = () => '0x2a';
 
-    await expect(setup().requestBalance('0xabc')).resolves.toBe('42');
-    expect(mockGetBalance).toHaveBeenCalledWith('0xabc');
+    await expect(setup().requestBalance(ADDRESS)).resolves.toBe('42');
+    expect(requests()).toEqual([{ method: 'eth_getBalance', params: [LOWER, 'latest'] }]);
   });
 });
 
@@ -215,7 +247,7 @@ describe('requestChangeToBlockchain', () => {
   });
 
   it('switches to the chain', async () => {
-    ethereum.request.mockResolvedValue(null);
+    answers.wallet_switchEthereumChain = () => null;
 
     await expect(setup().requestChangeToBlockchain(Blockchain.ETHEREUM)).resolves.toBeNull();
     expect(ethereum.request).toHaveBeenCalledWith({
@@ -225,13 +257,13 @@ describe('requestChangeToBlockchain', () => {
   });
 
   it('cancels when the user rejects the switch', async () => {
-    ethereum.request.mockRejectedValue({ code: 4001, message: 'User rejected the request.' });
+    answers.wallet_switchEthereumChain = () => Promise.reject({ code: 4001, message: 'User rejected the request.' });
 
     await expect(setup().requestChangeToBlockchain(Blockchain.ETHEREUM)).rejects.toBeInstanceOf(AbortError);
   });
 
   it('fails with a generic error when the switch fails without any value', async () => {
-    ethereum.request.mockRejectedValue(undefined);
+    answers.wallet_switchEthereumChain = () => Promise.reject(undefined);
 
     const change = setup().requestChangeToBlockchain(Blockchain.ETHEREUM);
     await expect(change).rejects.not.toBeInstanceOf(TypeError);
@@ -239,8 +271,8 @@ describe('requestChangeToBlockchain', () => {
   });
 
   it('fails with a generic error when adding the chain fails without any value', async () => {
-    ethereum.request.mockRejectedValueOnce({ code: 4902, message: 'Unrecognized chain ID.' });
-    ethereum.request.mockRejectedValueOnce(undefined);
+    answers.wallet_switchEthereumChain = () => Promise.reject({ code: 4902, message: 'Unrecognized chain ID.' });
+    answers.wallet_addEthereumChain = () => Promise.reject(undefined);
 
     await expect(setup().requestChangeToBlockchain(Blockchain.ETHEREUM)).rejects.toThrow(
       'An unexpected error occurred.',
@@ -249,50 +281,53 @@ describe('requestChangeToBlockchain', () => {
 });
 
 describe('sign', () => {
-  it('returns the signature', async () => {
-    mockPersonalSign.mockResolvedValue('0xsignature');
+  it('signs the text as hex with the lower-case address and an empty password', async () => {
+    answers.personal_sign = () => '0xsignature';
 
-    await expect(setup().sign('0xabc', 'message')).resolves.toBe('0xsignature');
-    expect(mockPersonalSign).toHaveBeenCalledWith('message', '0xabc', '');
+    await expect(setup().sign(ADDRESS, 'message')).resolves.toBe('0xsignature');
+    expect(requests()).toEqual([{ method: 'personal_sign', params: ['0x6d657373616765', LOWER, ''] }]);
   });
 });
 
 describe('addContract', () => {
-  const asset = { blockchain: Blockchain.ETHEREUM, chainId: '0xtoken' } as Asset;
+  const asset = { blockchain: Blockchain.ETHEREUM, chainId: TOKEN } as Asset;
 
   it('switches to the chain of the token first', async () => {
-    ethereum.request.mockResolvedValue(null);
+    answers.wallet_switchEthereumChain = () => null;
 
     await expect(setup().addContract(asset, '<svg/>', Blockchain.POLYGON)).resolves.toBe(false);
     expect(ethereum.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'wallet_switchEthereumChain' }));
   });
 
-  it('asks the wallet to watch the token', async () => {
-    mockContractMethods.symbol.mockReturnValue(call('DFX'));
-    mockContractMethods.decimals.mockReturnValue(call(18));
-    ethereum.request.mockResolvedValue(true);
+  it('asks the wallet to watch the token with the symbol and decimals the token returns', async () => {
+    tokenAnswers(18n);
+    answers.wallet_watchAsset = () => true;
 
     await expect(setup().addContract(asset, '<svg/>', Blockchain.ETHEREUM)).resolves.toBe(true);
-    expect(ethereum.request).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(requests()).toEqual([
+      { method: 'eth_call', params: [{ data: '0x95d89b41', ...CALL_FIELDS, to: TOKEN.toLowerCase() }, 'latest'] },
+      { method: 'eth_call', params: [{ data: '0x313ce567', ...CALL_FIELDS, to: TOKEN.toLowerCase() }, 'latest'] },
+      {
         method: 'wallet_watchAsset',
         params: {
           type: 'ERC20',
           options: {
-            address: '0xtoken',
+            address: TOKEN,
             symbol: 'DFX',
-            decimals: 18,
+            // a decimal string, as web3 decoded it
+            decimals: '18',
             image: `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}`,
           },
         },
-      }),
-    );
+        id: expect.any(Number),
+      },
+    ]);
   });
 });
 
 describe('readBalance', () => {
   const coin = { type: AssetType.COIN } as Asset;
-  const token = { type: AssetType.TOKEN, chainId: '0xtoken' } as Asset;
+  const token = { type: AssetType.TOKEN, chainId: TOKEN } as Asset;
 
   it('reads nothing without an address', async () => {
     await expect(setup().readBalance(coin)).resolves.toEqual({ asset: coin, amount: 0 });
@@ -303,96 +338,119 @@ describe('readBalance', () => {
   });
 
   it('reads the coin balance', async () => {
-    mockGetBalance.mockResolvedValue('1500000000000000000');
+    answers.eth_getBalance = () => '0x14d1120d7b160000';
 
-    await expect(setup().readBalance(coin, '0xabc')).resolves.toEqual({ asset: coin, amount: 1.5 });
+    await expect(setup().readBalance(coin, ADDRESS)).resolves.toEqual({ asset: coin, amount: 1.5 });
   });
 
   it('reads the token balance with its decimals', async () => {
-    mockContractMethods.decimals.mockReturnValue(call(6));
-    mockContractMethods.balanceOf.mockReturnValue(call('2500000'));
+    tokenAnswers(6n, 2500000n);
 
-    await expect(setup().readBalance(token, '0xabc')).resolves.toEqual({ asset: token, amount: 2.5 });
-    expect(mockContractMethods.balanceOf).toHaveBeenCalledWith('0xabc');
+    await expect(setup().readBalance(token, ADDRESS)).resolves.toEqual({ asset: token, amount: 2.5 });
+    expect(requests()).toEqual([
+      { method: 'eth_call', params: [{ data: '0x313ce567', ...CALL_FIELDS, to: TOKEN.toLowerCase() }, 'latest'] },
+      {
+        method: 'eth_call',
+        params: [{ data: `0x70a08231${word(BigInt(ADDRESS))}`, ...CALL_FIELDS, to: TOKEN.toLowerCase() }, 'latest'],
+      },
+    ]);
   });
 
   it('reads zero when the balance fails', async () => {
-    mockContractMethods.decimals.mockReturnValue(call(new Error('Execution reverted')));
+    answers.eth_call = () => Promise.reject({ code: -32000, message: 'execution reverted' });
 
-    await expect(setup().readBalance(token, '0xabc')).resolves.toEqual({ asset: token, amount: 0 });
+    await expect(setup().readBalance(token, ADDRESS)).resolves.toEqual({ asset: token, amount: 0 });
   });
 
   it('fails when the balance fails and it is asked to', async () => {
-    mockContractMethods.decimals.mockReturnValue(call(new Error('Execution reverted')));
+    answers.eth_call = () => Promise.reject(new Error('Execution reverted'));
 
-    await expect(setup().readBalance(token, '0xabc', true)).rejects.toThrow('Execution reverted');
+    await expect(setup().readBalance(token, ADDRESS, true)).rejects.toThrow('Execution reverted');
   });
 });
 
 describe('createTransaction', () => {
-  it('sends a coin amount converted to wei', async () => {
-    mockSendTransaction.mockResolvedValue({ transactionHash: '0xhash' });
+  const coin = { type: AssetType.COIN } as Asset;
+  const token = { type: AssetType.TOKEN, chainId: TOKEN } as Asset;
 
+  it('sends a coin amount converted to wei and returns the hash once mined', async () => {
     await expect(
-      setup().createTransaction(new BigNumber(1), { type: AssetType.COIN } as Asset, '0xfrom', '0xto', {
-        gasPrice: 5,
-      }),
-    ).resolves.toBe('0xhash');
-    expect(mockSendTransaction).toHaveBeenCalledWith({
-      from: '0xfrom',
-      to: '0xto',
-      value: '1-wei',
-      maxPriorityFeePerGas: null,
-      maxFeePerGas: null,
-      gasPrice: 5,
-    });
+      setup().createTransaction(new BigNumber('0.123456789123456789'), coin, ADDRESS, TO, { gasPrice: 5 }),
+    ).resolves.toBe(HASH);
+    expect(requests()).toEqual([
+      {
+        method: 'eth_sendTransaction',
+        params: [
+          {
+            from: LOWER,
+            to: TO.toLowerCase(),
+            value: '0x1b69b4bacd05f15',
+            maxPriorityFeePerGas: null,
+            maxFeePerGas: null,
+            gasPrice: '0x5',
+          },
+        ],
+      },
+      { method: 'eth_getTransactionReceipt', params: [HASH] },
+    ]);
   });
 
-  it('sends a coin amount already in wei', async () => {
-    mockSendTransaction.mockResolvedValue({ transactionHash: '0xhash' });
+  it('sends a coin amount already in wei, without a gas price', async () => {
+    await setup().createTransaction(new BigNumber(1000), coin, ADDRESS, TO, { isWeiAmount: true });
 
-    await setup().createTransaction(new BigNumber(1000), { type: AssetType.COIN } as Asset, '0xfrom', '0xto', {
-      isWeiAmount: true,
-    });
-    expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ value: '1000' }));
+    const sent = requests()[0].params[0];
+    expect(Object.keys(sent)).toEqual(['from', 'to', 'value', 'maxPriorityFeePerGas', 'maxFeePerGas', 'gasPrice']);
+    expect(sent).toMatchObject({ value: '0x3e8', gasPrice: undefined });
   });
 
   it('transfers a token amount converted with its decimals', async () => {
-    const send = jest.fn().mockResolvedValue({ transactionHash: '0xtoken-hash' });
-    mockContractMethods.decimals.mockReturnValue(call(6));
-    mockContractMethods.transfer.mockReturnValue({ send });
+    tokenAnswers(6n);
 
-    await expect(
-      setup().createTransaction(
-        new BigNumber(1.5),
-        { type: AssetType.TOKEN, chainId: '0xtoken' } as Asset,
-        '0xf',
-        '0xt',
-      ),
-    ).resolves.toBe('0xtoken-hash');
-    expect(mockContractMethods.transfer).toHaveBeenCalledWith('0xt', '1500000');
-    expect(send).toHaveBeenCalledWith({
-      from: '0xf',
-      maxPriorityFeePerGas: null,
-      maxFeePerGas: null,
-      gasPrice: undefined,
-    });
+    await expect(setup().createTransaction(new BigNumber(1.5), token, ADDRESS, TO)).resolves.toBe(HASH);
+    expect(requests()).toEqual([
+      { method: 'eth_call', params: [{ data: '0x313ce567', ...CALL_FIELDS, to: TOKEN.toLowerCase() }, 'latest'] },
+      {
+        method: 'eth_sendTransaction',
+        params: [
+          {
+            from: LOWER,
+            maxPriorityFeePerGas: null,
+            maxFeePerGas: null,
+            gasPrice: undefined,
+            data: `0xa9059cbb${word(BigInt(TO))}${word(1500000n)}`,
+            gas: undefined,
+            to: TOKEN.toLowerCase(),
+          },
+        ],
+      },
+      { method: 'eth_getTransactionReceipt', params: [HASH] },
+    ]);
+    expect(Object.keys(requests()[1].params[0])).toEqual([
+      'from',
+      'maxPriorityFeePerGas',
+      'maxFeePerGas',
+      'gasPrice',
+      'data',
+      'gas',
+      'to',
+    ]);
   });
 
   it('transfers a token amount already in its smallest unit', async () => {
-    const send = jest.fn().mockResolvedValue({ transactionHash: '0xtoken-hash' });
-    mockContractMethods.transfer.mockReturnValue({ send });
+    await setup().createTransaction(new BigNumber(1500000), token, ADDRESS, TO, { isWeiAmount: true, gasPrice: 7 });
 
-    await setup().createTransaction(
-      new BigNumber(1500000),
-      { type: AssetType.TOKEN, chainId: '0xtoken' } as Asset,
-      '0xf',
-      '0xt',
-      { isWeiAmount: true, gasPrice: 7 },
-    );
-    expect(mockContractMethods.decimals).not.toHaveBeenCalled();
-    expect(mockContractMethods.transfer).toHaveBeenCalledWith('0xt', '1500000');
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ gasPrice: 7 }));
+    expect(requests().map(({ method }) => method)).toEqual(['eth_sendTransaction', 'eth_getTransactionReceipt']);
+    expect(requests()[0].params[0]).toMatchObject({
+      gasPrice: '0x7',
+      data: `0xa9059cbb${word(BigInt(TO))}${word(1500000n)}`,
+    });
+  });
+
+  it('does not send a token without its address', async () => {
+    await expect(
+      setup().createTransaction(new BigNumber(1), { type: AssetType.TOKEN } as Asset, ADDRESS, TO, { isWeiAmount: true }),
+    ).rejects.toThrow("This contract object doesn't have address set yet, please set an address first.");
+    expect(ethereum.request).not.toHaveBeenCalled();
   });
 });
 
@@ -407,7 +465,7 @@ describe('signEip7702Authorization', () => {
   it('splits the typed data signature into its parts', async () => {
     const r = `0x${'a'.repeat(64)}`;
     const s = 'b'.repeat(64);
-    ethereum.request.mockResolvedValue(`${r}${s}1c`);
+    answers.eth_signTypedData_v4 = () => `${r}${s}1c`;
 
     await expect(setup().signEip7702Authorization(authData)).resolves.toEqual({
       chainId: 1,
@@ -419,18 +477,18 @@ describe('signEip7702Authorization', () => {
     });
     expect(ethereum.request).toHaveBeenCalledWith({
       method: 'eth_signTypedData_v4',
-      params: ['checksum(0xabc)', JSON.stringify(authData.typedData)],
+      params: [ADDRESS, JSON.stringify(authData.typedData)],
     });
   });
 
   it('fails without a connected account', async () => {
-    mockGetAccounts.mockResolvedValue([]);
+    answers.eth_accounts = () => [];
 
     await expect(setup().signEip7702Authorization(authData)).rejects.toThrow('No account connected');
   });
 
   it('cancels when the user rejects the signature', async () => {
-    ethereum.request.mockRejectedValue({ code: 4001, message: 'User rejected the request.' });
+    answers.eth_signTypedData_v4 = () => Promise.reject({ code: 4001, message: 'User rejected the request.' });
 
     await expect(setup().signEip7702Authorization(authData)).rejects.toBeInstanceOf(AbortError);
   });
@@ -440,44 +498,30 @@ describe('EIP-5792 calls', () => {
   const calls = [{ to: '0xto', data: '0xdata', value: '0x0' }];
 
   it('reports no paymaster support without a connected account', async () => {
-    mockGetAccounts.mockResolvedValue([]);
+    answers.eth_accounts = () => [];
 
     await expect(setup().supportsEip5792Paymaster(1)).resolves.toBe(false);
   });
 
   it('fails to send calls without a connected account', async () => {
-    mockGetAccounts.mockResolvedValue([]);
+    answers.eth_accounts = () => [];
 
     await expect(setup().sendCallsWithPaymaster(calls, 'https://paymaster', 1)).rejects.toThrow('No account connected');
   });
 
   it('waits on the calls id the wallet returns as a plain value', async () => {
-    ethereum.request.mockImplementation(({ method }: { method: string }) => {
-      switch (method) {
-        case 'wallet_getCapabilities':
-          return Promise.resolve({ '0x1': { paymasterService: { supported: true } } });
-        case 'wallet_sendCalls':
-          return Promise.resolve('calls-id');
-        default:
-          return Promise.resolve({ status: 'CONFIRMED', receipts: [{ transactionHash: '0xhash' }] });
-      }
-    });
+    answers.wallet_getCapabilities = () => ({ '0x1': { paymasterService: { supported: true } } });
+    answers.wallet_sendCalls = () => 'calls-id';
+    answers.wallet_getCallsStatus = () => ({ status: 'CONFIRMED', receipts: [{ transactionHash: '0xhash' }] });
 
     await expect(setup().sendCallsWithPaymaster(calls, 'https://paymaster', 1)).resolves.toBe('0xhash');
     expect(ethereum.request).toHaveBeenCalledWith({ method: 'wallet_getCallsStatus', params: ['calls-id'] });
   });
 
   it('gives up waiting after two minutes', async () => {
-    ethereum.request.mockImplementation(({ method }: { method: string }) => {
-      switch (method) {
-        case 'wallet_getCapabilities':
-          return Promise.resolve({ '0x1': { paymasterService: { supported: true } } });
-        case 'wallet_sendCalls':
-          return Promise.resolve({ id: 'calls-id' });
-        default:
-          return Promise.resolve({ status: 'PENDING' });
-      }
-    });
+    answers.wallet_getCapabilities = () => ({ '0x1': { paymasterService: { supported: true } } });
+    answers.wallet_sendCalls = () => ({ id: 'calls-id' });
+    answers.wallet_getCallsStatus = () => ({ status: 'PENDING' });
 
     const { sendCallsWithPaymaster } = setup();
     // each poll waits a second
@@ -494,6 +538,7 @@ describe('EIP-5792 calls', () => {
     } finally {
       wait.mockRestore();
     }
-    expect(ethereum.request).toHaveBeenCalledTimes(122);
+    // two account lookups, the capabilities, the calls and 120 status polls
+    expect(ethereum.request).toHaveBeenCalledTimes(124);
   });
 });

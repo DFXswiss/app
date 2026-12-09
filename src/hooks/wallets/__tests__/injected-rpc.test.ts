@@ -1,0 +1,512 @@
+// The JSON-RPC requests to an injected EVM wallet against a replaced wallet: the exact requests the wallet receives,
+// and the results and errors the callers get, which are those web3 1.x sent and gave.
+
+// the real viem, which needs the encoders jsdom does not provide
+jest.mock('viem', () => {
+  const { TextDecoder, TextEncoder } = jest.requireActual('util');
+  Object.assign(global, { TextDecoder, TextEncoder });
+  return jest.requireActual('viem');
+});
+
+import {
+  callToken,
+  encodeTransfer,
+  getAccounts,
+  getBalance,
+  getChainId,
+  InjectedProvider,
+  personalSign,
+  RECEIPT_POLL_LIMIT,
+  requestAccounts,
+  sendTransaction,
+  toBigInt,
+  toChecksumAddress,
+  tokenAddress,
+  toWei,
+} from '../injected-rpc';
+
+const ADDRESS = '0x52908400098527886E0F7030069857D2E4169EE7';
+const LOWER = ADDRESS.toLowerCase();
+const TOKEN = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+const HASH = `0x${'11'.repeat(32)}`;
+
+const word = (value: bigint) => value.toString(16).padStart(64, '0');
+
+function provider(answer: (method: string, params: unknown[]) => unknown) {
+  return { request: jest.fn(({ method, params }: { method: string; params: unknown[] }) => answer(method, params)) };
+}
+
+function answering(results: Record<string, unknown>) {
+  return provider((method) => {
+    const result = results[method];
+    return typeof result === 'function' ? result() : Promise.resolve(result);
+  });
+}
+
+function minedReceipt(fields: Record<string, unknown> = {}) {
+  return {
+    transactionHash: HASH,
+    transactionIndex: '0x0',
+    blockHash: `0x${'22'.repeat(32)}`,
+    blockNumber: '0x1',
+    cumulativeGasUsed: '0x5208',
+    gasUsed: '0x5208',
+    effectiveGasPrice: '0x3b9aca00',
+    contractAddress: null,
+    logs: [],
+    status: '0x1',
+    ...fields,
+  };
+}
+
+// each poll for the receipt waits a second
+function skipWaits() {
+  return jest.spyOn(global, 'setTimeout').mockImplementation((resolve: () => void) => {
+    resolve();
+    return 0 as unknown as NodeJS.Timeout;
+  });
+}
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+describe('accounts and chain', () => {
+  it('asks the wallet for its accounts with an empty parameter list and checksums them', async () => {
+    const wallet = answering({ eth_accounts: [LOWER, null] });
+
+    await expect(getAccounts(wallet)).resolves.toEqual([ADDRESS, null]);
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_accounts', params: [] });
+  });
+
+  it('requests the accounts', async () => {
+    const wallet = answering({ eth_requestAccounts: [LOWER] });
+
+    await expect(requestAccounts(wallet)).resolves.toEqual([ADDRESS]);
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_requestAccounts', params: [] });
+  });
+
+  it('passes on an empty answer', async () => {
+    await expect(getAccounts(answering({ eth_accounts: undefined }))).resolves.toBeUndefined();
+  });
+
+  it('fails on an account that is no address', async () => {
+    await expect(getAccounts(answering({ eth_accounts: ['0x123'] }))).rejects.toThrow(
+      'Given address "0x123" is not a valid Ethereum address.',
+    );
+  });
+
+  it('reads the chain id as a number', async () => {
+    await expect(getChainId(answering({ eth_chainId: '0x89' }))).resolves.toBe(137);
+    await expect(getChainId(answering({ eth_chainId: 56 }))).resolves.toBe(56);
+  });
+
+  it('fails on a chain id that is no hex string', async () => {
+    await expect(getChainId(answering({ eth_chainId: 'polygon' }))).rejects.toThrow(
+      'Given value "polygon" is not a valid hex string.',
+    );
+  });
+});
+
+describe('balance and signature', () => {
+  it('reads the balance of the lower-case address at the latest block as a decimal string', async () => {
+    const wallet = answering({ eth_getBalance: '0xde0b6b3a7640000' });
+
+    await expect(getBalance(wallet, ADDRESS)).resolves.toBe('1000000000000000000');
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_getBalance', params: [LOWER, 'latest'] });
+  });
+
+  it.each([
+    ['all lower case', LOWER, LOWER],
+    ['all upper case', `0x${ADDRESS.slice(2).toUpperCase()}`, LOWER],
+    ['without prefix', ADDRESS.slice(2), LOWER],
+  ])('accepts an address %s', async (_case, address, sent) => {
+    const wallet = answering({ eth_getBalance: '0x0' });
+
+    await expect(getBalance(wallet, address)).resolves.toBe('0');
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_getBalance', params: [sent, 'latest'] });
+  });
+
+  it.each([
+    ['a wrong checksum', `${ADDRESS.slice(0, -1)}e`],
+    ['no address', 'abc'],
+  ])('refuses an address with %s before asking the wallet', async (_case, address) => {
+    const wallet = answering({});
+
+    await expect(getBalance(wallet, address)).rejects.toThrow(
+      `Provided address ${address} is invalid, the capitalization checksum test failed, or it's an indirect IBAN address which can't be converted.`,
+    );
+    expect(wallet.request).not.toHaveBeenCalled();
+  });
+
+  it('signs a text as hex with the lower-case address and an empty password', async () => {
+    const wallet = answering({ personal_sign: '0xsignature' });
+
+    await expect(personalSign(wallet, '\u0000Hi äö\n\u0000', ADDRESS)).resolves.toBe('0xsignature');
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'personal_sign', params: ['0x486920c3a4c3b60a', LOWER, ''] });
+  });
+
+  it('signs hex data as it is', async () => {
+    const wallet = answering({ personal_sign: '0xsignature' });
+
+    await personalSign(wallet, '0xdeadbeef', ADDRESS);
+    expect(wallet.request).toHaveBeenCalledWith({ method: 'personal_sign', params: ['0xdeadbeef', LOWER, ''] });
+  });
+});
+
+describe('failures', () => {
+  it('fails without a wallet', async () => {
+    await expect(getAccounts(undefined)).rejects.toThrow('Provider not set or invalid');
+  });
+
+  it('keeps the code of a user rejection that is no Error', async () => {
+    const rejection = { code: 4001, message: 'User rejected the request.', data: { cause: 'rejectAllApprovals' } };
+    const error = await requestAccounts(provider(() => Promise.reject(rejection))).catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject(rejection);
+  });
+
+  it('appends the data of another failure to its message', async () => {
+    const wallet = provider(() => Promise.reject({ code: -32603, message: 'Internal error', data: { reason: 'locked' } }));
+
+    const error = await requestAccounts(wallet).catch((e) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Internal error\n{\n  "reason": "locked"\n}');
+    expect(error.code).toBeUndefined();
+  });
+
+  it('appends data that is text as it is', async () => {
+    await expect(requestAccounts(provider(() => Promise.reject({ message: 'Failed', data: 'busy' })))).rejects.toThrow(
+      'Failed\nbusy',
+    );
+  });
+
+  it('passes on a failure without data and an Error as they are', async () => {
+    const plain = { code: -32603, message: 'Internal error' };
+    const error = new Error('boom');
+
+    await expect(requestAccounts(provider(() => Promise.reject(plain)))).rejects.toBe(plain);
+    await expect(requestAccounts(provider(() => Promise.reject(error)))).rejects.toBe(error);
+  });
+
+  it('turns a rejection without any value into an Error', async () => {
+    const error = await requestAccounts(provider(() => Promise.reject(undefined))).catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Promise was rejected with a falsy value');
+    expect(error).toHaveProperty('reason', undefined);
+  });
+
+  it('turns a wallet that throws right away into a failure', async () => {
+    const error = new Error('proxy');
+
+    await expect(
+      getAccounts(
+        provider(() => {
+          throw error;
+        }),
+      ),
+    ).rejects.toBe(error);
+  });
+});
+
+describe('a wallet from before EIP-1193', () => {
+  type Answer = (payload: { id: number }) => [unknown, unknown?];
+
+  function legacy(answer: Answer, method: 'sendAsync' | 'send' = 'sendAsync') {
+    const send = jest.fn((payload: { id: number }, callback: (e: unknown, r?: unknown) => void) =>
+      callback(...answer(payload)),
+    );
+    return { wallet: { [method]: send } as InjectedProvider, send };
+  }
+
+  it('sends a JSON-RPC payload with sendAsync', async () => {
+    const { wallet, send } = legacy(({ id }) => [null, { jsonrpc: '2.0', id, result: [LOWER] }]);
+
+    await expect(getAccounts(wallet)).resolves.toEqual([ADDRESS]);
+    expect(send).toHaveBeenCalledWith(
+      { jsonrpc: '2.0', id: expect.any(Number), method: 'eth_accounts', params: [] },
+      expect.any(Function),
+    );
+  });
+
+  it('sends with send when there is no sendAsync', async () => {
+    const { wallet } = legacy(({ id }) => [null, { jsonrpc: '2.0', id, result: '0x1' }], 'send');
+
+    await expect(getChainId(wallet)).resolves.toBe(1);
+  });
+
+  it('fails on the answer to another request', async () => {
+    const { wallet } = legacy(({ id }) => [null, { jsonrpc: '2.0', id: id + 1, result: [] }]);
+
+    await expect(getAccounts(wallet)).rejects.toThrow(/^Wrong response id \d+ \(expected: \d+\) in \{"jsonrpc"/);
+  });
+
+  it('passes on the failure of the call', async () => {
+    const error = new Error('closed');
+    const { wallet } = legacy(() => [error]);
+
+    await expect(getAccounts(wallet)).rejects.toBe(error);
+  });
+
+  it('turns an error answer into an Error with its data', async () => {
+    const { wallet } = legacy(({ id }) => [null, { jsonrpc: '2.0', id, error: { message: 'denied', data: 'x' } }]);
+
+    const error = await getAccounts(wallet).catch((e) => e);
+    expect(error.message).toBe('Returned error: denied');
+    expect(error.data).toBe('x');
+  });
+
+  it('describes an error answer without a message by the answer', async () => {
+    const { wallet } = legacy(({ id }) => [null, { jsonrpc: '2.0', id, error: { code: 1 } }]);
+
+    const error = await getAccounts(wallet).catch((e) => e);
+    expect(error.message).toMatch(/^Returned error: \{"jsonrpc":"2.0","id":\d+,"error":\{"code":1\}\}$/);
+    expect(error.data).toBeNull();
+  });
+
+  it.each([
+    ['no answer', () => undefined],
+    ['no JSON-RPC version', ({ id }: { id: number }) => ({ id, result: [] })],
+    ['no id', () => ({ jsonrpc: '2.0', result: [] })],
+    ['no result', ({ id }: { id: number }) => ({ jsonrpc: '2.0', id })],
+  ])('fails on an answer with %s', async (_case, response) => {
+    const { wallet } = legacy((payload) => [null, response(payload)]);
+
+    await expect(getAccounts(wallet)).rejects.toThrow('Invalid JSON RPC response: ');
+  });
+
+  it('fails on a wallet without any way to send', async () => {
+    await expect(getAccounts({})).rejects.toThrow('Provider does not have a request or send method to use.');
+  });
+});
+
+describe('tokens', () => {
+  const callFields = { from: undefined, gasPrice: undefined, gas: undefined };
+
+  it('reads the symbol with a call to the lower-case token address', async () => {
+    const symbol = `0x${word(32n)}${word(3n)}${Buffer.from('DFX').toString('hex').padEnd(64, '0')}`;
+    const wallet = answering({ eth_call: symbol });
+
+    await expect(callToken(wallet, TOKEN, 'symbol')).resolves.toBe('DFX');
+    expect(wallet.request).toHaveBeenCalledWith({
+      method: 'eth_call',
+      params: [{ data: '0x95d89b41', ...callFields, to: TOKEN.toLowerCase() }, 'latest'],
+    });
+    expect(Object.keys(wallet.request.mock.calls[0][0].params[0])).toEqual(['data', 'from', 'gasPrice', 'gas', 'to']);
+  });
+
+  it('reads numbers as decimal strings', async () => {
+    const wallet = answering({ eth_call: `0x${word(6n)}` });
+
+    await expect(callToken(wallet, TOKEN, 'decimals')).resolves.toBe('6');
+    await expect(callToken(wallet, TOKEN, 'balanceOf', [ADDRESS])).resolves.toBe('6');
+    expect(wallet.request).toHaveBeenLastCalledWith({
+      method: 'eth_call',
+      params: [{ data: `0x70a08231${word(BigInt(ADDRESS))}`, ...callFields, to: TOKEN.toLowerCase() }, 'latest'],
+    });
+  });
+
+  it('gives no value for an empty answer', async () => {
+    await expect(callToken(answering({ eth_call: null }), TOKEN, 'decimals')).resolves.toBeNull();
+  });
+
+  it('fails on an answer without data', async () => {
+    await expect(callToken(answering({ eth_call: '0x' }), TOKEN, 'decimals')).rejects.toThrow(
+      "Returned values aren't valid, did it run Out of Gas?",
+    );
+  });
+
+  it('needs the token address', async () => {
+    const wallet = answering({});
+
+    await expect(callToken(wallet, undefined, 'decimals')).rejects.toThrow(
+      "This contract object doesn't have address set yet, please set an address first.",
+    );
+    expect(() => tokenAddress('')).toThrow("This contract object doesn't have address set yet");
+    expect(tokenAddress(TOKEN)).toBe(TOKEN.toLowerCase());
+    expect(wallet.request).not.toHaveBeenCalled();
+  });
+
+  it('encodes a transfer', () => {
+    expect(encodeTransfer(ADDRESS, '1500000')).toBe(`0xa9059cbb${word(BigInt(ADDRESS))}${word(1500000n)}`);
+  });
+});
+
+describe('numbers', () => {
+  it('converts integers, hex and negative values', () => {
+    expect(toBigInt('42')).toBe(42n);
+    expect(toBigInt(' 0x2A ')).toBe(42n);
+    expect(toBigInt('-0x2a')).toBe(-42n);
+    expect(toBigInt(7)).toBe(7n);
+  });
+
+  it.each(['1.5', '1e+21', 'abc'])('refuses %s', (value) => {
+    expect(() => toBigInt(value)).toThrow(`[number-to-bn] while converting number "${value}" to BN.js instance`);
+  });
+
+  it('converts ether to wei exactly', () => {
+    expect(toWei('0.123456789123456789')).toBe('123456789123456789');
+    expect(toWei('2')).toBe('2000000000000000000');
+  });
+
+  it('refuses ether with more than 18 decimals or in exponent notation', () => {
+    expect(() => toWei('0.1234567890123456789')).toThrow(
+      '[ethjs-unit] while converting number 0.1234567890123456789 to wei, too many decimal places',
+    );
+    expect(() => toWei('1e-8')).toThrow(
+      "while converting number to string, invalid number value '1e-8', should be a number matching (^-?[0-9.]+).",
+    );
+  });
+
+  it('checksums an address', () => {
+    expect(toChecksumAddress(LOWER.slice(2))).toBe(ADDRESS);
+  });
+});
+
+describe('sendTransaction', () => {
+  const coin = { from: ADDRESS, to: TOKEN, value: '1000', maxPriorityFeePerGas: null, maxFeePerGas: null, gasPrice: 5 };
+
+  it('hands the transaction over with lower-case addresses and hex numbers, and returns the hash once mined', async () => {
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
+
+    await expect(sendTransaction(wallet, coin)).resolves.toBe(HASH);
+    expect(wallet.request.mock.calls.map(([args]) => args)).toEqual([
+      {
+        method: 'eth_sendTransaction',
+        params: [
+          {
+            from: LOWER,
+            to: TOKEN.toLowerCase(),
+            value: '0x3e8',
+            maxPriorityFeePerGas: null,
+            maxFeePerGas: null,
+            gasPrice: '0x5',
+          },
+        ],
+      },
+      { method: 'eth_getTransactionReceipt', params: [HASH] },
+    ]);
+  });
+
+  it('keeps the order and the empty fields of the transaction', async () => {
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
+
+    await sendTransaction(wallet, { from: ADDRESS, gasPrice: undefined, data: '0x', gas: undefined, to: undefined });
+    const sent = wallet.request.mock.calls[0][0].params[0];
+    expect(Object.keys(sent)).toEqual(['from', 'gasPrice', 'data', 'gas', 'to']);
+    expect(sent).toEqual({ from: LOWER, data: '0x' });
+  });
+
+  it.each([
+    ['a value that is no number', { value: 'abc' }, 'Given input "abc" is not a number.'],
+    ['a negative value', { value: '-16' }, null],
+  ])('converts %s like web3', async (_case, fields, message) => {
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt() });
+
+    const sending = sendTransaction(wallet, { ...coin, ...fields });
+    if (message) {
+      await expect(sending).rejects.toThrow(message);
+    } else {
+      await sending;
+      expect(wallet.request.mock.calls[0][0].params[0].value).toBe('-0x10');
+    }
+  });
+
+  it('polls every second until the transaction is mined, after a failed first look', async () => {
+    const wait = skipWaits();
+    const receipts = [Promise.reject(new Error('not yet')), Promise.resolve(null), Promise.resolve(minedReceipt())];
+    receipts[0].catch(() => undefined);
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: () => receipts.shift() });
+
+    await expect(sendTransaction(wallet, coin)).resolves.toBe(HASH);
+    expect(wallet.request).toHaveBeenCalledTimes(4);
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledWith(expect.any(Function), 1000);
+  });
+
+  it('gives up after 750 polls', async () => {
+    const wait = skipWaits();
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: null });
+
+    const error = await sendTransaction(wallet, coin).catch((e) => e);
+    expect(error.message).toBe(
+      'Transaction was not mined within 750 seconds, please make sure your transaction was properly sent. Be aware that it might still be mined!',
+    );
+    expect(error).toHaveProperty('receipt', undefined);
+    expect(wait).toHaveBeenCalledTimes(RECEIPT_POLL_LIMIT + 1);
+  });
+
+  it.each([
+    ['with data', { code: -32000, message: 'failed', data: { a: 1 } }, '\n{}'],
+    ['without data', { code: -32000, message: 'failed' }, '\n{\n  "code": -32000,\n  "message": "failed"\n}'],
+  ])('fails when a poll fails %s', async (_case, failure, details) => {
+    skipWaits();
+    let looks = 0;
+    const wallet = answering({
+      eth_sendTransaction: HASH,
+      eth_getTransactionReceipt: () => (looks++ ? Promise.reject(failure) : Promise.resolve(null)),
+    });
+
+    await expect(sendTransaction(wallet, coin)).rejects.toThrow(`Failed to check for transaction receipt:${details}`);
+  });
+
+  it('fails on a receipt that is no object', async () => {
+    skipWaits();
+    let looks = 0;
+    const wallet = answering({
+      eth_sendTransaction: HASH,
+      eth_getTransactionReceipt: () => Promise.resolve(looks++ ? 'mined' : null),
+    });
+
+    await expect(sendTransaction(wallet, coin)).rejects.toThrow('Failed to check for transaction receipt:\n{}');
+  });
+
+  it('fails on a reverted transaction with the formatted receipt', async () => {
+    const receipt = minedReceipt({ status: '0x0', contractAddress: LOWER });
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
+
+    const error = await sendTransaction(wallet, coin).catch((e) => e);
+    const formatted = {
+      ...receipt,
+      transactionIndex: 0,
+      blockNumber: 1,
+      cumulativeGasUsed: 21000,
+      gasUsed: 21000,
+      effectiveGasPrice: 1000000000,
+      contractAddress: ADDRESS,
+      status: false,
+    };
+    expect(error.message).toBe(`Transaction has been reverted by the EVM:\n${JSON.stringify(formatted, null, 2)}`);
+    expect(error.receipt).toEqual(formatted);
+  });
+
+  it('fails as out of gas on a receipt without a status value', async () => {
+    const receipt = minedReceipt({
+      status: null,
+      blockNumber: null,
+      transactionIndex: null,
+      effectiveGasPrice: undefined,
+      gasUsed: undefined,
+    });
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: receipt });
+
+    const error = await sendTransaction(wallet, coin).catch((e) => e);
+    expect(error.message).toMatch(/^Transaction ran out of gas. Please provide more gas:\n/);
+    expect(error.receipt).toMatchObject({ blockNumber: null, transactionIndex: null, status: null, cumulativeGasUsed: 21000 });
+  });
+
+  it('accepts a receipt without a status', async () => {
+    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt({ status: undefined }) });
+
+    await expect(sendTransaction(wallet, coin)).resolves.toBe(HASH);
+  });
+
+  it('passes on the rejection of the transaction', async () => {
+    const rejection = { code: 4001, message: 'User rejected the request.', data: { cause: 'rejectAllApprovals' } };
+    const wallet = provider(() => Promise.reject(rejection));
+
+    await expect(sendTransaction(wallet, coin)).rejects.toMatchObject({ code: 4001, message: rejection.message });
+  });
+});

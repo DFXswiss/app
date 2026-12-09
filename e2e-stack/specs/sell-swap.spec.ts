@@ -908,7 +908,7 @@ async function openSellWithInjectedWalletAs(
     addChain,
     sendTransaction,
   });
-  // web3 waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
+  // the app waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
   // answers the receipt as mined. Only a test whose wallet accepts the transaction reaches this request.
   let sentTo: unknown = null;
   const calls = await injectWallet(page, (method, params) => {
