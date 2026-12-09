@@ -1218,7 +1218,12 @@ heads. All four repositories have the branches `develop`, `staging` and `main`.
 The input `branch` (default `develop`) selects the branch whose heads run; the
 optional inputs `app`, `wallet_api`, `front_api` and `backend` run one
 repository at a pull request (its number), a branch, a tag or a commit SHA
-instead, for example a pull request together with the heads of `develop`:
+instead. The run holds the deploy key of the API repository and its image, so
+code from a fork never runs: a pull request of a public repository must come
+from that repository, and a commit SHA must be the tip of one of its branches,
+tags or such pull requests. Only a run without an override for a repository
+writes the image cache of that repository. For example, a pull request together
+with the heads of `develop`:
 
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=1816 -f backend=6731

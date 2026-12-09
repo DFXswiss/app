@@ -31,7 +31,7 @@ services:
       wallet-sync:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts): tls-edge is healthy once its certificate
-      # exists, and it fronts the STG and DEV builds and gateways; the sync services of wallet-api in STG and DEV
+      # exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
       tls-edge:
         condition: service_healthy

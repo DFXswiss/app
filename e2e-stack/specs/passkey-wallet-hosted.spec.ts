@@ -4,7 +4,8 @@
  *   is that host;
  * - the same builds on http://localhost (README, "Developing against STG"), whose relying party is `localhost`.
  * Each runs against wallet-api in that environment (ENVIRONMENT=stg or dev, its own database and sync service)
- * behind a gateway on the hosted API name (stg.api.dfx.swiss, dev.api.dfx.swiss), as front-api does. The hosted
+ * behind that environment's front-api (front-api-stg, front-api-dev) on the hosted API name (stg.api.dfx.swiss,
+ * dev.api.dfx.swiss), which forwards /v1/wallet/* to it. The hosted
  * names resolve to tls-edge in the sandbox network, over HTTPS with a certificate authority made for this run
  * (compose.yml, fixtures/hosted-wallet.ts); nothing reaches a real DFX host.
  *

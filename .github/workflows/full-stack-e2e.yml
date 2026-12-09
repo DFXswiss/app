@@ -52,6 +52,8 @@ on:
 
 permissions:
   contents: read
+  # Resolve heads reads whether an override pull request comes from a fork.
+  pull-requests: read
 
 # A new run of the same branch and overrides cancels the previous one.
 concurrency:
@@ -111,9 +113,30 @@ jobs:
           # resolve <name> <url> <override>: prints the commit. The ref is matched by its exact full name (git
           # ls-remote alone also matches any ref that only ends in the name); a branch wins over a tag, and an
           # annotated tag resolves to the commit it points at (its peeled `^{}` line).
+          # Code of a fork never runs here: the shards hold the deploy key and the private API image. A public
+          # repository's pull request must come from that repository itself, and a commit SHA must be the tip of
+          # one of its branches or tags or of such a pull request. The API repository is private: only people
+          # with access to it can open pull requests or push commits there.
+          same_repo_pr() {
+            local repo=$1 number=$2 owner
+            owner="$(gh api "repos/DFXswiss/${repo}/pulls/${number}" --jq '.head.repo.full_name // ""')" || return 1
+            [ "$owner" = "DFXswiss/${repo}" ]
+          }
           resolve() {
-            local name=$1 url=$2 want=$3 sha
+            local name=$1 url=$2 want=$3 public=$4 sha
             if [[ "$want" =~ ^[0-9a-f]{40}$ ]]; then
+              if [ "$public" = yes ]; then
+                local refs n ok=''
+                refs="$(git ls-remote "$url" | awk -v s="$want" '$1 == s { print $2 }')"
+                if grep -Eq '^refs/(heads|tags)/' <<< "$refs"; then ok=1; fi
+                for n in $(sed -nE 's#^refs/pull/([0-9]+)/head$#\1#p' <<< "$refs"); do
+                  if [ -z "$ok" ] && same_repo_pr "$name" "$n"; then ok=1; fi
+                done
+                if [ -z "$ok" ]; then
+                  echo "::error::${name}: commit ${want} is not the tip of a branch, tag or same-repository pull request." >&2
+                  return 1
+                fi
+              fi
               echo "$want"
               return
             fi
@@ -121,6 +144,10 @@ jobs:
             if [ -z "$want" ]; then
               head="refs/heads/${BRANCH}"
             elif [[ "$want" =~ ^#?([1-9][0-9]*)$ ]]; then
+              if [ "$public" = yes ] && ! same_repo_pr "$name" "${BASH_REMATCH[1]}"; then
+                echo "::error::${name}: pull request #${BASH_REMATCH[1]} does not exist or comes from a fork; forks are not run." >&2
+                return 1
+              fi
               head="refs/pull/${BASH_REMATCH[1]}/head"
             elif [[ "$want" =~ ^[A-Za-z0-9._/-]+$ ]]; then
               head="refs/heads/${want#refs/heads/}"
@@ -143,10 +170,10 @@ jobs:
           origin() {
             if [ -z "$2" ]; then echo "head of ${BRANCH}"; else echo "override ${2}"; fi
           }
-          app="$(resolve app https://github.com/DFXswiss/app.git "$APP")"
-          wallet_api="$(resolve wallet-api https://github.com/DFXswiss/wallet-api.git "$WALLET_API")"
-          front_api="$(resolve front-api https://github.com/DFXswiss/front-api.git "$FRONT_API")"
-          api="$(resolve backend git@github.com:DFXswiss/backend.git "$BACKEND")"
+          app="$(resolve app https://github.com/DFXswiss/app.git "$APP" yes)"
+          wallet_api="$(resolve wallet-api https://github.com/DFXswiss/wallet-api.git "$WALLET_API" yes)"
+          front_api="$(resolve front-api https://github.com/DFXswiss/front-api.git "$FRONT_API" yes)"
+          api="$(resolve backend git@github.com:DFXswiss/backend.git "$BACKEND" no)"
           origins="$(jq -cn --arg app "$(origin app "$APP")" --arg api "$(origin backend "$BACKEND")" \
             --arg wallet_api "$(origin wallet-api "$WALLET_API")" --arg front_api "$(origin front-api "$FRONT_API")" \
             '{app: $app, api: $api, wallet_api: $wallet_api, front_api: $front_api}')"
@@ -254,7 +281,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      # Public sources only, so their layers may live in the GitHub Actions cache of this repository.
+      # Public sources only, so their layers may live in the GitHub Actions cache of this repository. Only a branch
+      # head writes the cache: a run with an override for this image's repository reads it but never writes it, so
+      # the layers a run of develop, staging or main reuses come from a branch head only.
       - name: Build ${{ matrix.image }}
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -263,7 +292,7 @@ jobs:
           tags: ${{ matrix.tag }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
           cache-from: type=gha,scope=e2e-${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=e2e-${{ matrix.image }}
+          cache-to: ${{ ((matrix.repository == 'app' && inputs.app == '') || (matrix.repository == 'wallet-api' && inputs.wallet_api == '') || (matrix.repository == 'front-api' && inputs.front_api == '')) && format('type=gha,mode=max,scope=e2e-{0}', matrix.image) || '' }}
 
       - name: Compress the image
         env:
@@ -340,7 +369,8 @@ jobs:
           tags: ${{ env.E2E_TESTS_IMAGE }}
           load: true
           cache-from: type=gha,scope=e2e-tests
-          cache-to: type=gha,mode=max,scope=e2e-tests
+          # Written only by a run of the app's branch head (see Build image).
+          cache-to: ${{ inputs.app == '' && 'type=gha,mode=max,scope=e2e-tests' || '' }}
 
       - name: Bring the stack up
         run: bash e2e-stack/scripts/up.sh
