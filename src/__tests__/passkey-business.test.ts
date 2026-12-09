@@ -174,6 +174,19 @@ describe('businessRow', () => {
   });
 
   it.each([
+    ['pending', true, undefined],
+    ['processing', true, undefined],
+    ['unassigned', true, undefined],
+    ['completed', false, undefined],
+    ['failed', false, 'Failed'],
+    ['returned', false, 'Returned'],
+  ] as const)('marks a %s entry as pending: %s, and names an ended failure (%s)', (state, pending, statusLabel) => {
+    const row = businessRow(entry({ state }), t, 'en-US');
+    expect(row.pending).toBe(pending);
+    expect(row.statusLabel).toBe(statusLabel);
+  });
+
+  it.each([
     ['sell', 'sell', 't:Sold'],
     ['send', 'send', 't:Sent'],
     ['receive', 'receive', 't:Received'],

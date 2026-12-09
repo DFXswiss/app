@@ -234,6 +234,7 @@ describe('PasskeyBusinessDetail', () => {
           time: CREATED,
           fiatLegs: [{ currency: 'EUR', amount: '100', direction: 'out' }],
           paymentMethod: null,
+          dfx: { uid: 'T-1', state: 'KycRequired', reason: 'KycDataNeeded' },
         }),
       }),
     );
@@ -244,11 +245,51 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.getByText('−100 EUR', { selector: 'p' })).toHaveClass('text-[#8A5A00]');
     expect(fact('Status')).toHaveTextContent('Pending');
     expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+    // The state the DFX API reports, with its reason, in the texts of the app's transaction screen.
+    expect(fact('DFX status')).toHaveTextContent('KYC required');
+    expect(fact('Reason')).toHaveTextContent('KYC data needed');
     expect(fact('Created')).toHaveTextContent(shown(CREATED));
     expect(screen.queryByText('Updated', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Fiat amount', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Payment method', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Chain transactions' })).not.toBeInTheDocument();
+  });
+
+  it.each(['failed', 'returned'] as const)('names a %s sell as ended, not as pending', async (state) => {
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          ...swap,
+          kind: 'sell',
+          state,
+          dfx: { uid: 'T-2', state: state === 'failed' ? 'Failed' : 'Returned', reason: 'constructor' },
+        }),
+      }),
+    );
+
+    await show();
+
+    expect(screen.getByText('−1 BTC / +22 ETH', { selector: 'p' })).not.toHaveClass('text-[#8A5A00]');
+    expect(fact('Status')).toHaveClass('text-dfxRedBlue-400');
+    expect(fact('Status')).toHaveTextContent(state === 'failed' ? 'Failed' : 'Returned');
+    expect(fact('DFX status')).toHaveTextContent(state === 'failed' ? 'Failed' : 'Refunded');
+    // A reason the app does not list (here an inherited name) is left out.
+    expect(screen.queryByText('Reason', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
+  it('leaves out a DFX state the app does not list', async () => {
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest
+          .fn()
+          .mockResolvedValue({ ...swap, dfx: { uid: 'T-3', state: 'SomethingNew', reason: null } }),
+      }),
+    );
+
+    await show();
+
+    expect(fact('Status')).not.toHaveClass('text-dfxRedBlue-400');
+    expect(screen.queryByText('DFX status', { selector: 'dt' })).not.toBeInTheDocument();
   });
 
   it('titles an unassigned bank deposit by its state', async () => {

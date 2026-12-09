@@ -102,9 +102,13 @@ Die Verknüpfung entsteht einmal, bei der DFX-Anmeldung, die es ohnehin gibt: Me
 Kauf oder Verkauf bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
 deines DFX-Kontos ausstellen und gibt nur diesen Zugriff an wallet-api weiter. Es gibt keine zweite Anmeldung und keine
 eigene Zustimmungsseite; unter dem Hinweis einer nie verknüpften Wallet steht, wann und was verknüpft wird. Der Zugriff
-kann kein Geld bewegen und dein Konto nicht ändern; du kannst ihn bei DFX jederzeit widerrufen, und eine spätere
-Anmeldung stellt ihn dann nicht von selbst wieder aus. Wiederherstellungswörter, Schlüssel und Passwort bleiben auf dem
-Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
+kann kein Geld bewegen und dein Konto nicht ändern. Nimmt wallet-api den Zugriff nicht an, widerruft die App ihn sofort
+wieder bei DFX. Wird die Verknüpfung gerade entfernt, ist sie entfernt oder hat DFX sie abgelehnt, sagt der Hinweis das,
+und eine spätere Anmeldung stellt sie nicht von selbst wieder her. Wiederherstellungswörter, Schlüssel und Passwort
+bleiben auf dem Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
+
+Ausstehende, laufende und nicht zugeordnete Einträge sind gelb mit ihrem Zustand markiert; fehlgeschlagene und
+zurückerstattete Einträge nennen ihren Zustand rot.
 
 Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
 **Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der
@@ -113,7 +117,8 @@ CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt
 ![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf, einer nicht zugeordneten Einzahlung und den CoinTracking-Exporten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
 
 Ein Eintrag öffnet seine eigene Seite mit Status, Zeiten, Beträgen, Gebühren, Kursen, Zahlungsart, DFX-Referenz und
-den Blockchain-Transaktionen. **Download receipt (PDF)** lädt den Beleg in der Währung der Wallet und der Sprache der
+den Blockchain-Transaktionen; bei einem Geschäft von DFX auch mit dem DFX-Status und seinem Grund, zum Beispiel
+**KYC required**. **Download receipt (PDF)** lädt den Beleg in der Währung der Wallet und der Sprache der
 Seite. Kann wallet-api keinen Beleg erstellen, nennt die Seite den Grund, zum Beispiel einen fehlenden Kurs.
 
 ![Seite eines Tauschs mit Gebühren, Kurs, Zeiten und beiden Blockchain-Transaktionen](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-detail-swap-chromium-linux.png)

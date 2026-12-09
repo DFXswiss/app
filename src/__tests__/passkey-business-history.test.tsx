@@ -26,7 +26,6 @@ import {
   type BusinessHistoryClient,
 } from '../components/home/wallet/passkey-business';
 import PasskeyBusinessHistory, {
-  COINTRACKING_PATH,
   EXPORT_ERROR,
   EXPORT_SCOPE_HINT,
   HISTORY_LOAD_ERROR,
@@ -139,10 +138,8 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('−1 BTC / +22 ETH')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Swapped/ }));
     expect(onOpen).toHaveBeenCalledWith('h1');
-    expect(screen.getByRole('link', { name: 'CoinTracking connection of your DFX account' })).toHaveAttribute(
-      'href',
-      COINTRACKING_PATH,
-    );
+    // The wallet opens no DFX screen beyond the DFX login of buy and sell: no link to the DFX transaction page.
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('shows an empty history as such', async () => {
@@ -221,7 +218,9 @@ describe('PasskeyBusinessHistory', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES.none);
     expect(screen.getByText(DFX_LINK_INFO)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /DFX account/i })).not.toBeInTheDocument();
+    // The only buttons are the list's own and the two exports; none links, connects or grants.
+    expect(screen.queryByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.saveDfxLink).not.toHaveBeenCalled();
   });
 

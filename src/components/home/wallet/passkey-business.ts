@@ -82,6 +82,75 @@ export interface BusinessDetail extends BusinessEntry {
   paymentMethod?: 'bank' | 'card' | 'instant' | 'crypto' | null;
   times?: { created?: string; updated?: string; completed?: string | null };
   chainTransactions?: BusinessChainTransaction[];
+  // The state the DFX API reports for its business transaction (TransactionState, for example `KycRequired`) and its
+  // reason (TransactionFailureReason); null for a chain transaction of the wallet.
+  dfx?: { uid?: string; state: string; reason?: string | null } | null;
+}
+
+// The texts of the DFX states and reasons, as the app's transaction screen names them (PaymentStateLabels and
+// PaymentFailureReasons of src/config/labels.ts, translated in screens/payment). The wallet may not import that module
+// (passkey-wallet-api-only.test.ts), so the same texts stand here; a state or reason not listed is left out.
+export const DFX_STATE_TEXTS: Record<string, string> = {
+  Unassigned: 'Unassigned',
+  WaitingForPayment: 'Waiting for payment',
+  Created: 'Created',
+  Processing: 'Processing',
+  CheckPending: 'DFX check pending',
+  KycRequired: 'KYC required',
+  FeeTooHigh: 'Fee to high',
+  Completed: 'Completed',
+  Failed: 'Failed',
+  Returned: 'Refunded',
+  ReturnPending: 'Refund pending',
+  LimitExceeded: 'Limit exceeded',
+  LiquidityPending: 'Liquidity pending',
+  PayoutInProgress: 'Payout in progress',
+  PriceUndeterminable: 'Price undeterminable',
+  Stopped: 'Stopped',
+};
+
+export const DFX_REASON_TEXTS: Record<string, string> = {
+  DailyLimitExceeded: 'Daily limit exceeded',
+  MonthlyLimitExceeded: 'Monthly limit exceeded',
+  AnnualLimitExceeded: 'Annual limit exceeded',
+  AccountHolderMismatch: 'Account holder mismatch',
+  KycRejected: 'KYC rejected',
+  FraudSuspicion: 'Regulatory requirements',
+  SanctionSuspicion: 'Name corresponds to a PEP or sanctioned person',
+  MinDepositNotReached: 'Minimum deposit not reached',
+  AssetNotAvailable: 'Asset not available',
+  AssetNotAvailableWithChosenBank: 'Asset not available with chosen bank',
+  StakingDiscontinued: 'Staking discontinued',
+  BankNotAllowed: 'Bank not allowed',
+  PaymentAccountNotAllowed: 'Payment account not allowed',
+  CountryNotAllowed: 'Country not allowed',
+  InstantPayment: 'Instant payment',
+  FeeTooHigh: 'Network fee too high',
+  ReceiverRejected: 'Payment rejected by receiver node',
+  ChfAbroadNotAllowed: 'CHF abroad not allowed',
+  AssetKycNeeded: 'Asset requires KYC',
+  CardNameMismatch: 'Card name mismatch',
+  UserDeleted: 'Address deleted',
+  VideoIdentNeeded: 'Video identification required',
+  MissingLiquidity: 'Missing liquidity',
+  KycDataNeeded: 'KYC data needed',
+  BankTxNeeded: 'Bank transaction needed',
+  MergeIncomplete: 'Email confirmation incomplete',
+  PhoneVerificationNeeded: 'Verification by phone required',
+  BankReleasePending: 'Bank release pending',
+  InputNotConfirmed: 'Input not yet confirmed',
+};
+
+// The DFX state and reason texts of an entry (untranslated), when the DFX API reported a known state.
+export function dfxStatusTexts(detail: BusinessDetail): { state: string; reason?: string } | undefined {
+  const state = listedText(DFX_STATE_TEXTS, detail.dfx?.state);
+  if (!state) return undefined;
+  return { state, reason: listedText(DFX_REASON_TEXTS, detail.dfx?.reason) };
+}
+
+// Only a key the map itself lists (never an inherited one such as `constructor`).
+function listedText(texts: Record<string, string>, key: string | null | undefined): string | undefined {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(texts, key) ? texts[key] : undefined;
 }
 
 // 'all': every completed entry; 'withoutDfxExport': only what the CoinTracking connection of the DFX account leaves
@@ -128,26 +197,52 @@ export function dfxLinkNotice(state: DfxLinkState | undefined): string | undefin
 // Under the notice of a wallet that was never linked: when and what the history grant at the DFX login grants. There is
 // no button and no consent screen of its own; the grant happens once, at the existing DFX login (linkDfxAccountAtLogin).
 export const DFX_LINK_INFO =
-  'Your DFX account is linked the next time you sign in to DFX with this wallet, for example for a buy or a sell. The link gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account, and you can revoke it at DFX at any time.';
+  'Your DFX account is linked the next time you sign in to DFX with this wallet, for example for a buy or a sell. The link gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account.';
 export const DFX_LINK_ACTIVE = 'Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.';
 
+// A history grant of the DFX API (HistoryGrant of passkey-dfx-account): the credential and its own revocation.
+export interface IssuedHistoryGrant {
+  credential: string;
+  revoke: () => Promise<void>;
+}
+
+// The link that runs now: a second DFX login while it runs joins it instead of asking DFX for a second grant.
+let linking: Promise<DfxLinkState | undefined> | undefined;
+
 // The history grant at the existing DFX login (the sign-in for buy and sell, passkey-desk's openDfx), once: only while
-// wallet-api has no link of this wallet (`none`). `grant` asks the DFX API for the read-only history credential with
-// the DFX session that login opened; only that credential goes to wallet-api (PUT wallet/dfx-link), which seals it for
-// its sync service. A link that is active, being removed, removed or refused by DFX is left as it is: a revocation is
-// never undone by a later login. A 409 DfxLinkActive (another device linked it meanwhile) counts as linked. Without the
-// link calls nothing is asked for. Answers the link state afterwards.
-export async function linkDfxAccountAtLogin(
+// wallet-api has no link of this wallet (`none`). `grant` asks the DFX API for the read-only history grant with the DFX
+// session that login opened; only its credential goes to wallet-api (PUT wallet/dfx-link), which seals it for its sync
+// service. A grant wallet-api did not store (any refusal, also a 409 DfxLinkActive) is revoked at once, so no unused
+// grant stays active at DFX (the DFX API keeps at most 10 per account). A link that is active, being removed, removed or
+// refused by DFX is left as it is: a revocation is never undone by a later login. A 409 DfxLinkActive (another device
+// linked it meanwhile) counts as linked. Without the link calls nothing is asked for. Answers the link state afterwards.
+export function linkDfxAccountAtLogin(
   client: BusinessHistoryClient | undefined,
-  grant: () => Promise<string>,
+  grant: () => Promise<IssuedHistoryGrant>,
 ): Promise<DfxLinkState | undefined> {
-  if (!client?.getDfxLink || !client.saveDfxLink) return undefined;
-  const state = dfxLinkState(await client.getDfxLink());
+  const getDfxLink = client?.getDfxLink;
+  const saveDfxLink = client?.saveDfxLink;
+  if (!getDfxLink || !saveDfxLink) return Promise.resolve(undefined);
+  if (!linking) {
+    linking = link(getDfxLink, saveDfxLink, grant).finally(() => {
+      linking = undefined;
+    });
+  }
+  return linking;
+}
+
+async function link(
+  getDfxLink: NonNullable<BusinessHistoryClient['getDfxLink']>,
+  saveDfxLink: NonNullable<BusinessHistoryClient['saveDfxLink']>,
+  grant: () => Promise<IssuedHistoryGrant>,
+): Promise<DfxLinkState | undefined> {
+  const state = dfxLinkState(await getDfxLink());
   if (state !== 'none') return state;
-  const credential = await grant();
+  const issued = await grant();
   try {
-    return dfxLinkState(await client.saveDfxLink({ credential }));
+    return dfxLinkState(await saveDfxLink({ credential: issued.credential }));
   } catch (error) {
+    await issued.revoke().catch(() => undefined);
     if ((error as { code?: unknown } | null)?.code !== 'DfxLinkActive') throw error;
     return 'active';
   }
@@ -320,9 +415,20 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     amount: crypto || fiat,
     direction: incoming ? 'in' : 'out',
     fiatValue: crypto ? fiat : '',
-    pending: entry.state !== 'completed',
+    pending: businessPending(entry.state),
     pendingLabel: BUSINESS_STATES[entry.state],
+    statusLabel: businessFailed(entry.state) ? BUSINESS_STATES[entry.state] : undefined,
   };
+}
+
+// An entry that can still change (yellow, with its state); a completed, failed or returned one has ended.
+export function businessPending(state: BusinessState): boolean {
+  return state === 'pending' || state === 'processing' || state === 'unassigned';
+}
+
+// An entry that ended without success: its state is named in red.
+export function businessFailed(state: BusinessState): boolean {
+  return state === 'failed' || state === 'returned';
 }
 
 export function receiptLanguage(symbol: string | undefined): ReceiptLanguage {

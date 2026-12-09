@@ -4,7 +4,10 @@ import {
   assetSymbol,
   BUSINESS_STATES,
   BUSINESS_TITLES,
+  businessFailed,
+  businessPending,
   businessRefusal,
+  dfxStatusTexts,
   FEE_KINDS,
   fiatLegsText,
   fileName,
@@ -35,8 +38,13 @@ type View =
 interface Fact {
   label: string;
   value: string;
-  pending?: boolean;
+  tone?: 'pending' | 'failed';
 }
+
+const TONES: Record<NonNullable<Fact['tone']>, string> = {
+  pending: 'text-[#8A5A00]',
+  failed: 'text-dfxRedBlue-400',
+};
 
 // One entry of the merged history (GET wallet/history/:id): amounts, times, status, fees, rates, the
 // payment method and the chain transactions, as wallet-api answers them, with its PDF receipt.
@@ -52,6 +60,8 @@ export default function PasskeyBusinessDetail({
 }): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  // The DFX states and reasons carry the translations of the app's transaction screen.
+  const tPayment = (key: string) => translate('screens/payment', key);
   const { client, token } = useBusinessClient();
   const clientRef = useRef(client);
   clientRef.current = client;
@@ -172,6 +182,7 @@ export default function PasskeyBusinessDetail({
           entry={view.entry}
           locale={locale}
           t={t}
+          tPayment={tPayment}
           button={button}
           copied={copied}
           onCopy={(value) => void copy(value)}
@@ -190,6 +201,7 @@ function EntryFacts({
   entry,
   locale,
   t,
+  tPayment,
   button,
   copied,
   onCopy,
@@ -200,6 +212,7 @@ function EntryFacts({
   entry: BusinessDetail;
   locale: string;
   t: Translate;
+  tPayment: (key: string) => string;
   button: string;
   copied?: string;
   onCopy: (value: string) => void;
@@ -209,9 +222,16 @@ function EntryFacts({
 }): JSX.Element {
   const crypto = legsText(entry.legs);
   const fiat = fiatLegsText(entry.fiatLegs);
-  const pending = entry.state !== 'completed';
+  const pending = businessPending(entry.state);
+  const tone = pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined;
   const chains = entry.chainTransactions ?? [];
-  const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), pending }];
+  const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), tone }];
+  // The state DFX reports for its business transaction (for example KYC required), with its reason when DFX names one.
+  const dfxStatus = dfxStatusTexts(entry);
+  if (dfxStatus) {
+    facts.push({ label: t('DFX status'), value: tPayment(dfxStatus.state) });
+    if (dfxStatus.reason) facts.push({ label: t('Reason'), value: tPayment(dfxStatus.reason) });
+  }
   const times: [string, string | null | undefined][] = [
     ['Created', entry.times?.created ?? entry.time],
     ['Updated', entry.times?.updated],
@@ -237,7 +257,7 @@ function EntryFacts({
 
   return (
     <>
-      <p className={`mt-4 break-words text-3xl font-bold ${pending ? 'text-[#8A5A00]' : ''}`}>{crypto || fiat}</p>
+      <p className={`mt-4 break-words text-3xl font-bold ${pending ? TONES.pending : ''}`}>{crypto || fiat}</p>
       <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
         {facts.map((fact, index) => (
           <div
@@ -245,7 +265,7 @@ function EntryFacts({
             className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
           >
             <dt className="text-dfxGray-800">{fact.label}</dt>
-            <dd className={`break-all text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>
+            <dd className={`break-all text-right font-semibold ${fact.tone ? TONES[fact.tone] : ''}`}>
               {fact.value}
             </dd>
           </div>

@@ -19,8 +19,8 @@
  * repository; until then a test marked so is no run of its function:
  * - every test: e2e-stack/wallet-api.ref on a wallet-api with the merged history (DFXswiss/wallet-api#96), also for a
  *   wallet without a registered descriptor, and its switch dfxHistory on in wallet-api's loc environment;
- * - the linked case also: the history-grant routes of the DFX API in the harness's API image (POST /v1/history-grant,
- *   GET /v1/history-grant/transactions) and the credential key pair of wallet-api and its sync service in compose.yml
+ * - the linked case also: the history grant routes of the DFX API in the harness's API image (POST /v1/historyGrant,
+ *   GET /v1/historyGrant/transactions, DELETE /v1/historyGrant/:id) and the credential key pair of wallet-api and its sync service in compose.yml
  *   (WALLET_DFX_CREDENTIAL_PUBLIC_KEY, SYNC_DFX_CREDENTIAL_KEY);
  * - the receipt and the exports also: the business receipts of DFXswiss/wallet-api#97 (switch businessReceipts).
  */
@@ -45,7 +45,7 @@ const COINTRACKING_HEADER =
   'type,buyAmount,buyAsset,sellAmount,sellAsset,fee,feeAsset,exchange,tradeGroup,comment,date,txid,buyValueInEur,sellValueInEur';
 const WAITS_FOR_HISTORY =
   'Waits for wallet-api with the merged history (DFXswiss/wallet-api#96) and dfxHistory on in loc in e2e-stack/wallet-api.ref';
-const WAITS_FOR_LINK = `${WAITS_FOR_HISTORY}, the history-grant routes of the DFX API in the harness and the credential key pair in compose.yml`;
+const WAITS_FOR_LINK = `${WAITS_FOR_HISTORY}, the historyGrant routes of the DFX API in the harness and the credential key pair in compose.yml`;
 const WAITS_FOR_RECEIPTS = `${WAITS_FOR_HISTORY}, and for its business receipts (DFXswiss/wallet-api#97)`;
 
 /**
@@ -120,9 +120,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
     // The history says when the link comes and offers no button of its own: the grant belongs to the DFX login.
     await expect(page.getByText(/gives the DFX wallet service read-only access/)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'History' }).getByRole('button', { name: /DFX account/ })).toHaveCount(
-      0,
-    );
+    await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
     const granted = page.waitForResponse(
       (response) => response.request().method() === 'PUT' && response.url().endsWith('/v1/wallet/dfx-link'),
       { timeout: 60_000 },

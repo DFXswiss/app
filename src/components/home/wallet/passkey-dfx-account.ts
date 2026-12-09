@@ -16,21 +16,28 @@ export const DFX_LOGIN_MISMATCH = 'The DFX login request does not match this wal
 // one signed in with this wallet's DFX login address (useTxHelper refuses to sign then).
 export const DFX_SESSION_MISMATCH = 'The DFX session does not belong to this wallet. Nothing was signed.';
 
-// The DFX API route that issues the read-only history credential of the signed-in DFX account (wallet-api README,
-// "DFX history"; the owner's order of 2026-12-08 in wallet-api's docs/architecture-rule.md). The credential is
-// `dfxh_` and 43 base64url characters; the user can revoke it at DFX.
-export const HISTORY_GRANT_PATH = 'history-grant';
+// The DFX API route that issues the read-only history grant of the signed-in DFX account (`POST /v1/historyGrant`,
+// answered `{ id, token, created }`; the owner's order of 2026-12-08 in wallet-api's docs/architecture-rule.md). The
+// token is `dfxh_` and 43 base64url characters; `DELETE /v1/historyGrant/:id` with the same DFX session revokes it.
+export const HISTORY_GRANT_PATH = 'historyGrant';
 export const HISTORY_CREDENTIAL_PATTERN = /^dfxh_[A-Za-z0-9_-]{43}$/;
 // Shown when the DFX API answers without a history credential; nothing reaches wallet-api then.
 export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to your history.';
+
+// A history grant the DFX API issued: the credential for wallet-api and the revocation of this one grant, for a grant
+// that wallet-api did not store (the DFX API keeps at most 10 active grants per account).
+export interface HistoryGrant {
+  credential: string;
+  revoke: () => Promise<void>;
+}
 
 export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open.
   connect: (keys: KeyRing) => Promise<void>;
   // The history grant at the DFX login: right after connect, with that same DFX session (no second login), asks the
-  // DFX API for the read-only history credential of that DFX account and returns it. The request carries the DFX
-  // session only, no body: no seed, key, password or wallet-api session leaves the device with it.
-  grantHistory: () => Promise<string>;
+  // DFX API for the read-only history grant of that DFX account. The request carries the DFX session only, no body:
+  // no seed, key, password or wallet-api session leaves the device with it.
+  grantHistory: () => Promise<HistoryGrant>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
 }
@@ -63,13 +70,26 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
     });
   }
 
-  async function grantHistory(): Promise<string> {
-    const answer = await call<{ credential?: unknown } | undefined>({ url: HISTORY_GRANT_PATH, method: 'POST' });
-    const credential = answer?.credential;
-    if (typeof credential !== 'string' || !HISTORY_CREDENTIAL_PATTERN.test(credential)) {
+  async function grantHistory(): Promise<HistoryGrant> {
+    const answer = await call<{ id?: unknown; token?: unknown } | undefined>({
+      url: HISTORY_GRANT_PATH,
+      method: 'POST',
+    });
+    const id = answer?.id;
+    const token = answer?.token;
+    if (
+      typeof token !== 'string' ||
+      !HISTORY_CREDENTIAL_PATTERN.test(token) ||
+      typeof id !== 'number' ||
+      !Number.isSafeInteger(id) ||
+      id <= 0
+    ) {
       throw new Error(HISTORY_GRANT_INVALID);
     }
-    return credential;
+    return {
+      credential: token,
+      revoke: () => call<void>({ url: `${HISTORY_GRANT_PATH}/${id}`, method: 'DELETE' }),
+    };
   }
 
   async function disconnect(): Promise<void> {

@@ -177,26 +177,44 @@ describe('usePasskeyDfxAccount', () => {
 
   describe('grantHistory', () => {
     it('asks the DFX API for the history credential with the open DFX session only, without a second login', async () => {
-      mockCall.mockResolvedValueOnce({ credential: CREDENTIAL });
+      mockCall.mockResolvedValueOnce({ id: 7, token: CREDENTIAL, created: '2026-12-09T10:00:00.000Z' });
       const { result } = renderHook(() => usePasskeyDfxAccount());
 
-      await expect(result.current.grantHistory()).resolves.toBe(CREDENTIAL);
+      const grant = await result.current.grantHistory();
 
+      expect(grant.credential).toBe(CREDENTIAL);
       // No login, no body and no token of its own: the SDK adds the DFX session the login opened.
       expect(mockLogin).not.toHaveBeenCalled();
       expect(mockSign).not.toHaveBeenCalled();
       expect(mockCall).toHaveBeenCalledTimes(1);
       expect(mockCall).toHaveBeenCalledWith({ url: HISTORY_GRANT_PATH, method: 'POST' });
-      expect(HISTORY_GRANT_PATH).toBe('history-grant');
+      expect(HISTORY_GRANT_PATH).toBe('historyGrant');
       expect(bitcoinAddress).not.toHaveBeenCalled();
+    });
+
+    it('revokes exactly the issued grant with the same DFX session', async () => {
+      mockCall.mockResolvedValueOnce({ id: 7, token: CREDENTIAL, created: '2026-12-09T10:00:00.000Z' });
+      mockCall.mockResolvedValueOnce(undefined);
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+
+      const grant = await result.current.grantHistory();
+      await expect(grant.revoke()).resolves.toBeUndefined();
+
+      expect(mockCall).toHaveBeenLastCalledWith({ url: 'historyGrant/7', method: 'DELETE' });
+      expect(mockLogin).not.toHaveBeenCalled();
     });
 
     it.each([
       ['no answer', undefined],
-      ['no credential', {}],
-      ['a credential that is no string', { credential: 42 }],
-      ['a credential of another kind', { credential: 'eyJhbGciOiJIUzI1NiJ9.jwt.of-the-session' }],
-      ['a credential of the wrong length', { credential: 'dfxh_short' }],
+      ['no token', { id: 7 }],
+      ['a token that is no string', { id: 7, token: 42 }],
+      ['a token of another kind', { id: 7, token: 'eyJhbGciOiJIUzI1NiJ9.jwt.of-the-session' }],
+      ['a token of the wrong length', { id: 7, token: 'dfxh_short' }],
+      ['no id', { token: CREDENTIAL }],
+      ['an id that is no number', { id: '7', token: CREDENTIAL }],
+      ['an id that is no whole number', { id: 7.5, token: CREDENTIAL }],
+      ['an id that is not positive', { id: 0, token: CREDENTIAL }],
+      ['the old answer shape', { credential: CREDENTIAL }],
     ])('refuses %s', async (_name, answer) => {
       mockCall.mockResolvedValue(answer);
       const { result } = renderHook(() => usePasskeyDfxAccount());

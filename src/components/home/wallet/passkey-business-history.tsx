@@ -1,6 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Link } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
@@ -25,7 +24,6 @@ export const HISTORY_LOAD_ERROR = 'Could not load transactions.';
 export const EXPORT_ERROR = 'The export could not be downloaded. Try again.';
 export const EXPORT_SCOPE_HINT =
   'If your DFX account is already connected to CoinTracking, use the export without the DFX account, so nothing is counted twice.';
-export const COINTRACKING_PATH = '/tx';
 
 // The history client of the open wallet session (useWalletApi). None while the switch walletBusinessHistory is off or
 // the package does not offer the calls; the wallet then keeps its Bitcoin history and transaction page. The handbook
@@ -188,9 +186,6 @@ export default function PasskeyBusinessHistory({
             {t(EXPORT_ERROR)}
           </p>
         )}
-        <Link to={COINTRACKING_PATH} className={button}>
-          {t('CoinTracking connection of your DFX account')}
-        </Link>
       </div>
     </>
   );

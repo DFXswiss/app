@@ -465,7 +465,7 @@ describe('PasskeyDesk', () => {
       mockConnect.mockImplementationOnce(async () => order.push('login'));
       mockGrantHistory.mockImplementationOnce(async () => {
         order.push('grant');
-        return CREDENTIAL;
+        return { credential: CREDENTIAL, revoke: jest.fn() };
       });
       const { saveDfxLink } = withLink('none');
       open();

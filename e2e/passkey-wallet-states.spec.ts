@@ -419,18 +419,21 @@ test.describe('Passkey transaction page', () => {
 // CoinTracking export). `business.mode` per call: 'hold' keeps the request open, 'fail' answers 502, any other mode
 // refuses it with that wallet-api code (TransactionDropped, PricesNotSynced, ReceiptRateLimited); an unknown entry
 // answers HistoryEntryNotFound. `business.history` picks the answered history: 'linked' (the default, the DFX account
-// is linked), 'chain-only' (never linked: only the wallet's own chain transactions), 'revoked' (the link was removed:
-// the same transactions) or 'empty'. These shots prove no wallet-api answer.
+// is linked), 'chain-only' (never linked: only the wallet's own chain transactions), 'revoking', 'revoked' and 'refused'
+// (the link is being removed, was removed or was refused by DFX: the same transactions) or 'empty'. These shots prove no
+// wallet-api answer.
 type BusinessCall = 'getDfxLink' | 'getHistory' | 'getHistoryEntry' | 'getHistoryReceipt' | 'getCoinTrackingExport';
 type BusinessState = {
   mode: Partial<Record<BusinessCall, string>>;
-  history: 'linked' | 'chain-only' | 'revoked' | 'empty';
+  history: 'linked' | 'chain-only' | 'revoking' | 'revoked' | 'refused' | 'empty';
 };
 
 const LINK_STATES: Record<BusinessState['history'], string> = {
   linked: 'active',
   'chain-only': 'none',
+  revoking: 'revoking',
   revoked: 'revoked',
+  refused: 'refused',
   empty: 'active',
 };
 
@@ -483,6 +486,17 @@ async function installBusinessHistory(
         fiatLegs: [{ currency: 'CHF', amount: '1000.00', direction: 'out' }],
         chainTxIds: [],
         dfxReference: 'B-48213',
+      },
+      {
+        // A sell that ended without success: its state in red, not as pending.
+        id: 'h-sell',
+        kind: 'sell',
+        state: 'failed',
+        time: '2026-11-26T14:20:00.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.002', direction: 'out' }],
+        fiatLegs: [{ currency: 'CHF', amount: '160.00', direction: 'in' }],
+        chainTxIds: [],
+        dfxReference: 'S-30117',
       },
       {
         id: 'h-deposit',
@@ -542,6 +556,7 @@ async function installBusinessHistory(
         paymentMethod: 'bank',
         times: { created: entries[1].time, updated: entries[1].time },
         chainTransactions: [],
+        dfx: { uid: 'B-48213', state: 'KycRequired', reason: 'KycDataNeeded' },
       },
     };
     const refuse = (route: Route, code: string) =>
@@ -577,7 +592,7 @@ async function installBusinessHistory(
             entries:
               state.history === 'empty'
                 ? []
-                : state.history === 'chain-only' || state.history === 'revoked'
+                : LINK_STATES[state.history] !== 'active'
                   ? entries.filter((entry) => entry.id.startsWith('c-'))
                   : entries,
             nextCursor: null,
@@ -632,7 +647,8 @@ test.describe('Passkey business history', () => {
   }) => {
     await openBusinessWallet(page);
     await expect(page.getByText('Unassigned bank deposit', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'CoinTracking connection of your DFX account' })).toBeVisible();
+    await expect(page.getByText('Failed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeVisible();
     await shot(page, 'passkey-business-history.png');
   });
 
@@ -666,6 +682,19 @@ test.describe('Passkey business history', () => {
     await expect(page.getByText('Received', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-link-revoked.png');
   });
+
+  for (const [history, notice] of [
+    ['revoking', 'The link to your DFX account is being removed. Only the transactions of this wallet are shown.'],
+    ['refused', 'DFX did not accept the link to your DFX account. Only the transactions of this wallet are shown.'],
+  ] as const) {
+    test(`shows the ${history} link of the DFX account without offering a new one`, async ({ page }) => {
+      await openWithBusinessHistory(page, history);
+      await expect(page.getByText(notice, { exact: true })).toBeVisible();
+      await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
+      await expect(page.getByText('Received', { exact: true })).toBeVisible();
+      await shot(page, `passkey-business-link-${history}.png`);
+    });
+  }
 
   test('shows an empty merged history', async ({ page }) => {
     await openWithBusinessHistory(page, 'empty');
@@ -712,6 +741,8 @@ test.describe('Passkey business history', () => {
   test('shows a pending buy with its bank payment', async ({ page }) => {
     await openBusinessEntry(page, /Bought/, 'Bought');
     await expect(page.getByText('Bank transfer', { exact: true })).toBeVisible();
+    await expect(page.getByText('KYC required', { exact: true })).toBeVisible();
+    await expect(page.getByText('KYC data needed', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-detail-buy.png');
   });
 
