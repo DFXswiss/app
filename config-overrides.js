@@ -85,15 +85,10 @@ function override(config, env) {
   config.ignoreWarnings = [
     ...(config.ignoreWarnings || []),
     { module: /node_modules/, message: /Failed to parse source map/ },
-    // @wagmi/connectors 8 exports every connector from its only entry point ("." in its package.json, no subpath per
-    // connector), and @wagmi/core 3 and viem 2.5x carry Tempo features. These load optional packages through dynamic
-    // imports that this app never reaches (it uses only the walletConnect connector and no Tempo feature), and the
-    // packages are not installed, so webpack warns about each of them. Only these warnings, in exactly these modules,
-    // are ignored.
-    {
-      module: /node_modules[\\/]@wagmi[\\/]connectors[\\/]dist[\\/]esm[\\/](baseAccount|coinbaseWallet|metaMask)\.js$/,
-      message: /Can't resolve '(@base-org\/account|@coinbase\/wallet-sdk|@metamask\/connect-evm)'/,
-    },
+    // @wagmi/core 3 and viem 2.5x carry Tempo features that load optional packages through imports this app never
+    // reaches (it uses no Tempo feature), and the packages are not installed, so webpack warns about each of them. Only
+    // these warnings, in exactly these modules, are ignored. (The connectors of @wagmi/connectors 8 are imported by
+    // their own subpath, `@wagmi/connectors/walletConnect`, so the other connectors and their SDKs are not built.)
     {
       module: /node_modules[\\/]@wagmi[\\/]core[\\/]dist[\\/]esm[\\/]tempo[\\/]Connectors\.js$/,
       message: /Can't resolve 'accounts'/,

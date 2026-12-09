@@ -283,14 +283,18 @@ export function useWalletConnect(): WalletConnectInterface {
           chain: { id: chainId },
         } as any);
 
-        return await sendTransaction(config, {
-          connector,
-          account: from as any,
-          chainId: chainId as any,
-          ...transaction,
-          gas,
-        });
+        // the send also gets the connector's provider for the chain, which switches the wallet when it is elsewhere
+        return await keepSessionAccounts(connector, () =>
+          sendTransaction(config, {
+            connector,
+            account: from as any,
+            chainId: chainId as any,
+            ...transaction,
+            gas,
+          }),
+        );
       } else {
+        // readContract reads through the public client of the chain and never switches the wallet
         const decimals = (await readContract(config, {
           abi: ERC20_ABI,
           address: asset.chainId as any,
@@ -298,16 +302,21 @@ export function useWalletConnect(): WalletConnectInterface {
           chainId: Number(toChainId(asset.blockchain)) as any,
         })) as number;
 
-        const { request } = await simulateContract(config, {
-          abi: ERC20_ABI,
-          chainId: Number(toChainId(asset.blockchain)) as any,
-          address: asset.chainId as any,
-          functionName: 'transfer',
-          args: [to as any, parseUnits(amount.toString(), decimals)],
-          connector: getWalletConnectConnector(),
-        });
+        // simulateContract without an account gets it from the connector's client for the chain, and writeContract the
+        // client for the request's chain: both switch the wallet when it is on another chain
+        const connector = getWalletConnectConnector();
+        const { request } = await keepSessionAccounts(connector, () =>
+          simulateContract(config, {
+            abi: ERC20_ABI,
+            chainId: Number(toChainId(asset.blockchain)) as any,
+            address: asset.chainId as any,
+            functionName: 'transfer',
+            args: [to as any, parseUnits(amount.toString(), decimals)],
+            connector,
+          }),
+        );
 
-        return await writeContract(config, request);
+        return await keepSessionAccounts(connector, () => writeContract(config, request));
       }
     } catch (error) {
       handleError(error);

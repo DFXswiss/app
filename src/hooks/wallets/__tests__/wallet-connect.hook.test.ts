@@ -709,6 +709,53 @@ describe('createTransaction', () => {
     expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
   });
 
+  // what the connector's getProvider({ chainId }) does inside a wagmi action when the wallet is on another chain
+  const switchWalletToPolygon = () =>
+    (walletProvider.request as typeof mockProviderRequest)({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: '0x89' }],
+    });
+
+  it('keeps the account when the coin send itself switches the wallet to a chain the session lists none for', async () => {
+    const { state } = walletConnectSession([`eip155:1:${ADDRESS}`]);
+    walletRequests(answers);
+    mockSendTransaction.mockImplementation(async () => {
+      await switchWalletToPolygon();
+      return '0xhash';
+    });
+    const { result } = await setup();
+
+    await expect(result.current.createTransaction(amount, coin, ADDRESS, TO)).resolves.toBe('0xhash');
+
+    expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+  });
+
+  it.each([
+    ['the simulation of the transfer', 'simulate'],
+    ['the transfer', 'write'],
+  ])(
+    'keeps the account when %s switches the wallet to a chain the session lists none for',
+    async (_case, switching) => {
+      const { state } = walletConnectSession([`eip155:1:${ADDRESS}`]);
+      const request = { functionName: 'transfer' };
+      mockReadContract.mockResolvedValue(6);
+      mockSimulateContract.mockImplementation(async () => {
+        if (switching === 'simulate') await switchWalletToPolygon();
+        return { request };
+      });
+      mockWriteContract.mockImplementation(async () => {
+        if (switching === 'write') await switchWalletToPolygon();
+        return '0xtokenhash';
+      });
+      const { result } = await setup();
+      const token = { type: AssetType.TOKEN, blockchain: Blockchain.POLYGON, chainId: '0xtoken' } as Asset;
+
+      await expect(result.current.createTransaction(amount, token, ADDRESS, TO)).resolves.toBe('0xtokenhash');
+
+      expect(state).toEqual({ chainId: 137, accounts: [ADDRESS], connected: true });
+    },
+  );
+
   it('fails a coin send that cannot succeed before the wallet is asked', async () => {
     const { requests } = walletRequests((method) => {
       if (method === 'eth_estimateGas')
