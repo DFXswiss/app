@@ -8,16 +8,15 @@
  *
  * Covered: the visitor opens the hardware wallets from the settings of an open wallet; the pinned wallet-api client
  * (@dfx.swiss/react 1.12.0-beta.5) has the wallet management calls, so the page offers the devices this Chromium
- * reaches and asks wallet-api for its wallets (`GET wallet/wallets`) and nothing else; while wallet-api at the commit
- * of wallet-api.ref has no wallet management (wallet-api#93) the page says the accounts could not be loaded; Back
- * returns to the wallet.
+ * reaches and asks wallet-api for its wallets (`GET wallet/wallets`) and nothing else; while the wallet-api commit the
+ * run selects (the head of its branch, or -f wallet_api=<ref>) has no wallet management (wallet-api#93) the page says
+ * the accounts could not be loaded; Back returns to the wallet.
  *
  * Pending (test.fixme below), each on what is not merged yet - see docs/hardware-wallets.md:
- * - registering a device account needs xpub wallets in wallet-api (wallet-api#93) at the commit of wallet-api.ref and
- *   a device emulator in the harness for the signer of @dfx.swiss/wallet/hardware;
+ * - registering a device account needs xpub wallets in wallet-api (wallet-api#93) at the wallet-api commit the run
+ *   selects and a device emulator in the harness for the signer of @dfx.swiss/wallet/hardware;
  * - paying from a device account needs that device account as well: wallet-api#95 (prepared payments with BIP-32
- *   derivations, merged) is no help while no device account can be registered and no device can sign in the harness,
- *   so wallet-api.ref stays where it is until wallet-api#93 is merged.
+ *   derivations, merged) is no help while no device account can be registered and no device can sign in the harness.
  * Nothing is planted and no request is answered by the test.
  */
 
@@ -62,7 +61,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     );
     // The wallet is open, so the page does not send the visitor to open it.
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
-    // wallet-api at the commit of wallet-api.ref has no wallet management yet (wallet-api#93): the list cannot load.
+    // The wallet-api commit the run selects has no wallet management yet (wallet-api#93): the list cannot load.
     await expect(
       page
         .getByRole('alert')
@@ -76,7 +75,7 @@ test.describe('Hardware wallets with wallet-api', () => {
   });
 
   test.fixme('a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device', async () => {
-    // Pending on wallet-api#93 (xpub wallets) at the commit of wallet-api.ref and on a device emulator in the
+    // Pending on wallet-api#93 (xpub wallets) at the wallet-api commit the run selects and on a device emulator in the
     // harness for the signer of @dfx.swiss/wallet/hardware. The case: open the wallet, Settings > Hardware wallets,
     // connect the emulated device, check that wallet-api stores the account key with its origin (and no private
     // key), that the page shows the receive address wallet-api derived, and that the device shows the same one.
@@ -84,7 +83,7 @@ test.describe('Hardware wallets with wallet-api', () => {
 
   test.fixme('a payment from a device account is prepared by wallet-api, signed on the device and sent', async () => {
     // Pending on the case above (wallet-api#93 and a device emulator); wallet-api#95 (prepared payments with BIP-32
-    // derivations for an xpub wallet) is merged and comes with the wallet-api commit of wallet-api.ref that holds #93.
+    // derivations for an xpub wallet) is merged and comes with the wallet-api commit that holds #93.
     // The case: fund the device account on regtest, send from it, check that wallet-api's outbox holds the
     // transaction the device signed, that the sync service broadcast it, and that it confirms.
   });

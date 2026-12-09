@@ -30,9 +30,9 @@ export TEST_IBAN TEST_COUNTERPARTY_IBAN
 # In this multi-container harness that is false, so browser calls to localhost would miss the API.
 # This script forwards local port 3000 so those URLs work.
 #
-# The upstream is the gateway (E2E_LOOPBACK_UPSTREAM, compose.tests.yml): it routes /v1/wallet/* to wallet-api
-# and every other path to the API, as front-api does in the deployed environments. Without that variable the
-# forwarder falls back to E2E_API_URL, the API alone.
+# The upstream is front-api (E2E_LOOPBACK_UPSTREAM, compose.tests.yml): it answers its own routes, sends
+# /v1/wallet/* to wallet-api and every other path to the API, as in the deployed environments. Without that
+# variable the forwarder falls back to E2E_API_URL, the API alone.
 
 LISTEN_PORT="${E2E_LOOPBACK_PORT:-3000}"
 API_URL="${E2E_LOOPBACK_UPSTREAM:-${E2E_API_URL:-http://api:3000}}"
@@ -75,6 +75,23 @@ done
 if (( _attempt >= _max_attempts )); then
   echo "forwarder failed to start listening on 127.0.0.1:${LISTEN_PORT}" >&2
   exit 1
+fi
+
+# The hosted names of the harness (stg-app.dfx.swiss, dev-app.dfx.swiss, stg.api.dfx.swiss, dev.api.dfx.swiss) are
+# answered by tls-edge with a certificate of a certificate authority made for this run (compose.yml). Chromium on
+# Linux trusts the authorities in the NSS database of the user, so the authority goes there; WebAuthn runs only on
+# a page whose certificate the browser trusts. Which names reach tls-edge is decided per spec
+# (specs/fixtures/hosted-wallet.ts, --host-resolver-rules); every other name keeps its normal resolution.
+TLS_CA="${E2E_TLS_CA:-/tls/ca.pem}"
+if [[ -s "${TLS_CA}" ]]; then
+  mkdir -p "${HOME}/.pki/nssdb"
+  if [[ ! -f "${HOME}/.pki/nssdb/cert9.db" ]]; then
+    certutil -d "sql:${HOME}/.pki/nssdb" -N --empty-password
+  fi
+  certutil -d "sql:${HOME}/.pki/nssdb" -D -n e2e-stack-test-ca >/dev/null 2>&1 || true
+  certutil -d "sql:${HOME}/.pki/nssdb" -A -t "C,," -n e2e-stack-test-ca -i "${TLS_CA}"
+else
+  echo "No certificate authority of tls-edge at ${TLS_CA}: the hosted-name specs cannot open their pages." >&2
 fi
 
 exec npx playwright test "$@"

@@ -78,8 +78,8 @@ Where a device cannot connect, the page shows the reason instead of a button (`U
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there today; its cases for adding a device account and paying from it are pending (`test.fixme`) until
-  wallet-api#93 is merged and in the wallet-api commit of `e2e-stack/wallet-api.ref` (with wallet-api#95), and the
-  harness has a device emulator for the signer.
+  wallet-api#93 is merged and in the wallet-api commit the run selects (the head of its branch, or
+  `-f wallet_api=<ref>`; with wallet-api#95), and the harness has a device emulator for the signer.
 
 ## Required API work
 
