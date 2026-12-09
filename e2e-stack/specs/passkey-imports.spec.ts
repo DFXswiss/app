@@ -161,7 +161,8 @@ async function rowsOfImport(importId: string): Promise<{ slots: number; descript
  * wallet-api answers the import as still being read, and the screen says so instead of a receive address (a visitor
  * opens it again a moment later); a test that is not about that state waits here first.
  */
-async function waitForImportSynced(importId: string, timeoutMs = 120_000): Promise<void> {
+// 160 addresses take about 20 s in a work VM; a GitHub runner, with the wallets of the other specs syncing too, is slower.
+async function waitForImportSynced(importId: string, timeoutMs = 300_000): Promise<void> {
   await waitFor(
     'the sync service to read the addresses of the import',
     async () => {
@@ -226,7 +227,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
   test('an import is stored only as ciphertext with a passkey slot and opens again after a new login', async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E import wallet');
@@ -278,7 +279,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
   });
 
   test('a BIP39 passphrase opens its own wallet', async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E passphrase wallet');
@@ -414,7 +415,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
   test('a payment to the import arrives, a cancelled payment frees its coins at once, and a payment is sent and confirmed', async ({
     page,
   }) => {
-    test.setTimeout(600_000);
+    test.setTimeout(900_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E import payment wallet');
