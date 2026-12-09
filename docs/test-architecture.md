@@ -1611,7 +1611,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
   risk-status, buy-gate, sell-gate, payment-link-payment-gate and debug-endpoint processes
   (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!SupportDebug`, set for the api service in
-  `e2e-stack/compose.yml`, which overrides the older value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
+  `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
   mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy`, `Sell` and `PaymentLinkPayment` are the request gates the API checks on the buy, sell and payment-link pay routes, not

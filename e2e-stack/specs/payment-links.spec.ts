@@ -549,12 +549,10 @@ test.describe('Payment links / routes / invoice', () => {
     //   `paymentLinksName` is set to the same value the form will submit so the lookup finds
     //   this test's own route.
     //
-    // Reaching the screen needs a `lightning=` URL reachable from this harness's browser (the
-    // API's own lnurl embeds Config.url() = http://localhost:<port> under ENVIRONMENT=loc,
-    // unreachable from the separate `tests` container -- see the /pl fixme test above). Since
-    // this row is inserted directly, its uniqueId is fully controlled, so it is given the `pl_`
-    // prefix the GET /v1/lnurlp/:id forwarder requires (LnUrlForwardService.PAYMENT_LINK_PREFIX)
-    // and bech32-encoded against http://api:3000, which the tests container can reach.
+    // Reaching the screen needs a `lightning=` URL. This row is inserted directly, so its uniqueId
+    // is chosen here: it carries the `pl_` prefix the GET /v1/lnurlp/:id forwarder requires
+    // (LnUrlForwardService.PAYMENT_LINK_PREFIX) and is bech32-encoded against http://api:3000,
+    // which the tests container reaches.
     const user = await createUser({ tag: 'pl-assign', language: 'EN', kycLevel: 30, completePersonalData: true });
 
     const tag = `pl-assign-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

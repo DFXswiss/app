@@ -26,7 +26,7 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!PaymentLinkPayment,!SupportDebug`
-(it overrides the older value in `env/api.env`). `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
+(it overrides the same value in `env/api.env`). `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
 `PaymentLinkPayment` and `SupportDebug` are request-path gates, not jobs, so still no cron runs.
 The API's `loc` configuration switches payment links and Lightning on (DFXswiss/backend#6735), as in production, but
 the stack keeps the `Lightning` process off: it would start the API's Spark client, which needs the Spark network.
