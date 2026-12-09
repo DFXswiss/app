@@ -1813,6 +1813,7 @@
     "Pay from wallet": "Paga dal wallet",
     "Send exactly this amount to the deposit address.": "Invia esattamente questo importo all’indirizzo di deposito.",
     "Your wallet does not hold enough for this payment and its network fee.": "Il tuo wallet non contiene abbastanza per questo pagamento e la sua commissione di rete.",
+    "This payment may already have been sent. Do not send it by hand: open your passkey wallet again to submit the same payment again.": "Questo pagamento potrebbe essere già stato inviato. Non inviarlo manualmente: riapri il tuo wallet passkey per inviare di nuovo lo stesso pagamento.",
     "The proceeds stay in your {{currency}} balance until you pay them out.": "Il ricavo resta nel tuo saldo in {{currency}} finché non lo prelevi.",
     "Continue": "Continua",
     "Pay out all or part of your available {{currency}} balance to your own bank account.": "Preleva tutto o parte del tuo saldo disponibile in {{currency}} sul tuo conto bancario.",

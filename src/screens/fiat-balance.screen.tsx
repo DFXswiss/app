@@ -107,7 +107,8 @@ export function parseFiatAmount(input: string, locale: string, decimals: number 
   const other = decimal === ',' ? '.' : ',';
 
   let normalized: string | undefined;
-  const grouped = new RegExp(`^(\\d{1,3}(?:${g}\\d{3})+)(?:${d}(${fraction}))?$`).exec(text);
+  // A grouped number never starts with a 0 group (the locale prints none): "0,500" is no 500.
+  const grouped = new RegExp(`^([1-9]\\d{0,2}(?:${g}\\d{3})+)(?:${d}(${fraction}))?$`).exec(text);
   if (grouped) {
     const ambiguous =
       decimals === 'any' && /^[.,]$/.test(group) && grouped[2] === undefined && /^\d{1,3}.\d{3}$/.test(text);
@@ -145,6 +146,11 @@ export function plainTransfer(info: FiatBalanceSell, assets: Asset[]): Sell | un
   };
   return transfer as Sell;
 }
+
+// Shown instead of the manual transfer while a signed payment of this sale is kept and the wallet cannot submit it again
+// (wallet locked, or the DFX session is not the wallet's own).
+export const KEPT_PAYMENT_WAITS =
+  'This payment may already have been sent. Do not send it by hand: open your passkey wallet again to submit the same payment again.';
 
 // wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
 const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';
@@ -565,6 +571,9 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
             isLoading={paying}
             onClick={() => void pay(transfer)}
           />
+        ) : keptPayment !== undefined ? (
+          // The kept payment may have been sent: never ask for a transfer by hand next to it.
+          <p className="text-dfxGray-800">{translate(SCREEN, KEPT_PAYMENT_WAITS)}</p>
         ) : (
           <p className="text-dfxGray-800">{translate(SCREEN, 'Send exactly this amount to the deposit address.')}</p>
         )}

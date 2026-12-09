@@ -86,6 +86,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import FiatBalanceScreen, {
   fiatErrorCode,
   formatAssetAmount,
+  KEPT_PAYMENT_WAITS,
   formatFiat,
   numberSeparators,
   parseFiatAction,
@@ -234,6 +235,10 @@ describe('parsers', () => {
     ['de-DE', '1.0000'],
     ['de-DE', '1 234'],
     ['fr-FR', '1.234,50'],
+    // A leading 0 group is no grouping: these are never 500.
+    ['en-US', '0,500'],
+    ['de-DE', '0.500'],
+    ['it-IT', '0.500'],
   ])('refuses %p %p', (locale, input) => {
     expect(parseFiatAmount(input, locale)).toBeUndefined();
   });
@@ -253,7 +258,10 @@ describe('parsers', () => {
     // "1,234" is 1234 in en and 1.234 for a German keypad; such an amount is not guessed.
     expect(parseFiatAmount('1,234', 'en-US', 'any')).toBeUndefined();
     expect(parseFiatAmount('1.234', 'de-DE', 'any')).toBeUndefined();
-    expect(parseFiatAmount('0.123', 'it-IT', 'any')).toBeUndefined();
+    // A leading 0 cannot start a group, so its one point or comma separates the decimals.
+    expect(parseFiatAmount('0.123', 'it-IT', 'any')).toBe(0.123);
+    expect(parseFiatAmount('0,500', 'en-US', 'any')).toBe(0.5);
+    expect(parseFiatAmount('0,000,500', 'en-US', 'any')).toBeUndefined();
     // With a decimal part or a second group it is clear.
     expect(parseFiatAmount('1,234.5', 'en-US', 'any')).toBe(1234.5);
     expect(parseFiatAmount('1,234,567', 'en-US', 'any')).toBe(1234567);
@@ -532,6 +540,20 @@ describe('FiatBalanceScreen', () => {
       expect(mockResubmitSellPayment).toHaveBeenLastCalledWith(failure);
       expect(mockSendTransaction).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('status')).toHaveTextContent('Your payment was sent.');
+    });
+
+    it('never asks for a transfer by hand while a payment that may have been sent is kept', async () => {
+      await failAfterSigning(submitError('submit-unknown'));
+
+      // The wallet is locked meanwhile: it can no longer submit, and the next answer re-renders the page.
+      mockCanSendTransaction.mockReturnValue(false);
+      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      await press('[home] Try again');
+
+      expect(screen.getByText(KEPT_PAYMENT_WAITS)).toBeInTheDocument();
+      expect(screen.queryByText('Send exactly this amount to the deposit address.')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '[home] Try again' })).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the newest kept payment when the resubmission is refused again', async () => {
