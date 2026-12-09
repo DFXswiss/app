@@ -3,6 +3,7 @@ const path = require('path');
 const webpack = require('webpack');
 const { toWalletHtml } = require('./scripts/wallet-html');
 const { applyTailwind4 } = require('./scripts/tailwind-postcss');
+const { applyMapLibreUrlRule } = require('./scripts/maplibre-url');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
 
@@ -76,15 +77,8 @@ function override(config, env) {
     use: [{ loader: require.resolve('wasm-loader'), options: {} }],
   });
 
-  // MapLibre wraps a cross-origin worker URL in `new URL(e, import.meta.url)`, which the embedded widget
-  // uses. Webpack 5.113 (unlike 5.97) compiles that expression into an empty context module that throws
-  // "Cannot find module", and warns "Critical dependency", which fails the CI=true widget build.
-  // With url parsing off for this file only, webpack emits `new URL(e, "<file url of the module>")` as
-  // before, which returns the absolute worker URL unchanged.
-  config.module.rules.push({
-    test: /[\\/]node_modules[\\/]maplibre-gl[\\/]dist[\\/]maplibre-gl\.mjs$/,
-    parser: { url: false },
-  });
+  // MapLibre's worker URL stays a plain `new URL(e, "<file url>")` (scripts/maplibre-url.js)
+  applyMapLibreUrlRule(config);
 
   config.experiments = {
     asyncWebAssembly: true,
