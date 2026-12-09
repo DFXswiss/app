@@ -21,6 +21,7 @@ export const ROLE_WALLET_INDEX = {
   Marketing: 5,
   RealUnit: 6,
   Partner: 7,
+  Debug: 8,
 } as const;
 
 /**
