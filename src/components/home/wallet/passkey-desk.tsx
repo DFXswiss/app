@@ -68,7 +68,8 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import PasskeyBusinessHistory from './passkey-business-history';
+import { linkDfxAccountAtLogin } from './passkey-business';
+import PasskeyBusinessHistory, { useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyWalletPage from './passkey-wallet-page';
 import {
@@ -222,6 +223,8 @@ export default function PasskeyDesk({
   const deskSend = useSyncExternalStore(subscribeDeskSend, getDeskSend, getDeskSend);
   const walletApi = useWalletApi(open?.token);
   const dfxAccount = usePasskeyDfxAccount();
+  // The merged history's client (none while walletBusinessHistory is off), for the history grant at the DFX login.
+  const businessClient = useBusinessClient().client;
   const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
@@ -438,6 +441,10 @@ export default function PasskeyDesk({
         if (!canUseKeys(session)) return;
         await dfxAccount.connect(session.keys);
         if (!isCurrent()) return;
+        // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
+        // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
+        // account, and the next DFX login tries again.
+        linkDfxAccountAtLogin(businessClient, dfxAccount.grantHistory).catch(() => undefined);
         if (getDeskSend()?.operation) {
           if (mode === 'replace') aliasAttempt.current = undefined;
           return;

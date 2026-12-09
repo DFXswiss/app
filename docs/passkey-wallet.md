@@ -98,12 +98,13 @@ Tausch steht als ein Eintrag mit beiden Beträgen da; eine Bankeinzahlung, die D
 heisst **Unassigned bank deposit**. Ist das DFX-Konto nicht mit der Wallet verknüpft, enthält der Verlauf nur die
 Transaktionen der Wallet selbst, und ein Hinweis über der Liste sagt das.
 
-Unter dem Hinweis steht, was eine Verknüpfung erlaubt, und die Schaltfläche **Link DFX account**. Sie meldet dich mit
-dieser Wallet bei DFX an (dieselbe DFX-Anmeldung wie bei Kauf und Verkauf), lässt DFX einen Lesezugriff auf den
-Transaktionsverlauf deines DFX-Kontos ausstellen und gibt nur diesen Zugriff an wallet-api weiter. Er kann kein Geld
-bewegen und dein Konto nicht ändern; du kannst ihn bei DFX jederzeit widerrufen. Wiederherstellungswörter, Schlüssel
-und Passwort bleiben auf dem Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist. Scheitert die
-Verknüpfung, sagt eine rote Meldung das, und du kannst es erneut versuchen.
+Die Verknüpfung entsteht einmal, bei der DFX-Anmeldung, die es ohnehin gibt: Meldest du dich mit dieser Wallet für einen
+Kauf oder Verkauf bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
+deines DFX-Kontos ausstellen und gibt nur diesen Zugriff an wallet-api weiter. Es gibt keine zweite Anmeldung und keine
+eigene Zustimmungsseite; unter dem Hinweis einer nie verknüpften Wallet steht, wann und was verknüpft wird. Der Zugriff
+kann kein Geld bewegen und dein Konto nicht ändern; du kannst ihn bei DFX jederzeit widerrufen, und eine spätere
+Anmeldung stellt ihn dann nicht von selbst wieder aus. Wiederherstellungswörter, Schlüssel und Passwort bleiben auf dem
+Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
 
 Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
 **Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der

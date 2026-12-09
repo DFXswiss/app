@@ -113,22 +113,44 @@ export const DFX_LINK_NOTICES: Record<Exclude<DfxLinkState, 'active'>, string> =
   refused: 'DFX did not accept the link to your DFX account. Only the transactions of this wallet are shown.',
 };
 
+const DFX_LINK_STATES: DfxLinkState[] = ['none', 'active', 'revoking', 'refused', 'revoked'];
+
+// The link state of a wallet-api answer; anything else (an older or newer wallet-api, a proxy's answer) is none known.
+export function dfxLinkState(link: unknown): DfxLinkState | undefined {
+  const state = typeof link === 'object' && link !== null ? (link as { state?: unknown }).state : undefined;
+  return DFX_LINK_STATES.find((known) => known === state);
+}
+
 export function dfxLinkNotice(state: DfxLinkState | undefined): string | undefined {
   return state === undefined || state === 'active' ? undefined : DFX_LINK_NOTICES[state];
 }
 
-// The history grant (PUT wallet/dfx-link of wallet-api#96): what the user grants, said before the DFX login.
-export const DFX_LINK_GRANT =
-  'Link your DFX account to see its buys, sells, swaps and bank deposits here. This signs you in to DFX with this wallet and gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account, and you can revoke it at DFX at any time. Your recovery words, keys and password stay on this device.';
-export const DFX_LINK_ACTION = 'Link DFX account';
-export const DFX_LINK_BUSY = 'Linking your DFX account…';
+// Under the notice of a wallet that was never linked: when and what the history grant at the DFX login grants. There is
+// no button and no consent screen of its own; the grant happens once, at the existing DFX login (linkDfxAccountAtLogin).
+export const DFX_LINK_INFO =
+  'Your DFX account is linked the next time you sign in to DFX with this wallet, for example for a buy or a sell. The link gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account, and you can revoke it at DFX at any time.';
 export const DFX_LINK_ACTIVE = 'Your DFX account is linked. Its buys, sells, swaps and bank deposits are shown here.';
-export const DFX_LINK_FAILED = 'Your DFX account could not be linked. Try again.';
 
-// The states in which the user can grant the link: never linked, removed, or refused by DFX. While a link is being
-// removed wallet-api refuses a new one (409 DfxLinkActive).
-export function dfxLinkGrantable(state: DfxLinkState | undefined): boolean {
-  return state === 'none' || state === 'revoked' || state === 'refused';
+// The history grant at the existing DFX login (the sign-in for buy and sell, passkey-desk's openDfx), once: only while
+// wallet-api has no link of this wallet (`none`). `grant` asks the DFX API for the read-only history credential with
+// the DFX session that login opened; only that credential goes to wallet-api (PUT wallet/dfx-link), which seals it for
+// its sync service. A link that is active, being removed, removed or refused by DFX is left as it is: a revocation is
+// never undone by a later login. A 409 DfxLinkActive (another device linked it meanwhile) counts as linked. Without the
+// link calls nothing is asked for. Answers the link state afterwards.
+export async function linkDfxAccountAtLogin(
+  client: BusinessHistoryClient | undefined,
+  grant: () => Promise<string>,
+): Promise<DfxLinkState | undefined> {
+  if (!client?.getDfxLink || !client.saveDfxLink) return undefined;
+  const state = dfxLinkState(await client.getDfxLink());
+  if (state !== 'none') return state;
+  const credential = await grant();
+  try {
+    return dfxLinkState(await client.saveDfxLink({ credential }));
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'DfxLinkActive') throw error;
+    return 'active';
+  }
 }
 
 // The calls this screen needs from useWalletApi (DFXswiss/packages#310). A package without all four

@@ -7,6 +7,7 @@ const mockGetPriceHistory = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
+const mockGrantHistory = jest.fn();
 const mockPasskeySend = jest.fn();
 const mockPasskeyResubmit = jest.fn();
 const mockClient = {
@@ -56,7 +57,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({ connect: mockConnect, disconnect: mockDisconnect }),
+  usePasskeyDfxAccount: () => ({ connect: mockConnect, disconnect: mockDisconnect, grantHistory: mockGrantHistory }),
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
   PASSKEY_LOCKED: 'Open your passkey wallet first.',
@@ -437,7 +438,7 @@ describe('PasskeyDesk', () => {
   });
 
   // The history calls of useWalletApi next to the wallet calls of beforeEach.
-  function withBusinessHistory(getHistory: jest.Mock): void {
+  function withBusinessHistory(getHistory: jest.Mock, calls: Record<string, jest.Mock> = {}): void {
     const wallet = mockUseWalletApi.getMockImplementation() as (token?: string) => object;
     mockUseWalletApi.mockImplementation((token?: string) => ({
       ...wallet(token),
@@ -445,8 +446,88 @@ describe('PasskeyDesk', () => {
       getHistoryEntry: jest.fn(),
       getHistoryReceipt: jest.fn(),
       getCoinTrackingExport: jest.fn(),
+      ...calls,
     }));
   }
+
+  describe('history grant at the DFX login', () => {
+    const CREDENTIAL = `dfxh_${'C'.repeat(43)}`;
+
+    function withLink(state: string) {
+      const getDfxLink = jest.fn().mockResolvedValue({ state });
+      const saveDfxLink = jest.fn().mockResolvedValue({ state: 'active' });
+      withBusinessHistory(jest.fn().mockResolvedValue({ entries: [], nextCursor: null }), { getDfxLink, saveDfxLink });
+      return { getDfxLink, saveDfxLink };
+    }
+
+    it('grants the history once at the DFX login of buy and hands only the credential to wallet-api', async () => {
+      const order: string[] = [];
+      mockConnect.mockImplementationOnce(async () => order.push('login'));
+      mockGrantHistory.mockImplementationOnce(async () => {
+        order.push('grant');
+        return CREDENTIAL;
+      });
+      const { saveDfxLink } = withLink('none');
+      open();
+      await renderDesk();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+
+      expect(order).toEqual(['login', 'grant']);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(mockGrantHistory).toHaveBeenCalledWith();
+      expect(saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
+      expect(pathname()).toBe('/buy');
+    });
+
+    it('asks for no credential while the link is active, removed or refused', async () => {
+      const { saveDfxLink, getDfxLink } = withLink('revoked');
+      open();
+      await renderDesk();
+
+      const historyReads = getDfxLink.mock.calls.length;
+      await click('Send');
+      await click('Bank account', page('Send'));
+      // The read of the grant at the login, after the history's own reads.
+      await waitFor(() => expect(getDfxLink).toHaveBeenCalledTimes(historyReads + 1));
+
+      expect(mockGrantHistory).not.toHaveBeenCalled();
+      expect(saveDfxLink).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/sell');
+    });
+
+    it('opens buy and says nothing when the grant fails', async () => {
+      mockGrantHistory.mockRejectedValueOnce(new Error('DFX did not issue the read-only access to your history.'));
+      const { saveDfxLink } = withLink('none');
+      open();
+      await renderDesk();
+
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+      await waitFor(() => expect(mockGrantHistory).toHaveBeenCalledTimes(1));
+
+      expect(saveDfxLink).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/buy');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('asks for no credential when the DFX login fails', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      const { getDfxLink } = withLink('none');
+      open();
+      await renderDesk();
+
+      const historyReads = getDfxLink.mock.calls.length;
+      await click('Receive');
+      await click('Bank purchase', page('Receive'));
+
+      expect(getDfxLink).toHaveBeenCalledTimes(historyReads);
+      expect(mockGrantHistory).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/wallet/receive');
+    });
+  });
 
   it('shows the merged business history when it is available and opens an entry by its history id', async () => {
     withBusinessHistory(

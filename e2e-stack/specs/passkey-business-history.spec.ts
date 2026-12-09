@@ -11,8 +11,9 @@
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the regtest
  * chain to the address the wallet shows, and the block the test mines. Case 1: the DFX account is not linked, so
  * wallet-api answers the wallet's own chain transactions only and the screen says so. The linked case: the visitor
- * grants the link on the history (the DFX login with the wallet key, the read-only history credential of the DFX API,
- * PUT /v1/wallet/dfx-link), and the screen says that the DFX account is linked.
+ * opens a buy, whose existing DFX login (with the wallet key) also asks the DFX API for the read-only history
+ * credential and hands it to wallet-api (PUT /v1/wallet/dfx-link), once and without a screen of its own; back on the
+ * desk the screen says that the DFX account is linked.
  *
  * Pending (test.fixme in each test), switched on in the pull request that brings what it waits for into this
  * repository; until then a test marked so is no run of its function:
@@ -112,15 +113,29 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     await expect(received).toBeVisible({ timeout: 30_000 });
   });
 
-  test('the visitor links the DFX account on the history and the history says so', async ({ page }) => {
+  test('the DFX login of a buy links the DFX account once and the history says so', async ({ page }) => {
     test.fixme(true, WAITS_FOR_LINK);
     test.setTimeout(360_000);
     const { received } = await walletWithPayment(page, 'E2E business link wallet');
 
-    // The grant names what it grants before the DFX login; the login signs with the wallet key on this device.
+    // The history says when the link comes and offers no button of its own: the grant belongs to the DFX login.
     await expect(page.getByText(/gives the DFX wallet service read-only access/)).toBeVisible();
-    await page.getByRole('button', { name: 'Link DFX account', exact: true }).click();
-    await expect(page.getByText(LINKED, { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole('region', { name: 'History' }).getByRole('button', { name: /DFX account/ })).toHaveCount(
+      0,
+    );
+    const granted = page.waitForResponse(
+      (response) => response.request().method() === 'PUT' && response.url().endsWith('/v1/wallet/dfx-link'),
+      { timeout: 60_000 },
+    );
+    // The existing DFX login of a buy (signed with the wallet key on this device) also grants the history.
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await page.getByRole('button', { name: 'Bank purchase', exact: true }).click();
+    await expect(page).toHaveURL(/\/buy/, { timeout: 60_000 });
+    expect((await granted).ok()).toBe(true);
+
+    await page.goBack();
+    await backToDesk(page, 'Receive');
+    await reloadUntilShown(page, page.getByText(LINKED, { exact: true }), 60_000);
     await expect(page.getByText(NOT_LINKED, { exact: true })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     // The wallet's own payment stays in the merged history.

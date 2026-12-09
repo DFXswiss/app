@@ -640,13 +640,13 @@
       "id": "business-history-chain-only",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-chain-only",
-      "description": "Merged history while the DFX account is not linked: the notice, the history grant with Link DFX account, and only the wallet's own chain transactions"
+      "description": "Merged history while the DFX account was never linked: the notice, when the link is granted (at the next DFX login, no button) and only the wallet's own chain transactions"
     },
     {
-      "id": "business-link-failed",
+      "id": "business-link-revoked",
       "source": "src/components/home/wallet/passkey-dfx-link.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-failed",
-      "description": "History grant after a link that failed: the DFX login or the history credential did not succeed, nothing reached wallet-api"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-revoked",
+      "description": "Merged history after the link of the DFX account was removed: the notice only, no new grant is offered"
     },
     {
       "id": "business-history-empty",

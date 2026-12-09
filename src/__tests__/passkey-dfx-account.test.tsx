@@ -176,44 +176,19 @@ describe('usePasskeyDfxAccount', () => {
   });
 
   describe('grantHistory', () => {
-    it('signs in to DFX first, then asks the DFX API for the history credential with the DFX session only', async () => {
-      mockSign.mockResolvedValue('bip137-signature');
-      loginSigning(LOGIN_TEXT);
-      const order: string[] = [];
-      mockLogin.mockImplementationOnce(async () => order.push('login'));
-      mockCall.mockImplementationOnce(async () => {
-        order.push('grant');
-        return { credential: CREDENTIAL };
-      });
+    it('asks the DFX API for the history credential with the open DFX session only, without a second login', async () => {
+      mockCall.mockResolvedValueOnce({ credential: CREDENTIAL });
       const { result } = renderHook(() => usePasskeyDfxAccount());
 
-      await expect(result.current.grantHistory(keys)).resolves.toBe(CREDENTIAL);
+      await expect(result.current.grantHistory()).resolves.toBe(CREDENTIAL);
 
-      expect(order).toEqual(['login', 'grant']);
-      // No body and no token of its own: the SDK adds the DFX session. Neither the keys nor anything of them go along.
+      // No login, no body and no token of its own: the SDK adds the DFX session the login opened.
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockCall).toHaveBeenCalledTimes(1);
       expect(mockCall).toHaveBeenCalledWith({ url: HISTORY_GRANT_PATH, method: 'POST' });
       expect(HISTORY_GRANT_PATH).toBe('history-grant');
-      expect(bitcoinAddress).toHaveBeenCalledWith(0, 0);
-      expect(JSON.stringify(mockCall.mock.calls)).not.toContain(LOGIN_ADDRESS);
-    });
-
-    it('keeps an open DFX session of the same passkey address', async () => {
-      mockLoggedIn = true;
-      mockActiveWallet = 'Passkey';
-      mockSessionAddress = LOGIN_ADDRESS;
-      mockCall.mockResolvedValue({ credential: CREDENTIAL });
-      const { result } = renderHook(() => usePasskeyDfxAccount());
-
-      await expect(result.current.grantHistory(keys)).resolves.toBe(CREDENTIAL);
-      expect(mockLogin).not.toHaveBeenCalled();
-    });
-
-    it('asks for no credential when the DFX login fails', async () => {
-      mockLogin.mockRejectedValue(new Error('Signature rejected'));
-      const { result } = renderHook(() => usePasskeyDfxAccount());
-
-      await expect(result.current.grantHistory(keys)).rejects.toThrow('Signature rejected');
-      expect(mockCall).not.toHaveBeenCalled();
+      expect(bitcoinAddress).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -223,20 +198,18 @@ describe('usePasskeyDfxAccount', () => {
       ['a credential of another kind', { credential: 'eyJhbGciOiJIUzI1NiJ9.jwt.of-the-session' }],
       ['a credential of the wrong length', { credential: 'dfxh_short' }],
     ])('refuses %s', async (_name, answer) => {
-      mockLogin.mockResolvedValue(undefined);
       mockCall.mockResolvedValue(answer);
       const { result } = renderHook(() => usePasskeyDfxAccount());
 
-      await expect(result.current.grantHistory(keys)).rejects.toThrow(HISTORY_GRANT_INVALID);
+      await expect(result.current.grantHistory()).rejects.toThrow(HISTORY_GRANT_INVALID);
     });
 
     it('passes a failure of the DFX API through', async () => {
-      mockLogin.mockResolvedValue(undefined);
       const refused = { statusCode: 403, message: 'Forbidden' };
       mockCall.mockRejectedValue(refused);
       const { result } = renderHook(() => usePasskeyDfxAccount());
 
-      await expect(result.current.grantHistory(keys)).rejects.toBe(refused);
+      await expect(result.current.grantHistory()).rejects.toBe(refused);
     });
   });
 

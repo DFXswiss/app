@@ -27,10 +27,10 @@ export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to 
 export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open.
   connect: (keys: KeyRing) => Promise<void>;
-  // The history grant at the DFX login: signs in like connect, then asks the DFX API for the read-only history
-  // credential of that DFX account and returns it. The request carries the DFX session only, no body: no seed, key,
-  // password or wallet-api session leaves the device with it.
-  grantHistory: (keys: KeyRing) => Promise<string>;
+  // The history grant at the DFX login: right after connect, with that same DFX session (no second login), asks the
+  // DFX API for the read-only history credential of that DFX account and returns it. The request carries the DFX
+  // session only, no body: no seed, key, password or wallet-api session leaves the device with it.
+  grantHistory: () => Promise<string>;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
 }
@@ -63,8 +63,7 @@ export function usePasskeyDfxAccount(): PasskeyDfxAccount {
     });
   }
 
-  async function grantHistory(keys: KeyRing): Promise<string> {
-    await connect(keys);
+  async function grantHistory(): Promise<string> {
     const answer = await call<{ credential?: unknown } | undefined>({ url: HISTORY_GRANT_PATH, method: 'POST' });
     const credential = answer?.credential;
     if (typeof credential !== 'string' || !HISTORY_CREDENTIAL_PATTERN.test(credential)) {

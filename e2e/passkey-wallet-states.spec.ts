@@ -419,12 +419,19 @@ test.describe('Passkey transaction page', () => {
 // CoinTracking export). `business.mode` per call: 'hold' keeps the request open, 'fail' answers 502, any other mode
 // refuses it with that wallet-api code (TransactionDropped, PricesNotSynced, ReceiptRateLimited); an unknown entry
 // answers HistoryEntryNotFound. `business.history` picks the answered history: 'linked' (the default, the DFX account
-// is linked), 'chain-only' (not linked: only the wallet's own chain transactions) or 'empty'. These shots prove no
-// wallet-api answer.
+// is linked), 'chain-only' (never linked: only the wallet's own chain transactions), 'revoked' (the link was removed:
+// the same transactions) or 'empty'. These shots prove no wallet-api answer.
 type BusinessCall = 'getDfxLink' | 'getHistory' | 'getHistoryEntry' | 'getHistoryReceipt' | 'getCoinTrackingExport';
 type BusinessState = {
   mode: Partial<Record<BusinessCall, string>>;
-  history: 'linked' | 'chain-only' | 'empty';
+  history: 'linked' | 'chain-only' | 'revoked' | 'empty';
+};
+
+const LINK_STATES: Record<BusinessState['history'], string> = {
+  linked: 'active',
+  'chain-only': 'none',
+  revoked: 'revoked',
+  empty: 'active',
 };
 
 const REFUSAL_STATUS: Record<string, number> = {
@@ -556,19 +563,21 @@ async function installBusinessHistory(
       if (mode === 'fail') return fulfillJson(route, { statusCode: 502, message: 'wallet-api did not answer' }, 502);
       if (mode) return refuse(route, mode);
       switch (target.call) {
-        case 'getDfxLink':
+        case 'getDfxLink': {
+          const linked = LINK_STATES[state.history] === 'active';
           return fulfillJson(route, {
-            state: state.history === 'chain-only' ? 'none' : 'active',
-            linkedAt: state.history === 'chain-only' ? null : time,
-            lastSyncAt: state.history === 'chain-only' ? null : time,
+            state: LINK_STATES[state.history],
+            linkedAt: linked ? time : null,
+            lastSyncAt: linked ? time : null,
             lastError: null,
           });
+        }
         case 'getHistory':
           return fulfillJson(route, {
             entries:
               state.history === 'empty'
                 ? []
-                : state.history === 'chain-only'
+                : state.history === 'chain-only' || state.history === 'revoked'
                   ? entries.filter((entry) => entry.id.startsWith('c-'))
                   : entries,
             nextCursor: null,
@@ -627,30 +636,33 @@ test.describe('Passkey business history', () => {
     await shot(page, 'passkey-business-history.png');
   });
 
-  test('shows the chain transactions only while the DFX account is not linked, with the grant', async ({ page }) => {
+  test('shows the chain transactions only while the DFX account was never linked, with when it is linked', async ({
+    page,
+  }) => {
     await openWithBusinessHistory(page, 'chain-only');
     await expect(
       page.getByText('Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.', {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Link DFX account', exact: true })).toBeVisible();
+    await expect(page.getByText(/^Your DFX account is linked the next time you sign in to DFX/)).toBeVisible();
+    // The grant belongs to the DFX login: no button and no consent screen on the history.
+    await expect(page.getByRole('button', { name: /DFX account/ })).toHaveCount(0);
     await expect(page.getByText('Received', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-history-chain-only.png');
   });
 
-  test('shows a link of the DFX account that failed', async ({ page }) => {
-    await openWithBusinessHistory(page, 'chain-only');
-    const saved: string[] = [];
-    page.on('request', (request) => {
-      if (request.method() === 'PUT' && request.url().includes('/wallet/dfx-link')) saved.push(request.url());
-    });
-    // The fixture's DFX API answers no login text, so the DFX login fails and no credential is asked for.
-    await page.getByRole('button', { name: 'Link DFX account', exact: true }).click();
-    await expect(page.getByText('Your DFX account could not be linked. Try again.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Link DFX account', exact: true })).toBeEnabled();
-    expect(saved).toEqual([]);
-    await shot(page, 'passkey-business-link-failed.png');
+  test('shows a removed link of the DFX account without offering a new one', async ({ page }) => {
+    await openWithBusinessHistory(page, 'revoked');
+    await expect(
+      page.getByText(
+        'The link to your DFX account was removed. Only the transactions of this wallet are shown.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
+    await expect(page.getByText('Received', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-link-revoked.png');
   });
 
   test('shows an empty merged history', async ({ page }) => {

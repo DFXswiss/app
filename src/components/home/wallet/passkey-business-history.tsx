@@ -7,11 +7,13 @@ import {
   businessHistoryClient,
   businessRefusal,
   businessRow,
+  dfxLinkState,
   fileName,
   HISTORY_PAGE_SIZE,
   saveFile,
   type BusinessEntry,
   type BusinessHistoryClient,
+  type BusinessHistoryPage,
   type CoinTrackingScope,
   type DfxLinkState,
 } from './passkey-business';
@@ -37,15 +39,19 @@ export function useBusinessClient(): { client?: BusinessHistoryClient; token?: s
 
 type Loaded = { status: 'loaded'; entries: BusinessEntry[]; nextCursor?: string | null; link?: DfxLinkState };
 
-// The link state of the DFX account, read beside the first page; a package without the call or a failed read shows the
-// history without a notice.
+// The link state of the DFX account, read beside the first page; a package without the call, a failed read or an
+// answer without a known state shows the history without a notice.
 function readLink(api: BusinessHistoryClient): Promise<DfxLinkState | undefined> {
   if (!api.getDfxLink) return Promise.resolve(undefined);
-  return api.getDfxLink().then(
-    (link) => link.state,
-    () => undefined,
-  );
+  return api.getDfxLink().then(dfxLinkState, () => undefined);
 }
+
+// A page whose entries are no list (an answer that is not wallet-api's history) is a failed load, never a broken screen.
+function checkedPage(page: BusinessHistoryPage): BusinessHistoryPage {
+  if (!Array.isArray(page?.entries)) throw new Error(HISTORY_LOAD_ERROR);
+  return page;
+}
+
 type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error' } | Loaded;
 
 // The merged history of buys, sells, swaps, bank deposits, payouts and chain transactions (wallet-api).
@@ -70,8 +76,6 @@ export default function PasskeyBusinessHistory({
   const available = client !== undefined;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  // Raised when the user linked the DFX account: a reload that keeps the shown list.
-  const [linked, setLinked] = useState(0);
   const [exporting, setExporting] = useState<CoinTrackingScope>();
   const [exportError, setExportError] = useState(false);
   // Raised on every new load, so a late page of an earlier session or attempt never lands in this list.
@@ -87,7 +91,7 @@ export default function PasskeyBusinessHistory({
     const reloading = loadedFor.current === key;
     loadedFor.current = key;
     setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
-    Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }), readLink(api)])
+    Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }).then(checkedPage), readLink(api)])
       .then(([page, link]) => {
         if (current === generation.current)
           setView({ status: 'loaded', entries: page.entries, nextCursor: page.nextCursor, link });
@@ -96,12 +100,12 @@ export default function PasskeyBusinessHistory({
         if (current !== generation.current) return;
         setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
       });
-  }, [token, available, attempt, reload, linked]);
+  }, [token, available, attempt, reload]);
 
   async function loadMore(cursor: string): Promise<void> {
     const current = generation.current;
     const api = clientRef.current as BusinessHistoryClient;
-    const page = await api.getHistory({ limit: HISTORY_PAGE_SIZE, cursor });
+    const page = checkedPage(await api.getHistory({ limit: HISTORY_PAGE_SIZE, cursor }));
     if (current !== generation.current) return;
     // Only a loaded list offers more pages, and every other state starts a new generation.
     setView((shown) => ({
@@ -152,15 +156,7 @@ export default function PasskeyBusinessHistory({
     'flex min-h-[48px] w-full items-center justify-center rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2';
   return (
     <>
-      <PasskeyDfxLink
-        state={view.link}
-        client={client}
-        onLinked={(link) => {
-          setView((shown) => ({ ...(shown as Loaded), link }));
-          // The first page again, with the DFX entries once the sync service has read them; the list stays shown.
-          setLinked((n) => n + 1);
-        }}
-      />
+      <PasskeyDfxLink state={view.link} />
       <PasskeyWalletHistory
         history={{
           items: view.entries.map((entry) => businessRow(entry, t, locale)),

@@ -1,25 +1,17 @@
-const mockGrantHistory = jest.fn();
-
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
 }));
-jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
-  usePasskeyDfxAccount: () => ({ connect: jest.fn(), disconnect: jest.fn(), grantHistory: mockGrantHistory }),
-}));
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import {
-  DFX_LINK_ACTION,
   DFX_LINK_ACTIVE,
-  DFX_LINK_BUSY,
-  DFX_LINK_FAILED,
-  DFX_LINK_GRANT,
+  DFX_LINK_INFO,
   DFX_LINK_NOTICES,
+  dfxLinkState,
+  linkDfxAccountAtLogin,
   type BusinessHistoryClient,
-  type DfxLinkState,
 } from '../components/home/wallet/passkey-business';
 import PasskeyDfxLink from '../components/home/wallet/passkey-dfx-link';
-import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
 const CREDENTIAL = `dfxh_${'A'.repeat(43)}`;
 // Stand-ins for what must never leave the device with the link.
@@ -27,17 +19,6 @@ const SEED = 'abandon abandon abandon abandon abandon abandon abandon abandon ab
 const PRIVATE_KEY = 'xprv-private-key-of-the-ring';
 const PASSWORD = 'wallet password 1234';
 const WALLET_TOKEN = 'wallet-session-token';
-const keys = { mnemonic: SEED, xprv: PRIVATE_KEY, bitcoinAddress: jest.fn() };
-
-function deferred<T>() {
-  let resolve: (value: T) => void = () => undefined;
-  let reject: (reason: unknown) => void = () => undefined;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 function client(patch: Partial<BusinessHistoryClient> = {}): BusinessHistoryClient {
   return {
@@ -45,92 +26,83 @@ function client(patch: Partial<BusinessHistoryClient> = {}): BusinessHistoryClie
     getHistoryEntry: jest.fn(),
     getHistoryReceipt: jest.fn(),
     getCoinTrackingExport: jest.fn(),
+    getDfxLink: jest.fn().mockResolvedValue({ state: 'none' }),
     saveDfxLink: jest.fn().mockResolvedValue({ state: 'active' }),
     ...patch,
   };
 }
 
-const onLinked = jest.fn();
-
-function show(state: DfxLinkState | undefined, api: BusinessHistoryClient = client()) {
-  return render(<PasskeyDfxLink state={state} client={api} onLinked={onLinked} />);
-}
-
-async function clickLink(): Promise<void> {
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: DFX_LINK_ACTION })));
-}
-
 describe('PasskeyDfxLink', () => {
-  beforeEach(() => {
-    mockGrantHistory.mockReset();
-    mockGrantHistory.mockResolvedValue(CREDENTIAL);
-    onLinked.mockReset();
-    setOpenPasskey({
-      token: WALLET_TOKEN,
-      bitcoinNetwork: 'mainnet',
-      keys: keys as never,
-      password: { secret: PASSWORD } as never,
-    });
-  });
-
-  afterEach(() => {
-    cleanup();
-    setOpenPasskey(undefined);
-  });
+  afterEach(cleanup);
 
   it('shows nothing while the link state is not known', () => {
-    const { container } = show(undefined);
+    const { container } = render(<PasskeyDfxLink />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('says that the DFX account is linked', () => {
-    show('active');
+    render(<PasskeyDfxLink state="active" />);
     expect(screen.getByText(DFX_LINK_ACTIVE)).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('names a link being removed without offering a new one', () => {
-    show('revoking');
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES.revoking);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it.each(['none', 'revoked', 'refused'] as const)('offers the grant with what it grants (%s)', (state) => {
-    show(state);
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES[state]);
-    expect(screen.getByText(DFX_LINK_GRANT)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: DFX_LINK_ACTION })).toBeEnabled();
-  });
-
-  it('offers no grant without the link call of the package or without the keys of the wallet', () => {
-    const view = show('none', client({ saveDfxLink: undefined }));
+  it('says when and what a wallet that was never linked grants at the DFX login, without a button', () => {
+    render(<PasskeyDfxLink state="none" />);
     expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES.none);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    view.unmount();
-
-    setOpenPasskey({ token: WALLET_TOKEN, bitcoinNetwork: 'mainnet' });
-    show('none');
+    expect(screen.getByText(DFX_LINK_INFO)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('signs in to DFX, hands only the credential to wallet-api and reports the new state', async () => {
+  it.each(['revoking', 'revoked', 'refused'] as const)('names the state %s and offers nothing', (state) => {
+    render(<PasskeyDfxLink state={state} />);
+    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES[state]);
+    expect(screen.queryByText(DFX_LINK_INFO)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('dfxLinkState', () => {
+  it.each(['none', 'active', 'revoking', 'refused', 'revoked'])('reads the state %s', (state) => {
+    expect(dfxLinkState({ state })).toBe(state);
+  });
+
+  it.each([[undefined], [null], ['none'], [[]], [{}], [{ state: 'linked' }]])('knows no state in %p', (answer) => {
+    expect(dfxLinkState(answer)).toBeUndefined();
+  });
+});
+
+describe('linkDfxAccountAtLogin', () => {
+  const grant = jest.fn();
+
+  beforeEach(() => {
+    grant.mockReset();
+    grant.mockResolvedValue(CREDENTIAL);
+  });
+
+  it('asks for nothing without the merged history or without its link calls', async () => {
+    await expect(linkDfxAccountAtLogin(undefined, grant)).resolves.toBeUndefined();
+    await expect(linkDfxAccountAtLogin(client({ getDfxLink: undefined }), grant)).resolves.toBeUndefined();
+    const noSave = client({ saveDfxLink: undefined });
+    await expect(linkDfxAccountAtLogin(noSave, grant)).resolves.toBeUndefined();
+    expect(noSave.getDfxLink).not.toHaveBeenCalled();
+    expect(grant).not.toHaveBeenCalled();
+  });
+
+  it('grants a wallet without a link once and hands only the credential to wallet-api', async () => {
     const api = client();
-    show('none', api);
 
-    await clickLink();
+    await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBe('active');
 
-    expect(mockGrantHistory).toHaveBeenCalledWith(keys);
+    expect(grant).toHaveBeenCalledTimes(1);
+    expect(grant).toHaveBeenCalledWith();
     expect(api.saveDfxLink).toHaveBeenCalledTimes(1);
     expect(api.saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
-    expect(onLinked).toHaveBeenCalledWith('active');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends no seed, key, password or wallet session to wallet-api', async () => {
     const api = client();
-    show('refused', api);
 
-    await clickLink();
+    await linkDfxAccountAtLogin(api, grant);
 
     const sent = JSON.stringify((api.saveDfxLink as jest.Mock).mock.calls);
     expect(Object.keys((api.saveDfxLink as jest.Mock).mock.calls[0][0])).toEqual(['credential']);
@@ -139,39 +111,47 @@ describe('PasskeyDfxLink', () => {
     }
   });
 
-  it('shows the busy state and takes no second click while the link runs', async () => {
-    const grant = deferred<string>();
-    mockGrantHistory.mockReturnValueOnce(grant.promise);
-    const api = client();
-    show('none', api);
+  it.each(['active', 'revoking', 'revoked', 'refused'] as const)(
+    'leaves a link that is %s as it is and asks DFX for nothing',
+    async (state) => {
+      const api = client({ getDfxLink: jest.fn().mockResolvedValue({ state }) });
 
-    await clickLink();
-    const busy = screen.getByRole('button', { name: DFX_LINK_BUSY });
-    expect(busy).toBeDisabled();
-    expect(busy).toHaveAttribute('aria-busy', 'true');
-    await act(async () => fireEvent.click(busy));
-    expect(mockGrantHistory).toHaveBeenCalledTimes(1);
+      await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBe(state);
 
-    await act(async () => grant.resolve(CREDENTIAL));
-    expect(api.saveDfxLink).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: DFX_LINK_ACTION })).toBeEnabled();
+      expect(grant).not.toHaveBeenCalled();
+      expect(api.saveDfxLink).not.toHaveBeenCalled();
+    },
+  );
+
+  it('asks DFX for nothing when the link state is not known', async () => {
+    const api = client({ getDfxLink: jest.fn().mockResolvedValue([]) });
+
+    await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBeUndefined();
+
+    expect(grant).not.toHaveBeenCalled();
   });
 
-  it('says that the link failed when the DFX login or the credential fails, and nothing reaches wallet-api', async () => {
-    mockGrantHistory.mockRejectedValueOnce(new Error('Signature rejected'));
+  it('fails without a credential when the link read fails', async () => {
+    const api = client({ getDfxLink: jest.fn().mockRejectedValue(new Error('down')) });
+
+    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toThrow('down');
+
+    expect(grant).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing to wallet-api when DFX issues no credential', async () => {
+    grant.mockRejectedValueOnce(new Error('DFX did not issue the read-only access to your history.'));
     const api = client();
-    show('none', api);
 
-    await clickLink();
+    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toThrow('read-only access');
 
-    expect(screen.getByRole('alert')).toHaveTextContent(DFX_LINK_FAILED);
     expect(api.saveDfxLink).not.toHaveBeenCalled();
-    expect(onLinked).not.toHaveBeenCalled();
+  });
 
-    // A new try clears the failure and links.
-    await clickLink();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(onLinked).toHaveBeenCalledWith('active');
+  it('counts a link that is already active as linked', async () => {
+    const api = client({ saveDfxLink: jest.fn().mockRejectedValue({ statusCode: 409, code: 'DfxLinkActive' }) });
+
+    await expect(linkDfxAccountAtLogin(api, grant)).resolves.toBe('active');
   });
 
   it.each([
@@ -179,30 +159,9 @@ describe('PasskeyDfxLink', () => {
     ['DfxLinkNotConfigured', { statusCode: 503, code: 'DfxLinkNotConfigured' }],
     ['a network failure', new Error('down')],
     ['an empty failure', null],
-  ])('says that the link failed when wallet-api refuses it (%s)', async (_name, error) => {
-    show('none', client({ saveDfxLink: jest.fn().mockRejectedValue(error) }));
+  ])('passes a refusal of wallet-api on (%s)', async (_name, error) => {
+    const api = client({ saveDfxLink: jest.fn().mockRejectedValue(error) });
 
-    await clickLink();
-
-    expect(screen.getByRole('alert')).toHaveTextContent(DFX_LINK_FAILED);
-    expect(onLinked).not.toHaveBeenCalled();
-  });
-
-  it('counts a link that is already active as linked', async () => {
-    show('none', client({ saveDfxLink: jest.fn().mockRejectedValue({ statusCode: 409, code: 'DfxLinkActive' }) }));
-
-    await clickLink();
-
-    expect(onLinked).toHaveBeenCalledWith('active');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('starts nothing when the wallet was closed before the click', async () => {
-    show('none');
-    setOpenPasskey(undefined);
-
-    await clickLink();
-
-    expect(mockGrantHistory).not.toHaveBeenCalled();
+    await expect(linkDfxAccountAtLogin(api, grant)).rejects.toBe(error);
   });
 });
