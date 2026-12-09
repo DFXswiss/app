@@ -89,7 +89,7 @@ for (const { path } of lazyScreenLoads) {
 
 // App is required after the screen stubs above are registered.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Routes, lazyScreenImports, featureRoute, ultraLoader } = require('../App') as AppModule;
+const { Routes, lazyScreenImports, featureRoute } = require('../App') as AppModule;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { FeatureFlags } = require('../config/feature-flags') as typeof import('../config/feature-flags');
 
@@ -189,19 +189,24 @@ describe('App routes', () => {
       FeatureFlags.ultra = original;
     });
 
-    it('opens /wallet/ultra on the wallet home screen while the switch is on', () => {
-      FeatureFlags.ultra = true;
-      const route = findRoute(Routes as RouteObject[], 'wallet/ultra');
+    function loadUltraRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      return loader({ request: new Request('https://app.example/wallet/ultra'), params: {} });
+    }
 
-      expect(route.loader).toBe(ultraLoader);
-      expect(ultraLoader()).toBeNull();
+    it('opens /wallet/ultra while the switch is on', () => {
+      FeatureFlags.ultra = true;
+
+      expect(loadUltraRoute()).toBeNull();
     });
 
     it('answers /wallet/ultra like an unknown path while the switch is off', () => {
       FeatureFlags.ultra = false;
       let thrown: unknown;
       try {
-        ultraLoader();
+        loadUltraRoute();
       } catch (caught) {
         thrown = caught;
       }

@@ -185,7 +185,10 @@ sets them), and point 5 as follows:
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
-- `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`ultraLoader` in `src/App.tsx`) and the
+- `debugQuery`: when it is off, `/support/debug` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`),
+  so the page sends no request to `POST /v1/support/debug`, and the sitemap has no entry for it;
+  `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both positions.
+- `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
 

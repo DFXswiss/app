@@ -145,12 +145,6 @@ const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardwar
 
 setupLanguages();
 
-// A switched-off feature has no route: its path ends on the error screen like a path nobody declared.
-export function ultraLoader(): null {
-  if (!FeatureFlags.ultra) throw new Response('Not Found', { status: 404, statusText: 'Not Found' });
-  return null;
-}
-
 export const Routes = [
   {
     path: '/',
@@ -225,7 +219,7 @@ export const Routes = [
       {
         // DFX Ultra. With the switch `ultra` off it answers like an unknown path.
         path: 'wallet/ultra',
-        loader: ultraLoader,
+        loader: () => featureRoute('ultra'),
         element: <HomeScreen />,
       },
       {
