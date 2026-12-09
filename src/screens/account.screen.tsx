@@ -325,7 +325,7 @@ export default function AccountScreen(): JSX.Element {
       : showRecommendationModal
         ? translate('screens/recommendation', 'Create Invitation')
         : isEmbedded
-          ? translate('screens/home', 'DFX services')
+          ? translate('screens/home', 'DFX')
           : translate('screens/home', 'Account');
   const hasBackButton = (canClose && !isEmbedded) || showPdfModal || showRecommendationModal || !!confirmEditStep;
   const onBack = confirmEditStep

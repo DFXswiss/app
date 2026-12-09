@@ -29,8 +29,24 @@ jest.mock('@dfx.swiss/react-components', () => ({
   IconSize: { LG: 'lg' },
   StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
   StyledButtonWidth: { FULL: 'full' },
-  StyledButton: ({ label, onClick, hidden }: { label: string; onClick: () => void; hidden?: boolean }) => (
-    <button type="button" data-testid="session-button" data-hidden={hidden ? 'true' : 'false'} onClick={onClick}>
+  StyledButton: ({
+    className,
+    label,
+    onClick,
+    hidden,
+  }: {
+    className?: string;
+    label: string;
+    onClick: () => void;
+    hidden?: boolean;
+  }) => (
+    <button
+      type="button"
+      className={className}
+      data-testid="session-button"
+      data-hidden={hidden ? 'true' : 'false'}
+      onClick={onClick}
+    >
       {label}
     </button>
   ),
@@ -347,6 +363,7 @@ describe('Navigation', () => {
       const button = screen.getByTestId('session-button');
       expect(button).toHaveTextContent('Login');
       expect(button).toHaveAttribute('data-hidden', 'false');
+      expect(button).not.toHaveClass('dfx-wallet-danger');
 
       fireEvent.click(button);
       expect(mockNavigate).toHaveBeenCalledWith('/login');
@@ -401,6 +418,7 @@ describe('Navigation', () => {
 
       const button = screen.getByTestId('session-button');
       expect(button).toHaveTextContent('Logout');
+      expect(button).toHaveClass('dfx-wallet-danger');
 
       fireEvent.click(button);
       expect(mockLogout).toHaveBeenCalledTimes(1);
