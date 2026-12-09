@@ -6,7 +6,7 @@
 import { render, screen } from '@testing-library/react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
 import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 

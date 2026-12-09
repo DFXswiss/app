@@ -3,7 +3,7 @@ import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
 import type { DataRouter as Router } from 'react-router-dom';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
-import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';

@@ -1,7 +1,7 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import type { DataRouter as Router } from 'react-router-dom';
-import { ComponentType, Suspense, lazy, useRef } from 'react';
+import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
 import { Feature, FeatureFlags } from './config/feature-flags';
@@ -778,7 +778,7 @@ interface AppProps {
 }
 
 function App({ routerFactory, params }: AppProps) {
-  const routerRef = useRef<Router>();
+  const routerRef = useRef<Router | undefined>(undefined);
   if (!routerRef.current) {
     routerRef.current = routerFactory(Routes);
   }

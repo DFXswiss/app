@@ -1,4 +1,4 @@
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const mockNavigate = jest.fn();

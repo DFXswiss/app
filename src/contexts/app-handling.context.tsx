@@ -1,14 +1,6 @@
 import { Blockchain, Buy, Sell, Swap, useSessionContext } from '@dfx.swiss/react';
 import type { DataRouter as Router } from 'react-router-dom';
-import {
-  PropsWithChildren,
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
@@ -172,11 +164,7 @@ export interface PaymentLinkServicesParams extends CloseMessageData {
 }
 
 export type CloseServicesParams =
-  | CancelServicesParams
-  | BuyServicesParams
-  | SellServicesParams
-  | SwapServicesParams
-  | PaymentLinkServicesParams;
+  CancelServicesParams | BuyServicesParams | SellServicesParams | SwapServicesParams | PaymentLinkServicesParams;
 
 // --- CONTEXT --- //
 interface AppHandlingContextInterface {

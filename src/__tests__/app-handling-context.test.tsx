@@ -22,6 +22,7 @@ jest.mock('../hooks/iframe.hook', () => ({
 
 import type { DataRouter as Router } from 'react-router-dom';
 import { act, render } from '@testing-library/react';
+import type { JSX } from 'react';
 import {
   AppHandlingContextProvider,
   AppParams,
