@@ -1,7 +1,9 @@
-import { lazy } from 'react';
+import { lazy, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
+import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
+import { isInviteDelivered } from '../../util/invite-delivery';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import './passkey-fonts.css';
@@ -26,6 +28,9 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
+  // Read here, outside the wallet folder: the passkey wallet gets whether an invitation is still due, and the invitation
+  // itself only to put it in a link to another browser.
+  const { invite } = useAppParams();
 
   switch (props.wallet) {
     case WalletType.META_MASK:
@@ -87,7 +92,14 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectAddress {...props} />;
 
     case WalletType.PASSKEY:
-      if (isEmbedded) return <PasskeyFrameNote />;
-      return <ConnectPasskey {...props} scrollRef={scrollRef} />;
+      if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
+      return (
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={Boolean(invite && !isInviteDelivered(invite))}
+          invite={invite}
+        />
+      );
   }
 }
