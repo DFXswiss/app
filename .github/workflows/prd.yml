@@ -8,13 +8,32 @@ on:
 permissions:
   contents: read
 
+# Newest push wins: a push to main cancels the run of an older push instead of queueing behind
+# it, so no run waits and an older deploy can never go live after a newer one. A Pages deployment
+# only exists once its upload completed, so a cancelled run leaves the previous deployment live
+# until the newer run deploys.
+concurrency:
+  group: deploy-prd
+  cancel-in-progress: true
+
 env:
   NODE_VERSION: '24.x'
 
+# Two stages that share 9 minutes, like dev.yml: lint and test, the app build and the widget build
+# run in parallel (limit 6 each), then the deploy job (limit 3) publishes both builds and runs the
+# smoke test (at most 75 s). The limits are guards, not targets. Measured on 4-vCPU GitHub-hosted
+# runners, whose speed varies by a factor of two: npm ci 0:35-2:05 (with the npm cache of
+# setup-node), lint 0:12-0:21, the Jest suite 0:36-1:30, the app build 1:35-2:50, the widget build
+# 1:10-2:15. That makes Lint and test 1.5 to 4.25 minutes, Build app 2.5 to 5.25 and Build widget
+# 2 to 4.75; download, wrangler and the upload take under 1 minute. The limits guarantee that the
+# jobs of a run take at most 6 + 3 = 9 minutes together. Waiting counts towards the 10 minutes a
+# run may take: the run waits for no older run (see concurrency above), and the minute the limits
+# leave is the room for its jobs to get their runners.
 jobs:
-  build:
-    name: Build and deploy to PRD
+  verify:
+    name: Lint and test
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,24 +47,112 @@ jobs:
       - name: Install packages
         run: npm ci
 
-      - name: Read version
-        id: package_version
-        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
-
       - name: Run linter
         run: npm run lint
 
       - name: Run tests
         run: npm run test
 
+  build-app:
+    name: Build app
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts: a browser build uses none of the native modules they compile, and the
+      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build
 
+      - name: Upload app build
+        uses: actions/upload-artifact@v4
+        with:
+          name: prd-app
+          path: build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  build-widget:
+    name: Build widget
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # No install scripts, as in Build app.
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Build widget
         run: |
           npm run widget
+
+      - name: Upload widget build
+        uses: actions/upload-artifact@v4
+        with:
+          name: prd-widget
+          path: widget
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to PRD
+    needs: [verify, build-app, build-widget]
+    # Deploy only main (also on workflow_dispatch); the deploy secrets live in the environment.
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    # Download, wrangler and the upload take under 1 minute (as in dev.yml); the smoke test waits
+    # at most 75 s (45 s for the deploy marker to propagate, with the last poll ending at most
+    # 10 s later, then at most 2 attempts of 10 s for the 404 check). That leaves 45 s of the limit.
+    timeout-minutes: 3
+    steps:
+      # functions/ (the Pages Functions) is deployed from the checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download app build
+        uses: actions/download-artifact@v4
+        with:
+          name: prd-app
+          path: build
+
+      - name: Download widget build
+        uses: actions/download-artifact@v4
+        with:
+          name: prd-widget
+          path: widget
+
+      - name: Read version
+        id: package_version
+        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
 
       - name: Copy widget
         run: |
@@ -106,29 +213,34 @@ jobs:
 
           expected_deploy_id='${{ github.run_id }}-${{ github.run_attempt }}'
           marker_url='https://app.dfx.swiss/deploy-id.txt'
-          max_attempts=12
+          # Budget inside the deploy job's 3 minutes: the marker may take up to 45 s to appear
+          # (propagation; the last poll ends at most 10 s later), then the 404 check gets
+          # 2 attempts (at most 20 s). Together at most 75 s.
+          marker_budget_seconds=45
+          marker_deadline=$(( $(date +%s) + marker_budget_seconds ))
+          max_attempts=2
           sleep_seconds=5
           attempt=1
           marker_body=''
           last_error=''
 
-          while [ "$attempt" -le "$max_attempts" ]; do
+          while :; do
             cb="$(date +%s)-${attempt}"
-            if marker_body=$(curl -s --max-time 10 "${marker_url}?cb=${cb}"); then
+            if marker_body=$(curl -s --max-time 5 "${marker_url}?cb=${cb}"); then
               last_error=''
               marker_body=$(printf '%s' "$marker_body" | tr -d '\r\n')
               if [ "$marker_body" = "$expected_deploy_id" ]; then
                 echo "OK: deploy marker matches $expected_deploy_id (attempt $attempt)"
                 break
               fi
-              echo "Attempt $attempt/$max_attempts: deploy-id.txt body='$marker_body' expected='$expected_deploy_id' (no matching marker observed yet, retrying)"
+              echo "Marker attempt $attempt: deploy-id.txt body='$marker_body' expected='$expected_deploy_id' (no matching marker observed yet, retrying)"
             else
               marker_body=''
               last_error='transport failure (curl could not complete the request)'
-              echo "Attempt $attempt/$max_attempts: curl failed fetching deploy-id.txt (no marker observed this attempt, retrying)"
+              echo "Marker attempt $attempt: curl failed fetching deploy-id.txt (no marker observed this attempt, retrying)"
             fi
-            if [ "$attempt" -eq "$max_attempts" ]; then
-              echo "FAIL: no marker matching this run was observed at the custom domain within $max_attempts attempts."
+            if [ "$(date +%s)" -ge "$marker_deadline" ]; then
+              echo "FAIL: no marker matching this run was observed at the custom domain within ${marker_budget_seconds} s ($attempt attempts)."
               echo "  url: ${marker_url}"
               if [ -n "$last_error" ]; then
                 echo "  last error: $last_error"
@@ -163,7 +275,7 @@ jobs:
           any_response_received=false
 
           while [ "$attempt" -le "$max_attempts" ]; do
-            if raw=$(curl -s -D - -o /dev/null --max-time 10 -w 'HTTP_STATUS:%{http_code}\n' "$url"); then
+            if raw=$(curl -s -D - -o /dev/null --max-time 5 -w 'HTTP_STATUS:%{http_code}\n' "$url"); then
               last_error=''
               any_response_received=true
               status=$(printf '%s\n' "$raw" | sed -n 's/^HTTP_STATUS://p')

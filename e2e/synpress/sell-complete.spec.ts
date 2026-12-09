@@ -433,7 +433,7 @@ async function runSellFlow(
 
   // Check if we need to login again (session might have expired)
   const pageContent = await appPage.textContent('body').catch(() => '');
-  if (pageContent?.includes('Login to DFX') || (pageContent?.includes('WALLET') && pageContent?.includes('E-MAIL'))) {
+  if (pageContent?.includes('Log in to DFX') || (pageContent?.includes('WALLET') && pageContent?.includes('E-MAIL'))) {
     console.log('   Session expired, logging in again...');
 
     // Click the canonical crypto-wallet control.

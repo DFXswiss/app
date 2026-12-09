@@ -1,4 +1,4 @@
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type JSX } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 const mockNavigate = jest.fn();
@@ -114,9 +114,15 @@ jest.mock('../hooks/sign-in-challenge.hook', () => ({
   useSignInChallenge: () => ({ getSignInfo: mockGetSignInfo, authenticate: mockAuthenticateWithChallenge }),
 }));
 
+// The link-login decision has its own tests (url-login-gate.test.tsx).
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
 import { Blockchain } from '@dfx.swiss/react';
 import type { Router } from '@remix-run/router';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
+import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 
 const router = { navigate: mockNavigate } as unknown as Router;
 const SESSION_KEY = 'dfx.authenticationToken';
@@ -146,6 +152,7 @@ function reset(): void {
   mockAppParams = {};
   mockIsWidget = false;
   sessionStorage.clear();
+  localStorage.removeItem('dfx.srv.deliveredInvite');
   mockStoredWalletGet.mockReturnValue(undefined);
   mockBrowserLang.mockReturnValue('en');
   mockAuthenticate.mockResolvedValue('session-token');
@@ -232,13 +239,14 @@ describe('WalletContextProvider initialisation', () => {
     expect(result.current.isInitialized).toBe(false);
   });
 
-  it('adds the special code once the session and the app params are initialized', async () => {
+  // SEC-082: the special code of a link waits for the customer's confirmation (special-code-confirmation.tsx)
+  it('does not add the special code of the link to a signed-in account by itself', async () => {
     mockLoggedIn = true;
-    mockAddSpecialCode.mockRejectedValue(new Error('special code failed'));
     mockAppParams = { specialCode: 'code' };
-    await ready();
+    const { result } = await ready();
 
-    await waitFor(() => expect(mockAddSpecialCode).toHaveBeenCalledWith('code'));
+    expect(result.current.isInitialized).toBe(true);
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 });
 
@@ -272,6 +280,26 @@ describe('WalletContextProvider param sessions', () => {
     expect(mockStoredWalletSet).toHaveBeenCalledWith(WalletType.LEDGER_BTC);
     expect(mockNavigate).toHaveBeenCalledWith('/next');
     expect(result.current.isInitialized).toBe(true);
+  });
+
+  it('signs a launch in with the wallet of an invitation link instead of the wallet param', async () => {
+    mockAppParams = { address: 'address', signature: 'signature', wallet: 'partner-wallet', invite: 'Partner' };
+    mockBrowserLang.mockReturnValue('de');
+    await ready();
+
+    expect(mockAuthenticate).toHaveBeenCalledWith(
+      'address',
+      'signature',
+      undefined,
+      undefined,
+      'Partner',
+      undefined,
+      undefined,
+      undefined,
+      'DE',
+    );
+    // the launch signs in another account than the passkey wallet's: that wallet still signs in for the invitation
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 
   it('skips duplicate credentials and does not navigate without a redirect', async () => {
@@ -381,6 +409,155 @@ describe('WalletContextProvider param sessions', () => {
     expect(mockLogout).not.toHaveBeenCalled();
   });
 
+  describe('a link of the account that was signed in (SEC-083)', () => {
+    // The boot step (url-login.ts) cleared the stored login of the same account and kept it in memory.
+    function launchSameAccount(search: string): void {
+      localStorage.setItem(SESSION_KEY, 'visitor-session');
+      localStorage.setItem('dfx.srv.activeWallet', 'MetaMask');
+      mockJwtDecode.mockReturnValue({ account: 7, address: 'address' });
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: { origin: 'https://app.example', pathname: '/', search, hash: '' },
+      });
+      expect(prepareUrlLogin()).toBe('login');
+    }
+
+    afterEach(() => {
+      takeReplacedSession();
+      localStorage.clear();
+    });
+
+    it('restores the session when the sign-in with address and signature fails', async () => {
+      launchSameAccount('?address=address&signature=bad-signature');
+      mockAppParams = { address: 'address', signature: 'bad-signature' };
+      mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
+      await ready();
+
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockUpdateSession).toHaveBeenCalledWith('visitor-session');
+      expect(mockStoredWalletSet).toHaveBeenCalledWith(WalletType.META_MASK);
+      expect(takeReplacedSession()).toBeUndefined();
+    });
+
+    it('restores the session without a wallet when the stored wallet is unknown', async () => {
+      launchSameAccount('?address=address&signature=bad-signature');
+      localStorage.removeItem('dfx.srv.activeWallet');
+      mockAppParams = { address: 'address', signature: 'bad-signature' };
+      mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
+      await ready();
+
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockUpdateSession).toHaveBeenCalledWith('visitor-session');
+    });
+
+    it('drops the replaced session when the sign-in with address and signature succeeds', async () => {
+      launchSameAccount('?address=address&signature=signature');
+      mockAppParams = { address: 'address', signature: 'signature' };
+      await ready();
+
+      expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+      expect(mockUpdateSession).not.toHaveBeenCalled();
+      expect(takeReplacedSession()).toBeUndefined();
+    });
+
+    it('never tries the failed address and signature again when the parameters change later', async () => {
+      launchSameAccount('?address=address&signature=bad-signature');
+      mockAppParams = { address: 'address', signature: 'bad-signature' };
+      mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
+      const { rerender } = await ready();
+      expect(mockUpdateSession).toHaveBeenCalledWith('visitor-session');
+
+      // The buy screen sets the blockchain; the parameters still carry the link's address and signature.
+      mockAppParams = { address: 'address', signature: 'bad-signature', blockchain: 'Ethereum' };
+      rerender();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+      expect(mockUpdateSession).toHaveBeenCalledTimes(1);
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('hands the replaced session to the check of the link session by the API', async () => {
+      launchSameAccount('?session=jwt.same-account');
+      mockAppParams = { session: 'jwt.same-account' };
+      await ready();
+
+      expect(mockUpdateSession).toHaveBeenCalledTimes(1);
+      expect(mockUpdateSession).toHaveBeenCalledWith('jwt.same-account');
+      expect(takeReplacedSession()).toBeUndefined();
+    });
+
+    describe('when the API answers the link session', () => {
+      const USER_URL = 'https://api.example/v2/user';
+      const originalFetch = window.fetch;
+      let mockFetch: jest.Mock;
+
+      beforeEach(() => {
+        mockFetch = jest.fn();
+        window.fetch = mockFetch;
+        // Like the SDK, a new session is stored at once and sent with every later request.
+        mockUpdateSession.mockImplementation((token: string) => localStorage.setItem(SESSION_KEY, token));
+      });
+
+      afterEach(() => {
+        cleanup();
+        window.fetch = originalFetch;
+        mockUpdateSession.mockReset();
+      });
+
+      async function sendWithLinkSession(url = USER_URL): Promise<Response | undefined> {
+        let response: Response | undefined;
+        await act(async () => {
+          response = await window.fetch(url, { headers: { Authorization: 'Bearer jwt.same-account' } });
+        });
+        return response;
+      }
+
+      it('restores the replaced session and never applies the link session again when the API rejects it', async () => {
+        launchSameAccount('?session=jwt.same-account');
+        mockAppParams = { session: 'jwt.same-account' };
+        const { rerender } = await ready();
+        expect(localStorage.getItem(SESSION_KEY)).toBe('jwt.same-account');
+        const retried = { status: 200, ok: true } as Response;
+        // A public endpoint answers 200 to the rejected session before GET user answers 401.
+        mockFetch.mockResolvedValueOnce({ status: 200, ok: true } as Response);
+        mockFetch.mockResolvedValueOnce({ status: 401, ok: false } as Response).mockResolvedValueOnce(retried);
+
+        expect((await sendWithLinkSession('https://api.example/v1/asset'))?.status).toBe(200);
+        expect(await sendWithLinkSession()).toBe(retried);
+        expect(localStorage.getItem(SESSION_KEY)).toBe('visitor-session');
+        expect(mockUpdateSession).toHaveBeenLastCalledWith('visitor-session');
+        expect(mockStoredWalletSet).toHaveBeenLastCalledWith(WalletType.META_MASK);
+        expect(mockFetch).toHaveBeenLastCalledWith(USER_URL, {
+          headers: [['Authorization', 'Bearer visitor-session']],
+        });
+
+        mockAppParams = { session: 'jwt.same-account', blockchain: 'Ethereum' };
+        rerender();
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(mockUpdateSession).toHaveBeenCalledTimes(2);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('keeps the link session when the API accepts it', async () => {
+        launchSameAccount('?session=jwt.same-account');
+        mockAppParams = { session: 'jwt.same-account' };
+        await ready();
+        mockFetch.mockResolvedValue({ status: 200, ok: true } as Response);
+
+        await sendWithLinkSession();
+
+        expect(mockUpdateSession).toHaveBeenCalledTimes(1);
+        expect(mockUpdateSession).toHaveBeenCalledWith('jwt.same-account');
+      });
+    });
+  });
+
   it('logs out for a session that is not a JWT', async () => {
     mockAppParams = { session: 'not-a-jwt' };
     await ready();
@@ -401,6 +578,42 @@ describe('WalletContextProvider param sessions', () => {
 });
 
 describe('WalletContextProvider public API', () => {
+  it("marks the invitation delivered once the passkey wallet's own sign-in carried it", async () => {
+    mockAppParams = { invite: 'Partner' };
+    const { result } = await ready();
+
+    await act(async () => {
+      await result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, jest.fn().mockResolvedValue('sig'));
+    });
+
+    expect(mockAuthenticate.mock.calls[0][4]).toBe('Partner');
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('["Partner"]');
+  });
+
+  it('marks no invitation when the passkey sign-in fails or brings none, nor for a sign-in of another wallet', async () => {
+    const onSignMessage = jest.fn().mockResolvedValue('sig');
+    mockAppParams = { invite: 'Partner' };
+    const { result } = await ready();
+    mockAuthenticate.mockRejectedValueOnce(new Error('authentication failed'));
+    await act(async () => {
+      await expect(
+        result.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, onSignMessage),
+      ).rejects.toThrow('authentication failed');
+    });
+    await act(async () => {
+      await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, onSignMessage);
+    });
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+
+    mockAppParams = {};
+    const { result: withoutInvite } = await ready();
+    await act(async () => {
+      await withoutInvite.current.login(WalletType.PASSKEY, 'address', Blockchain.BITCOIN, onSignMessage);
+    });
+    expect(mockAuthenticate).toHaveBeenCalledTimes(3);
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
+  });
+
   it('logs in, sets the wallet and blockchain and reloads the user', async () => {
     mockLoggedIn = true;
     const { result } = await ready();
@@ -428,6 +641,30 @@ describe('WalletContextProvider public API', () => {
     expect(result.current.activeWallet).toBe(WalletType.LEDGER_BTC);
     expect(result.current.blockchain).toBe(Blockchain.BITCOIN);
     expect(mockReloadUser).toHaveBeenCalled();
+  });
+
+  // SEC-082: the API adds a special code sent with the login to the account, also to an existing one
+  it('does not send the special code of the link with the login', async () => {
+    mockLoggedIn = true;
+    mockAppParams = { specialCode: 'code', wallet: 'partner-wallet' };
+    const { result } = await ready();
+
+    await act(async () => {
+      await result.current.login(WalletType.LEDGER_BTC, 'address', Blockchain.BITCOIN, async () => 'signature');
+    });
+
+    expect(mockAuthenticate).toHaveBeenCalledWith(
+      'address',
+      'signature',
+      undefined,
+      undefined,
+      'partner-wallet',
+      undefined,
+      'Ledger',
+      undefined,
+      'EN',
+    );
+    expect(mockAddSpecialCode).not.toHaveBeenCalled();
   });
 
   it('uses the detected MetaMask wallet type for a MetaMask login', async () => {
@@ -549,7 +786,8 @@ describe('WalletContextProvider public API', () => {
       'address',
       'challenge-signature',
       'key',
-      'special',
+      // the special code of a link waits for the customer's confirmation (SEC-082)
+      undefined,
       'partner-wallet',
       'ref',
       'Ledger',
@@ -679,6 +917,18 @@ describe('WalletContextProvider public API', () => {
   });
 });
 
+// A widget has no link login of its own, so it installs no link-session check on the host page's fetch.
+describe('WalletContextProvider in a widget', () => {
+  it('leaves the fetch of the host page alone', async () => {
+    const hostFetch = window.fetch;
+    mockIsWidget = true;
+
+    await ready();
+
+    expect(window.fetch).toBe(hostFetch);
+  });
+});
+
 // SEC-084: the launch signature is never sent a second time. A 401 for the session of a launch reaches the SDK
 // unchanged, which logs out as for every other rejected session.
 describe('WalletContextProvider rejected launch session', () => {
@@ -711,7 +961,7 @@ describe('WalletContextProvider rejected launch session', () => {
       response = await window.fetch(USER_URL, { headers: { Authorization: 'Bearer slave-session' } });
     });
 
-    expect(window.fetch).toBe(mockFetch);
+    // the link-session check (SEC-083) passes a 401 of a session that replaced none through unchanged
     expect(response).toBe(rejected);
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockAuthenticate).toHaveBeenCalledTimes(1);
