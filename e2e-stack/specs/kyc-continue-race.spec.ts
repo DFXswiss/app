@@ -12,6 +12,8 @@
  * aborts the initiateStep transaction.
  */
 
+import { isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import {
   cleanupCreatedData,
   createKycStep,
@@ -34,8 +36,6 @@ test.afterAll(async () => {
 });
 
 const PARALLEL_CONTINUES = 13;
-/** Trusted client IP for loc realIp middleware (`cf-connecting-ip`). */
-const TFA_IP = '203.0.113.7';
 /** Production unique index on kyc_step (userDataId, name, type, sequenceNumber). */
 const KYC_STEP_UNIQUE_INDEX = 'IDX_3a1150791476264753a67212a1';
 
@@ -148,10 +148,21 @@ async function seedIdentCompleted(tag: string): Promise<{ userDataId: number; ky
   return { userDataId: user.userDataId, kycHash: await kycHashOf(user.userDataId) };
 }
 
+/**
+ * The IPs the API sees for this container. The API trusts client IP headers only from a configured proxy hop, so a
+ * direct request is known by its socket address: the addresses of this container's network interfaces.
+ */
+function ownIps(): string[] {
+  const ips = Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .map((i) => i.address);
+  return [...new Set([...ips, ...ips.filter((ip) => isIPv4(ip)).map((ip) => `::ffff:${ip}`)])];
+}
+
 async function markStrictTfa(userDataId: number): Promise<void> {
   // continue() requires a STRICT TfaLog for the request IP once FinancialData/Ident is in progress.
   await withDb(async (client) => {
-    for (const ip of [TFA_IP, '127.0.0.1', '::1', '::ffff:127.0.0.1', 'unknown']) {
+    for (const ip of ownIps()) {
       await client.query(
         `INSERT INTO kyc_log (type, comment, "userDataId", "ipAddress", created, updated)
          VALUES ('TfaLog', 'Strict (App)', $1, $2, NOW(), NOW())`,
@@ -167,7 +178,6 @@ async function putContinue(kycHash: string): Promise<{ status: number }> {
     headers: {
       Accept: 'application/json',
       'x-kyc-code': kycHash,
-      'cf-connecting-ip': TFA_IP,
     },
   });
   return { status: res.status };
