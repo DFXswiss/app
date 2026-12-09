@@ -101,6 +101,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   CurrencyInvalid: null,
   DescriptorInvalid: null,
   DescriptorNotRegistered: null,
+  // The addresses of a request do not come from one registered descriptor of the account (422): the app has to fix
+  // the request, waiting does not help.
+  DerivationUnknown: null,
   DescriptorRegisteredElsewhere: null,
   DestinationInvalid: PASSKEY_ERROR_DESTINATION,
   DestinationIsOwnAddress: PASSKEY_ERROR_OWN_ADDRESS,
@@ -240,7 +243,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.8 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.10 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -349,8 +352,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-imported-seed': null,
   'last-credential': null,
   'webcrypto-unavailable': null,
-  // Password wallets, private-key and extended-key wallets and the wallet management of @dfx.swiss/wallet
-  // 1.0.0-beta.8: the app does not offer these yet; their own texts come with those changes.
+  // Password wallets (a wrong or too short password and the rate limit get the texts of passkeyPasswordError in
+  // passkey-password.tsx first), private-key and extended-key wallets and the wallet management of
+  // @dfx.swiss/wallet 1.0: the other codes have no text of their own yet.
   'extended-key-script-type-conflict': null,
   'extended-key-wrong-network': null,
   'extended-private-key': null,
@@ -377,6 +381,30 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'mnemonic-empty': null,
   'mnemonic-unknown-word': null,
   'mnemonic-word-count': null,
+  // Added in @dfx.swiss/wallet 1.0.0-beta.10. Hardware wallets, watch-only accounts and external signers are not
+  // offered by the passkey wallet; the options codes are mistakes of the caller.
+  'async-signer': null,
+  'hardware-account-mismatch': null,
+  'hardware-address-mismatch': null,
+  'hardware-cancelled': null,
+  'hardware-device-error': null,
+  'hardware-invalid-answer': null,
+  'hardware-not-connected': null,
+  'hardware-sdk-unavailable': null,
+  'hardware-unsupported-output': null,
+  'invalid-device-unlock-days': null,
+  'invalid-fingerprint': null,
+  'invalid-options': null,
+  'invalid-xpub': null,
+  'password-required': null,
+  'unsupported-script-type': null,
+  // The prepared transaction names an input or change output without a derivation of this account; refused before
+  // signing.
+  'missing-derivation': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  // The signature check after signing failed; thrown before anything is submitted.
+  'invalid-signature': PASSKEY_ERROR_NOT_SENT,
+  'signature-missing': PASSKEY_ERROR_NOT_SENT,
+  'signed-psbt-mismatch': PASSKEY_ERROR_NOT_SENT,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
