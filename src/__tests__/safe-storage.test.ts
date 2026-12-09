@@ -397,6 +397,13 @@ describe('safe-storage', () => {
     local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 42 }));
     clearLoginSessionStorage();
     expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+
+    // an empty invitation is no invitation
+    for (const empty of ['', '  ']) {
+      local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: empty }));
+      clearLoginSessionStorage();
+      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+    }
   });
 
   it.each([JSON.stringify({ invite: 'Partner' }), '{bad'])(

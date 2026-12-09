@@ -430,6 +430,29 @@ describe('AppHandlingContextProvider', () => {
         expect(storedQueryParams()).toMatchObject({ invite: 'New' });
       });
 
+      it.each(['', '%20'])('keeps a stored invite when a later link brings an empty invite (%p)', async (empty) => {
+        FeatureFlags.walletInvitation = true;
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        window.history.pushState({}, '', `/buy?invite=${empty}&wallet=Other`);
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBe('Partner');
+        expect(walletParam(ctx.params)).toBe('Partner');
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', wallet: 'Other' });
+      });
+
+      it('signs in with the wallet of a link whose invite is empty and nothing is stored', async () => {
+        FeatureFlags.walletInvitation = true;
+        window.history.pushState({}, '', '/buy?invite=&wallet=Link');
+
+        await renderProvider();
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(walletParam(ctx.params)).toBe('Link');
+        expect(storedQueryParams()).not.toHaveProperty('invite');
+      });
+
       it('reads no invite from the URL, the store or the widget while switched off', async () => {
         FeatureFlags.walletInvitation = false;
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');

@@ -2970,14 +2970,46 @@ describe('PasskeyDesk', () => {
       mockInvitationPending = true;
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
-      const session = open();
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+
+      // another passkey opens while the first one's sign-in is still running: its invitation waits for that run
+      let next: OpenPasskey | undefined;
+      act(() => {
+        next = open(ring(), { token: 'next-token' });
+      });
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      await act(async () => finish());
+
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
+      expect(mockConnect).toHaveBeenLastCalledWith(next?.keys);
+    });
+
+    it('counts the sign-in of an old bank address as the invitation sign-in', async () => {
+      mockInvitationPending = true;
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+      open();
       await renderDesk({}, '/wallet/buy');
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
       await act(async () => finish());
 
-      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
-      expect(mockConnect).toHaveBeenLastCalledWith(session.keys);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('signs in only once and keeps the error note when the sign-in of an old bank address fails', async () => {
+      mockInvitationPending = true;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({}, '/wallet/buy');
+
+      await waitFor(() =>
+        expect(within(page('Receive')).getByRole('alert')).toHaveTextContent('DFX could not be reached'),
+      );
+      expect(mockConnect).toHaveBeenCalledTimes(1);
     });
 
     it('does not report a failed invitation sign-in of a passkey that was closed meanwhile', async () => {

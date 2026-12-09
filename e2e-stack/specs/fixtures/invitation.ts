@@ -2,11 +2,13 @@
 // of a referrer, the invitation the app keeps in its stored parameters, and the wallet invitation the API records for
 // an account.
 import { expect, type Page } from '@playwright/test';
-import { queryOne, waitForRow, withDb } from './db';
+import { queryOne, queryRows, waitForRow, withDb } from './db';
 import { createUser, trackRow } from './factories';
 import { required } from './index';
 
 // A referrer that may recommend (KYC 50, trading approved) and an invitation wallet that names the referrer's ref code.
+// The wallet approves no trading by itself (autoTradeApproval false): an account's trade approval can only come from
+// the invitation the API confirms.
 export async function createInvitationWallet(
   tag: string,
 ): Promise<{ referrer: { userDataId: number }; walletName: string }> {
@@ -23,7 +25,7 @@ export async function createInvitationWallet(
   const walletName = `E2E-Invite-${referrer.userDataId}`;
   const wallet = required(
     await queryOne<{ id: number }>(
-      `INSERT INTO wallet (name, "usedRef", "autoTradeApproval") VALUES ($1, $2, true) RETURNING id`,
+      `INSERT INTO wallet (name, "usedRef", "autoTradeApproval") VALUES ($1, $2, false) RETURNING id`,
       [walletName, ref],
     ),
     'invitation wallet',
@@ -37,7 +39,8 @@ export async function storedInvite(page: Page): Promise<unknown> {
   return stored ? (JSON.parse(stored) as { invite?: unknown }).invite : undefined;
 }
 
-// The account is the referrer's confirmed wallet invitation, which approved its trading.
+// The account is the referrer's confirmed wallet invitation, which approved its trading and gave every user of the
+// account the referrer's ref code.
 export async function expectWalletInvitation(accountId: number, referrerId: number): Promise<void> {
   const invitation = await waitForRow<{ recommenderId: number; isConfirmed: boolean; type: string; method: string }>(
     `SELECT "recommenderId" AS "recommenderId", "isConfirmed" AS "isConfirmed", type, method
@@ -51,4 +54,16 @@ export async function expectWalletInvitation(accountId: number, referrerId: numb
     [accountId],
   );
   expect(approval?.tradeApprovalDate).not.toBeNull();
+  const referrerRef = required(
+    await queryOne<{ ref: string }>(`SELECT ref FROM "user" WHERE "userDataId" = $1 AND ref IS NOT NULL LIMIT 1`, [
+      referrerId,
+    ]),
+    'referrer ref',
+  ).ref;
+  const usedRefs = await queryRows<{ usedRef: string }>(
+    `SELECT "usedRef" AS "usedRef" FROM "user" WHERE "userDataId" = $1`,
+    [accountId],
+  );
+  expect(usedRefs.length).toBeGreaterThan(0);
+  expect(usedRefs.map((row) => row.usedRef)).toEqual(usedRefs.map(() => referrerRef));
 }

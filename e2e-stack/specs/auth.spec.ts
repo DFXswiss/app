@@ -37,6 +37,7 @@ import {
   testWallet,
   trackRow,
   waitForRow,
+  withDb,
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
@@ -256,6 +257,35 @@ async function withOwnChromium(run: (page: Page, browser: Browser) => Promise<vo
 }
 
 test.describe.configure({ mode: 'serial' });
+
+// Launches the app with a new random address and signature, as a partner wallet does, and returns the wallet the
+// sign-up sent and the account it created.
+async function launchVisitor(page: Page): Promise<{ wallet: unknown; userDataId: number }> {
+  const visitor = ethers.Wallet.createRandom();
+  const signature = await loginSignature({
+    address: visitor.address,
+    privateKey: visitor.privateKey,
+    mnemonic: visitor.mnemonic.phrase,
+  });
+  const signUp = page.waitForResponse((response) => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
+  });
+  await page.goto(`/?address=${encodeURIComponent(visitor.address)}&signature=${encodeURIComponent(signature)}`);
+  const response = await signUp;
+  expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
+  await expect
+    .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+      timeout: 30000,
+    })
+    .toBeTruthy();
+  const user = await waitForRow<{ userDataId: number }>(
+    `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    [visitor.address],
+    20000,
+  );
+  return { wallet: (response.request().postDataJSON() as { wallet?: unknown }).wallet, userDataId: user.userDataId };
+}
 
 test.describe('Auth area e2e', () => {
   test.afterAll(async () => {
@@ -1381,6 +1411,122 @@ test.describe('Auth area e2e', () => {
     );
     trackRow('user_data', user.userDataId);
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
+  });
+
+  // A logout ends the session, not the invitation: the next sign-up on the same device still comes from the link.
+  test('an invitation link outlives a logout and makes the next sign-up an invitation of the referrer', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { referrer, walletName } = await createInvitationWallet('invite-logout-referrer');
+    await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+
+    const first = await launchVisitor(page);
+    expect(first.wallet).toBe(walletName);
+    trackRow('user_data', first.userDataId);
+
+    await page.locator('div.absolute.right-4').click();
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 15000 })
+      .toBeFalsy();
+    expect(await storedInvite(page)).toBe(walletName);
+
+    const second = await launchVisitor(page);
+    expect(second.wallet).toBe(walletName);
+    trackRow('user_data', second.userDataId);
+    await expectWalletInvitation(second.userDataId, referrer.userDataId);
+  });
+
+  // A later link that names another wallet does not take the place of the invitation: the mail login still sends
+  // the invitation wallet.
+  test('a later link with another wallet keeps the invitation wallet at the mail login', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('invite-later-link-referrer');
+    await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+
+    const email = testEmail('auth-invite-later-link');
+    await page.goto('/login/mail?wallet=E2E-Other-Wallet');
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await page.getByPlaceholder('example@mail.com').fill(email);
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+    const account = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', account.id);
+  });
+
+  // An existing customer that already has another referrer keeps it: the invitation link sends the invitation wallet,
+  // and the API gives the account neither the invitation nor the wallet's ref code. The other referrer's code on the
+  // customer's user is starting state written by SQL.
+  test('an existing customer with another referrer keeps it when signing in through an invitation link', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const { walletName } = await createInvitationWallet('invite-existing-referrer');
+    const otherReferrer = await createUser({ tag: 'invite-other-referrer', language: 'EN' });
+    const otherRef = required(
+      await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [otherReferrer.userId]),
+      'other referrer user',
+    ).ref;
+    const customer = await createUser({ tag: 'invite-existing-customer', language: 'EN' });
+    const email = required(customer.mail, 'existing customer mail');
+    const customerRef = otherRef ?? `e2e-${otherReferrer.userId}`;
+    await withDb(async (client) => {
+      await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [customerRef, otherReferrer.userId]);
+      await client.query(`UPDATE "user" SET "usedRef" = $1 WHERE id = $2`, [customerRef, customer.userId]);
+    });
+
+    await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await page.getByPlaceholder('example@mail.com').fill(email);
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+    expect((response.request().postDataJSON() as { wallet?: unknown }).wallet).toBe(walletName);
+
+    const row = await waitForRow<{ data: string }>(
+      `SELECT n.data
+       FROM notification n
+       JOIN user_data ud ON ud.id = n."userDataId"
+       WHERE ud.mail = $1 AND n.context = 'Login'
+       ORDER BY n.id DESC LIMIT 1`,
+      [email],
+      20000,
+    );
+    await page.goto(loginUrlFromNotification(decryptPii(row.data)));
+    await expect
+      .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')).catch(() => null), {
+        timeout: 30000,
+      })
+      .toBeTruthy();
+
+    const recommendations = await queryRows<{ id: number }>(
+      `SELECT id FROM recommendation WHERE "recommendedId" = $1`,
+      [customer.userDataId],
+    );
+    expect(recommendations).toEqual([]);
+    const user = await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [
+      customer.userId,
+    ]);
+    expect(user?.usedRef).toBe(customerRef);
   });
 
   // A mail login leaves the page and returns as a new launch with a session. The partner redirect-uri

@@ -416,9 +416,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   // While the invitation link is switched off, the app reads no `invite`: not from the URL, the widget or the
-  // params an earlier visit stored.
+  // params an earlier visit stored. An empty `invite` is no invitation: it neither replaces a stored one nor hides
+  // `wallet`.
   function withoutSwitchedOffParams(params: AppParams): AppParams {
-    if (FeatureFlags.walletInvitation) return params;
+    if (FeatureFlags.walletInvitation && (params.invite === undefined || params.invite.trim())) return params;
     const copy = { ...params };
     delete copy.invite;
     return copy;

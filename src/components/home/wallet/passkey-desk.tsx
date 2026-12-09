@@ -256,6 +256,8 @@ export default function PasskeyDesk({
   const currentPage = useRef(page);
   // Alias sign-in already started for this old bank URL and passkey. A choice click is not recorded.
   const aliasAttempt = useRef<string | undefined>(undefined);
+  // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
+  const invitationAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;
@@ -435,6 +437,8 @@ export default function PasskeyDesk({
     try {
       await run(async (_client, session, isCurrent) => {
         if (!canUseKeys(session)) return;
+        // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
+        invitationAttempt.current = session.token;
         await dfxAccount.connect(session.keys);
         if (!isCurrent()) return;
         if (getDeskSend()?.operation) {
@@ -498,8 +502,8 @@ export default function PasskeyDesk({
   // An invitation link signs in to DFX as soon as the passkey is open, once per open passkey: the invitation then
   // belongs to the DFX account on the server, also when the customer buys only days later. A failure shows as
   // a toast, since the wallet home has no note; the next buy or sell signs in again with the same invitation.
-  // The attempt counts only once its run has started: while another run is busy, the effect tries again after it.
-  const invitationAttempt = useRef<string>();
+  // The attempt counts only once its run has started: while another run is busy, the effect tries again after it,
+  // unless that run was a DFX sign-in of the same passkey.
   useEffect(() => {
     if (!dfxAccount.invitationPending || !token || !keys || busy || invitationAttempt.current === token) return;
     void run(async (_client, session) => {

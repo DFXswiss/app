@@ -142,6 +142,7 @@ function reset(): void {
   mockAppParams = {};
   mockIsWidget = false;
   sessionStorage.clear();
+  localStorage.removeItem('dfx.srv.deliveredInvite');
   mockStoredWalletGet.mockReturnValue(undefined);
   mockBrowserLang.mockReturnValue('en');
   mockAuthenticate.mockResolvedValue('session-token');
@@ -285,6 +286,16 @@ describe('WalletContextProvider param sessions', () => {
       undefined,
       'DE',
     );
+    // the invitation reached the server: the passkey wallet does not sign in for it on its own again
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBe('Partner');
+  });
+
+  it('marks no invitation as delivered when the sign-in fails or brings none', async () => {
+    localStorage.removeItem('dfx.srv.deliveredInvite');
+    mockAppParams = { address: 'address', signature: 'signature', invite: 'Partner' };
+    mockAuthenticate.mockRejectedValue(new Error('authentication failed'));
+    await ready();
+    expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 
   it('skips duplicate credentials and does not navigate without a redirect', async () => {

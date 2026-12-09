@@ -3,6 +3,7 @@ import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
+import { isInviteDelivered } from '../../util/invite-delivery';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import './passkey-fonts.css';
@@ -91,6 +92,8 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
 
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote />;
-      return <ConnectPasskey {...props} scrollRef={scrollRef} invitation={Boolean(invite)} />;
+      return (
+        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={Boolean(invite && !isInviteDelivered(invite))} />
+      );
   }
 }

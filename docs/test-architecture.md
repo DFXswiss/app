@@ -1854,10 +1854,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   key, so the gate lets them through without asking the API. A green run of them does not prove anything about the
   gate.
 
+- **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
+  `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts` and
+  `passkey-wallet.spec.ts`) sets the referrer's `user.ref`, sets the referrer's `user_data.tradeApprovalDate` and
+  inserts a `wallet` row with `usedRef` set to that ref and `autoTradeApproval` false. The case of an existing
+  customer with another referrer in `auth.spec.ts` also sets that other referrer's `user.ref` and the customer's
+  `user.usedRef`. A green run proves what the API does for an account signing in through such a wallet, not that a
+  real referrer gets trade approval or that staff create an invitation wallet through the product.
+
 ## Known gaps
 
-All five points below concern the full-stack harness.
+All six points below concern the full-stack harness.
 
+- **The invitation link's phone-call exemption and account merge are not driven here.** No case runs the AML check
+  that drops the compliance call for a referrer's customers (the processing chain is off, see the next point), and
+  no case merges an invited account, since the harness has no merge started by a customer that would carry an
+  invitation. Both are proven by the flow specs of the paired backend pull request, against a real database; a green
+  run here proves neither.
 - **No layer here verifies a payment end to end.** The harness sets
   `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that

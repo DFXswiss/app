@@ -8,6 +8,7 @@ import { lockOpenPasskey } from '../components/home/wallet/passkey-lock';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { walletParam } from '../util/app-param-names';
+import { markInviteDelivered } from '../util/invite-delivery';
 import { storageGet } from '../util/safe-storage';
 import { installSessionRenewal, launchCredentials } from '../util/session-renewal';
 import { useAppHandlingContext } from './app-handling.context';
@@ -372,7 +373,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
-    return api.authenticate(
+    const session = await api.authenticate(
       address,
       signature,
       key,
@@ -383,6 +384,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       appParams.recommendationCode,
       browserLanguage,
     );
+    // the invitation now belongs to the account on the server: the passkey wallet no longer signs in for it alone
+    if (appParams.invite) markInviteDelivered(appParams.invite);
+    return session;
   }
 
   const context: WalletInterface = useMemo(

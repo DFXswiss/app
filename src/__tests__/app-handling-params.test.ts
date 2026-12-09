@@ -41,5 +41,7 @@ describe('invitation link', () => {
     expect(walletParam({ invite: 'Partner', wallet: 'DFX' })).toBe('Partner');
     expect(walletParam({ wallet: 'DFX' })).toBe('DFX');
     expect(walletParam({})).toBeUndefined();
+    // an empty invite is no invitation: the wallet stays
+    expect(walletParam({ invite: '', wallet: 'DFX' })).toBe('DFX');
   });
 });

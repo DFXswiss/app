@@ -178,7 +178,7 @@ export function clearLoginSessionStorage(): void {
   storageRemove('localStorage', 'dfx.authenticationToken');
   storageRemove('localStorage', 'dfx.srv.activeWallet');
   storageRemove('localStorage', 'dfx.srv.queryParams');
-  if (typeof invite === 'string') storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
+  if (typeof invite === 'string' && invite.trim()) storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
   // A redirect target stored by an earlier visit must not be inherited by a new session launch.
   storageRemove('localStorage', 'dfx.srv.redirectUri');
   storageClear('sessionStorage');
