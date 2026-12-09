@@ -21,6 +21,7 @@ export const ROLE_WALLET_INDEX = {
   Marketing: 5,
   RealUnit: 6,
   Partner: 7,
+  Debug: 8,
 } as const;
 
 /**
@@ -95,18 +96,6 @@ export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IB
 
 if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
   throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
-}
-
-/**
- * A fresh synthetic Swiss IBAN (clearing number 00000, random account number, valid check digits) for a case that
- * must own its IBAN alone, for example one that approves its bank data: an IBAN can be approved for one account only,
- * and an approved TEST_IBAN would make that account the owner of every other spec's credit from it.
- */
-export function uniqueTestIban(): string {
-  const account = (BigInt(`0x${randomBytes(6).toString('hex')}`) % 10n ** 12n).toString().padStart(12, '0');
-  const bban = `00000${account}`;
-  const check = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
-  return `CH${check}${bban}`;
 }
 
 /**
