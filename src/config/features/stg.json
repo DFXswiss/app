@@ -3,5 +3,6 @@
   "passwordWallet": false,
   "walletBusinessHistory": false,
   "debugQuery": false,
-  "walletInvitation": false
+  "walletInvitation": false,
+  "pwaAppShell": false
 }

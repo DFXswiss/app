@@ -3,5 +3,6 @@
   "passwordWallet": true,
   "walletBusinessHistory": true,
   "debugQuery": true,
-  "walletInvitation": true
+  "walletInvitation": true,
+  "pwaAppShell": true
 }
