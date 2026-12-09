@@ -499,7 +499,7 @@ export default function PasskeyDesk({
     startDfx(alias, 'replace');
   }, [page, token, busy]);
 
-  // An invitation link signs in to DFX as soon as the passkey is open, once per open passkey: the invitation then
+  // An invitation link signs in to DFX as soon as the passkey is open, once per invitation and open passkey: it then
   // belongs to the DFX account on the server, also when the customer buys only days later. A failure shows as
   // a toast, since the wallet home has no note; the next buy or sell signs in again with the same invitation.
   // The attempt counts only once its run has started: while another run is busy, the effect tries again after it,

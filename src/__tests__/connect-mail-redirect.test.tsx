@@ -351,6 +351,12 @@ describe('ConnectMail login redirect', () => {
     renderConnectMail();
     await submitNext(mockRequestMailLoginCode);
 
+    // the code screen replaces the form once the request has answered
+    await waitFor(() =>
+      expect(
+        screen.getByText('We have sent you an email with a 6-digit code. Please enter it here to log in.'),
+      ).toBeInTheDocument(),
+    );
     expect(mockRequestMailLoginCode.mock.calls[0][3]).toBe('Partner');
     expect(isInviteDelivered('Partner')).toBe(false);
   });

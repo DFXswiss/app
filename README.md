@@ -187,7 +187,9 @@ DFX services supports the following parameters. Note that for the React componen
   - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
     of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
     replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
-    until a DFX sign-in has carried that invitation to the server (feature `walletInvitation`)
+    also over an open DFX session of another account, until the passkey wallet's own DFX sign-in has carried that
+    invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
+    `walletInvitation`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code
 

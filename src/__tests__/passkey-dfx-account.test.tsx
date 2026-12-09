@@ -180,7 +180,7 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockLogout).toHaveBeenCalledTimes(1);
   });
 
-  it('has an invitation pending only for an invitation link without an open DFX session', () => {
+  it('has an invitation pending for an invitation link, also over an open DFX session of another account', () => {
     let invitation = false;
     const { result, rerender } = renderHook(() => usePasskeyDfxAccount(invitation));
     expect(result.current.invitationPending).toBe(false);
@@ -189,8 +189,37 @@ describe('usePasskeyDfxAccount', () => {
     rerender();
     expect(result.current.invitationPending).toBe(true);
 
+    // a mail sign-in or a launch opened a session of another account: the passkey wallet's account still lacks it
     mockLoggedIn = true;
+    mockActiveWallet = 'Mail';
+    rerender();
+    expect(result.current.invitationPending).toBe(true);
+  });
+
+  it("signs in once for a due invitation also over the passkey wallet's own open session, then keeps it", async () => {
+    mockLoggedIn = true;
+    mockActiveWallet = 'Passkey';
+    mockSessionAddress = LOGIN_ADDRESS;
+    mockLogin.mockResolvedValue(undefined);
+    const { result, rerender } = renderHook(() => usePasskeyDfxAccount(true));
+
+    // the session was opened before the link: it did not carry the invitation
+    await result.current.connect(keys);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
     rerender();
     expect(result.current.invitationPending).toBe(false);
+    await result.current.connect(keys);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the invitation due when its sign-in fails', async () => {
+    mockLogin.mockRejectedValue(new Error('down'));
+    const { result, rerender } = renderHook(() => usePasskeyDfxAccount(true));
+
+    await expect(result.current.connect(keys)).rejects.toThrow('down');
+
+    rerender();
+    expect(result.current.invitationPending).toBe(true);
   });
 });
