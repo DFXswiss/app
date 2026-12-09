@@ -182,7 +182,7 @@ compose up -d bitcoind
 # bitcoind healthcheck budget (compose.yml): start_period 5s + retries 40 * (interval 3s + timeout 5s) = 325s.
 if ! wait_for_healthy bitcoind 340; then
   log_error "bitcoind failed to become healthy. Recent logs:"
-  compose logs --tail=100 bitcoind || true
+  service_logs --tail=100 bitcoind || true
   exit 1
 fi
 bitcoin_cli() {
@@ -205,7 +205,7 @@ compose up -d --no-deps wallet-db
 # wallet-db healthcheck budget (compose.yml): start_period 10s + retries 20 * (interval 5s + timeout 5s) = 210s.
 if ! wait_for_healthy wallet-db 240; then
   log_error "wallet-api's database failed to become healthy. Recent logs:"
-  compose logs --tail=200 wallet-db || true
+  service_logs --tail=200 wallet-db || true
   exit 1
 fi
 compose up -d --no-deps wallet-api price-mock electrs
@@ -213,7 +213,7 @@ compose up -d --no-deps wallet-api price-mock electrs
 # 320s; it runs its migrations first.
 if ! wait_for_healthy wallet-api 340; then
   log_error "wallet-api failed to become healthy. Recent logs:"
-  compose logs --tail=200 wallet-db wallet-api || true
+  service_logs --tail=200 wallet-db wallet-api || true
   exit 1
 fi
 
@@ -223,7 +223,7 @@ compose up -d --no-deps wallet-db-stg wallet-db-dev
 for service in wallet-db-stg wallet-db-dev; do
   if ! wait_for_healthy "$service" 240; then
     log_error "${service} failed to become healthy. Recent logs:"
-    compose logs --tail=200 "$service" || true
+    service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
@@ -231,7 +231,7 @@ compose up -d --no-deps wallet-api-stg wallet-api-dev
 for service in wallet-api-stg wallet-api-dev; do
   if ! wait_for_healthy "$service" 340; then
     log_error "${service} failed to become healthy. Recent logs:"
-    compose logs --tail=200 "${service/wallet-api/wallet-db}" "$service" || true
+    service_logs --tail=200 "${service/wallet-api/wallet-db}" "$service" || true
     exit 1
   fi
 done
@@ -239,7 +239,7 @@ done
 log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link; then
   log_error "The stack did not start. Recent logs:"
-  compose logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link || true
+  service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link || true
   exit 1
 fi
 
@@ -247,7 +247,7 @@ fi
 # failure, so the budget is start_period 10s + retries 20 * (interval 5s + timeout 5s) = 210s.
 if ! wait_for_healthy db 240; then
   log_error "Database failed to become healthy. Recent API logs:"
-  compose logs --tail=200 api || true
+  service_logs --tail=200 api || true
   exit 1
 fi
 
@@ -256,7 +256,7 @@ fi
 # budget, or up.sh reports a false failure while the container is still inside its allowed window.
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy. Recent API logs:"
-  compose logs --tail=200 api || true
+  service_logs --tail=200 api || true
   exit 1
 fi
 
@@ -282,7 +282,7 @@ SQL
 compose restart api
 if ! wait_for_healthy api 540; then
   log_error "API failed to become healthy after the seed restart. Recent API logs:"
-  compose logs --tail=200 api || true
+  service_logs --tail=200 api || true
   exit 1
 fi
 
@@ -290,13 +290,13 @@ fi
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
 if ! wait_for_healthy wallet-sync 640; then
   log_error "The wallet-api sync service failed to become healthy. Recent logs:"
-  compose logs --tail=200 wallet-sync electrs || true
+  service_logs --tail=200 wallet-sync electrs || true
   exit 1
 fi
 
 if ! wait_for_healthy wallet-link 120; then
   log_error "wallet-link failed to become healthy. Recent logs:"
-  compose logs --tail=200 wallet-link || true
+  service_logs --tail=200 wallet-link || true
   exit 1
 fi
 
@@ -305,14 +305,14 @@ fi
 log_info "Starting front-api and the debug proxy..."
 if ! compose up -d --no-recreate front-api proxy; then
   log_error "front-api did not start. Recent logs:"
-  compose logs --tail=200 front-api || true
+  service_logs --tail=200 front-api || true
   exit 1
 fi
 # front-api healthcheck budget (compose.yml): start_period 5s + retries 40 * (interval 3s + timeout 3s) = 245s.
 # Healthy means its public cache is filled from the API.
 if ! wait_for_healthy front-api 260; then
   log_error "front-api failed to become healthy. Recent logs:"
-  compose logs --tail=200 front-api api || true
+  service_logs --tail=200 front-api api || true
   exit 1
 fi
 
@@ -320,7 +320,7 @@ fi
 for service in wallet-sync-stg wallet-sync-dev; do
   if ! wait_for_healthy "$service" 640; then
     log_error "${service} failed to become healthy. Recent logs:"
-    compose logs --tail=200 "$service" electrs || true
+    service_logs --tail=200 "$service" electrs || true
     exit 1
   fi
 done
@@ -331,20 +331,20 @@ done
 log_info "Starting the hosted names (frontend-stg, frontend-dev, front-api-stg, front-api-dev, tls-edge)..."
 if ! compose up -d --no-deps frontend-stg frontend-dev front-api-stg front-api-dev tls-edge; then
   log_error "The hosted names did not start. Recent logs:"
-  compose logs --tail=200 frontend-stg frontend-dev front-api-stg front-api-dev tls-edge || true
+  service_logs --tail=200 frontend-stg frontend-dev front-api-stg front-api-dev tls-edge || true
   exit 1
 fi
 for service in front-api-stg front-api-dev; do
   if ! wait_for_healthy "$service" 260; then
     log_error "${service} failed to become healthy. Recent logs:"
-    compose logs --tail=200 "$service" || true
+    service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
 for service in frontend-stg frontend-dev tls-edge; do
   if ! wait_for_healthy "$service" 120; then
     log_error "${service} failed to become healthy. Recent logs:"
-    compose logs --tail=200 "$service" || true
+    service_logs --tail=200 "$service" || true
     exit 1
   fi
 done
@@ -353,7 +353,7 @@ done
 # timeout 3s) = 85s, rounded up.
 if ! wait_for_healthy frontend 120; then
   log_error "Frontend failed to become healthy. Recent frontend logs:"
-  compose logs --tail=200 frontend || true
+  service_logs --tail=200 frontend || true
   exit 1
 fi
 
@@ -361,7 +361,7 @@ fi
 # 3s) = 85s, rounded up; it also has to wait on the frontend it proxies to.
 if ! wait_for_healthy proxy 120; then
   log_error "Proxy failed to become healthy. Recent proxy logs:"
-  compose logs --tail=200 proxy || true
+  service_logs --tail=200 proxy || true
   exit 1
 fi
 

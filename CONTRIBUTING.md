@@ -1230,10 +1230,6 @@ in the pull request.
 | Visual regression | [`.github/workflows/visual.yml`](.github/workflows/visual.yml)                 | `gh workflow run visual.yml --repo DFXswiss/app --ref <your branch>`       |
 | CodeQL            | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)                 | `gh workflow run codeql.yml --repo DFXswiss/app --ref <your branch>`       |
 
-In the web: **Actions** → the workflow (**Full-stack E2E**, **Visual
-regression** or **CodeQL Advanced**) → **Run workflow**, choose the inputs,
-**Run workflow**.
-
 **Full-stack E2E** runs the four services of the product at their current
 heads. All four repositories have the branches `develop`, `staging` and `main`.
 The input `branch` (default `develop`) selects the branch whose heads run; the
@@ -1242,7 +1238,9 @@ repository at a pull request (its number), a branch, a tag or a commit SHA
 instead. The run holds the deploy key of the API repository and its image, so
 code from a fork never runs: a pull request of a public repository must come
 from that repository, and a commit SHA must be the tip of one of its branches,
-tags or such pull requests. Only a run without an override for a repository
+tags or such pull requests. For a pull request from a fork, a maintainer pushes
+its reviewed head to a branch of the repository and names that branch as the
+override. Only a run without an override for a repository
 writes the image cache of that repository. For example, a pull request together
 with the heads of `develop`:
 
@@ -1267,7 +1265,9 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   branch at the end of the run. The merged Playwright HTML report, with
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
-  results and the logs of all services.
+  results and the logs of all services except the private API and its
+  database (`api`, `db`). Those two logs and the build output of the API
+  image are never published, neither in an artifact nor in a job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
