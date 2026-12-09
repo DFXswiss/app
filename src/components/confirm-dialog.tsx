@@ -47,6 +47,7 @@ export function ConfirmDialog({
             disabled={isLoading}
           />
           <StyledButton
+            className={destructive ? 'dfx-wallet-danger' : undefined}
             label={confirmLabel ?? translate('general/actions', 'Confirm')}
             onClick={onConfirm}
             width={StyledButtonWidth.FULL}

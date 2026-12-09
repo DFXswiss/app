@@ -1,11 +1,11 @@
 {
   "standalone-trade-design": {
     "title": "Eigenständiges Handelsdesign",
-    "description": "Kaufen, Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt."
+    "description": "Kaufen, Verkaufen und Swap auf 360 px, 390 px (Mobil) und 1366 px (Desktop). Eingeklappt zeigen die Angebotsdetails nur den Wechselkurs; ausgeklappt zeigen sie die Gebührenaufschlüsselung mit der Gesamtgebühr genau einmal als letzte Zeile. Die Angebotsdetails fassen Bank- und Netzwerkgebühren in je einer Zeile zusammen. Währungsauswahl und Bestandskundenhinweis werden auf Mobil und Desktop gezeigt."
   },
   "buy-process": {
     "title": "Kaufprozess",
-    "description": "Buy-Flow: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsdetails sowie der E-Mail-Hinweis beim zweiten Wallet. Dazu Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot die Gesamtgebühr. «Details» öffnet die Aufschlüsselung."
+    "description": "Buy-Flow: CHF-Betrag, ETH-Schätzung, Wechselkurs und Zahlungsdetails sowie der E-Mail-Hinweis beim zweiten Wallet. Dazu Collection-/Personal-IBAN-Umschaltung und Bank-Frick-/Yapeal-Provider-Umschaltung für Bestandskunden. Der Mismatch-Hinweis und der Währungsfehler nennen bei angezeigtem USD die Währungen EUR, CHF und USD, sonst nur EUR und CHF. Zusätzlich werden der KYC-Fallback auf die bestehende Yapeal-IBAN und der Fehlerfall eines nicht verfügbaren Personal-IBAN-Providers gezeigt. Die provisorische Freigabe zeigt die Einzahlungsdetails mit einem Hinweis und ohne Bestätigungsbutton. Im eigenständigen Kauf zeigt ein Angebot den Wechselkurs. «Details» öffnet die Aufschlüsselung mit der Gesamtgebühr."
   },
   "buy-info": {
     "title": "Kauf-Infoseite",
@@ -201,7 +201,7 @@
   },
   "swap-process": {
     "title": "Swap-Prozess",
-    "description": "ETH-zu-USDT-Swap mit Schätzung, Wechselkurs und Einzahlungsadresse. Beim eigenständigen Swap stehen Gesamtgebühr und Wechselkurs unter den Beträgen. «Details» zeigt die vom Angebot gelieferten Gebührenpositionen."
+    "description": "ETH-zu-USDT-Swap mit Schätzung, Wechselkurs und Einzahlungsadresse. Beim eigenständigen Swap steht nur der Wechselkurs unter den Beträgen; die Gesamtgebühr steht in «Details». «Details» zeigt die vom Angebot gelieferten Gebührenpositionen."
   },
   "swap-btc-to-ln": {
     "title": "Swap Bitcoin → Lightning",
@@ -216,8 +216,8 @@
     "description": "Swap-Flow mit Lightning-URL-Parameter."
   },
   "login-process": {
-    "title": "Startseite: DFX Services",
-    "description": "Die Startseite zeigt unter «Access all DFX SERVICES with this easy TOOLBOX» die Kacheln Buy, Sell und Swap."
+    "title": "Startseite",
+    "description": "Die Startseite zeigt unter «Access DFX with this easy toolbox» die Kacheln Buy, Sell und Swap."
   },
   "passkey-login": {
     "title": "Passkey-Login",
@@ -241,11 +241,23 @@
   },
   "login-wallets": {
     "title": "Login: Wallet-Auswahl",
-    "description": "Über «Krypto-Wallet» öffnet sich die eigenständige Wallet-Auswahl (/login/wallet) mit DFX Bitcoin Wallet, MetaMask oder Rabby und Hardware-Wallet in dieser Reihenfolge. DFX Bitcoin Wallet öffnet /wallet mit der Passkey-Anmeldung und übernimmt die Query. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey; ohne Query öffnet sie /wallet ohne Query. In einem Iframe einer anderen Website erscheint sie nie, ebenso wenig die Passkey-Kachel auf /login. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar. Alby wird nicht mehr angeboten."
+    "description": "Über «Krypto-Wallet» öffnet sich die eigenständige Wallet-Auswahl (/login/wallet) mit DFX Bitcoin Wallet, MetaMask oder Rabby und Hardware-Wallet in dieser Reihenfolge. DFX Bitcoin Wallet zeigt das blaue Wallet-Symbol; die anderen Wallets zeigen ihr eigenes Logo, und «MetaMask oder Rabby» zeigt beide Logos gleich gross und diagonal versetzt. Die Auswahl wird auch bei 390 px Telefonbreite fotografiert; dort ist das kombinierte MetaMask-/Rabby-Logo 32 px gross. Hardware-Wallet führt zur Auswahl von BitBox, Ledger und Trezor. Die Tests erreichen die weiteren Wallet-Listen von der Startseite über Kaufen → Monero beziehungsweise Kaufen → TRON → TRX: Monero zeigt Cake Wallet, Monero Wallet und Command line wallet; TRON zeigt Trust Wallet, TronLink und Command line wallet. Ohne eigenes Logo zeigt Hardware-Wallet ebenfalls das blaue Wallet-Symbol und Command line wallet «>_». DFX Bitcoin Wallet öffnet /wallet mit der Passkey-Anmeldung und übernimmt die Query. Auf DEV, STG und localhost ist sie immer sichtbar, auf PRD nur mit ?feature=Passkey; ohne Query öffnet sie /wallet ohne Query. In einem Iframe einer anderen Website erscheint sie nie, ebenso wenig die Passkey-Kachel auf /login. Nur die Kachel hängt am Parameter: /wallet selbst ist auch ohne ihn direkt erreichbar. Alby wird nicht mehr angeboten."
+  },
+  "embedded-title": {
+    "title": "Eingebettete Ansicht",
+    "description": "Im Same-Origin-Iframe zeigt die Kopfzeile den Titel «DFX» statt «DFX services»: einmal auf der Startseite mit den Kacheln der Toolbox und einmal auf der angemeldeten Kontoseite mit dem Abschnitt «Activity». Vor dem Einbetten öffnet der Test die App im Hauptdokument auf demselben Origin; für die Kontoseite legt er den synthetischen Token vor der Navigation unter dfx.authenticationToken ab, statt eine session-Query zu verwenden. Der Test prüft zusätzlich, dass das Fehler-Overlay des Entwicklungsservers im Iframe nicht geöffnet ist."
+  },
+  "navigation-menu": {
+    "title": "Navigationsmenü",
+    "description": "Das geöffnete Burger-Menü eines abgemeldeten Besuchers auf der Startseite. Die Menü-Icons erscheinen im Wallet-Blau, und die Aktion am Ende lautet «Login»; das angemeldete Menü mit «Logout» zeigen die Hardware-Key-Screenshots."
   },
   "sitemap": {
     "title": "Sitemap",
     "description": "Die Sitemap listet die Seiten. Unter Auth & Account steht der Eintrag Passkey login (/wallet)."
+  },
+  "support-debug": {
+    "title": "Mitarbeiterbereich: Debug Query",
+    "description": "Die interne Seite /support/debug (Debug, Support, Compliance, Admin) schickt eine strukturierte Abfrage als JSON an POST /v1/support/debug und zeigt das Ergebnis als Tabelle. Gezeigt werden die Seite mit der Beispielabfrage, das Ergebnis, ein Text, der kein JSON ist, eine Abfrage, die die API ablehnt, und der in der API abgeschaltete Endpunkt."
   },
   "signature-login": {
     "title": "Signatur-Login",

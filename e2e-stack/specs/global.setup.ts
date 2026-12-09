@@ -99,7 +99,7 @@ async function seedDepositAddresses(): Promise<void> {
 }
 
 /**
- * Staff KYC clearance is seeded for the six harness roles listed below and for the staff wallets of
+ * Staff KYC clearance is seeded for the seven harness roles listed below and for the staff wallets of
  * hardware-key.spec.ts (HARDWARE_KEY_STAFF_WALLETS). The Partner routes do not require it.
  *
  * Elevated endpoints (Admin/Compliance/Support/RealUnit/Debug) require both a non-empty
@@ -110,7 +110,7 @@ async function seedDepositAddresses(): Promise<void> {
  * poll GET /v1/userData until the Admin JWT no longer gets STAFF_KYC_REQUIRED.
  */
 async function seedStaffKycClearance(): Promise<void> {
-  const roles = ['User', 'Admin', 'Compliance', 'Support', 'Marketing', 'RealUnit'] as const;
+  const roles = ['User', 'Admin', 'Compliance', 'Support', 'Marketing', 'RealUnit', 'Debug'] as const;
   const userDataIds = new Set<number>();
   let adminJwt: string | undefined;
 
