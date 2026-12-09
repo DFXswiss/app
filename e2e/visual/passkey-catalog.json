@@ -1117,6 +1117,12 @@
       "description": "The payment may have been sent (phone)"
     },
     {
+      "id": "settings-wallets-entry",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-settings-entry",
+      "description": "The settings of a session that names its account, with the Wallets group and Manage wallets"
+    },
+    {
       "id": "wallets-list",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-list",

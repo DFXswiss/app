@@ -532,6 +532,15 @@ test.describe('Passkey wallet list', () => {
     return page.getByRole('dialog', { name: 'Wallets' });
   }
 
+  test('shows the settings with the wallets entry of a session that names its account', async ({ page }) => {
+    await openLoadedWallet(page, { slotKey: true });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings.getByRole('heading', { name: 'Wallets' })).toBeVisible();
+    await expect(settings.getByRole('button', { name: /Manage wallets/ })).toBeEnabled();
+    await shot(page, 'passkey-wallets-settings-entry.png');
+  });
+
   test('shows the wallets with their watch-only marks and balances', async ({ page }) => {
     const dialog = await openWallets(page);
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
