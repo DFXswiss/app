@@ -1,13 +1,39 @@
 /**
  * The security boundary of the password wallet, through the real code path: this app's wallet client with the real
  * `@dfx.swiss/wallet` and `@dfx.swiss/core` (Argon2id, AES-GCM, the envelope, the HTTP client), and an in-memory
- * wallet-api behind `fetch` that records every request. Nothing of the password wallet is mocked. The tests prove that
- * wallet-api never receives the personal password, the recovery words, the seed or an extended private key: not when
- * the wallet is set up, unlocked, opened from this device or its password changed, and not when an unlock fails.
+ * wallet-api behind `fetch` that records every request. Nothing of the password wallet is mocked except the memory-hard
+ * work of Argon2id itself: one test derives with the real function, the others with a fast stand-in of the same shape
+ * (deterministic, bound to the password and the salt), so the suite stays within the time of the CI job. The tests prove
+ * that wallet-api never receives the personal password, the recovery words, the seed or an extended private key: not
+ * when the wallet is set up, unlocked, opened from this device or its password changed, and not when an unlock fails.
  */
 import { webcrypto } from 'crypto';
+import { dirname } from 'path';
 import { TextDecoder, TextEncoder } from 'util';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+
+// The package's Argon2id (`argon2idAsync` of the @noble/hashes the wallet package itself loads, which may be a copy of
+// its own below its folder): the real one while `realArgon2id` is set, otherwise SHA-256 of password, a separator and
+// salt (32 bytes, as the real one gives with dkLen 32). Registered before the client is loaded (below).
+const mockKdf = { realArgon2id: false, calls: 0 };
+const walletDir = dirname(require.resolve('@dfx.swiss/wallet/package.json'));
+const walletArgon2 = require.resolve('@noble/hashes/argon2', { paths: [walletDir] });
+const walletSha2 = require.resolve('@noble/hashes/sha2', { paths: [walletDir] });
+jest.doMock(walletArgon2, () => {
+  const actual = jest.requireActual(walletArgon2);
+  const { sha256 } = jest.requireActual(walletSha2);
+  return {
+    ...actual,
+    argon2idAsync: async (password: Uint8Array, salt: Uint8Array, options: Record<string, unknown>) => {
+      mockKdf.calls += 1;
+      if (mockKdf.realArgon2id) return actual.argon2idAsync(password, salt, options);
+      const joined = new Uint8Array(password.length + 1 + salt.length);
+      joined.set(password, 0);
+      joined.set(salt, password.length + 1);
+      return sha256(joined);
+    },
+  };
+});
 
 // The real envelope needs WebCrypto (non-extractable AES-GCM keys) and the text codecs, which jsdom leaves out.
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
@@ -85,6 +111,10 @@ class FakeWalletApi {
   async fetch(input: unknown, init: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
     const url = String(input);
     const method = init.method ?? 'GET';
+    // Only text bodies can be searched: a body of bytes, a Blob or FormData fails the test instead of passing unseen.
+    if (init.body !== undefined && init.body !== null && typeof init.body !== 'string') {
+      throw new Error(`FakeWalletApi: a request body that is not text (${method} ${url})`);
+    }
     const body = typeof init.body === 'string' ? init.body : '';
     this.requests.push({ method, url, headers: { ...(init.headers ?? {}) }, body });
     const route = `${method} ${new URL(url, 'http://localhost').pathname.replace(/^.*\/v1\//, '')}`;
@@ -117,10 +147,10 @@ class FakeWalletApi {
         const createdAt = '2026-12-08T10:00:00.000Z';
         this.seed = {
           id: json.id,
-          purpose: 'wallet-seed',
+          createdAt,
+          updatedAt: createdAt,
           payload: json.payload,
           slots: json.slots.map((slot: Record<string, unknown>) => ({ ...slot, credentialId: null, createdAt })),
-          createdAt,
         };
         return reply(201, this.seed);
       }
@@ -142,8 +172,15 @@ class FakeWalletApi {
         const next = (json.slots as { secretId: string; slot: Record<string, unknown> }[]).find(
           (entry) => entry.secretId === seed.id,
         );
-        if (next) seed.slots = [{ ...next.slot, credentialId: null, createdAt: '2026-12-08T11:00:00.000Z' }];
-        return reply(200, { updated: json.slots.length });
+        const createdAt = '2026-12-08T11:00:00.000Z';
+        if (next) seed.slots = [{ ...next.slot, credentialId: null, createdAt }];
+        // wallet-api answers with the stored slots (PasswordChangeResultDto).
+        return reply(200, {
+          slots: (json.slots as { secretId: string; slot: Record<string, unknown> }[]).map(({ secretId, slot }) => ({
+            secretId,
+            slot: { ...slot, credentialId: null, createdAt },
+          })),
+        });
       }
       default:
         return reply(404, { statusCode: 404, message: `no route ${route}` });
@@ -171,6 +208,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
   const session = (): OpenPasskey => ({ token: TOKEN, accountId: ACCOUNT, bitcoinNetwork: 'regtest' });
 
   beforeEach(() => {
+    mockKdf.realArgon2id = false;
+    mockKdf.calls = 0;
     api = new FakeWalletApi();
     Object.defineProperty(globalThis, 'fetch', {
       value: (input: unknown, init?: Record<string, unknown>) => api.fetch(input, init as never),
@@ -184,6 +223,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
   });
 
   it('sets up, unlocks and reopens from this device without any plaintext secret on the wire', async () => {
+    // This test derives with the real memory-hard Argon2id.
+    mockKdf.realArgon2id = true;
     const client = createWalletClient();
     await expect(client.seedState(session())).resolves.toEqual({ seedProtection: 'password', walletSeed: null });
 
@@ -228,6 +269,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
 
     expect(api.requests.length).toBeGreaterThan(5);
     expect(leaks(api.requests, secrets)).toEqual([]);
+    // Set-up, unlock and the words each derived the password key through the package's Argon2id.
+    expect(mockKdf.calls).toBe(3);
   }, 120000);
 
   it('sends nothing but reads when the password is wrong, and nothing that names the password', async () => {
@@ -249,7 +292,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
 
     // Without the tick nothing stays on this device: the next sign-in asks for the password again.
     await expect(client.unlockFromDevice(session())).resolves.toBeUndefined();
-  }, 120000);
+    expect(mockKdf.calls).toBe(2);
+  }, 30000);
 
   it('changes the password with the passkey step-up and sends neither the old nor the new one', async () => {
     // The platform authenticator of the step-up: the package reads navigator.credentials when the client is built.
@@ -299,7 +343,8 @@ describe('password wallet: wallet-api never receives the password, the words or 
     expect(
       leaks(api.requests, { passwords: [PASSWORD, NEW_PASSWORD], mnemonic, seedHex: seedHexOf(mnemonic) }),
     ).toEqual([]);
-  }, 180000);
+    expect(mockKdf.calls).toBeGreaterThan(0);
+  }, 30000);
 
   it('would see a plaintext secret in any part of a request (check of the check)', () => {
     const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -322,5 +367,16 @@ describe('password wallet: wallet-api never receives the password, the words or 
       leaks([request(JSON.stringify({ key: `tprv8ZgxMBicQKsPd${'1'.repeat(95)}` }))], { passwords: [] }),
     ).not.toEqual([]);
     expect(leaks([request(JSON.stringify({ address: 'bcrt1qxyz' }))], secrets)).toEqual([]);
+  });
+
+  it('refuses a request body it could not search instead of recording it as empty (check of the recorder)', async () => {
+    const url = 'https://api.example/v1/wallet/seed';
+    const headers = { Authorization: `Bearer ${TOKEN}` };
+    for (const body of [new TextEncoder().encode(PASSWORD), new Blob([PASSWORD]), new FormData()]) {
+      await expect(api.fetch(url, { method: 'POST', headers, body })).rejects.toThrow('not text');
+    }
+    expect(api.requests).toEqual([]);
+    await api.fetch(url, { method: 'GET', headers });
+    expect(api.requests).toEqual([{ method: 'GET', url, headers, body: '' }]);
   });
 });
