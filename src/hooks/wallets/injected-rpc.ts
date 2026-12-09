@@ -70,7 +70,9 @@ async function send(provider: InjectedProvider | undefined, method: string, para
   return new Promise((resolve, reject) =>
     legacySend.call(provider, payload, (error, response) => {
       if (response?.id && response.id !== payload.id) {
-        return reject(new Error(`Wrong response id ${response.id} (expected: ${payload.id}) in ${JSON.stringify(payload)}`));
+        return reject(
+          new Error(`Wrong response id ${response.id} (expected: ${payload.id}) in ${JSON.stringify(payload)}`),
+        );
       }
       if (error) return reject(error);
       if (response?.error) {
@@ -127,7 +129,8 @@ function inputAddress(address: string): string {
 
 function hexToNumber(value: any): any {
   if (!value) return value;
-  if (typeof value === 'string' && !HEX.test(value)) throw new Error(`Given value "${value}" is not a valid hex string.`);
+  if (typeof value === 'string' && !HEX.test(value))
+    throw new Error(`Given value "${value}" is not a valid hex string.`);
   return Number(value);
 }
 
@@ -152,7 +155,9 @@ function numberToHex(value: any): any {
 /** An amount in ether as a decimal string, in wei. */
 export function toWei(ether: string): string {
   if (!/^-?[0-9.]+$/.test(ether)) {
-    throw new Error(`while converting number to string, invalid number value '${ether}', should be a number matching (^-?[0-9.]+).`);
+    throw new Error(
+      `while converting number to string, invalid number value '${ether}', should be a number matching (^-?[0-9.]+).`,
+    );
   }
   if ((ether.split('.')[1]?.length ?? 0) > 18) {
     throw new Error(`[ethjs-unit] while converting number ${ether} to wei, too many decimal places`);
@@ -186,7 +191,8 @@ function formatReceipt(receipt: any): Receipt {
   formatted.gasUsed = hexToNumber(formatted.gasUsed);
   if (formatted.effectiveGasPrice) formatted.effectiveGasPrice = hexToNumber(formatted.effectiveGasPrice);
   if (formatted.contractAddress) formatted.contractAddress = toChecksumAddress(formatted.contractAddress);
-  if (formatted.status !== undefined && formatted.status !== null) formatted.status = Boolean(parseInt(formatted.status));
+  if (formatted.status !== undefined && formatted.status !== null)
+    formatted.status = Boolean(parseInt(formatted.status));
   return formatted;
 }
 

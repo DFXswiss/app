@@ -236,7 +236,10 @@ export function useMetaMask(): MetaMaskInterface {
 
     try {
       if (asset.type === AssetType.COIN) {
-        return getBalance(ethereum(), address).then((balance) => ({ asset, amount: toUsableNumber(balance).toNumber() }));
+        return getBalance(ethereum(), address).then((balance) => ({
+          asset,
+          amount: toUsableNumber(balance).toNumber(),
+        }));
       }
 
       const decimals = await callToken(ethereum(), asset.chainId, 'decimals');

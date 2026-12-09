@@ -59,7 +59,13 @@ function setup() {
 }
 
 function minedReceipt() {
-  return { transactionHash: HASH, blockHash: `0x${'22'.repeat(32)}`, blockNumber: '0x1', gasUsed: '0x5208', status: '0x1' };
+  return {
+    transactionHash: HASH,
+    blockHash: `0x${'22'.repeat(32)}`,
+    blockNumber: '0x1',
+    gasUsed: '0x5208',
+    status: '0x1',
+  };
 }
 
 // the token answers its decimals, its balance and its symbol
@@ -448,7 +454,9 @@ describe('createTransaction', () => {
 
   it('does not send a token without its address', async () => {
     await expect(
-      setup().createTransaction(new BigNumber(1), { type: AssetType.TOKEN } as Asset, ADDRESS, TO, { isWeiAmount: true }),
+      setup().createTransaction(new BigNumber(1), { type: AssetType.TOKEN } as Asset, ADDRESS, TO, {
+        isWeiAmount: true,
+      }),
     ).rejects.toThrow("This contract object doesn't have address set yet, please set an address first.");
     expect(ethereum.request).not.toHaveBeenCalled();
   });

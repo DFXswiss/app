@@ -168,7 +168,9 @@ describe('failures', () => {
   });
 
   it('appends the data of another failure to its message', async () => {
-    const wallet = provider(() => Promise.reject({ code: -32603, message: 'Internal error', data: { reason: 'locked' } }));
+    const wallet = provider(() =>
+      Promise.reject({ code: -32603, message: 'Internal error', data: { reason: 'locked' } }),
+    );
 
     const error = await requestAccounts(wallet).catch((e) => e);
     expect(error).toBeInstanceOf(Error);
@@ -494,11 +496,19 @@ describe('sendTransaction', () => {
 
     const error = await sendTransaction(wallet, coin).catch((e) => e);
     expect(error.message).toMatch(/^Transaction ran out of gas. Please provide more gas:\n/);
-    expect(error.receipt).toMatchObject({ blockNumber: null, transactionIndex: null, status: null, cumulativeGasUsed: 21000 });
+    expect(error.receipt).toMatchObject({
+      blockNumber: null,
+      transactionIndex: null,
+      status: null,
+      cumulativeGasUsed: 21000,
+    });
   });
 
   it('accepts a receipt without a status', async () => {
-    const wallet = answering({ eth_sendTransaction: HASH, eth_getTransactionReceipt: minedReceipt({ status: undefined }) });
+    const wallet = answering({
+      eth_sendTransaction: HASH,
+      eth_getTransactionReceipt: minedReceipt({ status: undefined }),
+    });
 
     await expect(sendTransaction(wallet, coin)).resolves.toBe(HASH);
   });
