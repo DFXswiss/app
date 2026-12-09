@@ -247,6 +247,43 @@ describe('RealunitContextProvider', () => {
       expect(result.current.tokenInfo).toEqual(tokenInfo);
       expect(result.current.tokenPrice).toEqual(tokenPrice);
     });
+    expect(result.current.tokenInfoError).toBe(false);
+  });
+
+  // The public holder list and token info answer 404 while the API has realUnit off: the context flags them instead
+  // of leaving an unhandled rejection, and a later successful call clears the flag.
+  it('fetchHolders and fetchTokenInfo flag a failed request and clear the flag on the next call', async () => {
+    mockGetHolders.mockRejectedValueOnce(new Error('404'));
+    mockGetTokenInfo.mockRejectedValueOnce(new Error('404'));
+
+    const { result } = renderHook(() => useRealunitContext(), { wrapper });
+    expect(result.current.holdersError).toBe(false);
+    expect(result.current.tokenInfoError).toBe(false);
+
+    act(() => {
+      result.current.fetchHolders();
+      result.current.fetchTokenInfo();
+    });
+    await waitFor(() => {
+      expect(result.current.holdersError).toBe(true);
+      expect(result.current.tokenInfoError).toBe(true);
+    });
+    expect(result.current.holders).toEqual([]);
+    expect(result.current.tokenInfo).toBeUndefined();
+
+    mockGetHolders.mockResolvedValueOnce({ holders: [], pageInfo: EMPTY_PAGE, totalCount: 0 });
+    mockGetTokenInfo.mockResolvedValueOnce({
+      totalShares: { total: '1', timestamp: 't', txHash: '0x' },
+      totalSupply: { value: '1', timestamp: 't' },
+    });
+    act(() => {
+      result.current.fetchHolders();
+      result.current.fetchTokenInfo();
+    });
+    await waitFor(() => {
+      expect(result.current.holdersError).toBe(false);
+      expect(result.current.tokenInfoError).toBe(false);
+    });
   });
 
   it('fetchQuotes appends results, sets error on catch, and resetQuotes clears the list', async () => {
